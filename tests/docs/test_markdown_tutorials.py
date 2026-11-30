@@ -440,3 +440,8 @@ def _main(argv: list) -> None:
 
 if __name__ == "__main__":
     _main(sys.argv[1:])
+
+
+def test_the_evolving_model_chapters_are_numbered_08_to_13():
+    names = sorted(n for n in os.listdir(os.path.join(REPO, "docs", "tutorial", "semantic-model")) if CHAPTER.match(n))
+    assert [n[:2] for n in names][-6:] == ["08", "09", "10", "11", "12", "13"]

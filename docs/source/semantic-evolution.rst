@@ -1,0 +1,116 @@
+The evolving semantic model
+===========================
+
+This page is the concept of how the semantic model of ``proto_db`` changes over time: its structure, its
+meaning and its rules. The normative text is the specification
+``docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md``; the tutorial is chapters 8 to 13 of
+the semantic model tutorial (``docs/tutorial/semantic-model/``), which is written first and made runnable as
+each part lands. Each section below says where its part stands.
+
+.. contents::
+   :local:
+   :depth: 1
+
+Principles E1-E6
+----------------
+
+Six principles, added to P1-P7 and S1-S7 in ``docs/design-principles.md``, govern every part.
+
+E1. One primitive
+   Every change to the model or its meaning is an attributed statement, written by an ordinary commit. A
+   statement is never edited or deleted; it is superseded or retracted by a later statement.
+
+E2. The commit trusts structure only
+   A commit is accepted or refused by structural rules alone. Operational rules describe, warn and report;
+   they never refuse a commit.
+
+E3. Names are perennial
+   A name in the model is never removed and never reused. Renaming leaves an alias; retiring hides the element
+   and keeps the name taken.
+
+E4. Model changes are safe under any schedule
+   Every change holds under arbitrary delay, loss, duplication and reordering. It is bound by preconditions,
+   and every read-time conversion is a pure function of stored data and catalog versions.
+
+E5. Absent stays the evolution signal
+   Reading an absent attribute keeps returning ``None``. Any finer distinction is opt-in per attribute.
+
+E6. Evidence before mechanism
+   A phase that claims to help agents is gated by a measurement that can fail.
+
+The statement primitive
+-----------------------
+
+Status: designed (spec section 4); lands in Task 9 of the implementation plan.
+
+Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
+an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which
+others may accept, correct or withdraw. The design stores them as one record: a kind, a subject, a value,
+qualifiers that scope where it holds, a status (proposed, accepted, superseded, retracted) and what it
+supersedes. Statements are composed in commit order, which every process reads alike, never in key order or
+clock order. Agents may only propose; who may accept is a policy hook.
+
+Attribution
+-----------
+
+Status: designed (spec section 5); lands in Task 8 of the implementation plan.
+
+Every commit may carry a small record of who acted, on whose behalf, in which activity and from which source,
+after the W3C PROV vocabulary. Attribution is on the commit, not on the data, so no field can disagree with its
+commit, and databases written before it read as unknown. It is declared, not authenticated: an audit trail for
+mistakes, not evidence against an adversary.
+
+Rules
+-----
+
+Status: designed (spec section 6); lands in Task 12 of the implementation plan.
+
+Structural rules refuse a commit; operational rules are described, warned or audited and never refuse. An
+exception exempts one entity from one operational rule. An audit run writes a report about one version, which
+never becomes stale. Promoting an operational rule to structural is a migration, accepted only when an audit in
+the accepting transaction finds no violation.
+
+Migrations
+----------
+
+Status: designed (spec section 7); lands in Task 15 of the implementation plan.
+
+A migration is declared, not performed. Old entity versions are converted when read, by a pure function of the
+stored record, the entity's stored notes and the catalogs, so every process computes the same result. A backfill
+rewrites converted entities in resumable, idempotent batches that record their reads as preconditions. A dry run
+evaluates a proposed migration over a snapshot and writes nothing. Reclassification changes an entity's type and
+keeps its identity.
+
+Agents
+------
+
+Status: designed (spec section 8); lands in Task 5 of the implementation plan.
+
+Queries gain grouping, ordering, limits and more aggregates so that a question is one tree; a query can be
+checked before it runs, with diagnostics that explain what the catalog says. The only agent write is a proposal;
+accepted verified queries are offered for reuse; relations and rules are verbalized from fixed templates.
+
+Data modules and notes
+----------------------
+
+Status: designed (spec section 10); lands in Task 18 of the implementation plan.
+
+A data module is a statement carrying declarations without code: types, fields, roles, computed attributes and
+invariants. Loading verifies only the code layer. A note is a value under a name the type does not declare, kept
+in a separate namespace, written and read only through its own operations; plain writes keep refusing
+undeclared names. Promoting a note to a field is a migration.
+
+ER and UML additions
+--------------------
+
+Status: designed (spec section 11); lands in Task 20 of the implementation plan.
+
+Multiplicity bounds, named enumerations, abstract types with disjoint and complete generalization, relationship
+keys and lifecycles, each added because the example model uses it.
+
+What is out of scope
+--------------------
+
+Inference beyond classification by predicate, export to OWL or SHACL, excision of personal data, access control
+per agent, relationship identity, valid time and translations of labels. Relationships that play roles in other
+relationships and weak entities are deferred.

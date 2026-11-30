@@ -29,6 +29,7 @@ Where to start
    design-principles
    architecture
    concurrency-model
+   semantic-evolution
    indexing-framework
    query-planner
    durability

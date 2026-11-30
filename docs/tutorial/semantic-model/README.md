@@ -39,13 +39,19 @@ python examples/tutorial/semantic/01_declaring_a_model.py
    change of meaning, commit order, qualifiers, and agents that propose.
 10. [Rules and reports](10-rules-and-reports.md): rules that refuse and rules that warn, exceptions, audit
     reports of one version, caveats with the rows, and unknown against no value.
+11. [Migrations](11-migrations.md): renaming without rewriting, conversion on read as a pure function,
+    perennial names, backfill, dry runs, reclassification, and promoting a rule.
+12. [Data modules and notes](12-data-modules-and-notes.md): declarations without code, the loading rule, and
+    values the type does not declare.
+13. [Richer models](13-richer-models.md): multiplicity bounds, enumerations, abstract types, relationship keys,
+    lifecycles, and what is deferred.
 
 ## Evolving the model
 
-Chapters 8 to 10 are the tutorial of the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md):
+Chapters 8 to 13 are the tutorial of the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md):
 queries that answer a question in one tree, changes of meaning that carry their author, and rules whose strength
-is stated. They are written before the code, as drafts: a sample whose API is not built yet is a
-`python-pending` block that names the task that will make it run, and is shown, not executed. As each task
+is stated, and models that change without a rewrite. They are written before the code, as drafts: a sample
+whose API is not built yet is a `python-pending` block that names the task that will make it run, and is shown, not executed. As each task
 lands, its samples become runnable and the chapter's script is generated, exactly as for chapters 1 to 7.
 
 ## Reference
@@ -56,6 +62,6 @@ lands, its samples become runnable and the chapter's script is generated, exactl
 * [The semantic-model kit](../../kit/semantic/README.md): the same ideas on a sales domain, with an agent over MCP
 * [The registry chapter of the design guide](../../source/design-guide/registry.rst)
 * [The evolving semantic model design](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
-  the specification of chapters 8 to 10
+  the specification of chapters 8 to 13
 * [The semantic model design](../../superpowers/specs/2026-11-15-semantic-model-mvp-design.md) and the
   [format spec](../../source/format-spec.rst), "Semantic catalog (format 6)"
