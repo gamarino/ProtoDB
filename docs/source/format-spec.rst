@@ -165,7 +165,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``adc81af08b26278a0a69c3c596cded73cd6f1e70dd8929cb5b79e07efadb2b84``. ``test_conformance.py`` checks that the committed files
+of that list file is ``c0ea95d640b4d0cbceb142ae3e7b0d1a654cedda4b06f3deea29e2371dc8bb95``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -742,6 +742,9 @@ its alias; readers also accept its name (format 2 wrote names).
    * - 36
      - ``proto_db.catalog.Statement``
      - yes (added in format 8, feature ``semantic_evolution``; D74)
+   * - 37
+     - ``proto_db.catalog.ValidationReport``
+     - yes (added in format 8, feature ``semantic_evolution``; D77)
 
 Lazy loading (implementation-specific, portable)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1741,7 +1744,10 @@ parents (no ``p``).
        ``provenance``.
    * - ``proto_db.catalog.Constraint``
      - ``name``; ``inherited_from``; ``scope`` (``attribute``, ``entity``, ``relation`` or ``aggregate``);
-       ``expression`` (a ref to an Expression); ``enforced``; ``meaning``; ``message``;
+       ``expression`` (a ref to an Expression); ``enforced``; ``level`` (D77: the level of an operational
+       rule, ``described``, ``warned`` or ``audited``, stated only when ``enforced`` is false; a record that
+       carries it uses the feature ``semantic_evolution`` beside ``catalog`` and is version 8, `Evolving
+       semantic model (format 8)`_); ``meaning``; ``message``;
        ``provenance``. A constraint declared without a name **MUST** be named ``invariant_`` followed by
        the first 8 lower-case hex digits of the SHA-256 of the MessagePack bytes of its tree's canonical
        encoding (`Canonical values`_), so that every language gives it the same name (R279).
@@ -1868,12 +1874,14 @@ uninstalled.
 
 A module **MAY** freely redefine ``label``, ``help``, ``group``, ``meaning``, ``synonyms``,
 ``caveats``, ``examples``, ``default``, ``sensitivity``, ``deprecated``, the expression of a
-computed attribute, the ``enforced`` of a constraint and the implementation of an intent. It
+computed attribute, the ``level`` of a constraint and the implementation of an intent. It
 **MAY** add attributes, roles, intents and constraints. It **MUST NOT** change, without a
 declared migration (which this chapter does not specify, so always), the ``kind`` of an
 attribute, the ``value_type`` of a stored attribute, or the ``cardinality``, ``target`` or
-``binding`` of a role. A redefinition that restates a structural field **MUST** equal the
-composed one. A subtype entity (``supertypes`` is not empty) is composed as the fold of its
+``binding`` of a role, or the ``enforced`` of a constraint (D77, amending the first revision, where it
+was free: a constraint's redefinition always states ``enforced``, its absence meaning ``true``, so one that
+differs from the composed value is refused; only a ``tighten`` or ``relax`` migration changes it). A
+redefinition that restates a structural field **MUST** equal the composed one. A subtype entity (``supertypes`` is not empty) is composed as the fold of its
 registry linearization from the last to the first; its inherited elements carry
 ``inherited_from``, and it **MUST NOT** change what a module may not change (the same list),
 because a role, query, aggregate or invariant typed by the supertype reads and writes subtype
@@ -2099,7 +2107,10 @@ published. Raw cell writes are not checked: these rules bind the semantic operat
   operands changed (an entity created counts as changed), when each operation is applied, on the transaction's
   view, the reads it makes recorded as preconditions validated at commit. The tree is evaluated on the entity's record (`The expression
   language`_); true holds, false and MISSING violate the invariant, and any other result is
-  ``ProtoValidationError``. A Constraint whose ``enforced`` is false is never checked.
+  ``ProtoValidationError``. A Constraint whose ``enforced`` is false is an operational rule: it never refuses a
+  commit; at the levels ``warned`` and ``audited`` a commit evaluates it on the entities it wrote and records the
+  violations in its commit report (`Rule levels and commit reports`_), at ``described`` (its ``level`` absent)
+  it is never checked.
 * **Enforceable invariants.** An enforced invariant **MUST** read only its entity's own attributes:
   ``attr`` of one step (a field, a maintained aggregate, a role's stored value, or a computed attribute
   whose expression obeys the same rule), ``count`` of a role of the entity without ``where``, constants,
@@ -2187,7 +2198,11 @@ of them (alias or name) is version 8, lands in a segment of version 8 or later, 
 root of the space version 8 (`Format stability`_). A reader that knows format 6 or 7 but not these
 aliases therefore refuses the segment or root with ``ProtoNotSupportedError``; it never meets an alias
 it cannot decode. Data that uses none of them keeps its version, byte for byte. None carries parents (no
-``p``). The types of this revision:
+``p``). A catalog ``Constraint`` (alias 32) that carries ``level`` (D77) also uses ``semantic_evolution``
+beside ``catalog``, decided from its bytes (the key ``level`` in its state), so it is version 8 too and a reader
+of format 6 or 7 refuses it instead of reading an operational rule without its level; a Constraint without
+``level`` is a version-6 record as before (`Rule levels and commit reports`_; the type of alias 37 is listed
+there). The types of this revision:
 
 .. list-table::
    :header-rows: 1
@@ -2280,6 +2295,13 @@ of a defined concept of that name; a type on which a module declares the name ke
 names a type is that type, even when it could also be read as ``Type.name``. A statement in force whose subject is
 not in the code layer, or whose value is malformed, makes the catalog malformed.
 
+**Rule statements** (D77). ``rule_level`` (subject ``Type.constraint``, ``value`` one of ``described``,
+``warned``, ``audited``) sets the ``level`` of that rule and of the copies of it in subtypes by the precedence of
+``definition`` (the most specific element wins whatever the commit order), on a rule whose ``enforced`` is false
+only: a copy that is enforced keeps no level. It appends its id to ``provenance``. ``rule_exception`` (subject the
+rule where it is declared, ``value`` a ``@tup`` of the exempted entity's cell name and the reason) is
+multi-valued and never composes. A writer refuses either kind about an enforced rule.
+
 **Loading** (spec section 4.4, amending the verification of `Composition and the canonical form`_). A
 runtime with the modules' code verifies only the **code layer**: the stored Module records equal the
 contributions of its code, and their composition equals ``code_entities`` (``entities`` when
@@ -2291,6 +2313,48 @@ the statements of ``statements_model.json``, whose ids do not sort in commit ord
 retracted replacement and a subtype statement committed before its parent's);
 ``catalog/statement-record-value.msgpack`` is a Statement whose ``value`` is a ref to an Extension
 record.
+
+Rule levels and commit reports
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A Constraint whose ``enforced`` is true is a **structural** rule (refused at commit, `Constraints`_); every
+other one is **operational** and never refuses a commit (D77, spec section 6). Its level is its ``level``,
+``described`` when absent. The levels ``warned`` and ``audited`` are checked by every commit on the entities its
+semantic operations wrote, of the rule's type or a subtype, but those exempted by an unqualified
+``rule_exception`` in force naming the rule (``Type.constraint`` where it is declared) and the entity's cell
+name. Such a rule **MUST** read only its entity's own attributes (the rule of enforceable invariants); a writer
+refuses to compose one that does not, and a reader does not check one written by another writer. An evaluation
+that does not give true (false, MISSING, another value or a refusal of the expression language) is a violation.
+
+The root ``__commitReport`` holds the **commit report** of the commit that produced the version: a List of
+``ValidationReport`` records, one per rule with at least one violator, in code-point order of ``rule``. Its
+absence means no rule was violated; a commit without a report removes it, so it describes exactly the commit of
+its version. A value of another type, or an element that is not a ValidationReport of kind ``commit``, is
+``ProtoCorruptionError``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 37
+     - ``proto_db.catalog.ValidationReport``
+     - What a check of one operational rule found on one database version (spec section 6.3): ``rule``
+       (``Type.constraint``, the type that declares it); ``kind``, ``audit`` (a run over every stored entity)
+       or ``commit`` (the entities one commit wrote); ``version``, the database version it describes (for a
+       commit report, the version its commit produced); ``checked``, the entities evaluated; ``conforming``,
+       those the rule holds on (at most ``checked``); ``exempted``, the entities a ``rule_exception``
+       exempted (not evaluated); ``violators``, a ``@tup`` of at most 20 cell names of entities it does not
+       hold on, in code-point order (omitted when empty); and ``ext``. Required: every field but
+       ``violators`` and ``ext``. The counts are non-negative ``int``. A report is about one version and
+       never becomes stale.
+
+The vector space ``rules/space`` (manifest key ``rules_database``) holds a format-4 segment, then the
+format-8 segment opened by the first ValidationReport of the commit report of version 2; version 3, written by a
+commit without a report, holds no ``__commitReport``. ``catalog/constraint-level.msgpack`` is the envelope of a
+Constraint that carries ``level``: its features are ``catalog`` and ``semantic_evolution`` (version 8).
 
 
 Framed log files
@@ -2715,7 +2779,8 @@ Every change since format 1 and how a reader of this revision treats data writte
    * - Format 7 to 8 (D75; development branch, no release yet)
      - The feature ``semantic_evolution``: built-in types from alias 35, for the optional
        ``DatabaseRoot.attribution`` (alias 35, ``Attribution``) and the root
-       ``__semanticStatements`` (alias 36, ``Statement``; ``SemanticCatalog.code_entities``)
+       ``__semanticStatements`` (alias 36, ``Statement``; ``SemanticCatalog.code_entities``), the root
+       ``__commitReport`` (alias 37, ``ValidationReport``) and a ``Constraint`` that carries ``level``
        (`Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8

@@ -16,11 +16,14 @@ The fold (normative)
     the fields a module may freely redefine (``label``, ``help``, ``group``, ``order``, ``meaning``,
     ``synonyms``, ``caveats``, ``examples``, ``default``, ``sensitivity``, ``deprecated``,
     ``certification``, ``ext``, the expression of a ``computed`` attribute with its ``languages``, the
-    ``enforced`` and the ``meaning`` and ``message`` of a constraint, the ``meaning`` of an intent)
+    ``level``, ``meaning`` and ``message`` of a constraint, the ``meaning`` of an intent)
     take the newer value; every other field it states is structural and must equal the composed one,
-    else ``ProtoValidationError`` naming the module, the type, the element and the field.  A field it
-    omits is unchanged; a redefined intent's parameter whose type it does not declare keeps the
-    composed type.  ``provenance`` lists the module that defined the element (on a subtype, the module
+    else ``ProtoValidationError`` naming the module, the type, the element and the field.  A constraint's
+    ``enforced`` is structural (spec section 6.1 as amended, D77, amending MVP spec section 5) and always
+    stated: an ``Invariant`` declares its enforcement, so a redefinition that omits it states the default,
+    ``true``, and one that differs from the composed value is refused like any structural change; it changes
+    only through a ``tighten`` or ``relax`` migration.  A field it omits is unchanged; a redefined intent's
+    parameter whose type it does not declare keeps the composed type.  ``provenance`` lists the module that defined the element (on a subtype, the module
     whose contribution introduced it on the type chain, which ``inherited_from`` names), then each
     module that modified it, once, in load order (ties by module name), whatever the fold order.  Entity-level
     fields fold alike (``kind``, ``key`` and ``supertypes`` are structural).
@@ -72,8 +75,8 @@ MODULE_VERSION = "1"
 #: Fields any module may redefine (spec section 5); every other stated field is structural.
 _FREE = frozenset({"label", "help", "group", "order", "meaning", "synonyms", "caveats", "examples", "default",
                    "sensitivity", "deprecated", "certification", "ext"})
-#: Constraint fields that are not structural.
-_FREE_CONSTRAINT = frozenset({"enforced", "meaning", "message", "ext"})
+#: Constraint fields that are not structural; ``enforced`` is structural (spec section 6.1 as amended, D77).
+_FREE_CONSTRAINT = frozenset({"level", "meaning", "message", "ext"})
 #: Entity-level fields any module may redefine.
 _FREE_ENTITY = frozenset({"meaning", "label", "help", "synonyms", "certification"})
 #: The Extension.entity keys and the Entity fields they give, in the order of the catalog.
@@ -245,7 +248,7 @@ def _slotted_copy(value, engine, slots: tuple, where: str):
 
 
 _INTENT_SLOTS = ("meaning", "requires", "commutes_with", "parameters")
-_INVARIANT_SLOTS = ("tree", "meaning", "enforced", "message", "name")
+_INVARIANT_SLOTS = ("tree", "meaning", "enforced", "message", "name", "level")
 
 
 def _intent_element(fn, name: str) -> dict:
@@ -361,6 +364,8 @@ def _merge(existing: dict, new: dict, *, module: str, type_name: str, subtype: b
         raise _refusal(module, type_name, name, "kind", f"it is a {kind} and is redefined as a {_element_type(new)}",
                        subtype)
     free = _FREE_CONSTRAINT if kind == "constraint" else _FREE
+    if kind == "constraint" and "enforced" not in new:
+        new = {**new, "enforced": _DEFAULTS["enforced"]}     # an Invariant always declares its enforcement
     if kind == "intent":
         free = free | {"languages"}
     computed = kind == "attribute" and existing.get("kind") == "computed"

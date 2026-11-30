@@ -291,6 +291,13 @@ proto_db.semantic.diagnostics
 .. automodule:: proto_db.semantic.diagnostics
    :members: diagnose, DIAGNOSTIC_CODES
 
+proto_db.semantic.rules
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.rules
+   :members: LEVELS, CHECKED_LEVELS, REPORT_SAMPLE, effective_level, rule_name, exempted, unchecked_reason,
+             evaluate_rule, commit_reports
+
 proto_db.semantic.verbalize
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -37,7 +37,7 @@ from ..core.atom import TYPE_NAME_PATTERN
 from ..errors import ProtoCorruptionError, ProtoValidationError
 from . import atoms as _a
 
-__all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "VALUE_KINDS"]
+__all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "VALUE_KINDS", "RULE_LEVELS"]
 
 #: The canonical value kinds a ``value_type`` names (ruling R268).
 VALUE_KINDS = frozenset({"bool", "int", "decimal", "str", "bytes", "date", "time", "datetime", "timedelta",
@@ -45,6 +45,8 @@ VALUE_KINDS = frozenset({"bool", "int", "decimal", "str", "bytes", "date", "time
 #: The values of ``sensitivity`` (``internal`` when not stated) and of ``on_delete`` (``restrict`` when not stated).
 SENSITIVITIES = frozenset({"public", "internal", "personal", "secret"})
 ON_DELETE = frozenset({"restrict", "cascade", "unlink"})
+#: The levels of an operational rule, ``Constraint.level`` (spec section 6.1, decision D77), in increasing cost.
+RULE_LEVELS = ("described", "warned", "audited")
 #: The values of the enumerated text fields: a stored value outside its enumeration is a malformed catalog.
 _ENUMERATIONS = {
     "kind": frozenset({"field", "computed", "computed_stored"}),
@@ -55,6 +57,7 @@ _ENUMERATIONS = {
     "value_type": VALUE_KINDS,
     "sensitivity": SENSITIVITIES,
     "on_delete": ON_DELETE,
+    "level": frozenset(RULE_LEVELS),
 }
 #: The fields an ``Extension.entity`` map may state, with their value kinds: ``kind`` (``entity`` or
 #: ``relationship``, default ``entity``) and Entity fields, each with the encoding of the Entity field.
@@ -203,6 +206,9 @@ def _check_record(cls, item, path: str) -> None:
     for name, kind in cls._fields.items():
         if name in item:
             _check_field(cls, name, kind, item[name], f"{path}.{name}")
+    if cls is _a.Constraint and "level" in item and item.get("enforced", True) is not False:
+        raise _invalid(f"{path}.level", "a level is the level of an operational rule: a Constraint states it only "
+                                        "with enforced false (D77)")
     if cls is _a.Extension and item.get("entity", {}).get("kind", _a.ENTITY_KIND_DEFAULT) != "relationship":
         for i, element in enumerate(item.get("elements", ())):
             if "kind" not in element and "target" in element and element.get("participant"):

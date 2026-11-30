@@ -72,7 +72,7 @@ WRITE_FORMAT_VERSION = 4
 #: ``preconditions``: a root record published under the precondition concurrency model (R63); a
 #: feature of root records only, never of an atom's payload.
 #: ``semantic_evolution``: a record of one of the evolving semantic model's built-in types
-#: (:data:`SEMANTIC_EVOLUTION_TYPES`, D75).
+#: (:data:`SEMANTIC_EVOLUTION_TYPES`, D75), or a ``Constraint`` record that carries ``level`` (D77).
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
 #: a root is never lower than the root it replaces (:func:`next_root_version`).
@@ -95,7 +95,13 @@ CATALOG_TYPES = {
 #: their type names and their aliases (a test keeps them in step with ``BUILTIN_TYPE_ALIASES``).  A
 #: record whose type tag is one of them uses the feature ``semantic_evolution`` (version 8), not
 #: ``catalog``, so a reader that knows format 6 or 7 but not these aliases refuses it cleanly.
-SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35, "proto_db.catalog.Statement": 36}
+SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35, "proto_db.catalog.Statement": 36,
+                            "proto_db.catalog.ValidationReport": 37}
+#: The type tags (alias and name) of ``proto_db.catalog.Constraint``: a Constraint record whose state carries the
+#: field ``level`` (an operational rule's level, D77) also uses the feature ``semantic_evolution``, so a reader of
+#: format 6 or 7 refuses it instead of reading the rule without its level.  One without it is a ``catalog`` record,
+#: byte for byte as before.
+_CONSTRAINT_TAGS = frozenset({"proto_db.catalog.Constraint", 32})
 
 
 def write_version(features=()) -> int:
@@ -108,10 +114,15 @@ def payload_features(payload: dict) -> frozenset:
 
     Every feature is detectable from the bytes of the records that use it: a node that rebuilds a
     segment header from replicated records derives the version from the segment's first record
-    (:func:`framed_version`), so the version of a record never depends on anything but its bytes."""
+    (:func:`framed_version`), so the version of a record never depends on anything but its bytes.  A
+    ``proto_db.catalog.Constraint`` whose state has the key ``level`` uses ``semantic_evolution`` beside
+    ``catalog`` (D77)."""
     tag = payload.get("t")
     used = _TAG_FEATURES.get(tag, _NONE) if type(tag) in (int, str) else _NONE
-    return _WITH_PARENTS[used] if "p" in payload else used
+    if type(tag) in (int, str) and tag in _CONSTRAINT_TAGS and isinstance(payload.get("s"), dict) \
+            and "level" in payload["s"]:
+        used = used | _SEMANTIC_EVOLUTION
+    return used | _PARENTS if "p" in payload else used
 
 
 _NONE = frozenset()
@@ -123,8 +134,6 @@ _SEMANTIC_EVOLUTION = frozenset({"semantic_evolution"})
 _TAG_FEATURES = {tag: feature for types, feature in ((REGISTRY_TYPES, _REGISTRY), (CATALOG_TYPES, _CATALOG),
                                                      (SEMANTIC_EVOLUTION_TYPES, _SEMANTIC_EVOLUTION))
                  for name, alias in types.items() for tag in (name, alias)}
-#: A payload's features once its envelope also has parents (the key ``"p"``).
-_WITH_PARENTS = {used: used | _PARENTS for used in (_NONE, _REGISTRY, _CATALOG, _SEMANTIC_EVOLUTION)}
 
 
 def atom_version(payload: dict, features=frozenset()) -> int:

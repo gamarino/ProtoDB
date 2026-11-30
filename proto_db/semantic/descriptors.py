@@ -44,7 +44,7 @@ from decimal import Decimal
 import msgpack
 
 from .. import resolution
-from ..catalog.model import ON_DELETE, SENSITIVITIES, VALUE_KINDS
+from ..catalog.model import ON_DELETE, RULE_LEVELS, SENSITIVITIES, VALUE_KINDS
 from ..core import codec
 from ..core.atom import TYPE_NAME_PATTERN
 from ..errors import ProtoValidationError
@@ -584,20 +584,33 @@ def invariant_name(tree) -> str:
 
 class Invariant:
     """An entity-level constraint: ``Invariant(expression, *, meaning, enforced=True, message="",
-    name=None)``, declared in ``__constraints__``.  Without ``name`` it is named by
+    name=None, level=None)``, declared in ``__constraints__``.  Without ``name`` it is named by
     :func:`invariant_name` (R279).  Its scope is inferred where the declaration is composed:
-    ``aggregate`` when the expression reads a maintained aggregate, else ``entity``."""
+    ``aggregate`` when the expression reads a maintained aggregate, else ``entity``.
 
-    __slots__ = ("tree", "meaning", "enforced", "message", "name")
+    ``enforced=True`` makes it a structural rule, refused at commit; ``enforced=False`` an operational one, whose
+    ``level`` (spec section 6.1, D77) is ``described`` (the default: catalogued and verbalized), ``warned``
+    (checked on each write of an entity it concerns, a violation reported, never refused) or ``audited`` (as
+    ``warned``, and checked over every stored entity by an audit).  A ``level`` with ``enforced=True`` is
+    ``ProtoValidationError``: a rule that refuses has no other level."""
+
+    __slots__ = ("tree", "meaning", "enforced", "message", "name", "level")
 
     def __init__(self, expression, *, meaning: str, enforced: bool = True, message: str = "",
-                 name: str | None = None):
+                 name: str | None = None, level: str | None = None):
         where = "Invariant" + (f" {name!r}" if name else "")
         self.tree = expression_tree(f"{where}, expression", expression)
         self.meaning = _text(f"{where}, meaning", meaning)
         if type(enforced) is not bool:
             raise _invalid(f"{where}, enforced", f"a bool, not {enforced!r}")
         self.enforced = enforced
+        if level is not None:
+            if type(level) is not str or level not in RULE_LEVELS:
+                raise _invalid(f"{where}, level", f"one of {list(RULE_LEVELS)}, not {level!r}")
+            if enforced:
+                raise _invalid(f"{where}, level", "a level is the level of an operational rule (enforced=False); "
+                                                  "an enforced invariant is structural and has no other level")
+        self.level = level
         if type(message) is not str:
             raise _invalid(f"{where}, message", f"a str, not {message!r}")
         self.message = message
@@ -608,6 +621,8 @@ class Invariant:
         out = {"name": self.name, "scope": scope, "expression": {"ast": self.tree}}
         if not self.enforced:
             out["enforced"] = False
+        if self.level is not None:
+            out["level"] = self.level
         out["meaning"] = self.meaning
         if self.message:
             out["message"] = self.message

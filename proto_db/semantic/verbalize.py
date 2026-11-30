@@ -9,8 +9,9 @@ adds, or a cardinality a module changes, shows in the next sentence.
 The sentences come in element order: the roles in the order of the type's attributes, then of its roles, then the
 rules.  A type is named by its label (``und``, else ``en``) when it has one, else by the last component of its name.
 
-The level of a rule is looked up in one place, :func:`_level`, so that the rule levels of spec section 6 (Task 12)
-change that function only.
+The level of a rule is :func:`proto_db.semantic.rules.effective_level` (spec section 6, D77): ``structural`` for an
+enforced rule, else its level (``described``, ``warned`` or ``audited``), as a ``rule_level`` statement in force may
+have set it.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from collections.abc import Mapping
 
 from ..errors import ProtoValidationError
 from .compose import describe as _describe
+from .rules import effective_level
 
 __all__ = ["TEMPLATES", "verbalize"]
 
@@ -47,13 +49,6 @@ def _templates(language: str) -> Mapping:
     return found
 
 
-def _level(constraint: Mapping) -> str:
-    """The level of a rule.  Today a rule is ``structural`` when it is enforced, else ``described``; Task 12 reads
-    the rule's effective level here (spec section 6)."""
-    enforced = constraint.get("enforced", True) is not False and "not_enforced" not in constraint
-    return "structural" if enforced else "described"
-
-
 def _name(model: Mapping, type_name: str) -> str:
     """The label of the type (``und``, else ``en``), else the last component of its name."""
     label = (model["entities"].get(type_name) or {}).get("label") or {}
@@ -79,6 +74,6 @@ def verbalize(model: Mapping, type_name: str, *, language: str = "en") -> list:
         sentences.append(templates["role"].format(owner=owner, quantity=quantity, role=role["name"],
                                                   article=article, target=target))
     for constraint in entity.get("constraints", ()):
-        sentences.append(templates["rule"].format(name=constraint["name"], level=_level(constraint),
+        sentences.append(templates["rule"].format(name=constraint["name"], level=effective_level(constraint),
                                                   meaning=constraint.get("meaning") or templates["no_meaning"]))
     return sentences

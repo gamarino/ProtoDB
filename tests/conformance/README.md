@@ -195,6 +195,16 @@ A reader passes when, for every entry of `manifest.json`:
     (alias 36, the feature `semantic_evolution`, no parents) whose `value` is a ref to a
     `proto_db.catalog.Extension` record: decoding it gives `state`, and encoding that state gives its bytes.
 
+17. `rules_database`: as `attribution_database`, for its `segments` (format 4, then format 8). The format-8
+    segment is opened by the first of the two `proto_db.catalog.ValidationReport` records (alias 37, the feature
+    `semantic_evolution`, no parents) of the commit report of version `commit_report.version`: the root
+    `__commitReport` of that version is a List of them, whose fields are `commit_report.reports` (a report's
+    `violators` is a tuple of cell names; read as a list here). The version `commit_report.dropped_at`, written by a
+    commit without a report, has no `__commitReport`. The root record is version 8. `constraint_level` is a file
+    holding the atom envelope of a `proto_db.catalog.Constraint` (alias 32) that carries `level`: its features are
+    `features` (`catalog` and `semantic_evolution`, decided from the key `level` in its state), so its record is
+    version `version` (8); decoding it gives `state`, and encoding that state gives its bytes.
+
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`
 does the ProtoBase side in one command (exit 0, and the content dumped in this notation).

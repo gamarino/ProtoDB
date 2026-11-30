@@ -10,7 +10,10 @@ What is checked, and when
     - **Enforced invariants** are checked on every entity whose operands changed, when the operation (a
       primitive or an intent, the outermost one) is applied, on the transaction's view, every value the
       check reads recording its precondition (D73; the intents mode and its replay were removed, R53).
-      An invariant declared ``enforced=False`` is published for agents only and never checked.
+      An invariant declared ``enforced=False`` is an operational rule (decision D77): it never refuses a
+      write.  At the levels ``warned`` and ``audited`` the commit evaluates it on the entities it touched and
+      records the violations in its commit report (:mod:`proto_db.semantic.rules`); at ``described`` it is
+      published for agents only and never checked.
     - An intent's ``requires`` is checked on its target where the intent is applied (spec section 9).
 
     A violation raises :class:`~proto_db.errors.ProtoConstraintError`, a ``ProtoValidationError`` that
@@ -97,10 +100,14 @@ def check_constraints(model: Mapping, touched: Mapping, reader, *, before: Mappi
             _check_invariants(model, type_name, entity, handle, record, old, before is None, reader)
 
 
-def check_commit(tr) -> None:
-    """Called by ``Transaction.commit`` under the transaction's lock while it is still active:
-    the cardinality of every entity the transaction's semantic operations wrote, read through the
-    transaction (the reads record their preconditions).  Invariants were checked by each operation."""
+def check_commit(tr) -> list:
+    """Called by ``Transaction.commit`` under the transaction's lock while it is still active, outside the root
+    lock: the cardinality of every entity the transaction's semantic operations wrote, read through the
+    transaction (the reads record their preconditions; a violation raises).  Invariants were checked by each
+    operation.  Return the commit's reports: the ``warned`` and ``audited`` rules those entities violate
+    (:func:`proto_db.semantic.rules.commit_reports`, without the version), which never refuse the commit and record
+    no precondition beyond what the cardinality check reads (D77)."""
+    from . import rules
     from .session import SemanticSession
     names = tr.semantic_touched()
     touched = {}
@@ -108,8 +115,15 @@ def check_commit(tr) -> None:
         record = tr.get_mutable(name)
         if record is not None:
             touched[MutableObject(name)] = record
-    if touched:
-        SemanticSession(tr)._operations().check_constraints(touched, None, invariants=False)
+    if not touched:
+        return []
+    session = SemanticSession(tr)
+    operations = session._operations()
+    operations.check_constraints(touched, None, invariants=False)
+    stored, own = session._statement_items()
+    with operations.reading():
+        return rules.commit_reports(operations.schema.model, {handle.name: record for handle, record in touched.items()},
+                                    stored + own, operations.reader)
 
 
 def _check_cardinality(model, type_name: str, entity: Mapping, handle, record, reader) -> None:
@@ -257,9 +271,11 @@ def unenforced_reason(entity: Mapping, constraint: Mapping):
 
 def check_enforceable(entities: Mapping) -> None:
     """Refuse an enforced invariant that reads beyond its entity's own attributes (see "Which invariants
-    this revision enforces"): ``ProtoNotSupportedError`` naming the type, the constraint and what it
-    reads.  The writer's refusal: called when a writer composes the modules it declares or installs, never
-    when a stored catalog is verified for use."""
+    this revision enforces"), and an operational rule a commit checks (``warned``, ``audited``) that does
+    (:func:`proto_db.semantic.rules.unchecked_reason`, D77): ``ProtoNotSupportedError`` naming the type, the
+    constraint and what it reads.  The writer's refusal: called when a writer composes the modules it declares
+    or installs, never when a stored catalog is verified for use."""
+    from .rules import unchecked_reason
     for type_name, entity in entities.items():
         for constraint in entity.get("constraints", ()):
             reason = unenforced_reason(entity, constraint)
@@ -267,6 +283,11 @@ def check_enforceable(entities: Mapping) -> None:
                 raise ProtoNotSupportedError(
                     f"type {type_name!r}, constraint {constraint['name']!r}: {reason}; declare it enforced=False "
                     f"to publish it for agents only")
+            reason = unchecked_reason(entity, constraint)
+            if reason is not None:
+                raise ProtoNotSupportedError(
+                    f"type {type_name!r}, constraint {constraint['name']!r}: {reason}; declare it at the level "
+                    f"'described'")
 
 
 # -- the error and its message --------------------------------------------------------------------------------

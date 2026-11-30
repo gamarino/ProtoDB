@@ -50,7 +50,8 @@ code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace`
 ``verified_query`` (the ones that do not compose are ``describe``'s ``notes``), qualified views with their
 ``conflicts`` (``describe(type, qualifiers=...)``) and ``coverage`` are implemented. The agent's ``propose``
 (the interface's only write, always under the server's own attribution, so an agent never accepts; decision D81) is
-implemented; the rule, migration and data-extension kinds land with their phases.
+implemented, and so are the rule kinds ``rule_level`` and ``rule_exception`` (decision D77); the migration and
+data-extension kinds land with their phases.
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which
@@ -76,12 +77,18 @@ database root exactly as before.
 Rules
 -----
 
-Status: designed (spec section 6); lands in Task 12 of the implementation plan.
+Status: partly implemented (decision D77): rule levels (``Invariant(..., enforced=False, level=...)``,
+``rules.effective_level``), the statements ``rule_level`` and ``rule_exception``, ``enforced`` as a structural
+field, and commit reports (``ValidationReport``, alias 37, in the root ``__commitReport``;
+``SemanticSession.commit_report``). Audit runs, ``describe``'s latest reports and query caveats land in Task 13;
+promotion in Task 17.
 
 Structural rules refuse a commit; operational rules are described, warned or audited and never refuse. An
-exception exempts one entity from one operational rule. An audit run writes a report about one version, which
-never becomes stale. Promoting an operational rule to structural is a migration, accepted only when an audit in
-the accepting transaction finds no violation.
+exception exempts one entity from one operational rule. A commit evaluates its warned and audited rules on the
+entities it writes, outside the root lock, and stores what they violated as that version's commit report, which
+the next commit replaces. An audit run writes a report about one version, which never becomes stale. Promoting an
+operational rule to structural is a migration, accepted only when an audit in the accepting transaction finds no
+violation.
 
 Migrations
 ----------

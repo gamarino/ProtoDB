@@ -250,6 +250,7 @@ BUILTIN_ATOM_MODULES: dict[str, str] = {
     "proto_db.catalog.IntentRecord": "proto_db.catalog.atoms",
     "proto_db.catalog.Attribution": "proto_db.catalog.atoms",
     "proto_db.catalog.Statement": "proto_db.catalog.atoms",
+    "proto_db.catalog.ValidationReport": "proto_db.catalog.atoms",
 }
 
 
@@ -293,6 +294,7 @@ BUILTIN_TYPE_ALIASES: tuple[str, ...] = (
     "proto_db.catalog.IntentRecord",
     "proto_db.catalog.Attribution",
     "proto_db.catalog.Statement",
+    "proto_db.catalog.ValidationReport",
 )
 _ALIAS_OF = {name: i for i, name in enumerate(BUILTIN_TYPE_ALIASES)}
 
@@ -1132,7 +1134,7 @@ class Atom:
                 return ptr
             oid = self._oid_locked()
             payload = {"t": type_tag(cls.__type_name__), "oid": oid.bytes, "s": encoded}
-            features = cls._format_features
+            features = self._record_features(state)
             if parents:
                 _check_not_own_parent(self, parents, oid)
                 payload["p"] = encoded_parents
@@ -1146,6 +1148,14 @@ class Atom:
         if saved is not None:
             saved(self, ptr, state)         # no stripe held (lock order rule)
         return ptr
+
+    def _record_features(self, state: dict | None = None) -> frozenset:
+        """The format features this record uses beyond the envelope, declared to ``push_atom`` with it: the
+        type's :attr:`_format_features`.  A type whose records use a later feature only when they carry a
+        field overrides it (``proto_db.catalog.Constraint`` with ``level``, D77); the storage checks the
+        declaration against the bytes (``proto_db.storage.format.payload_features``).  ``state`` is the
+        persisted state when the caller has it."""
+        return type(self)._format_features
 
     def _own_parents(self) -> tuple:
         """The parents of this atom, being saved: an unsaved atom is loaded and never unloaded

@@ -193,7 +193,8 @@ from _weakref import _remove_dead_weakref
 from collections.abc import Mapping
 from typing import Any, Callable, Iterator, Optional
 
-from .catalog.atoms import INTENT_LOG_ROOT, SEMANTIC_CATALOG_ROOT, Attribution, attribution_problem
+from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, SEMANTIC_CATALOG_ROOT, Attribution, ValidationReport,
+                            attribution_problem)
 from .collections import diff as _diff
 from .collections.base import IntentionConflict, _Immutable
 from .collections.linking import (NOT_A_UNIT, Link, engine_reads, fine_grained, link_of, linked_copy, lookup_key,
@@ -3027,6 +3028,9 @@ class Transaction:
         # in-force set (an acceptance, a replacement, a retraction), so the commit recomposes the catalog.
         self._statements_pending: list = []
         self._statements_change = False
+        # The commit report (D77): the warned rules this transaction's semantic writes violate, computed by
+        # _check_semantic_commit outside the root lock, without the version, which the build adds.
+        self._commit_reports: list = []
         self._committed_version: Optional[int] = None    # the version the last build produced
         self._committed_key: Optional[tuple] = None      # its (label, version), for the rebind
         self._committed_origin: Optional[tuple] = None   # its root's (label, cluster epoch), cluster mode
@@ -3500,10 +3504,12 @@ class Transaction:
         (:func:`proto_db.semantic.constraints.check_commit`).  What it reads is recorded as
         preconditions, so the commit's validation keeps the check valid.  A violation aborts the transaction and raises
         ``ProtoConstraintError``; a refusal to commit (inside an operation, not active) keeps today's
-        behaviour."""
+        behaviour.  The warned and audited rules of those entities are evaluated here too (user-defined
+        expressions, never under the root lock, P-C); what they find is kept as the commit report, which the
+        build writes with the version it produces (:meth:`_applied_maps`, D77)."""
         self._check_can_end("commit")
         try:
-            _constraints().check_commit(self)
+            self._commit_reports = _constraints().check_commit(self)
         except BaseException:
             self._state = _ABORTED
             raise
@@ -4528,12 +4534,27 @@ class Transaction:
         if INTENT_LOG_ROOT not in self._writes and current_objects.has(INTENT_LOG_ROOT):
             # R55: a leftover __intentLog of an older release is dropped by this commit (a reserved-root write).
             objects = objects.remove_at(INTENT_LOG_ROOT)
+        if self._commit_reports:
+            objects = objects.set_at(COMMIT_REPORT_ROOT, self._commit_report(db_root.version + 1))
+        elif COMMIT_REPORT_ROOT not in self._writes and current_objects.has(COMMIT_REPORT_ROOT):
+            # D77: the commit report describes the commit that wrote the version; a commit without one drops it.
+            objects = objects.remove_at(COMMIT_REPORT_ROOT)
         for name, value in self._mwrites.items():
             if value is not _REMOVED:
                 mutables = mutables.set_at(name, value)
             elif mutables.has(name):
                 mutables = mutables.remove_at(name)
         return objects, mutables, replay
+
+    def _commit_report(self, version: int) -> List:
+        """Under the root lock: the value of ``__commitReport`` for the commit that produces ``version``, a ``List`` of
+        :class:`~proto_db.catalog.atoms.ValidationReport` records (kind ``commit``) built from the reports
+        :meth:`_check_semantic_commit` computed.  Engine code only (P-C): no rule is evaluated here."""
+        return List.from_iterable(
+            [ValidationReport(context=self, rule=report["rule"], kind="commit", version=version,
+                              checked=report["checked"], conforming=report["conforming"], exempted=report["exempted"],
+                              **({"violators": tuple(report["violators"])} if report["violators"] else {}))
+             for report in self._commit_reports], context=self)
 
     def _write_plan(self, current: Dictionary, snapshot_current: bool) -> dict:
         """How each written root is applied on the current root map ``current``: removed, set as

@@ -148,12 +148,13 @@ def test_builtin_type_aliases_are_pinned():
         "proto_db.catalog.Entity", "proto_db.catalog.Relationship", "proto_db.catalog.Attribute",
         "proto_db.catalog.Role", "proto_db.catalog.Intent", "proto_db.catalog.Constraint",
         "proto_db.catalog.Expression", "proto_db.catalog.IntentRecord", "proto_db.catalog.Attribution",
-        "proto_db.catalog.Statement")
+        "proto_db.catalog.Statement", "proto_db.catalog.ValidationReport")
     assert type_tag("proto_db.avl.CountedKeyNode") == 21
     assert type_tag("proto_db.registry.ModuleList") == 22 and type_tag("proto_db.registry.Catalog") == 23
     assert type_tag("proto_db.catalog.SemanticCatalog") == 24 and type_tag("proto_db.catalog.IntentRecord") == 34
     assert type_tag("proto_db.catalog.Attribution") == 35                  # appended by D75
     assert type_tag("proto_db.catalog.Statement") == 36                    # appended by D74
+    assert type_tag("proto_db.catalog.ValidationReport") == 37             # appended by D77
     assert type_tag("tests.names.Declared") == "tests.names.Declared"
 
 

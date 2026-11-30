@@ -26,7 +26,9 @@ Kinds (spec section 4.2; D74's kinds table)
     ``describe`` returns under ``notes`` (:data:`NOTE_KINDS`), or is a ``hidden_label``, which only
     ``check_answerable`` reads.  The subject grammar (:func:`check_statement`): ``Type`` or ``Type.name`` (an
     attribute, a role, an intent or a constraint), ``Type.attr=value`` for a ``value_meaning`` only, ``Type.name``
-    with a free name for a ``defined_concept``, ``Type`` or ``module:name`` for a ``verified_query``.
+    with a free name for a ``defined_concept``, ``Type`` or ``module:name`` for a ``verified_query``,
+    ``Type.constraint`` naming an operational rule for a ``rule_level`` and, where the rule is declared, for a
+    ``rule_exception`` (phase 4, D77; :mod:`proto_db.semantic.rules`).
 
 Composition (:func:`compose_statements`)
     The composed catalog is the fold of the code modules (layer 1, :func:`~proto_db.semantic.compose.compose_modules`)
@@ -38,7 +40,8 @@ Composition (:func:`compose_statements`)
     an ``alt_label`` adds its texts to the ``synonyms`` of the element and of every copy; a ``defined_concept`` adds
     a computed attribute to its type and subtypes, evaluated from its expression on read
     (:func:`is_defined_concept`).  A statement composes only into free fields, and its id joins the composed
-    element's ``provenance`` after the modules.  The stored ``SemanticCatalog`` keeps the code layer as
+    element's ``provenance`` after the modules.  A ``rule_level`` composes into the ``level`` of an operational
+    rule, by the precedence of a ``definition`` (D77).  The stored ``SemanticCatalog`` keeps the code layer as
     ``code_entities`` when it differs from the full composition, so a reader verifies the code layer against its
     own code and layer 3 against the stored statements (spec section 4.4).
 
@@ -80,7 +83,7 @@ STATUSES = STATEMENT_STATUSES
 #: The kinds this revision reads (spec section 4.2): a kind is added with its reader, never before (S2).
 STATEMENT_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                              "alt_label", "hidden_label", "value_meaning", "not_to_confuse_with", "mapping",
-                             "defined_concept", "origin", "verified_query"})
+                             "defined_concept", "origin", "verified_query", "rule_level", "rule_exception"})
 #: The kinds whose value is a map from language tag to text.
 LANGUAGE_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                             "alt_label", "hidden_label", "value_meaning"})
@@ -89,15 +92,16 @@ MAPPING_RELATIONS = ("exact", "close", "broader", "narrower")
 #: The values of an ``origin``: how the values of its subject come to be.
 ORIGINS = ("entered", "derived", "imported", "inferred")
 #: The kinds that compose into the catalog: ``definition`` into ``meaning``, ``pref_label`` into ``label``,
-#: ``alt_label`` into ``synonyms``, ``defined_concept`` into a computed attribute.
-COMPOSED_KINDS = frozenset({"definition", "pref_label", "alt_label", "defined_concept"})
+#: ``alt_label`` into ``synonyms``, ``defined_concept`` into a computed attribute, ``rule_level`` into the ``level``
+#: of an operational rule (D77).
+COMPOSED_KINDS = frozenset({"definition", "pref_label", "alt_label", "defined_concept", "rule_level"})
 #: The kinds ``describe`` shows as notes of their subject: every kind that does not compose, but ``hidden_label``,
 #: which matches terms (``check_answerable``) and is never shown.
 NOTE_KINDS = STATEMENT_KINDS - COMPOSED_KINDS - {"hidden_label"}
 #: The kinds of which a subject holds several values at once (they accumulate, so they never conflict); a subject
 #: holds one value of every other kind.
 MULTI_VALUED_KINDS = frozenset({"alt_label", "hidden_label", "example", "not_to_confuse_with", "mapping",
-                                "verified_query"})
+                                "verified_query", "rule_exception"})
 _LABEL_KINDS = frozenset({"pref_label", "alt_label", "hidden_label"})
 #: The fields of a statement, in the order of the record (``ext`` is kept, never returned).
 STATEMENT_FIELDS = tuple(name for name in Statement._fields if name != "ext")
@@ -187,6 +191,32 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
     if kind in _LABEL_KINDS and resolved[1] in ("intents", "constraints"):
         raise _invalid(f"an intent or a constraint has no label: the subject of a {kind!r} statement is a type, an "
                        f"attribute or a role, not {subject!r}")
+    if kind in _RULE_KINDS:
+        _check_rule_subject(entities, kind, subject, resolved, stating)
+
+
+#: The kinds about a rule (spec section 6; D77): their subject is an operational rule, ``Type.constraint``.
+_RULE_KINDS = frozenset({"rule_level", "rule_exception"})
+
+
+def _check_rule_subject(entities: Mapping, kind: str, subject: str, resolved: tuple, stating: bool) -> None:
+    """The subject of a ``rule_level`` or ``rule_exception`` is a constraint of the model (``Type.constraint``), and,
+    for a statement that states a value (``stating``), an operational one: a structural rule changes level only
+    through a migration and admits no exception (spec sections 6.1 and 6.2); a retraction or a withdrawal needs the
+    rule only.  An exception names the rule where it is declared (the name its reports carry), not an inherited copy
+    of it."""
+    from .rules import effective_level, rule_name
+    type_name, field, name = resolved
+    if field != "constraints":
+        raise _invalid(f"the subject of a {kind!r} statement is a rule, 'Type.constraint', not {subject!r}")
+    constraint = next(c for c in entities[type_name]["constraints"] if c["name"] == name)
+    if stating and effective_level(constraint) == "structural":
+        what = ("admits no exception: a structural rule with legitimate exceptions is an operational rule"
+                if kind == "rule_exception" else "changes level only through a migration (tighten or relax)")
+        raise _invalid(f"{subject!r} is a structural rule (enforced), which {what}")
+    if kind == "rule_exception" and rule_name(type_name, constraint) != subject:
+        raise _invalid(f"an exception names the rule where it is declared, {rule_name(type_name, constraint)!r}, "
+                       f"not {subject!r}")
 
 
 def _check_free(model: Mapping, subject: str, stating: bool) -> None:
@@ -246,6 +276,19 @@ def _check_origin(model: Mapping, kind: str, value) -> None:
         raise _invalid(f"the value of an 'origin' statement is one of {list(ORIGINS)}, not {value!r}")
 
 
+def _check_rule_level(model: Mapping, kind: str, value) -> None:
+    from .rules import LEVELS
+    if type(value) is not str or value not in LEVELS:
+        raise _invalid(f"the value of a 'rule_level' statement is one of {list(LEVELS)}, not {value!r}")
+
+
+def _check_rule_exception(model: Mapping, kind: str, value) -> None:
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)) or len(value) != 2 \
+            or any(type(part) is not str or not part for part in value):
+        raise _invalid(f"the value of a 'rule_exception' statement is a pair (cell name of the exempted entity, "
+                       f"reason), both non-empty str, not {value!r}")
+
+
 def _check_verified_query(model: Mapping, kind: str, value) -> None:
     from .entities import check_query
     if not isinstance(value, Mapping) or set(value) != {"question", "tree"}:
@@ -263,7 +306,8 @@ def _check_verified_query(model: Mapping, kind: str, value) -> None:
 _VALUE_CHECKS: dict = {**{kind: _check_language_map for kind in LANGUAGE_KINDS},
                        "not_to_confuse_with": _check_element_path, "mapping": _check_mapping,
                        "defined_concept": _check_expression, "origin": _check_origin,
-                       "verified_query": _check_verified_query}
+                       "verified_query": _check_verified_query, "rule_level": _check_rule_level,
+                       "rule_exception": _check_rule_exception}
 
 
 def check_statement(model: Mapping, item: Mapping) -> None:
@@ -466,7 +510,7 @@ def _namespace(field: str) -> str:
 
 
 #: The catalog field each kind that sets one composes into, for the precedence of inherited elements.
-_SET_FIELDS = {"definition": "meaning", "pref_label": "label"}
+_SET_FIELDS = {"definition": "meaning", "pref_label": "label", "rule_level": "level"}
 
 
 class _Precedence:
@@ -596,9 +640,26 @@ def _compose_defined_concept(entities: dict, statement: Mapping, precedence: _Pr
         entity["attributes"] = attributes + [element]
 
 
+def _compose_rule_level(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
+    """A ``rule_level`` sets the ``level`` of its subject rule and of the copies of it it reaches (the most specific
+    element wins, as for a ``definition``).  A level is the level of an operational rule: a copy that is structural
+    (``enforced``; a rule a migration made structural since) keeps no level, since a structural rule's level is
+    ``structural`` whatever a statement says (D77)."""
+    _check_rule_level(None, "rule_level", statement.get("value"))
+    for target in _targets(entities, statement, precedence, "level"):
+        if "scope" not in target:
+            raise ProtoValidationError(f"The statement {statement['id']} sets the level of {statement['subject']!r}, "
+                                       f"which is not a rule")
+        if target.get("enforced", True) is not False:
+            continue
+        target["level"] = statement["value"]
+        _joined(target, statement["id"])
+
+
 #: How each kind composes into the composed entities (the other kinds are notes, read from the statements).
 _COMPOSERS: dict = {"definition": _compose_definition, "pref_label": _compose_pref_label,
-                    "alt_label": _compose_alt_label, "defined_concept": _compose_defined_concept}
+                    "alt_label": _compose_alt_label, "defined_concept": _compose_defined_concept,
+                    "rule_level": _compose_rule_level}
 
 
 def _composed(code_model: Mapping, statements: list) -> dict:

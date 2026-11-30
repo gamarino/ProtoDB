@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Rule levels, exceptions and commit reports (decision D77, **format addition**): an operational rule
+  (`Invariant(..., enforced=False, level=...)`) is `described`, `warned` or `audited` and never refuses a commit;
+  `proto_db.semantic.rules` (`LEVELS`, `effective_level`, `exempted`, `REPORT_SAMPLE`). A commit evaluates its
+  `warned` and `audited` rules on the entities it writes, outside the root lock, skipping the entities a
+  `rule_exception` statement exempts, and stores what they violated as the version's commit report
+  (`SemanticSession.commit_report()`; the root `__commitReport`, a List of the new record
+  `proto_db.catalog.ValidationReport`, alias 37, removed by the next commit that has none). The statements
+  `rule_level` and `rule_exception` apply to operational rules only. **Behaviour change:** a constraint's `enforced`
+  is now structural: a later module that redefines it with another value is refused (it changes only through a
+  migration). A `Constraint` that carries `level` is a version-8 record (feature `semantic_evolution`); data without
+  levels or reports is unchanged. Conformance: new `vectors/rules/space/` and `vectors/catalog/constraint-level.msgpack`.
 - Agents write only proposals (decision D81): the MCP tool `propose` (`operations.propose`) writes a statement
   `proposed` under the attribution the server was started with (`python -m proto_db.agent --agent-name
   --on-behalf-of`), so an agent can never accept; `verified_queries(type)` lists the verified queries in force and

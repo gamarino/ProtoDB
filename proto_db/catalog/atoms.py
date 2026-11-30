@@ -8,20 +8,24 @@ this order: :class:`SemanticCatalog`, :class:`Module`, :class:`Extension`, :clas
 
 The evolving semantic model's types follow from alias 35 (format 8, feature ``semantic_evolution``):
 :class:`Attribution` (alias 35), the attribution of a commit (``DatabaseRoot.attribution``, decision D75),
-and :class:`Statement` (alias 36), an attributed statement about an element of the model (decision D74).
-Their records are version 8 and carry no parents.
+:class:`Statement` (alias 36), an attributed statement about an element of the model (decision D74), and
+:class:`ValidationReport` (alias 37), what a rule check found on one version (decision D77).  Their records are
+version 8 and carry no parents.  A :class:`Constraint` that carries ``level`` (an operational rule's level, D77)
+also uses the feature ``semantic_evolution`` beside ``catalog``, so it is version 8 too: a reader of format 6 or
+7 refuses it instead of reading the rule without its level.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
 not declared or at its default ("Omission").  The records are plain data: building them from the
 neutral model, reading them back and the canonical form are :mod:`proto_db.catalog.model`.
 
-Three roots of a database's ``objects`` hold them, each identified by its name **and** by the type of
+Four roots of a database's ``objects`` hold them, each identified by its name **and** by the type of
 its value, as the registry roots are: :data:`SEMANTIC_CATALOG_ROOT` holds a :class:`SemanticCatalog`,
-:data:`INTENT_LOG_ROOT` a ``List`` of :class:`IntentRecord` records and :data:`STATEMENTS_ROOT` a
-``Dictionary`` from statement id to :class:`Statement`.  A value of another type is
+:data:`INTENT_LOG_ROOT` a ``List`` of :class:`IntentRecord` records, :data:`STATEMENTS_ROOT` a
+``Dictionary`` from statement id to :class:`Statement` and :data:`COMMIT_REPORT_ROOT` a ``List`` of
+:class:`ValidationReport` records.  A value of another type is
 ``ProtoCorruptionError`` when it is read (:func:`semantic_catalog_root`, :func:`intent_log_root`,
-:func:`intent_records`, :func:`statements_root`).  Applications never write a ``__`` root; the semantic layer writes its own at
+:func:`intent_records`, :func:`statements_root`, :func:`commit_report_root`, :func:`commit_reports`).  Applications never write a ``__`` root; the semantic layer writes its own at
 commit.
 """
 from __future__ import annotations
@@ -38,7 +42,9 @@ from ..errors import ProtoCorruptionError, ProtoValidationError
 __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Module", "Extension", "Entity",
            "Relationship", "Attribute", "Role", "Intent", "Constraint", "Expression", "IntentRecord",
            "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "Statement", "STATEMENTS_ROOT",
-           "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value", "CATALOG_RECORD_TYPES",
+           "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value",
+           "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "validation_report_problem", "commit_report_root",
+           "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES"]
 
@@ -49,10 +55,15 @@ INTENT_LOG_ROOT = "__intentLog"
 #: The root holding the statements about the model (a ``Dictionary`` from statement id to :class:`Statement`;
 #: decision D74).  Distinct from :data:`SEMANTIC_CATALOG_ROOT`: a proposal writes this root only.
 STATEMENTS_ROOT = "__semanticStatements"
+#: The root holding the commit report of the commit that wrote the version (a ``List`` of :class:`ValidationReport`
+#: of kind ``commit``; decision D77): the warned rules that commit's semantic writes violated.  Absent when there
+#: are none; the next commit that has none removes it.
+COMMIT_REPORT_ROOT = "__commitReport"
 #: The operations an :class:`IntentRecord` names beside the intents: no intent is named like one (an
 #: ``IntentRecord.intent`` pair would read alike).
 RESERVED_INTENT_NAMES = frozenset({"create", "update", "link", "unlink", "relate"})
 _CATALOG_FEATURE = frozenset({"catalog"})
+_LEVELLED_FEATURES = frozenset({"catalog", "semantic_evolution"})
 
 # -- value kinds of the fields (format-spec, "Field encodings") ------------------------------------
 #: A ``str``.
@@ -229,13 +240,18 @@ class Intent(_CatalogRecord, _Immutable, Atom):
 
 
 class Constraint(_CatalogRecord, _Immutable, Atom):
-    """A rule the data must keep."""
+    """A rule the data must keep.  ``level`` (decision D77) is the level of an operational rule (``enforced``
+    false): ``described``, ``warned`` or ``audited``.  A record that carries it uses the feature
+    ``semantic_evolution`` beside ``catalog`` (version 8); one without it is written as before it."""
 
     __type_name__ = "proto_db.catalog.Constraint"
     _fields = dict((("name", TEXT), ("inherited_from", TEXT), ("scope", TEXT), ("expression", EXPRESSION),
-                    ("enforced", BOOL),
+                    ("enforced", BOOL), ("level", TEXT),
                     ("meaning", TEXT), ("message", TEXT), ("provenance", NAMES), ("ext", EXT)))
     _required_fields = ("name", "scope", "expression")
+
+    def _record_features(self, state: dict | None = None) -> frozenset:
+        return _LEVELLED_FEATURES if "level" in (self._state() if state is None else state) else _CATALOG_FEATURE
 
 
 class Expression(_CatalogRecord, _Immutable, Atom):
@@ -379,10 +395,60 @@ def statement_problem(fields) -> str | None:
     return None
 
 
-#: The catalog's built-in record types, in alias order: 24 to 34 (feature ``catalog``), then 35 and 36
+#: The kinds of a :class:`ValidationReport`: an audit run over every stored entity, or the check of the entities
+#: one commit touched.
+REPORT_KINDS = ("audit", "commit")
+
+
+class ValidationReport(_CatalogRecord, _Immutable, Atom):
+    """What a check of one operational rule found on one database version (spec section 6.3, decision D77):
+    ``rule`` (``Type.constraint``), ``kind`` (one of :data:`REPORT_KINDS`), ``version`` (the database version it
+    describes), ``checked`` (the entities evaluated), ``conforming`` (those the rule holds on), ``exempted`` (the
+    entities a ``rule_exception`` exempted, not evaluated), ``violators`` (a bounded sample of the cell names of
+    the entities it does not hold on, in code-point order) and ``ext``.  A report is about one version and never
+    becomes stale.  Its fields are checked when it is built (``ProtoValidationError``) and when it is read
+    (:func:`validation_report_problem`, ``ProtoCorruptionError``)."""
+
+    __type_name__ = "proto_db.catalog.ValidationReport"
+    _format_features = frozenset({"semantic_evolution"})
+    _fields = dict((("rule", TEXT), ("kind", TEXT), ("version", INT), ("checked", INT), ("conforming", INT),
+                    ("exempted", INT), ("violators", NAMES), ("ext", EXT)))
+    _required_fields = ("rule", "kind", "version", "checked", "conforming", "exempted")
+
+    def __init__(self, *, context: PersistenceContext | None = None, **fields):
+        super().__init__(context=context, **fields)
+        problem = validation_report_problem(fields)
+        if problem is not None:
+            raise ProtoValidationError(f"Invalid validation report: {problem}")
+
+
+def validation_report_problem(fields) -> str | None:
+    """What is wrong with ``fields`` (a mapping of a :class:`ValidationReport`'s fields), or ``None``."""
+    missing = [name for name in ValidationReport._required_fields if name not in fields]
+    if missing:
+        return f"it lacks the required fields {missing}"
+    if type(fields["rule"]) is not str or not fields["rule"]:
+        return f"rule is {fields['rule']!r}, not a non-empty str"
+    if fields["kind"] not in REPORT_KINDS:
+        return f"kind is {fields['kind']!r}, not one of {list(REPORT_KINDS)}"
+    for name in ("version", "checked", "conforming", "exempted"):
+        if not _is_count(fields[name]):
+            return f"{name} is {fields[name]!r}, not a non-negative int"
+    if fields["conforming"] > fields["checked"]:
+        return f"conforming ({fields['conforming']}) exceeds checked ({fields['checked']})"
+    violators = fields.get("violators", ())
+    if type(violators) is not tuple or any(type(name) is not str or not name for name in violators):
+        return "violators is not a tuple of cell names"
+    ext = fields.get("ext", {})
+    if not isinstance(ext, Mapping) or any(type(key) is not str for key in ext):
+        return "ext is not a map from str to a value"
+    return None
+
+
+#: The catalog's built-in record types, in alias order: 24 to 34 (feature ``catalog``), then 35 to 37
 #: (feature ``semantic_evolution``).
 CATALOG_RECORD_TYPES = (SemanticCatalog, Module, Extension, Entity, Relationship, Attribute, Role, Intent,
-                        Constraint, Expression, IntentRecord, Attribution, Statement)
+                        Constraint, Expression, IntentRecord, Attribution, Statement, ValidationReport)
 
 
 def _intent_record_problem(record: IntentRecord) -> str | None:
@@ -459,3 +525,41 @@ def statements_value(value) -> Dictionary | None:
     if value is not None and type(value) is not Dictionary:
         raise _corrupt(STATEMENTS_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
     return value
+
+
+def commit_report_root(objects) -> List | None:
+    """The value of :data:`COMMIT_REPORT_ROOT` in the roots dictionary ``objects``, or ``None`` when it is absent;
+    a value that is not a ``List`` is ``ProtoCorruptionError``.  Its elements are checked when they are read
+    (:func:`commit_reports`)."""
+    return commit_report_value(objects.get_at(COMMIT_REPORT_ROOT, None))
+
+
+def commit_report_value(value) -> List | None:
+    """``value``, the value of :data:`COMMIT_REPORT_ROOT` read from a version (``None``: absent), checked: a value
+    that is not a ``List`` is ``ProtoCorruptionError``."""
+    if value is not None and not isinstance(value, List):
+        raise _corrupt(COMMIT_REPORT_ROOT, f"its value is a {type(value).__name__}, not a List")
+    return value
+
+
+def commit_reports(log: List | None) -> list:
+    """The reports of the commit report ``log`` (``None``: none) as dicts of their fields (``violators`` a list,
+    ``ext`` left out), in order.  An element that is not a :class:`ValidationReport` of kind ``commit``, or a
+    malformed one, is ``ProtoCorruptionError`` naming its position."""
+    if log is None:
+        return []
+    out = []
+    for position, record in enumerate(log.elements()):
+        if not isinstance(record, ValidationReport):
+            raise _corrupt(COMMIT_REPORT_ROOT, f"element {position} is a {type(record).__name__}, not a "
+                                               f"{ValidationReport.__type_name__}")
+        state = record._state()
+        problem = validation_report_problem(state)
+        if problem is None and state["kind"] != "commit":
+            problem = f"kind is {state['kind']!r}, not 'commit'"
+        if problem is not None:
+            raise _corrupt(COMMIT_REPORT_ROOT, f"element {position}: {problem}")
+        report = {name: state[name] for name in ValidationReport._required_fields}
+        report["violators"] = list(state.get("violators", ()))
+        out.append(report)
+    return out

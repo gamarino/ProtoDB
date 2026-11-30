@@ -139,6 +139,7 @@ def test_user_code_entry_points_refuse_to_run_with_the_space_root_held():
     from proto_db.purity import HOLDING_ROOT
     from proto_db.semantic.classes import _invoke
     from proto_db.semantic.descriptors import Computed
+    from proto_db.semantic.rules import evaluate_rule
     from proto_db.semantic.statements import run_accept_policy
     register_extractor("tests.no_user_code_under_lock.guard", _guard_extractor)
     spec = KeySpec.extractor("tests.no_user_code_under_lock.guard")
@@ -155,6 +156,9 @@ def test_user_code_entry_points_refuse_to_run_with_the_space_root_held():
             _invoke(type("Version", (), {"__type_name__": "tests.Version"})(), "an_intent", {}, None)
         with pytest.raises(ProtoUnexpectedError, match="space root held"):        # the acceptance policy (D74)
             run_accept_policy(lambda statement, attribution: _GUARD_CALLS.append(statement) or True, {}, None)
+        with pytest.raises(ProtoUnexpectedError, match="space root held"):        # an operational rule (D77)
+            evaluate_rule({"name": "r", "expression": {"ast": [">", ["attr", "n"], ["const", 0]]}},
+                          type("Version", (), {"n": 1})(), None)
     assert _GUARD_CALLS == []
     neutral = Computed("1")             # a neutral tree is engine code: the guard is on user code only
     neutral.name = "n"

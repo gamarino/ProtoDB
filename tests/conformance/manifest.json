@@ -51,7 +51,8 @@
   "proto_db.catalog.Expression",
   "proto_db.catalog.IntentRecord",
   "proto_db.catalog.Attribution",
-  "proto_db.catalog.Statement"
+  "proto_db.catalog.Statement",
+  "proto_db.catalog.ValidationReport"
  ],
  "values": [
   {
@@ -34872,6 +34873,1647 @@
      "sequence",
      {
       "int": "0"
+     }
+    ]
+   ]
+  }
+ },
+ "rules_database": {
+  "dir": "rules/space",
+  "segments": [
+   {
+    "segment": "5eed000000004000800000000000a004.seg",
+    "format": 4,
+    "records": [
+     {
+      "offset": 26,
+      "kind": 1,
+      "size": 50,
+      "tag": 3,
+      "type": "proto_db.collections.IndexSet",
+      "oid": "5eed000000004000800000000000a003",
+      "state": [
+       [
+        "root",
+        {
+         "nil": null
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 76,
+      "kind": 1,
+      "size": 92,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a005",
+      "state": [
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 26,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "0"
+        }
+       ],
+       [
+        "root",
+        {
+         "nil": null
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 168,
+      "kind": 1,
+      "size": 50,
+      "tag": 3,
+      "type": "proto_db.collections.IndexSet",
+      "oid": "5eed000000004000800000000000a006",
+      "state": [
+       [
+        "root",
+        {
+         "nil": null
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 218,
+      "kind": 1,
+      "size": 93,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a007",
+      "state": [
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 168,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "0"
+        }
+       ],
+       [
+        "root",
+        {
+         "nil": null
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 311,
+      "kind": 1,
+      "size": 201,
+      "tag": 18,
+      "type": "proto_db.transactions.DatabaseRoot",
+      "oid": "5eed000000004000800000000000a002",
+      "state": [
+       [
+        "objects",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 76,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "mutables",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 218,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "version",
+        {
+         "int": "0"
+        }
+       ],
+       [
+        "committed_at",
+        {
+         "datetime": [
+          2026,
+          11,
+          10,
+          12,
+          0,
+          1,
+          0,
+          0,
+          [
+           "fixed",
+           0,
+           "UTC"
+          ]
+         ]
+        }
+       ],
+       [
+        "origin",
+        {
+         "bytes": "5eed000000004000800000000000a001"
+        }
+       ],
+       [
+        "previous",
+        {
+         "nil": null
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 512,
+      "kind": 1,
+      "size": 114,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a008",
+      "state": [
+       [
+        "key",
+        {
+         "str": "db"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 311,
+          "type": "proto_db.transactions.DatabaseRoot"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 626,
+      "kind": 1,
+      "size": 50,
+      "tag": 3,
+      "type": "proto_db.collections.IndexSet",
+      "oid": "5eed000000004000800000000000a009",
+      "state": [
+       [
+        "root",
+        {
+         "nil": null
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 676,
+      "kind": 1,
+      "size": 122,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a00a",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 512,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 626,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 798,
+      "kind": 1,
+      "size": 83,
+      "tag": 17,
+      "type": "proto_db.transactions.SpaceRoot",
+      "oid": "5eed000000004000800000000000a00b",
+      "state": [
+       [
+        "databases",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 676,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 881,
+      "kind": 1,
+      "size": 47,
+      "tag": 19,
+      "type": "proto_db.core.dbobject.DBObject",
+      "oid": "5eed000000004000800000000000a00c",
+      "state": [
+       [
+        "n",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 928,
+      "kind": 1,
+      "size": 117,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a00d",
+      "state": [
+       [
+        "key",
+        {
+         "str": "plain"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 881,
+          "type": "proto_db.core.dbobject.DBObject"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1045,
+      "kind": 1,
+      "size": 120,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a00e",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 928,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 26,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1165,
+      "kind": 1,
+      "size": 231,
+      "tag": 18,
+      "type": "proto_db.transactions.DatabaseRoot",
+      "oid": "5eed000000004000800000000000a00f",
+      "state": [
+       [
+        "objects",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 1045,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "mutables",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 218,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "version",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "committed_at",
+        {
+         "datetime": [
+          2026,
+          11,
+          10,
+          12,
+          0,
+          2,
+          0,
+          0,
+          [
+           "fixed",
+           0,
+           "UTC"
+          ]
+         ]
+        }
+       ],
+       [
+        "origin",
+        {
+         "bytes": "5eed000000004000800000000000a001"
+        }
+       ],
+       [
+        "previous",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 311,
+          "type": "proto_db.transactions.DatabaseRoot"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1396,
+      "kind": 1,
+      "size": 114,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a010",
+      "state": [
+       [
+        "key",
+        {
+         "str": "db"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 1165,
+          "type": "proto_db.transactions.DatabaseRoot"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1510,
+      "kind": 1,
+      "size": 122,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a011",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 1396,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 626,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1632,
+      "kind": 1,
+      "size": 83,
+      "tag": 17,
+      "type": "proto_db.transactions.SpaceRoot",
+      "oid": "5eed000000004000800000000000a012",
+      "state": [
+       [
+        "databases",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 1510,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1715,
+      "kind": 1,
+      "size": 47,
+      "tag": 19,
+      "type": "proto_db.core.dbobject.DBObject",
+      "oid": "5eed000000004000800000000000a013",
+      "state": [
+       [
+        "n",
+        {
+         "int": "2"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     }
+    ]
+   },
+   {
+    "segment": "5eed000000004000800000000000a016.seg",
+    "format": 8,
+    "records": [
+     {
+      "offset": 26,
+      "kind": 1,
+      "size": 220,
+      "tag": 37,
+      "type": "proto_db.catalog.ValidationReport",
+      "oid": "5eed000000004000800000000000a015",
+      "state": [
+       [
+        "rule",
+        {
+         "str": "conformance.sales.Product.positive_price"
+        }
+       ],
+       [
+        "kind",
+        {
+         "str": "commit"
+        }
+       ],
+       [
+        "version",
+        {
+         "int": "2"
+        }
+       ],
+       [
+        "checked",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "conforming",
+        {
+         "int": "0"
+        }
+       ],
+       [
+        "exempted",
+        {
+         "int": "0"
+        }
+       ],
+       [
+        "violators",
+        {
+         "tuple": [
+          {
+           "str": "conformance.sales.Product#33333333333333333333333333333333"
+          }
+         ]
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 246,
+      "kind": 1,
+      "size": 278,
+      "tag": 37,
+      "type": "proto_db.catalog.ValidationReport",
+      "oid": "5eed000000004000800000000000a014",
+      "state": [
+       [
+        "rule",
+        {
+         "str": "conformance.sales.Customer.limit_cap"
+        }
+       ],
+       [
+        "kind",
+        {
+         "str": "commit"
+        }
+       ],
+       [
+        "version",
+        {
+         "int": "2"
+        }
+       ],
+       [
+        "checked",
+        {
+         "int": "3"
+        }
+       ],
+       [
+        "conforming",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "exempted",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "violators",
+        {
+         "tuple": [
+          {
+           "str": "conformance.sales.Customer#11111111111111111111111111111111"
+          },
+          {
+           "str": "conformance.sales.Customer#22222222222222222222222222222222"
+          }
+         ]
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 524,
+      "kind": 1,
+      "size": 106,
+      "tag": 1,
+      "type": "proto_db.avl.PosNode",
+      "oid": "5eed000000004000800000000000a017",
+      "state": [
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 246,
+          "type": "proto_db.catalog.ValidationReport"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 630,
+      "kind": 1,
+      "size": 133,
+      "tag": 1,
+      "type": "proto_db.avl.PosNode",
+      "oid": "5eed000000004000800000000000a018",
+      "state": [
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 26,
+          "type": "proto_db.catalog.ValidationReport"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 524,
+          "type": "proto_db.avl.PosNode"
+         }
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "2"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "2"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 763,
+      "kind": 1,
+      "size": 50,
+      "tag": 3,
+      "type": "proto_db.collections.IndexSet",
+      "oid": "5eed000000004000800000000000a019",
+      "state": [
+       [
+        "root",
+        {
+         "nil": null
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 813,
+      "kind": 1,
+      "size": 122,
+      "tag": 5,
+      "type": "proto_db.collections.List",
+      "oid": "5eed000000004000800000000000a01a",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 630,
+          "type": "proto_db.avl.PosNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "2"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 763,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 935,
+      "kind": 1,
+      "size": 126,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a01b",
+      "state": [
+       [
+        "key",
+        {
+         "str": "__commitReport"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 813,
+          "type": "proto_db.collections.List"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1061,
+      "kind": 1,
+      "size": 145,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a01c",
+      "state": [
+       [
+        "key",
+        {
+         "str": "plain"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 1715,
+          "type": "proto_db.core.dbobject.DBObject"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 935,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "2"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "2"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1206,
+      "kind": 1,
+      "size": 120,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a01d",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1061,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "2"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 26,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1326,
+      "kind": 1,
+      "size": 231,
+      "tag": 18,
+      "type": "proto_db.transactions.DatabaseRoot",
+      "oid": "5eed000000004000800000000000a01e",
+      "state": [
+       [
+        "objects",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1206,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "mutables",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 218,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "version",
+        {
+         "int": "2"
+        }
+       ],
+       [
+        "committed_at",
+        {
+         "datetime": [
+          2026,
+          11,
+          10,
+          12,
+          0,
+          3,
+          0,
+          0,
+          [
+           "fixed",
+           0,
+           "UTC"
+          ]
+         ]
+        }
+       ],
+       [
+        "origin",
+        {
+         "bytes": "5eed000000004000800000000000a001"
+        }
+       ],
+       [
+        "previous",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 1165,
+          "type": "proto_db.transactions.DatabaseRoot"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1557,
+      "kind": 1,
+      "size": 114,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a01f",
+      "state": [
+       [
+        "key",
+        {
+         "str": "db"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1326,
+          "type": "proto_db.transactions.DatabaseRoot"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1671,
+      "kind": 1,
+      "size": 122,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a020",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1557,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 626,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1793,
+      "kind": 1,
+      "size": 83,
+      "tag": 17,
+      "type": "proto_db.transactions.SpaceRoot",
+      "oid": "5eed000000004000800000000000a021",
+      "state": [
+       [
+        "databases",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1671,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1876,
+      "kind": 1,
+      "size": 47,
+      "tag": 19,
+      "type": "proto_db.core.dbobject.DBObject",
+      "oid": "5eed000000004000800000000000a022",
+      "state": [
+       [
+        "n",
+        {
+         "int": "3"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 1923,
+      "kind": 1,
+      "size": 117,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a023",
+      "state": [
+       [
+        "key",
+        {
+         "str": "plain"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1876,
+          "type": "proto_db.core.dbobject.DBObject"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 2040,
+      "kind": 1,
+      "size": 120,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a024",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1923,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 26,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 2160,
+      "kind": 1,
+      "size": 231,
+      "tag": 18,
+      "type": "proto_db.transactions.DatabaseRoot",
+      "oid": "5eed000000004000800000000000a025",
+      "state": [
+       [
+        "objects",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 2040,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "mutables",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 218,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ],
+       [
+        "version",
+        {
+         "int": "3"
+        }
+       ],
+       [
+        "committed_at",
+        {
+         "datetime": [
+          2026,
+          11,
+          10,
+          12,
+          0,
+          4,
+          0,
+          0,
+          [
+           "fixed",
+           0,
+           "UTC"
+          ]
+         ]
+        }
+       ],
+       [
+        "origin",
+        {
+         "bytes": "5eed000000004000800000000000a001"
+        }
+       ],
+       [
+        "previous",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 1326,
+          "type": "proto_db.transactions.DatabaseRoot"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 2391,
+      "kind": 1,
+      "size": 114,
+      "tag": 0,
+      "type": "proto_db.avl.KeyNode",
+      "oid": "5eed000000004000800000000000a026",
+      "state": [
+       [
+        "key",
+        {
+         "str": "db"
+        }
+       ],
+       [
+        "value",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 2160,
+          "type": "proto_db.transactions.DatabaseRoot"
+         }
+        }
+       ],
+       [
+        "left",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "right",
+        {
+         "nil": null
+        }
+       ],
+       [
+        "height",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 2505,
+      "kind": 1,
+      "size": 122,
+      "tag": 6,
+      "type": "proto_db.collections.Dictionary",
+      "oid": "5eed000000004000800000000000a027",
+      "state": [
+       [
+        "root",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 2391,
+          "type": "proto_db.avl.KeyNode"
+         }
+        }
+       ],
+       [
+        "count",
+        {
+         "int": "1"
+        }
+       ],
+       [
+        "indexes",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a004",
+          "offset": 626,
+          "type": "proto_db.collections.IndexSet"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 2627,
+      "kind": 1,
+      "size": 83,
+      "tag": 17,
+      "type": "proto_db.transactions.SpaceRoot",
+      "oid": "5eed000000004000800000000000a028",
+      "state": [
+       [
+        "databases",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000a016",
+          "offset": 2505,
+          "type": "proto_db.collections.Dictionary"
+         }
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     }
+    ]
+   }
+  ],
+  "root": {
+   "version": 8,
+   "segment": "5eed000000004000800000000000a016",
+   "offset": 2627,
+   "epoch": 4
+  },
+  "contents": {
+   "roots": [
+    [
+     "plain",
+     {
+      "object": "proto_db.core.dbobject.DBObject",
+      "attrs": [
+       [
+        "n",
+        {
+         "int": "3"
+        }
+       ]
+      ]
+     }
+    ]
+   ],
+   "mutables": [],
+   "indexes": {},
+   "origin": {
+    "bytes": "5eed000000004000800000000000a001"
+   }
+  },
+  "commit_report": {
+   "version": 2,
+   "reports": [
+    {
+     "rule": "conformance.sales.Customer.limit_cap",
+     "kind": "commit",
+     "version": 2,
+     "checked": 3,
+     "conforming": 1,
+     "exempted": 1,
+     "violators": [
+      "conformance.sales.Customer#11111111111111111111111111111111",
+      "conformance.sales.Customer#22222222222222222222222222222222"
+     ]
+    },
+    {
+     "rule": "conformance.sales.Product.positive_price",
+     "kind": "commit",
+     "version": 2,
+     "checked": 1,
+     "conforming": 0,
+     "exempted": 0,
+     "violators": [
+      "conformance.sales.Product#33333333333333333333333333333333"
+     ]
+    }
+   ],
+   "dropped_at": 3
+  },
+  "constraint_level": {
+   "file": "catalog/constraint-level.msgpack",
+   "tag": 32,
+   "type": "proto_db.catalog.Constraint",
+   "oid": "5eed000000004000800000000000a001",
+   "features": [
+    "catalog",
+    "semantic_evolution"
+   ],
+   "version": 8,
+   "state": [
+    [
+     "name",
+     {
+      "str": "limit_cap"
+     }
+    ],
+    [
+     "scope",
+     {
+      "str": "entity"
+     }
+    ],
+    [
+     "expression",
+     {
+      "ref": {
+       "segment": "0123456789abcdef0123456789abcdef",
+       "offset": 26,
+       "type": "proto_db.catalog.Expression"
+      }
+     }
+    ],
+    [
+     "enforced",
+     {
+      "bool": false
+     }
+    ],
+    [
+     "level",
+     {
+      "str": "warned"
+     }
+    ],
+    [
+     "meaning",
+     {
+      "str": "A credit limit above 5000 needs a second approval"
      }
     ]
    ]

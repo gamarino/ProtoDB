@@ -37,7 +37,8 @@ import copy
 import uuid
 from collections.abc import Mapping, Sequence
 
-from ..catalog.atoms import (SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_catalog_value, statements_root,
+from ..catalog.atoms import (COMMIT_REPORT_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, commit_report_root,
+                             commit_report_value, commit_reports, semantic_catalog_value, statements_root,
                              statements_value)
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import canonical
@@ -234,6 +235,22 @@ class SemanticSession:
         it plus its ``subject``; ``None`` when there is none (not a statement, not of that kind, or not in force)."""
         return next((dict(_verified_form(item), subject=item["subject"]) for item in self._verified_items()
                      if item["id"] == statement_id), None)
+
+    def commit_report(self) -> list:
+        """The commit report of the session's version (decision D77): the reports of the ``warned`` and ``audited``
+        rules that the commit which wrote this version violated with its semantic writes, each ``{"rule", "kind":
+        "commit", "version", "checked", "conforming", "exempted", "violators"}`` (``violators`` a list of at most
+        :data:`~proto_db.semantic.rules.REPORT_SAMPLE` cell names), in rule order; ``[]`` when it violated none.  A
+        transaction's session reads the version it started from (its own commit's report is the next version's),
+        without entering a read set."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return commit_reports(commit_report_value(source.get_root_object(COMMIT_REPORT_ROOT)))
+        with source._lock:
+            source._check_active()
+            objects = source._objects
+        return commit_reports(commit_report_root(objects))
 
     def _verified_items(self) -> list:
         stored, own = self._statement_items()

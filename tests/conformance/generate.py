@@ -1070,6 +1070,67 @@ def gen_statements(manifest):
     manifest["statements"] = entry
 
 
+#: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
+#: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
+RULES_REPORTS = [
+    {"rule": "conformance.sales.Customer.limit_cap", "kind": "commit", "version": 2, "checked": 3, "conforming": 1,
+     "exempted": 1, "violators": ["conformance.sales.Customer#" + "1" * 32, "conformance.sales.Customer#" + "2" * 32]},
+    {"rule": "conformance.sales.Product.positive_price", "kind": "commit", "version": 2, "checked": 1,
+     "conforming": 0, "exempted": 0, "violators": ["conformance.sales.Product#" + "3" * 32]},
+]
+#: The levelled Constraint of the rules vector: its ``expression`` is a ref to an Expression record at this offset
+#: of :data:`PTR_SEGMENT`; it carries ``level``, so it uses ``semantic_evolution`` beside ``catalog`` (D77).
+CONSTRAINT_LEVEL_OID = bytes.fromhex("5eed000000004000800000000000a001")
+CONSTRAINT_LEVEL_EXPRESSION_OFFSET = 26
+
+
+def _fill_rules_first(tx):
+    tx.set_root_object("plain", DBObject(n=1))
+
+
+def _fill_rules_second(tx):
+    """The commit report of :data:`RULES_REPORTS`, written through the transaction's internal write set (the engine
+    writes it from the rules it evaluates; applications cannot write a ``__`` root)."""
+    from proto_db.catalog.atoms import COMMIT_REPORT_ROOT, ValidationReport
+    tx.set_root_object("plain", DBObject(n=2))
+    tx._writes[COMMIT_REPORT_ROOT] = List.from_iterable(
+        [ValidationReport(context=tx, **dict(report, violators=tuple(report["violators"]))) for report in RULES_REPORTS])
+
+
+def _fill_rules_third(tx):
+    """A commit without a commit report: it removes ``__commitReport`` from the version it produces."""
+    tx.set_root_object("plain", DBObject(n=3))
+
+
+def gen_rules_database(manifest):
+    """A space using the format-8 feature ``semantic_evolution`` for the rules of the evolving model (D77): a
+    format-4 segment, then the format-8 segment the first ``ValidationReport`` record (alias 37) opened, holding the
+    commit report of version 2 (``__commitReport``, a List of two reports); version 3, a commit without a report,
+    has no ``__commitReport``.  ``vectors/catalog/constraint-level.msgpack`` is the atom envelope of a
+    ``proto_db.catalog.Constraint`` that carries ``level``: its features are ``catalog`` and
+    ``semantic_evolution``, so its record is version 8."""
+    from proto_db.catalog.atoms import Constraint
+    from proto_db.core.atom import AtomPointer, type_tag
+    with _Deterministic(0xA000):
+        entry = _write_space("rules/space", [_fill_rules_first, _fill_rules_second, _fill_rules_third],
+                             segments_expected=2)
+    entry["commit_report"] = {"version": 2, "reports": RULES_REPORTS, "dropped_at": 3}
+    expression = stub(AtomPointer(PTR_SEGMENT, CONSTRAINT_LEVEL_EXPRESSION_OFFSET), "proto_db.catalog.Expression")
+    record = Constraint(name="limit_cap", scope="entity", expression=expression, enforced=False, level="warned",
+                        meaning="A credit limit above 5000 needs a second approval")
+    payload_map = {"t": type_tag(Constraint.__type_name__), "oid": CONSTRAINT_LEVEL_OID,
+                   "s": codec.encode_state(record._state(), saved_pointer)}
+    payload = _pack(payload_map)
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["constraint_level"] = {"file": _write("catalog/constraint-level.msgpack", payload),
+                                 "tag": type_tag(Constraint.__type_name__), "type": Constraint.__type_name__,
+                                 "oid": CONSTRAINT_LEVEL_OID.hex(),
+                                 "features": sorted(fmt.payload_features(payload_map)),
+                                 "version": fmt.atom_version(payload_map, fmt.payload_features(payload_map)),
+                                 "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["rules_database"] = entry
+
+
 def _expression_cases() -> list:
     """``(id, ast, element, extra)`` of the expression vectors; ``extra`` may hold ``cells`` (cell name ->
     record, what identity handles designate) and ``defaults`` (attribute -> the catalogued default of
@@ -1572,6 +1633,7 @@ def main():
     gen_catalog_database(manifest)
     gen_attribution_database(manifest)
     gen_statements(manifest)
+    gen_rules_database(manifest)
     gen_expressions(manifest)
     gen_cluster(manifest)
     MANIFEST.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")

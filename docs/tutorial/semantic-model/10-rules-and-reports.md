@@ -1,10 +1,10 @@
 # 10. Rules and reports
 
-> **Draft.** The samples of this chapter are marked `python-pending`: they show the API as designed, they are
-> not run yet, and the outputs under `Output (pending):` are what the design says they print. Each sample names
-> the task of the [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that
-> makes it run (`# pending: Task N`). The modules the samples install (`erp_rules`, `erp_unknown`) are written
-> by those tasks. The prose is complete.
+> **Draft.** The samples of this chapter that run (levels, exceptions and commit reports) are generated into the
+> chapter's script. The others, marked `python-pending`, show the API as designed: they are not run yet, and the
+> outputs under `Output (pending):` are what the design says they print. Each names the task of the
+> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
+> (`# pending: Task N`); the module `erp_unknown` is written by its task. The prose is complete.
 
 Chapter 4 made rules the thing a commit can refuse: an `Invariant` that every committed version satisfies.
 That is the right tool for "a probability is between 0 and 1". It is the wrong tool for "a deal above 50000
@@ -13,7 +13,7 @@ stored*, and some are about what *ought to be true*, and a database that treats 
 legitimate work or stops being trusted. The design is the [evolving semantic
 model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md), sections 6 and 12.
 
-The rules of this chapter come from `erp_rules.py`, a module that depends on `erp_model`:
+The rules of this chapter come from `examples/tutorial/erp_rules.py`, a module that depends on `erp_model`:
 
 ```text
 rules = module("erp_rules", depends=("erp_model",))
@@ -28,8 +28,7 @@ class OpportunityRules(Extension):
     )
 ```
 
-```python-pending
-# pending: Task 12
+```python
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -89,8 +88,7 @@ The level `warned` is checked in the commit that makes the write, on the entitie
 violation cannot refuse the commit, so it is recorded where the next reader will see it: a commit report,
 stored with the version, replaced by the next commit.
 
-```python-pending
-# pending: Task 12
+```python
 db.run(lambda tr: semantic(tr).update(deals[3], amount=Decimal("60000")), attribution={"agent": "ann"})
 
 tr = db.new_transaction()
@@ -101,7 +99,7 @@ for report in s.commit_report():
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
 60000
@@ -124,8 +122,7 @@ begins to be given.
 A legitimate exception to an operational rule is a statement, like the others of chapter 9: it names the rule,
 the one entity exempted and the reason, and it has an author and a date because it is a commit.
 
-```python-pending
-# pending: Task 12
+```python
 def accepted(kind, subject, value):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value), attribution={"agent": "ann"})
     return db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
@@ -134,16 +131,25 @@ accepted("rule_exception", "erp.Opportunity.amount_cap", (deals[3].name, "approv
 db.run(lambda tr: semantic(tr).update(deals[3], title="deal 4, board approved"), attribution={"agent": "ann"})
 
 tr = db.new_transaction()
-for report in semantic(tr).commit_report():
-    print(report["rule"], "checked", report["checked"], "exempted", report["exempted"], "violators", report["violators"])
+s = semantic(tr)
+print(s.get(deals[3]).amount, s.commit_report())
+exceptions = s.describe("erp.Opportunity")["notes"]["erp.Opportunity.amount_cap"]["rule_exception"]
+print([(cell == deals[3].name, reason) for cell, reason in exceptions])
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
-erp.Opportunity.amount_cap checked 0 exempted 1 violators []
+60000 []
+[(True, 'approved by the board, 2026-11-20')]
 ```
+
+The deal still holds 60000, and the commit that touched it reports nothing: the rule skips an exempted entity,
+and a commit report lists only the rules that something in the commit violated. When one commit touches an
+exempted deal and another deal that breaks the cap, the report of `amount_cap` counts the first under `exempted`
+and names the second among its violators. The exception itself is a note of the rule, so `describe` shows it,
+with its reason, to whoever reads the model.
 
 An exemption names an *entity*, not a pattern, on purpose. A pattern ("deals over 50000 from Globex") is a
 rule of its own, and it should be written and reviewed as one. A structural rule admits no exception at all;

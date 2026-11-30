@@ -2,7 +2,9 @@
 
 ``ann`` is the attribution of a person acting for herself, which the default acceptance policy accepts;
 ``MEANING`` a definition of ``acme.sales.Customer`` that differs from the demo's; :func:`accepted` proposes a
-statement and accepts it in a second commit.  Later tasks add their own helpers to this module.
+statement and accepts it in a second commit; :func:`spy_on_evaluation` records, for each evaluation of an
+operational rule, whether the space root was held (phase 4, Task 12).  Later tasks add their own helpers to this
+module.
 """
 from __future__ import annotations
 
@@ -10,7 +12,7 @@ from collections.abc import Mapping
 
 from proto_db.semantic import semantic
 
-__all__ = ["ann", "MEANING", "accepted"]
+__all__ = ["ann", "MEANING", "accepted", "spy_on_evaluation"]
 
 #: The attribution of a person acting for herself: the default acceptance policy accepts her statements.
 ann = {"agent": "ann"}
@@ -25,3 +27,20 @@ def accepted(db, kind: str, subject: str, value, *, qualifiers: Mapping | None =
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value, qualifiers=qualifiers),
                       attribution=attribution)
     return db.run(lambda tr: semantic(tr).accept(proposal), attribution=attribution)
+
+
+def spy_on_evaluation(monkeypatch) -> list:
+    """Wrap :func:`proto_db.semantic.rules.evaluate_rule`, the one entry point that evaluates an operational rule,
+    for the test that uses ``monkeypatch``; return the list that gains, at each evaluation, whether the evaluating
+    thread held the space root (``Transaction._holding_root_lock()``; P-C requires ``False`` every time)."""
+    from proto_db.semantic import rules
+    from proto_db.transactions import Transaction
+    seen: list = []
+    original = rules.evaluate_rule
+
+    def spied(*args, **kwargs):
+        seen.append(Transaction._holding_root_lock())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(rules, "evaluate_rule", spied)
+    return seen
