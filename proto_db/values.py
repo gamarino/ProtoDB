@@ -46,7 +46,7 @@ from msgpack import packb as _packb
 from .errors import ProtoNotSupportedError, ProtoUserError, ProtoValidationError
 from .purity import check_not_extracting
 
-__all__ = ["MISSING", "UNKNOWN", "NO_VALUE", "ABSENCES", "FrozenList", "FrozenDict", "canonical", "check_text", "order_key", "rank_bounds", "values_equal", "hash_key",
+__all__ = ["MISSING", "UNKNOWN", "NO_VALUE", "FrozenList", "FrozenDict", "canonical", "check_text", "order_key", "rank_bounds", "values_equal", "hash_key",
            "is_atom", "is_orderable", "exact_token", "MutableObject", "ATOM_TOKEN", "map_key_ids",
            "check_map_keys", "MAX_VALUE_DEPTH", "leaf_containers", "fold", "fold_hybrid", "value_depth", "check_wrapped",
            "canonical_for"]
@@ -121,8 +121,6 @@ UNKNOWN = _Unknown()
 #: The value is known not to exist: an opt-in value kind (spec section 12, D83), like :data:`UNKNOWN`.  Codec tag
 #: ``@novalue``.
 NO_VALUE = _NoValue()
-#: The two opt-in value kinds of D83.  Neither is :data:`MISSING` (absent: nothing stored) nor ``None`` (nil).
-ABSENCES = (UNKNOWN, NO_VALUE)
 
 (_R_MISSING, _R_NONE, _R_BOOL, _R_NUMBER, _R_STR, _R_BYTES, _R_DATE,
  _R_TIME_NAIVE, _R_TIME_AWARE, _R_DT_NAIVE, _R_DT_AWARE, _R_TIMEDELTA,

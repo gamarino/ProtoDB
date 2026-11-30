@@ -428,7 +428,8 @@ is kept as today: attributes and relations, with `attribute_to_role` as the decl
 
 The proposal's "unknown" and "no value" are adopted only per attribute, by declaring `unknown_allowed=True`:
 - such an attribute may store the canonical values `UNKNOWN` (exists, not known) and `NO_VALUE` (known not to
-  exist), a new value kind under the feature `catalog`;
+  exist), a new value kind under the feature `semantic_evolution`, format 8 *(amended 2026-11-30, Task 14:
+  `semantic_evolution` instead of `catalog`, so older readers refuse cleanly)*;
 - reading it returns those values as distinct singletons, never `None`;
 - an attribute that does not declare it behaves exactly as today: absent reads as `None` (E5, R150);
 - the expression language implements `is_missing` and adds `is_unknown` and `has_no_value`; aggregates skip

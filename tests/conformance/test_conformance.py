@@ -456,7 +456,7 @@ def test_unknown_database_segments():
     held = db["segments"][1]["records"][0]
     assert held["type"] == "proto_db.core.dbobject.DBObject"
     assert dict((k, v) for k, v in held["state"] if k in ("score", "tax_id")) == {
-        "score": {"novalue": True}, "tax_id": {"unknown": True}}
+        "score": {"no_value": True}, "tax_id": {"unknown": True}}
     root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
     assert root.version == 8 == db["root"]["version"]
     with mock.patch.object(fmt, "READABLE_FORMAT_VERSIONS", frozenset({2, 3, 4, 5, 6, 7})):

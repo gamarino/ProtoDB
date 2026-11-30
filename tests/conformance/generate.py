@@ -188,7 +188,7 @@ VALUES = [
     ("missing", _V("missing", True), "@missing"),
     ("unknown", _V("unknown", True),
      "@unknown (format 8, D83): UNKNOWN, the direct value of an attribute only; a record holding it is version 8"),
-    ("novalue", _V("novalue", True),
+    ("novalue", _V("no_value", True),
      "@novalue (format 8, D83): NO_VALUE, the direct value of an attribute only; a record holding it is version 8"),
     ("mutable", _V("mutable", "counter"), "@mut: a MutableObject handle"),
     ("ref-builtin", _V("ref", {"segment": PTR_SEGMENT.hex, "offset": 26, "type": "proto_db.collections.Dictionary"}),

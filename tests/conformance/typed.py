@@ -101,7 +101,7 @@ def build(desc, load_ref=None):
         return MISSING
     if kind == "unknown":
         return UNKNOWN
-    if kind == "novalue":
+    if kind == "no_value":
         return NO_VALUE
     if kind == "mutable":
         return MutableObject(body)

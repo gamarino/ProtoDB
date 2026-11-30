@@ -828,7 +828,7 @@
    "id": "novalue",
    "file": "values/novalue.msgpack",
    "value": {
-    "novalue": true
+    "no_value": true
    },
    "note": "@novalue (format 8, D83): NO_VALUE, the direct value of an attribute only; a record holding it is version 8"
   },
@@ -35528,7 +35528,7 @@
        [
         "score",
         {
-         "novalue": true
+         "no_value": true
         }
        ]
       ],
@@ -35892,7 +35892,7 @@
        [
         "score",
         {
-         "novalue": true
+         "no_value": true
         }
        ],
        [
@@ -48724,7 +48724,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -48760,7 +48760,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -48796,7 +48796,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -48832,7 +48832,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -48868,7 +48868,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -48908,7 +48908,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -48950,7 +48950,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -48992,7 +48992,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49037,7 +49037,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49079,7 +49079,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49125,7 +49125,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49165,7 +49165,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49205,7 +49205,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49217,7 +49217,7 @@
     ]
    },
    "expected": {
-    "novalue": true
+    "no_value": true
    }
   },
   {
@@ -49245,7 +49245,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49285,7 +49285,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49297,7 +49297,7 @@
     ]
    },
    "expected": {
-    "novalue": true
+    "no_value": true
    }
   },
   {
@@ -49327,7 +49327,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49369,7 +49369,7 @@
      [
       "n",
       {
-       "novalue": true
+       "no_value": true
       }
      ],
      [
@@ -49430,7 +49430,7 @@
           [
            "score",
            {
-            "novalue": true
+            "no_value": true
            }
           ]
          ]
@@ -49501,7 +49501,7 @@
           [
            "score",
            {
-            "novalue": true
+            "no_value": true
            }
           ]
          ]
@@ -49568,7 +49568,7 @@
           [
            "score",
            {
-            "novalue": true
+            "no_value": true
            }
           ]
          ]

@@ -101,7 +101,7 @@ def _describe_leaf(value):
     if value is UNKNOWN:
         return {"unknown": True}
     if value is NO_VALUE:
-        return {"novalue": True}
+        return {"no_value": True}
     if t is MutableObject:
         return {"mutable": value.name}
     if isinstance(value, Atom):

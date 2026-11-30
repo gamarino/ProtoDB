@@ -3,7 +3,7 @@
 D83):
 
 - ``acme_unknown``: ``acme.sales.Customer`` gains two fields that declare ``unknown_allowed=True``, ``tax_id`` (a
-  text) and ``score`` (an int);
+  text) and ``score`` (an int), and the secret ``rating`` (an int) that declares it too;
 - ``acme_unknown_rules``: two warned rules on ``score``, one that reads it plainly and one that admits an unknown
   score explicitly with ``is_unknown``.
 """
@@ -20,6 +20,7 @@ class CustomerUnknown(Extension):
 
     tax_id = Field(str, unknown_allowed=True, meaning="The tax identifier, when the customer has one")
     score = Field(int, unknown_allowed=True, meaning="The credit score, from 0 to 10")
+    rating = Field(int, unknown_allowed=True, sensitivity="secret", meaning="The internal risk rating")
 
 
 class CustomerUnknownRules(Extension):

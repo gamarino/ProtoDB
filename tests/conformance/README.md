@@ -49,7 +49,7 @@ Every description is a JSON object with one key.
 `["fixed", offset_us, name]`, `["instant", key]` (the fields are the UTC instant, fold 0) or
 `["zone", key]` (a time's zone; in a datetime only the format-3 wall-clock form), `{"timedelta": [days, seconds, us]}`, `{"uuid": "<32 hex>"}`,
 `{"list": [...]}`, `{"tuple": [...]}`, `{"map": [[key, value], ...]}` (in order),
-`{"missing": true}`, `{"unknown": true}` (`UNKNOWN`, format 8), `{"novalue": true}` (`NO_VALUE`, format 8),
+`{"missing": true}`, `{"unknown": true}` (`UNKNOWN`, format 8), `{"no_value": true}` (`NO_VALUE`, format 8; the agent interface spells both the same way),
 `{"mutable": "name"}`,
 `{"ref": {"segment": "<32 hex>", "offset": n, "type": "type name"}}`.
 

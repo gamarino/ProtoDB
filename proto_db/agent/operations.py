@@ -1253,11 +1253,20 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:
     return {**out, "caveats": caveats} if caveats else out
 
 
+#: The caveat kinds without a rule that :func:`_caveats` knows to pass (D83); any other is dropped (fail closed).
+_RULELESS_CAVEATS = frozenset({"skipped_unknown"})
+
+
 def _caveats(found, policy: "_Strictest") -> list:
-    """The rule caveats of an answer an agent may read: one whose rule reads a withheld attribute is left out, as
-    its report (the violators, the counts) would say something about the value of an attribute the agent may not
-    read.  The rule's name and level say nothing of a value, but a caveat the agent could not have been given for
-    the attributes it may read is no caveat of its.  A ``skipped_unknown`` caveat (D83) names a term of the agent's
-    own tree, which the screening already allowed, and a count: it is kept."""
+    """The caveats of an answer an agent may read, screened on their content (fail closed).  A caveat that names a
+    rule is kept only when the rule reads no withheld attribute: its report (the violators, the counts) would
+    otherwise say something about the value of an attribute the agent may not read; the rule's name and level say
+    nothing of a value, but a caveat the agent could not have been given for the attributes it may read is no
+    caveat of its.  A caveat without a rule is kept only when its kind is in :data:`_RULELESS_CAVEATS`; any other is
+    dropped.  A ``skipped_unknown`` caveat (D83) names a term of the agent's own tree by its path, and the count of
+    the ``UNKNOWN`` values that term gave: :func:`_screened` refused the tree before it ran if any term of it (the
+    aggregates' terms and ``where`` included, at any depth) reads a withheld attribute, so the count is over values
+    the agent may read."""
     return [to_json(caveat) for caveat in found
-            if caveat.get("kind") != "rule" or not policy.rule_withheld(caveat["rule"])]
+            if (not policy.rule_withheld(caveat["rule"]) if "rule" in caveat
+                else caveat.get("kind") in _RULELESS_CAVEATS)]

@@ -370,3 +370,27 @@ def test_the_format_layer_and_the_catalog_name_the_same_attribute_fields():
     from proto_db.storage import format as fmt
     assert fmt._EVOLVED_FIELDS["proto_db.catalog.Attribute"] == UNKNOWN_ATTRIBUTE_FIELDS
     assert fmt._EVOLVED_FIELDS[29] == UNKNOWN_ATTRIBUTE_FIELDS
+
+
+def test_the_agent_keeps_only_the_caveats_it_knows_and_may_read(db_with_unknown_limits):
+    """Fail closed (D83, fix round 1): a caveat naming a rule is screened by the rule; a caveat without one passes
+    only when its kind is ``skipped_unknown``; any other kind is dropped."""
+    policy = operations._Strictest(operations._Withholding(semantic(db_with_unknown_limits.new_transaction()).catalog()))
+    skipped = {"kind": "skipped_unknown", "skipped": 1, "path": "/aggregate/1"}
+    found = [skipped, {"kind": "some_future_kind", "skipped": 2}, {"path": "/where"},
+             {"kind": "skipped_unknown", "rule": "acme.sales.Customer.no_such_rule"}]
+    assert operations._caveats(found, policy) == [skipped]
+
+
+def test_no_skipped_count_over_a_withheld_attribute_reaches_the_agent(db_with_unknown_limits, cells):
+    """A term that reads a withheld attribute is refused before the query runs, so a ``skipped_unknown`` count is
+    never over values the agent may not read."""
+    db = db_with_unknown_limits
+    db.run(lambda tr: semantic(tr).update(cells["bob"], rating=UNKNOWN))
+    for tree in ({"from": customers(cells), "aggregate": ["sum", ["attr", "rating"]]},
+                 {"from": customers(cells), "aggregate": ["count"], "where": ["is_unknown", ["attr", "rating"]]}):
+        with pytest.raises(ProtoValidationError, match="rating"):
+            operations.query(db, tree)
+    assert semantic(db.new_transaction()).query(
+        {"from": customers(cells), "aggregate": ["sum", ["attr", "rating"]]})["caveats"] == [
+        {"kind": "skipped_unknown", "skipped": 1, "path": "/aggregate/1"}]
