@@ -5,7 +5,8 @@
 statement and accepts it in a second commit; :func:`spy_on_evaluation` records, for each evaluation of an
 operational rule, whether the space root was held (phase 4, Task 12); :func:`zero_priced` stores products that break
 ``acme.catalog.Product.positive_price`` (Task 13); :func:`renamed` declares and accepts a ``rename`` migration
-(Task 15).  Later tasks add their own helpers to this module.
+(Task 15); :func:`accepted_extension` proposes a data extension and accepts it (Task 18).  Later tasks add their own
+helpers to this module.
 """
 from __future__ import annotations
 
@@ -15,7 +16,8 @@ from decimal import Decimal
 from proto_db.semantic import semantic
 from proto_db.values import MutableObject
 
-__all__ = ["ann", "MEANING", "accepted", "spy_on_evaluation", "zero_priced", "renamed"]
+__all__ = ["ann", "MEANING", "accepted", "spy_on_evaluation", "zero_priced", "renamed",
+           "accepted_extension"]
 
 #: The attribution of a person acting for herself: the default acceptance policy accepts her statements.
 ann = {"agent": "ann"}
@@ -67,4 +69,12 @@ def renamed(db, subject: str, new_name: str, *, attribution: Mapping | None = an
     section 7; Task 15)."""
     proposal = db.run(lambda tr: semantic(tr).declare_migration("rename", subject, to={"name": new_name}),
                       attribution=attribution)
+    return db.run(lambda tr: semantic(tr).accept(proposal), attribution=attribution)
+
+
+def accepted_extension(db, type_name: str, *, elements, attribution: Mapping | None = ann) -> str:
+    """Propose the data extension of ``type_name`` declaring ``elements`` (items of the neutral model, module
+    ``data``) in one commit and accept it in a second, both attributed with ``attribution``; return the id of the
+    accepting statement (spec section 10.1; Task 18)."""
+    proposal = db.run(lambda tr: semantic(tr).extend(type_name, elements=elements), attribution=attribution)
     return db.run(lambda tr: semantic(tr).accept(proposal), attribution=attribution)

@@ -2302,7 +2302,7 @@ changes the in-force set (an acceptance, a replacement, a retraction) also rewri
 
 **Composition order** (D76, spec section 4.3). The composed catalog is a fold, always in this order:
 (1) the code modules, in the registry's load order (`Composition and the canonical form`_); (2) the
-``data_extension`` statements in force, in commit order (a later revision; none yet); (3) the other
+``data_extension`` statements in force, in commit order (below); (3) the other
 statements in force, in **commit order**: by ``transaction``, then by ``sequence``. A reader **MUST
 NOT** order statements by id or by key: ids are random. A statement composes only into free fields;
 its id is appended to the composed element's ``provenance`` after the modules (once). A statement with
@@ -2335,6 +2335,22 @@ of a defined concept of that name; a type on which a module declares the name ke
 ``pref_label`` and ``alt_label`` append their id to ``provenance`` as ``definition`` does. A subject that
 names a type is that type, even when it could also be read as ``Type.name``. A statement in force whose subject is
 not in the code layer, or whose value is malformed, makes the catalog malformed.
+
+**Data extensions** (D76, spec section 10.1). A ``data_extension`` statement (subject a type of the code layer,
+no ``qualifiers``) has as ``value`` a ref to an Extension record whose ``module`` is ``data:<module>`` and whose
+``extends`` is the subject. It is multi-valued, and a writer never retracts nor replaces one. Layer 2 is computed
+by the normative fold of `Composition and the canonical form`_ over the stored Module items plus one Module item
+per data extension in force, in commit order: named by the statement id, ``depends`` every stored module and the
+previous data extension (so the load order places them after every code module, in commit order), its one
+extension the record's item. So a data element merges as a module's does (a differing structural field makes the
+catalog malformed), is inherited by subtypes and creates its inverse end. Then, in every element's and every
+entity's ``provenance``, each data extension's statement id is preceded by its ``module`` (``data:<module>``), once
+per element. A data element (``provenance`` starting with ``data:``) that is not inherited is never a ``required``
+field, a role with cardinality ``one`` or ``1..*``, nor an enforced constraint; a data extension states no ``aliases``, ``retired``, ``storage``, ``provenance`` nor ``inherited_from``, no intent,
+no ``computed_stored`` attribute, no ``default``, a ``computed`` attribute only with an ``expression`` (and never
+for an attribute the code layer declares with another one), and only the free entity-level fields. A catalog that
+breaks any of these is malformed. ``code_entities`` is layer 1 alone. A ``computed`` attribute whose provenance
+starts with ``data:`` is evaluated from its expression, as a defined concept is.
 
 **Rule statements** (D77). ``rule_level`` (subject ``Type.constraint``, ``value`` one of ``described``,
 ``warned``, ``audited``) sets the ``level`` of that rule and of the copies of it in subtypes by the precedence of

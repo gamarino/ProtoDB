@@ -154,10 +154,14 @@ accepted verified queries are offered for reuse; relations and rules are verbali
 Data modules and notes
 ----------------------
 
-Status: designed (spec section 10); lands in Task 18 of the implementation plan.
+Status: partly implemented (decision D76); completed in Task 19.
 
-A data module is a statement carrying declarations without code: types, fields, roles, computed attributes and
-invariants. Loading verifies only the code layer. A note is a value under a name the type does not declare, kept
+A data module is a statement carrying declarations without code: fields, roles, computed attributes (evaluated from
+their expressions) and operational rules of a type the code declares. It composes after the code modules and before
+every other statement, and loading verifies only the code layer, so a database extended by data opens with the
+code modules alone. A data module declares no behaviour, changes no structural field without a migration, makes
+nothing stricter than a promotion would (no new required field, mandatory role or enforced rule), and reuses no
+perennial name; a data extension is never retracted. A note is a value under a name the type does not declare, kept
 in a separate namespace, written and read only through its own operations; plain writes keep refusing
 undeclared names. Promoting a note to a field is a migration.
 

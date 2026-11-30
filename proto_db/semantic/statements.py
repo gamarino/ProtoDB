@@ -30,13 +30,15 @@ Kinds (spec section 4.2; D74's kinds table)
     ``Type.constraint`` naming an operational rule for a ``rule_level`` and, where the rule is declared, for a
     ``rule_exception`` (phase 4, D77; :mod:`proto_db.semantic.rules`), and ``Type`` or ``Type.name`` by its current
     name for a ``migration`` (phase 5, D78; :mod:`proto_db.semantic.migrations`), whose value is a
-    :class:`~proto_db.catalog.atoms.Migration` record.  A subject that names an element by an alias (a name a rename
-    left) resolves to the element; a statement that states a value about a retired element is refused.
+    :class:`~proto_db.catalog.atoms.Migration` record, and a type of the code layer for a ``data_extension`` (phase 6,
+    D76), whose value is an :class:`~proto_db.catalog.atoms.Extension` record of a data module (``data:<module>``;
+    :func:`_check_data_statement`).  A subject that names an element by an alias (a name a rename left) resolves to
+    the element; a statement that states a value about a retired element is refused.
 
 Composition (:func:`compose_statements`)
-    The composed catalog is the fold of the code modules (layer 1, :func:`~proto_db.semantic.compose.compose_modules`)
-    and then the statements in force (layer 3) in commit order; layer 2, data extensions, arrives with the kind
-    ``data_extension``.  A ``definition`` composes into the ``meaning`` of its subject (the ``und`` text, else the
+    The composed catalog is the fold of the code modules (layer 1, :func:`~proto_db.semantic.compose.compose_modules`),
+    then the ``data_extension`` statements in force (layer 2, data modules: :func:`_data_layer`, phase 6), then the
+    other statements in force (layer 3), each layer in commit order.  A ``definition`` composes into the ``meaning`` of its subject (the ``und`` text, else the
     text of the smallest language tag), and into the copies of an element its subtypes inherit unless a more
     specific type redefines that element's meaning, in the code or by a definition in force (the most specific
     element wins, whatever the commit order); a ``pref_label`` into its ``label``, per language, by the same rule;
@@ -74,7 +76,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 
 from ..catalog.atoms import STATEMENT_ID, STATEMENT_STATUSES, STATEMENTS_ROOT, Statement, statement_problem
-from ..catalog.model import record_item
+from ..catalog.model import check_extension_item, record_item
 from ..core.atom import Atom
 from ..errors import ProtoCorruptionError, ProtoNotSupportedError, ProtoValidationError
 from ..purity import check_not_holding_root
@@ -83,7 +85,8 @@ __all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS",
            "NOTE_KINDS", "MULTI_VALUED_KINDS", "STATEMENT_FIELDS", "new_statement_id", "check_statement", "in_force",
            "applicable", "view", "same_value", "is_defined_concept", "plain", "coverage",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
-           "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL"]
+           "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL", "DATA_MODULE_PREFIX",
+           "is_data_declared", "is_catalog_computed", "extension_item", "DataLayerRefusal"]
 
 #: The statuses of a statement, in lifecycle order.
 STATUSES = STATEMENT_STATUSES
@@ -91,7 +94,7 @@ STATUSES = STATEMENT_STATUSES
 STATEMENT_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                              "alt_label", "hidden_label", "value_meaning", "not_to_confuse_with", "mapping",
                              "defined_concept", "origin", "verified_query", "rule_level", "rule_exception",
-                             "migration"})
+                             "migration", "data_extension"})
 #: The kinds whose value is a map from language tag to text.
 LANGUAGE_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                             "alt_label", "hidden_label", "value_meaning"})
@@ -101,15 +104,17 @@ MAPPING_RELATIONS = ("exact", "close", "broader", "narrower")
 ORIGINS = ("entered", "derived", "imported", "inferred")
 #: The kinds that compose into the catalog: ``definition`` into ``meaning``, ``pref_label`` into ``label``,
 #: ``alt_label`` into ``synonyms``, ``defined_concept`` into a computed attribute, ``rule_level`` into the ``level``
-#: of an operational rule (D77), ``migration`` into the element it changes (D78).
-COMPOSED_KINDS = frozenset({"definition", "pref_label", "alt_label", "defined_concept", "rule_level", "migration"})
+#: of an operational rule (D77), ``migration`` into the element it changes (D78), ``data_extension`` into the
+#: elements it declares (layer 2, D76).
+COMPOSED_KINDS = frozenset({"definition", "pref_label", "alt_label", "defined_concept", "rule_level", "migration",
+                            "data_extension"})
 #: The kinds ``describe`` shows as notes of their subject: every kind that does not compose, but ``hidden_label``,
 #: which matches terms (``check_answerable``) and is never shown.
 NOTE_KINDS = STATEMENT_KINDS - COMPOSED_KINDS - {"hidden_label"}
 #: The kinds of which a subject holds several values at once (they accumulate, so they never conflict); a subject
 #: holds one value of every other kind.
 MULTI_VALUED_KINDS = frozenset({"alt_label", "hidden_label", "example", "not_to_confuse_with", "mapping",
-                                "verified_query", "rule_exception", "migration"})
+                                "verified_query", "rule_exception", "migration", "data_extension"})
 _LABEL_KINDS = frozenset({"pref_label", "alt_label", "hidden_label"})
 #: The fields of a statement, in the order of the record (``ext`` is kept, never returned).
 STATEMENT_FIELDS = tuple(name for name in Statement._fields if name != "ext")
@@ -117,6 +122,8 @@ STATEMENT_FIELDS = tuple(name for name in Statement._fields if name != "ext")
 POLICY_REFUSAL = "the acceptance policy refuses this statement"
 #: The element collections of a composed entity, in the order a subject's element name is looked up.
 _ELEMENT_FIELDS = ("attributes", "roles", "intents", "constraints")
+#: The prefix of the module of a data extension (``data:<module>``): what its elements' ``provenance`` names.
+DATA_MODULE_PREFIX = "data:"
 
 
 def new_statement_id() -> str:
@@ -165,6 +172,20 @@ def is_defined_concept(element: Mapping) -> bool:
             and all(is_statement_id(origin) for origin in provenance))
 
 
+def is_data_declared(element: Mapping) -> bool:
+    """Whether the composed element ``element`` was declared by a data module (layer 2): its ``provenance`` starts
+    with ``data:<module>``, so no code declares it."""
+    provenance = element.get("provenance")
+    return bool(provenance) and type(provenance[0]) is str and provenance[0].startswith(DATA_MODULE_PREFIX)
+
+
+def is_catalog_computed(element: Mapping) -> bool:
+    """Whether the composed element ``element`` is a computed attribute only the catalog declares: a defined concept
+    (:func:`is_defined_concept`) or a computed attribute a data module declared (:func:`is_data_declared`).  No code
+    resolves it, so it is evaluated from its expression when read (D76)."""
+    return element.get("kind") == "computed" and (is_defined_concept(element) or is_data_declared(element))
+
+
 # -- checking -------------------------------------------------------------------------------------------
 
 def _invalid(detail: str) -> ProtoValidationError:
@@ -203,6 +224,9 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
         _check_free(model, subject, stating)
         return
     resolved = _resolve(entities, subject)
+    if resolved is None and kind == "data_extension":
+        raise _invalid(f"a data module extends a type the code declares, and {subject!r} is none (a new type needs "
+                       f"its class to create records, D57)")
     if resolved is None:
         raise _invalid(f"the subject {subject!r} is not an element of the model (a type, or a type's attribute, "
                        f"role, intent or constraint: 'Type.name')")
@@ -211,6 +235,8 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
         if is_retired(entities[resolved[0]]) or is_retired(_element_of(entities, resolved)):
             raise _invalid(f"{subject!r} is retired: a statement about it states nothing current (its name is "
                            f"perennial, E3)")
+    if kind == "data_extension" and resolved[1] is not None:
+        raise _invalid(f"the subject of a 'data_extension' statement is the type it extends, not {subject!r}")
     if kind == "verified_query" and resolved[1] is not None:
         raise _invalid(f"the subject of a 'verified_query' statement is a type or 'module:name', not {subject!r}")
     if kind in _LABEL_KINDS and resolved[1] in ("intents", "constraints"):
@@ -368,13 +394,254 @@ def _check_migration(model: Mapping, kind: str, value) -> None:
 _VALUE_CHECKS["migration"] = _check_migration
 
 
-def check_statement(model: Mapping, item: Mapping) -> None:
+# -- data extensions (phase 6, D76; spec section 10.1) ---------------------------------------------------------
+
+class DataLayerRefusal(ProtoValidationError):
+    """The data extensions in force do not compose over the code layer (layer 2 of spec section 4.3): an element a
+    data module declares disagrees with the code, or declares what a data module may not.  An install of code that
+    disagrees with a data extension in force is refused with it, never reported as a corrupt database."""
+
+
+#: The entity-level fields a data module may state: the free ones (a ``key``, ``supertypes`` or ``kind`` is the
+#: structure of the type, which only code declares).
+_DATA_ENTITY_FIELDS = frozenset({"meaning", "label", "help", "synonyms", "certification"})
+#: The element fields only the composition writes (a migration's, D78, and the provenance): never declared.
+_COMPOSED_ONLY = frozenset({"aliases", "retired", "storage", "provenance", "inherited_from"})
+#: The cardinalities that require a link: a role a data module declares never has one at either end.
+_MANDATORY = frozenset({"one", "1..*"})
+#: The fields of an element whose values are canonical values: an item keeps them as given.
+_VALUE_FIELDS = frozenset({"default", "examples", "examples_conforming", "examples_violating", "ext"})
+
+
+def _check_data_extension(model: Mapping, kind: str, value) -> None:
+    """The value of a ``data_extension`` statement is the item of an Extension record whose module is
+    ``data:<module>`` (:func:`~proto_db.catalog.model.check_extension_item`)."""
+    if type(value) is not dict:
+        raise _invalid(f"the value of a 'data_extension' statement is an extension (write it with extend), not "
+                       f"{value!r}")
+    check_extension_item(value)
+    module = value["module"]
+    if not module.startswith(DATA_MODULE_PREFIX) or len(module) == len(DATA_MODULE_PREFIX):
+        raise _invalid(f"the module of a data extension is 'data:<module>', not {module!r}")
+
+
+_VALUE_CHECKS["data_extension"] = _check_data_extension
+
+
+def _plain_item(value, field: str | None = None):
+    """``value`` as an item of the neutral model: every mapping a dict and every sequence a list, but under a field
+    that holds canonical values (:data:`_VALUE_FIELDS`), kept as given."""
+    if field in _VALUE_FIELDS:
+        return copy.deepcopy(value)
+    if isinstance(value, Mapping):
+        return {key: _plain_item(child, key) for key, child in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_item(child) for child in value]
+    return value
+
+
+def extension_item(type_name: str, elements, *, entity: Mapping | None = None, module: str = "data") -> dict:
+    """The Extension item of a data module ``module`` that extends ``type_name`` with ``elements`` (items of the
+    neutral model) and the entity-level fields ``entity``: ``{"module": "data:" + module, "extends": type_name,
+    "entity"?, "elements"?}``.  An ``expression`` given as text is parsed into its tree (``{"ast": tree}``).  The
+    structure is checked (:func:`_check_data_extension`); what the model allows is checked when the statement is
+    written (:func:`check_statement`)."""
+    from .expressions import parse
+    if type(module) is not str or not module or ":" in module:
+        raise _invalid(f"the name of a data module is a non-empty str without ':', not {module!r}")
+    if type(type_name) is not str or not type_name:
+        raise _invalid(f"a data extension extends a type name (a non-empty str), not {type_name!r}")
+    if isinstance(elements, (str, bytes, Mapping)) or not isinstance(elements, Iterable):
+        raise _invalid(f"the elements of a data extension are a sequence of items, not {elements!r}")
+    items = []
+    for element in elements:
+        if not isinstance(element, Mapping):
+            raise _invalid(f"an element of a data extension is a mapping of its fields, not {element!r}")
+        item = _plain_item(element)
+        if type(item.get("expression")) is str:
+            item["expression"] = {"ast": parse(item["expression"])}
+        items.append(item)
+    value = {"module": DATA_MODULE_PREFIX + module, "extends": type_name}
+    if entity:
+        if not isinstance(entity, Mapping):
+            raise _invalid(f"the entity-level fields of a data extension are a mapping, not {entity!r}")
+        value["entity"] = _plain_item(entity)
+    if items:
+        value["elements"] = items
+    _check_data_extension(None, "data_extension", value)
+    return value
+
+
+def _data_refusal(statement_id, value: Mapping, detail: str) -> DataLayerRefusal:
+    where = f"the data extension {statement_id} ({value['module']!r}) of {value['extends']!r}"
+    return DataLayerRefusal(f"Invalid statement: {where}: {detail}")
+
+
+def _declared_by_code(code_entity: Mapping, element: Mapping):
+    """The element of the code layer's ``code_entity`` that ``element`` (an item) redefines, or ``None``."""
+    from .compose import _element_type
+    fields = ("constraints",) if _element_type(element) == "constraint" else ("attributes", "roles", "intents")
+    return next((e for field in fields for e in code_entity.get(field, ()) if e["name"] == element["name"]), None)
+
+
+def _check_data_value(code_entities: Mapping, statement_id, value: Mapping) -> None:
+    """What a data module may declare, by the extension item alone and the code layer ``code_entities`` (spec section
+    10.1): it extends a type the code declares, states free entity-level fields only, and declares no intent (behaviour
+    is code), no maintained aggregate (code maintains it at every write), no default (code resolves it), a computed
+    attribute only by its expression, and no expression for a computed attribute the code declares.
+    :class:`DataLayerRefusal` otherwise.  A function of its arguments: the composition calls it as the check does."""
+    from .compose import _element_type
+    type_name = value["extends"]
+    code_entity = code_entities.get(type_name)
+    if code_entity is None:
+        raise _data_refusal(statement_id, value, "a data module extends a type the code declares (a type of the code "
+                                                 "layer: a type needs its class to create records, D57)")
+    for field in value.get("entity", {}):
+        if field not in _DATA_ENTITY_FIELDS:
+            raise _data_refusal(statement_id, value, f"the entity-level field {field!r} is the structure of the type, "
+                                                     f"which only code declares; a data module states "
+                                                     f"{sorted(_DATA_ENTITY_FIELDS)}")
+    for element in value.get("elements", ()):
+        name, what = element["name"], _element_type(element)
+        composed = sorted(_COMPOSED_ONLY & set(element))
+        if composed:
+            raise _data_refusal(statement_id, value, f"{name!r} states {composed}, which only the composition writes "
+                                                     f"(a migration's aliases, retirement and storage key; the "
+                                                     f"provenance)")
+        if what == "intent":
+            raise _data_refusal(statement_id, value, f"{name!r} is an intent: a data module declares no behaviour "
+                                                     f"(an intent's implementation is code)")
+        if element.get("kind") == "computed_stored":
+            raise _data_refusal(statement_id, value, f"{name!r} is a maintained aggregate, which code maintains at "
+                                                     f"every write; a data module declares fields, computed "
+                                                     f"attributes, roles and rules")
+        if "default" in element:
+            raise _data_refusal(statement_id, value, f"{name!r} states a default, which code resolves; a "
+                                                     f"data-declared field reads None when absent (E5)")
+        if element.get("kind") == "computed" and ("languages" in element or "expression" not in element):
+            raise _data_refusal(statement_id, value, f"the computed attribute {name!r} states its expression, in "
+                                                     f"the model's language and nothing else (no code computes it)")
+        code = _declared_by_code(code_entity, element)
+        if (code is not None and what == "attribute" and "expression" in element
+                and plain(element["expression"]) != plain(code.get("expression"))):
+            raise _data_refusal(statement_id, value, f"{name!r} is a computed attribute the code declares; its "
+                                                     f"expression is the code's (a data module may not redefine it)")
+
+
+def _data_layer(model: Mapping, extensions: list) -> dict:
+    """The entities of layers 1 and 2 (spec section 4.3): the code modules of ``model`` (its ``modules``; its
+    ``entities`` the code layer) and the data extensions ``extensions`` (statements in force, in commit order) folded
+    after them by the normative fold of the modules (:func:`~proto_db.semantic.compose.compose_modules`), each as a
+    module of its own that depends on every code module and on the previous extension.  So a data element merges
+    as a module's does: its free fields take the newer value, a structural field that differs is refused, a subtype
+    inherits it, an inverse is created on its target.  An element's ``provenance`` names ``data:<module>`` and then
+    the statement id of each data extension that declared or changed it.  A data-declared field is never
+    ``required`` and a data-declared rule never enforced: either is a promotion, a ``tighten`` migration audited
+    over the stored data (spec section 6.4), and a data-declared role is optional at both ends (a cardinality
+    ``one`` or ``1..*`` would break every stored entity).  :class:`DataLayerRefusal` otherwise.  Engine code over catalog
+    records: it evaluates no expression (P-C)."""
+    from .compose import MODULE_VERSION, compose_modules
+    code_entities = model["entities"]
+    modules = dict(model["modules"])
+    code_names = sorted(modules)
+    owners, previous = {}, None
+    for statement in extensions:
+        value, key = statement["value"], statement["id"]
+        _check_data_value(code_entities, key, value)
+        modules[key] = {"name": key, "version": MODULE_VERSION, "depends": code_names + ([previous] if previous else []),
+                        "extensions": [copy.deepcopy(dict(value))]}
+        owners[key], previous = value["module"], key
+    try:
+        entities = compose_modules(modules)["entities"]
+    except DataLayerRefusal:
+        raise
+    except ProtoValidationError as e:
+        raise DataLayerRefusal(f"The data extensions in force do not compose over the code layer: {e}") from None
+
+    def named(provenance: list) -> list:
+        out = []
+        for origin in provenance:
+            if origin in owners and owners[origin] not in out:
+                out.append(owners[origin])
+            out.append(origin)
+        return out
+    for type_name, entity in entities.items():
+        entity["provenance"] = named(entity.get("provenance", []))
+        for field in _ELEMENT_FIELDS:
+            for element in entity.get(field, ()):
+                element["provenance"] = named(element["provenance"])
+                if not is_data_declared(element) or "inherited_from" in element:
+                    continue
+                if "target" in element and element.get("cardinality") in _MANDATORY:
+                    raise DataLayerRefusal(f"Invalid statement: the role {type_name}.{element['name']} is declared by "
+                                           f"a data module with the cardinality {element['cardinality']!r}, which "
+                                           f"every stored entity of the type would break: a data-declared role is "
+                                           f"optional ('0..1' or 'many', at both ends)")
+                if field == "attributes" and element.get("required"):
+                    raise DataLayerRefusal(f"Invalid statement: {type_name}.{element['name']} is declared by a data "
+                                           f"module and required: a new field is required only through a tighten "
+                                           f"migration, audited over the stored data (spec section 6.4)")
+                if field == "constraints" and element.get("enforced", True) is not False:
+                    raise DataLayerRefusal(f"Invalid statement: the rule {type_name}.{element['name']} is declared by a "
+                                           f"data module and enforced: a rule a data module declares is operational "
+                                           f"(enforced false); it becomes structural through a tighten migration, "
+                                           f"audited over the stored data (spec section 6.4)")
+    return entities
+
+
+def _check_data_statement(model: Mapping, item: Mapping, statements) -> None:
+    """The checks of a ``data_extension`` statement that states a value, against the composed catalog ``model`` and
+    the statements ``statements`` (items; the stored ones and the transaction's own): it extends its subject, takes
+    no qualifiers, declares what a data module may (:func:`_check_data_value`), reuses no name a migration made
+    perennial (E3, :func:`~proto_db.semantic.migrations.reused_names`), names no element that layer 3 gives the name
+    (a migration's rename or role, a defined concept: the data layer composes before them, so it would declare
+    another element), changes no structural field of the current element, and composes with the statements in force
+    (the catalog with it accepted is checked as an install's, :func:`~proto_db.semantic.constraints.check_enforceable`)."""
+    from .compose import _merge
+    from .constraints import check_enforceable
+    from .migrations import reused_names
+    from .store import code_model
+    value, subject = item["value"], item["subject"]
+    if value["extends"] != subject:
+        raise _invalid(f"a data extension's subject is the type it extends, {value['extends']!r}, not {subject!r}")
+    if item.get("qualifiers"):
+        raise _invalid("a data extension changes the model for every view; it takes no qualifiers")
+    code = code_model(model)
+    _check_data_value(code["entities"], item.get("id"), value)
+    reused_names(model["entities"], {value["module"]: {"extensions": [value]}}, model)
+    statements = list(statements or ())
+    layer2 = _data_layer(code, [s for s in applicable(statements)[0] if s["kind"] == "data_extension"])
+    current, before = model["entities"][subject], layer2[subject]
+    for element in value.get("elements", ()):
+        new = {**element}
+        found = _declared_by_code(current, new)
+        if found is None:
+            continue
+        if _declared_by_code(before, new) is None:
+            raise _invalid(f"{subject}.{element['name']} is the name a statement in force gives another element (a "
+                           f"migration's rename or role, or a defined concept), which composes after the data "
+                           f"extensions: a data module would declare another element; state its meaning with a "
+                           f"definition statement")
+        _merge(copy.deepcopy(found), new, module=value["module"], type_name=subject, subtype=False)
+    trial = dict(item, status="accepted", transaction=None, sequence=1 << 62)
+    try:
+        composed = compose_statements(code, statements + [trial])
+    except DataLayerRefusal:
+        raise
+    except ProtoValidationError as e:
+        raise _invalid(f"the data extension does not compose with the statements in force: {e}") from None
+    check_enforceable(composed["entities"])
+
+
+def check_statement(model: Mapping, item: Mapping, *, statements=None) -> None:
     """Check the statement ``item`` (a mapping of its fields; ``transaction`` and ``sequence`` are not needed)
     against the composed catalog ``model``: its kind is one of :data:`STATEMENT_KINDS`, its subject one the kind
     takes (:func:`_check_subject`), its value of the kind's shape (for a ``proposed`` or ``accepted`` statement),
     its ``qualifiers`` a map from ``str``, its ``evidence`` a sequence of ``str``, and a ``retracted`` or
     ``superseded`` statement has a non-empty ``reason``.  ``ProtoValidationError`` otherwise.  A replacement's
-    reason is required by :meth:`~proto_db.semantic.session.SemanticSession.replace`, which knows it replaces."""
+    reason is required by :meth:`~proto_db.semantic.session.SemanticSession.replace`, which knows it replaces.
+    A ``data_extension`` that states a value is checked with the statements ``statements`` (the items the writer
+    sees: stored and its own) too (:func:`_check_data_statement`)."""
     if not isinstance(item, Mapping):
         raise _invalid(f"a statement is a mapping of its fields, not a {type(item).__name__}")
     kind = item.get("kind")
@@ -393,6 +660,8 @@ def check_statement(model: Mapping, item: Mapping) -> None:
             check_declarable(model, item["subject"], item["value"])
         if kind == "rule_level":
             _check_rule_level_checkable(model["entities"], item["subject"], item["value"])
+        if kind == "data_extension":
+            _check_data_statement(model, item, statements)
     qualifiers = item.get("qualifiers")
     if qualifiers is not None and (not isinstance(qualifiers, Mapping)
                                    or any(type(key) is not str or not key for key in qualifiers)):
@@ -604,7 +873,7 @@ class _Precedence:
     """What decides which statement of an inherited element reaches a type (MVP precedence: the most specific
     element wins).  A ``definition`` (``pref_label``) of ``T.n`` reaches the copy of ``n`` in a type ``E`` whose
     linearization holds ``T`` only when no type before ``T`` in it (``E`` included) redefines the ``meaning``
-    (``label``) of ``n`` in the code (an Extension of it states that field for ``n``) or is the subject of a
+    (``label``) of ``n`` in the code or a data module (an Extension of it states that field for ``n``) or is the subject of a
     statement of the same kind about ``n`` that composes: a more specific declaration or statement is never
     overwritten by a less specific one, whatever the commit order.  An ``alt_label`` adds synonyms, so it
     reaches every copy."""
@@ -613,13 +882,15 @@ class _Precedence:
         self._entities = entities
         self._linearizations: dict = {}
         self.specific = {field: set() for field in _SET_FIELDS.values()}   # (type, namespace, element name)
-        for module in model.get("modules", {}).values():
-            for extension in module.get("extensions", ()):
-                for element in extension.get("elements", ()):
-                    namespace = "constraint" if "scope" in element else "element"
-                    for field, found in self.specific.items():
-                        if field in element:
-                            found.add((extension["extends"], namespace, element["name"]))
+        extensions = [extension for module in model.get("modules", {}).values()
+                      for extension in module.get("extensions", ())]
+        extensions += [statement["value"] for statement in statements if statement["kind"] == "data_extension"]
+        for extension in extensions:
+            for element in extension.get("elements", ()):
+                namespace = "constraint" if "scope" in element else "element"
+                for field, found in self.specific.items():
+                    if field in element:
+                        found.add((extension["extends"], namespace, element["name"]))
         for statement in statements:
             field = _SET_FIELDS.get(statement["kind"])
             if field is not None:
@@ -843,7 +1114,8 @@ def _composed(code_model: Mapping, statements: list) -> dict:
     """The catalog model of ``code_model`` with ``statements`` (applicable, in composition order) folded in."""
     model = {key: copy.deepcopy(value) for key, value in code_model.items() if key != "code_entities"}
     code_entities = model["entities"]
-    entities = copy.deepcopy(code_entities)
+    extensions = [statement for statement in statements if statement["kind"] == "data_extension"]
+    entities = _data_layer(model, extensions) if extensions else copy.deepcopy(code_entities)
     precedence = _Precedence(model, entities, statements)
     for statement in statements:
         composer = _COMPOSERS.get(statement["kind"])
@@ -941,7 +1213,8 @@ def statement_record(item: Mapping, context) -> Statement:
     """The :class:`~proto_db.catalog.atoms.Statement` of the item ``item`` (with its ``transaction`` and
     ``sequence``), not yet saved, through ``context``.  No field is written empty: absent ``qualifiers``,
     ``evidence``, ``supersedes`` and ``reason`` are omitted.  The value of a ``migration`` is its
-    :class:`~proto_db.catalog.atoms.Migration` record."""
+    :class:`~proto_db.catalog.atoms.Migration` record, the value of a ``data_extension`` its
+    :class:`~proto_db.catalog.atoms.Extension` record."""
     fields = {}
     for name in STATEMENT_FIELDS:
         if name not in item or (item[name] is None and name != "value"):
@@ -958,6 +1231,9 @@ def statement_record(item: Mapping, context) -> Statement:
         elif name == "value" and item.get("kind") == "migration" and type(value) is dict:
             from ..catalog.model import migration_record
             value = migration_record(value, context)
+        elif name == "value" and item.get("kind") == "data_extension" and type(value) is dict:
+            from ..catalog.model import extension_record
+            value = extension_record(value, context)
         fields[name] = value
     return Statement(context=context, **fields)
 

@@ -12,9 +12,11 @@ Writing
     stays format 4 or 5, byte for byte.  A stored Module item is kept as it is stored: an install never
     replaces another writer's contributions.
 
-    Statements (decisions D74, D76): the stored ``entities`` are the composition of the modules (layer 1)
-    and then of the statements in force (layer 3, :func:`proto_db.semantic.statements.compose_statements`),
-    and ``code_entities`` keeps layer 1 when the two differ.  An install recomposes over the statements in
+    Statements (decisions D74, D76): the stored ``entities`` are the composition of the modules (layer 1),
+    then of the data extensions in force (layer 2, data modules) and then of the other statements in force
+    (layer 3, :func:`proto_db.semantic.statements.compose_statements`), and ``code_entities`` keeps layer 1, the
+    code layer alone (never layer 2: no code declares it), when the two differ.  An install whose code
+    disagrees with a data extension in force is refused (``ProtoValidationError``) and writes nothing.  An install recomposes over the statements in
     force current at commit; a status change recomposes the stored code layer with the new in-force set
     (:func:`recomposed_semantic_catalog`); a proposal leaves the catalog as it is.
 
@@ -28,7 +30,8 @@ Reading (:func:`verified_model`; the loading rule of spec section 4.4)
     (``ProtoNotSupportedError`` until the next install, F24), and each stored Module item must equal the
     contributions of the code this process loaded: a difference is ``ProtoValidationError`` naming the
     module, the type, the element and the field (R263), never corrected silently.  Only the code layer is
-    compared with the code: the statements are read from the database and need no local code.
+    compared with the code: the statements, data extensions included, are read from the database and need no
+    local code, so a database extended by data modules opens in a process with the code modules alone.
 
     :func:`checked_stored_model` is the part of that verification that needs no code (the model, its
     expression trees and the composition of its contributions): what a reader without the modules' code (the
@@ -47,7 +50,7 @@ from ..registry import Registry
 from .compose import _semantic_extension, compose_modules, module_contributions
 from .constraints import check_enforceable
 from .expressions import check_ast
-from .statements import compose_statements, statement_items
+from .statements import DataLayerRefusal, compose_statements, statement_items
 
 __all__ = ["has_contributions", "read_stored", "read_catalog", "read_statements", "code_model",
            "merged_model", "merged_semantic_catalog", "recomposed_semantic_catalog", "verified_model",
@@ -124,6 +127,8 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted
     try:
         return compose_statements(model, statements or ())
+    except DataLayerRefusal:
+        raise                   # the install disagrees with a data extension in force: refused, never corruption
     except ProtoValidationError as e:
         # Not the install's refusal (the stored statements' subjects stay in the model, E3): a stored
         # statement that does not compose is a malformed database, never a retryable conflict.

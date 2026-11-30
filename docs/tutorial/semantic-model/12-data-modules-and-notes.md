@@ -1,9 +1,11 @@
 # 12. Data modules and notes
 
-> **Draft.** The samples of this chapter are marked `python-pending`: they show the API as designed, they are
-> not run yet, and the outputs under `Output (pending):` are what the design says they print. Each sample names
-> the task of the [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that
-> makes it run (`# pending: Task N`). The prose is complete.
+> **Draft.** The prose is complete. The samples up to "Data modules: declarations without code" run: they are
+> generated into the chapter's script, `examples/tutorial/semantic/12_data_modules_and_notes.py`, with their
+> outputs. The later samples are marked `python-pending`: they show the API as designed, they are not run yet,
+> and the outputs under `Output (pending):` are what the design says they print. Each names the task of the
+> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
+> (`# pending: Task N`).
 
 A model is changed by the people who know the domain, and they do not always have a code release at hand.
 A sales team learns that every opportunity needs a "competitor" and a "next step date" this quarter; an agent
@@ -14,8 +16,7 @@ declared change, without code) and **notes** (a value, without a declaration).
 The design is the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
 section 10.
 
-```python-pending
-# pending: Task 18
+```python
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -51,43 +52,70 @@ The need is real, and so the design gives it two proper homes, for two different
 
 ## Data modules: declarations without code
 
-If the fact is a *declaration*, a new field, role, computed attribute or invariant, it belongs in the model,
-and a model is a module. A **data module** is a module whose content is data: a `data_extension` statement
-(chapter 9) carrying an extension record of the same shape chapter 5 composed from code, restricted to the
-declarative elements: types, fields, roles, computed attributes and invariants as expressions of the language
-of chapter 3.
+If the fact is a *declaration*, a new field, role, computed attribute or rule, it belongs in the model, and a
+model is a module. A **data module** is a module whose content is data: a `data_extension` statement (chapter 9)
+carrying an extension record of the same shape chapter 5 composed from code, restricted to the declarative
+elements: fields, roles, computed attributes and operational rules, the last two as expressions of the language
+of chapter 3. `extend` proposes one, in the items of the neutral model that `describe` shows; like every
+statement, it composes only once a person accepts it.
 
-```python-pending
-# pending: Task 18
-from proto_db.semantic.data_modules import DataExtension, Field
+```python
+def propose_competitor(tr):
+    return semantic(tr).extend("erp.Opportunity", module="sales_q3", elements=[
+        {"name": "competitor", "kind": "field", "value_type": "str",
+         "meaning": "The vendor we are competing against"},
+        {"name": "large", "kind": "computed", "value_type": "bool", "expression": "amount >= 10000"}])
 
-competitor = DataExtension(
-    "erp.Opportunity",
-    fields=[Field("competitor", "str", required=False, meaning={"en": "The vendor we are competing against"})],
-    computed={"large": "amount >= 10000"},
-)
-proposal = db.run(lambda tr: semantic(tr).propose("data_extension", "erp.Opportunity", competitor),
-                  attribution={"agent": "claude", "on_behalf_of": "carla"})
+proposal = db.run(propose_competitor, attribution={"agent": "claude", "on_behalf_of": "carla"})
 db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
 
 def record(tr):
     s = semantic(tr)
     s.update(licences, competitor="Initech")
-    return s.get(licences).large
+    deal = s.get(licences)
+    return deal.competitor, deal.large
 
 print(db.run(record))
+tr = db.new_transaction()
+competitor = next(a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "competitor")
+print(competitor["provenance"][0], competitor["meaning"])
+tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
-True
+('Initech', True)
+data:sales_q3 The vendor we are competing against
 ```
+
+The field is written and read like a field the code declares, and the computed attribute is evaluated from its
+expression, since no code computes it. The element's provenance names the data module, `data:sales_q3`, and
+then the statement that declared it: the answer to "where does this field come from" is in the catalog, with
+its author in the history of that statement's commit.
 
 What a data module does not carry is **behaviour**. An intent's implementation is code (chapter 4), and code
 cannot be stored as data without making the database an interpreter for arbitrary programs, which no
 principle of the design allows. Behaviour stays in code, and a data module can only describe what is stored
-and what is true of it.
+and what is true of it. For the same reason it declares no maintained aggregate (code keeps one up to date at
+every write) and no default (code resolves it): a data-declared field that holds no value reads `None`, as
+any absent attribute does.
+
+```python
+def ship(tr):
+    return semantic(tr).extend("erp.Opportunity", elements=[{"name": "ship", "meaning": "Ship the order"}])
+
+try:
+    db.run(ship, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 2)[-1])
+```
+
+Output:
+
+```text
+refused: 'ship' is an intent: a data module declares no behaviour (an intent's implementation is code)
+```
 
 ### The loading rule
 
@@ -100,12 +128,37 @@ The answer is that **only the code layer is verified**. The model composes in th
 the code modules, then the data-defined extensions, then the other accepted statements. Loading compares the
 database's record of the *code layer* with the code actually loaded. The data layers are the database's own
 and nothing in the running code can disagree with them, because the code never declared them. So a database
-with data modules still opens, byte for byte as before, with a build of the code that knows none of them; and a
-database that never used one is written exactly as it always was.
+with data modules opens with a build of the code that knows none of them, and its data-declared fields are
+written and read there as in the process that declared them; a database that never used one is written exactly
+as it always was. The other direction is refused: code installed later that disagrees with an accepted data
+extension (a field it declares with another type, say) is not installed, rather than silently winning or losing.
 
 One thing a data module may not do is change a *structural* field of an existing element, such as a type or
 a cardinality, without a migration (chapter 11). That is the line between adding to a model, which anyone
 may propose, and changing what stored data means, which is declared and converted.
+
+```python
+def retype(tr):
+    return semantic(tr).extend("erp.Opportunity", elements=[{"name": "amount", "kind": "field", "value_type": "int"}])
+
+try:
+    db.run(retype, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split("; ")[0].split(", ")[-1])
+```
+
+Output:
+
+```text
+refused: field 'value_type': a structural field is refused without a declared migration (spec section 5)
+```
+
+The same line keeps a data module from making a model *stricter* behind the stored data's back. A new field it
+declares is never required, a role it declares is optional at both ends, and a rule it declares is operational:
+it warns, audits and reports (chapter 10), and becomes structural only by a promotion, which audits every
+stored entity first (chapter 11). And a data module reuses no name: a name a rename left or a retirement kept
+is refused to it as to a code module (principle E3), and a data extension, once accepted, is never retracted,
+since that would free the names it declared.
 
 ## Notes: a separate namespace
 

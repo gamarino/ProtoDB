@@ -152,7 +152,7 @@ from . import constraints as _constraints
 from . import rules as _rules
 from .classes import IntentContext
 from .descriptors import RegistryReader
-from .statements import is_defined_concept
+from .statements import is_catalog_computed
 from .expressions import (AGGREGATES, Reader, counting_skipped, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
@@ -763,7 +763,8 @@ _EVALUATING: contextvars.ContextVar = contextvars.ContextVar("proto_db_semantic_
 
 
 def evaluate_concept(element: Mapping, record, name: str, reader):
-    """The value of the defined concept ``element`` (:func:`~proto_db.semantic.statements.is_defined_concept`) named
+    """The value of the defined concept ``element`` (a computed attribute only the catalog declares, a defined concept
+    or a data-declared one: :func:`~proto_db.semantic.statements.is_catalog_computed`) named
     ``name`` on ``record``: its expression evaluated with ``record`` as the current element, through ``reader``.
     It is catalog-declared, so the language's total rules apply as for a computed attribute
     (:func:`~proto_db.semantic.expressions.total_rules`).  A concept that reads itself is ``ProtoValidationError``."""
@@ -818,7 +819,7 @@ class _ConceptReader(_SessionReader):
         if found is not MISSING:
             return found
         declared = self._schema.element(getattr(type(element), "__type_name__", None), name)
-        if declared is not None and is_defined_concept(declared):
+        if declared is not None and is_catalog_computed(declared):
             return evaluate_concept(declared, element, name, self)
         return super().default(element, name)
 
@@ -1013,7 +1014,7 @@ class Operations:
         element = self.schema.element(type_name, name)
         if element is not None and "target" in element:
             return self.navigate(version, name)
-        if element is not None and is_defined_concept(element):
+        if element is not None and is_catalog_computed(element):
             with self.reading():
                 found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema,
                                                                                self._convert))

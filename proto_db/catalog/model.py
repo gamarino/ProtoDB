@@ -39,7 +39,7 @@ from ..values import NO_VALUE, UNKNOWN
 from . import atoms as _a
 
 __all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "migration_record",
-           "check_migration_item", "VALUE_KINDS", "RULE_LEVELS"]
+           "check_migration_item", "check_extension_item", "extension_record", "VALUE_KINDS", "RULE_LEVELS"]
 
 #: The canonical value kinds a ``value_type`` names (ruling R268).
 VALUE_KINDS = frozenset({"bool", "int", "decimal", "str", "bytes", "date", "time", "datetime", "timedelta",
@@ -488,6 +488,21 @@ def migration_record(item, context) -> "_a.Migration":
     not yet saved, through ``context``, with the records it refers to; no field is written at its default."""
     check_migration_item(item)
     return _build(_a.Migration, item, context)
+
+
+def check_extension_item(item) -> None:
+    """Check ``item``, the model item of an :class:`~proto_db.catalog.atoms.Extension` (``{"module", "extends",
+    "entity"?, "elements"?, "ext"?}``, each element an Attribute, Role, Constraint or Intent item): the structure only
+    (what a data module may declare is :mod:`proto_db.semantic.statements`'s).  ``ProtoValidationError`` names the
+    first problem."""
+    _check_record(_a.Extension, item, "extension")
+
+
+def extension_record(item, context) -> "_a.Extension":
+    """The :class:`~proto_db.catalog.atoms.Extension` of the checked item ``item`` (:func:`check_extension_item`), not
+    yet saved, through ``context``, with its element records; no field is written at its default."""
+    check_extension_item(item)
+    return _build(_a.Extension, item, context)
 
 
 def _malformed(path: str, detail: str) -> ProtoCorruptionError:

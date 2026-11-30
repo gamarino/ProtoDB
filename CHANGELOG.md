@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Data modules (decision D76 completed for layer 2; spec section 10.1; no format change: the value is the
+  `VALUE_OR_RECORD` Extension ref of Task 9): `SemanticSession.extend(type_name, *, elements, entity=None,
+  module="data")` proposes a `data_extension` statement whose value is an Extension record of the data module
+  `data:<module>`, declaring fields, computed attributes (by expression, which may be given as text), roles and
+  operational rules of a type the code declares, in the items of the neutral model. Accepted, it composes after the
+  code modules and before every other statement, whatever the commit order (spec 4.3), by the module fold itself:
+  a data element merges as a module's, subtypes inherit it, an inverse end is created on its target, and its
+  `provenance` names `data:<module>` and then the statement ids. A data-declared field is written and read through
+  the session like a code field (absent reads `None`); a data-declared computed attribute is evaluated from its
+  expression, in reads, queries and the agent interface (whose screening of withheld attributes applies). The code
+  layer (`code_entities`) excludes data extensions, so a database extended by data opens in a process with the code
+  modules alone (spec 4.4). Refused (`ProtoValidationError`): a field only migrations and the composition write
+  (`aliases`, `retired`, `storage`, `provenance`), an intent, a maintained aggregate, a `default`, a
+  computed attribute without an expression or redefining one the code declares, a structural change of an element,
+  a new type, a structural entity-level field, a new required field, a role with cardinality `one` or `1..*` at
+  either end and an enforced rule (the last three are promotions, audited, spec 6.4); a name a migration made
+  perennial (E3, `migrations.reused_names`) or that a statement in force gives another element. A data extension
+  is never retracted nor replaced. An install of code that disagrees with a data extension in force is refused
+  (`ProtoValidationError`), never reported as a corrupt database. Tutorial chapter 12's data-module samples run.
 - Promotion of a rule (decisions D77 and D78 completed; no format change): `SemanticSession.promote(rule, *, reason)`
   makes an operational rule (`Type.constraint`) structural, or a stored field (`Type.attr`) required, as a `tighten`
   migration. In the calling transaction it audits the rule over the version the transaction read (outside every

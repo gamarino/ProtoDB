@@ -266,6 +266,23 @@ class SemanticSession:
         value = _migrations.declared(self._verified(), op, subject, to=to, conversion=conversion)
         return self._propose_migration(subject, value, reason=reason)
 
+    def extend(self, type_name: str, *, elements: Sequence[Mapping], entity: Mapping | None = None,
+               module: str = "data") -> str:
+        """Propose a data extension of ``type_name`` (spec section 10.1; decision D76): a statement of kind
+        ``data_extension`` whose value is an Extension record of the data module ``data:<module>`` declaring
+        ``elements`` (items of the neutral model: fields and computed attributes, roles, operational rules; an
+        ``expression`` may be given as text) and the free entity-level fields ``entity``; return its id.
+        :meth:`accept` makes it compose, after the code modules and before every other statement (spec section
+        4.3).  A data module declares no behaviour and changes no structural field without a migration
+        (``ProtoValidationError``, :func:`~proto_db.semantic.statements.check_statement`), and reuses no name a
+        migration made perennial (E3).  A database extended by data opens with the code modules alone: only the code
+        layer is verified against the code (spec section 4.4)."""
+        self._writing()
+        value = _statements.extension_item(type_name, elements, entity=entity, module=module)
+        item = {"id": _statements.new_statement_id(), "kind": "data_extension", "subject": type_name, "value": value,
+                "status": "proposed"}
+        return self._write_statement(item, changes=False)
+
     def _propose_migration(self, subject: str, value: dict, *, reason: str | None) -> str:
         """Write the ``migration`` statement ``proposed`` about ``subject`` whose value is ``value`` (a declared
         Migration item, :func:`~proto_db.semantic.migrations.declared`); return its id."""
@@ -557,7 +574,11 @@ class SemanticSession:
         """Check ``item`` against the catalog the transaction sees, evaluate the acceptance policy when it changes
         the in-force set (outside every lock), and add it to the transaction; return its id."""
         tr = self._transaction()
-        _statements.check_statement(self._verified(), item)
+        everything = None
+        if item["kind"] == "data_extension":
+            stored, own = self._statement_items()
+            everything = stored + own
+        _statements.check_statement(self._verified(), item, statements=everything)
         if changes:
             _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
         tr._add_statement(item, changes=changes)
@@ -639,6 +660,9 @@ class SemanticSession:
         self._writing()
         reason = self._reason(reason, "A replacement")
         target = self._target(statement_id, "in force")
+        if target["kind"] == "data_extension":
+            raise ProtoValidationError(f"The data extension {statement_id!r} is never replaced: what it declared stays "
+                                       f"declared (E3); extend the type again, or declare a migration")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         value = _state_change(target, value) if target["kind"] == "migration" else canonical(value)
         if target["kind"] == "migration" and value["state"] == "complete":
@@ -659,6 +683,9 @@ class SemanticSession:
             raise ProtoValidationError(f"The migration {statement_id!r} is never retracted: the names it made "
                                        f"perennial stay so (E3), and records already written in its new shape stay "
                                        f"so; declare another migration instead")
+        if target["kind"] == "data_extension":
+            raise ProtoValidationError(f"The data extension {statement_id!r} is never retracted: the names it "
+                                       f"declared are perennial (E3); retire an element with a migration")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "retracted", "supersedes": statement_id,
                      "reason": reason})
