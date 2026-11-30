@@ -52,7 +52,8 @@
   "proto_db.catalog.IntentRecord",
   "proto_db.catalog.Attribution",
   "proto_db.catalog.Statement",
-  "proto_db.catalog.ValidationReport"
+  "proto_db.catalog.ValidationReport",
+  "proto_db.catalog.Migration"
  ],
  "values": [
   {
@@ -35992,6 +35993,61 @@
      "sequence",
      {
       "int": "0"
+     }
+    ]
+   ]
+  }
+ },
+ "migrations": {
+  "model": "migrations_model.json",
+  "catalog": "catalog_model.json",
+  "canonical": "catalog/migrations-canonical.msgpack",
+  "record": {
+   "file": "catalog/migration-record.msgpack",
+   "tag": 38,
+   "type": "proto_db.catalog.Migration",
+   "oid": "5eed0000000040008000000000009002",
+   "state": [
+    [
+     "op",
+     {
+      "str": "change_type"
+     }
+    ],
+    [
+     "from",
+     {
+      "ref": {
+       "segment": "0123456789abcdef0123456789abcdef",
+       "offset": 40,
+       "type": "proto_db.catalog.Attribute"
+      }
+     }
+    ],
+    [
+     "to",
+     {
+      "ref": {
+       "segment": "0123456789abcdef0123456789abcdef",
+       "offset": 41,
+       "type": "proto_db.catalog.Attribute"
+      }
+     }
+    ],
+    [
+     "conversion",
+     {
+      "ref": {
+       "segment": "0123456789abcdef0123456789abcdef",
+       "offset": 42,
+       "type": "proto_db.catalog.Expression"
+      }
+     }
+    ],
+    [
+     "state",
+     {
+      "str": "backfilling"
      }
     ]
    ]

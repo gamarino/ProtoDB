@@ -99,7 +99,9 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     :func:`~proto_db.semantic.compose.compose_modules` does (``ProtoValidationError``).  This is the writer's
     composition, so an enforced invariant this revision cannot enforce is refused
     (:func:`~proto_db.semantic.constraints.check_enforceable`, ``ProtoNotSupportedError``); verifying a stored
-    catalog for use never refuses it (the invariant is published, not enforced)."""
+    catalog for use never refuses it (the invariant is published, not enforced).  A module it adds that declares a
+    name a migration made perennial (an alias, a retired element or type of the stored composition) is
+    ``ProtoValidationError`` (E3; :func:`~proto_db.semantic.migrations.reused_names`)."""
     names = registry.key
     if stored is None:
         if not has_contributions(registry):
@@ -109,9 +111,13 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
         items = dict(stored["modules"])
         if all(name in items for name in names):
             return None
+    added = {}
     for name in names:
         if name not in items:
-            items[name] = module_contributions(registry, name)
+            items[name] = added[name] = module_contributions(registry, name)
+    if stored is not None:
+        from .migrations import reused_names
+        reused_names(stored["entities"], added)     # E3: a module never reuses a renamed or retired name
     model = compose_modules(items)
     check_enforceable(model["entities"])
     if stored is not None and "ext" in stored:

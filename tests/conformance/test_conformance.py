@@ -554,6 +554,62 @@ def test_statement_record_value_vector():
     assert again == data
 
 
+def test_migrations_vector():
+    """README step 20 (D78): migration statements compose into the catalog at the place of their first acceptance,
+    whatever order they are listed in, and convert stored records by their shape."""
+    import random
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.dbobject import DBObject
+    from proto_db.semantic.migrations import ConversionReader, convert, type_migrations
+    from proto_db.semantic.statements import compose_statements
+    entry = MANIFEST["migrations"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    expected = _bytes(entry["canonical"])
+    items = data["statements"]
+    assert canonical_form(compose_statements(catalog, items)) == expected
+    shuffled = list(items)
+    random.Random(38).shuffle(shuffled)
+    assert canonical_form(compose_statements(catalog, shuffled)) == expected
+    composed = compose_statements(catalog, items)
+    entities = composed["entities"]
+    for owner in ("conformance.sales.Order", "conformance.sales.RushOrder"):
+        placed = next(a for a in entities[owner]["attributes"] if a["name"] == "placed_on")
+        assert placed["aliases"] == ["date"] and not any(a["name"] == "date" for a in entities[owner]["attributes"])
+    priority = next(a for a in entities["conformance.sales.RushOrder"]["attributes"] if a["name"] == "priority")
+    assert priority["value_type"] == "bool"
+    list_price = next(a for a in entities["conformance.sales.Product"]["attributes"] if a["name"] == "list_price")
+    assert list_price["retired"] is True
+    for case in data["conversions"]:
+        record = DBObject(**case["state"])
+        found = type_migrations(composed, items, case["type"])
+        converted = convert(record, found, ConversionReader())
+        if case["converted"] is None:
+            assert converted is record, case
+        else:
+            assert dict(converted._state()) == case["converted"], case
+            assert convert(converted, found, ConversionReader()) is converted         # idempotent
+
+
+def test_migration_record_vector():
+    """README step 20: a Migration (alias 38, feature ``semantic_evolution``) whose ``from``, ``to`` and ``conversion``
+    are refs decodes to the listed state and re-encodes byte for byte; a reader of format 7 refuses its version."""
+    entry = MANIFEST["migrations"]["record"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 38 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"semantic_evolution"} and fmt.atom_version(
+        payload, {"semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert type(state["from"]).__type_name__ == "proto_db.catalog.Attribute"
+    assert type(state["conversion"]).__type_name__ == "proto_db.catalog.Expression"
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
 def test_rules_database_segments():
     """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
     37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""
@@ -720,6 +776,7 @@ def test_every_persistable_builtin_type_appears():
     seen |= {r["type"] for r in MANIFEST["rules_database"]["segments"][1]["records"]}
     seen |= {r["type"] for r in MANIFEST["reports_database"]["segments"][1]["records"]}
     seen.add(MANIFEST["statements"]["record_value"]["type"])
+    seen.add(MANIFEST["migrations"]["record"]["type"])
     abstract = {"proto_db.collections.IndexedCollection", "proto_db.collections.sets._HashBuckets",
                 "proto_db.indexing.Index", "proto_db.indexing.keyed.KeyGroupIndex", "proto_db.avl._Node"}
     assert set(BUILTIN_TYPE_ALIASES) - abstract <= seen

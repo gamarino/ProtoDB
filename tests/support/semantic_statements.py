@@ -4,8 +4,8 @@
 ``MEANING`` a definition of ``acme.sales.Customer`` that differs from the demo's; :func:`accepted` proposes a
 statement and accepts it in a second commit; :func:`spy_on_evaluation` records, for each evaluation of an
 operational rule, whether the space root was held (phase 4, Task 12); :func:`zero_priced` stores products that break
-``acme.catalog.Product.positive_price`` (Task 13).  Later tasks add their own helpers to this
-module.
+``acme.catalog.Product.positive_price`` (Task 13); :func:`renamed` declares and accepts a ``rename`` migration
+(Task 15).  Later tasks add their own helpers to this module.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from decimal import Decimal
 from proto_db.semantic import semantic
 from proto_db.values import MutableObject
 
-__all__ = ["ann", "MEANING", "accepted", "spy_on_evaluation", "zero_priced"]
+__all__ = ["ann", "MEANING", "accepted", "spy_on_evaluation", "zero_priced", "renamed"]
 
 #: The attribution of a person acting for herself: the default acceptance policy accepts her statements.
 ann = {"agent": "ann"}
@@ -59,3 +59,12 @@ def zero_priced(db, n: int) -> list:
         return [s.create("acme.catalog.Product", name=f"free {i}", list_price=Decimal("0"), company=company).name
                 for i in range(n)]
     return db.run(build)
+
+
+def renamed(db, subject: str, new_name: str, *, attribution: Mapping | None = ann) -> str:
+    """Declare the migration that renames the element ``subject`` (``Type.name``) to ``new_name`` in one commit and
+    accept it in a second, both attributed with ``attribution``; return the id of the accepted statement (spec
+    section 7; Task 15)."""
+    proposal = db.run(lambda tr: semantic(tr).declare_migration("rename", subject, to={"name": new_name}),
+                      attribution=attribution)
+    return db.run(lambda tr: semantic(tr).accept(proposal), attribution=attribution)

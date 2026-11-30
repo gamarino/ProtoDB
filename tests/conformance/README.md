@@ -25,6 +25,9 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/statements-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the statements of `statements_model.json` in commit order (D74, D76): what two implementations compare after composing statements |
 | `vectors/catalog/statement-record-value.msgpack` | The atom envelope of a `proto_db.catalog.Statement` (alias 36) whose `value` is a ref to a `proto_db.catalog.Extension` record (`VALUE_OR_RECORD`) |
 | `statements_model.json` | The statements of the statements vector over `catalog_model.json` (`catalog`): a definition of `conformance.sales.Customer` accepted and then replaced, a definition of `conformance.sales.Order.total` accepted, replaced, and restored by the retraction of its replacement, a definition of `conformance.sales.RushOrder.total` committed before it (the subtype's own statement wins), and a definition of `conformance.sales.Product` accepted and then retracted; their ids do not sort in commit order |
+| `vectors/catalog/migrations-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the migration statements of `migrations_model.json` (D78): a rename, a change of type and a retirement composed into the catalog |
+| `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
+| `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
 | `catalog_model.json` | The neutral model of the catalog vector (`proto_db.catalog.model`): types `conformance.sales.Customer`, `Order`, `OrderLine` and the subtype `RushOrder`, modules `base`, `conformance.catalog_base` and `conformance.catalog_sales` |
 | `vectors.sha256` | The SHA-256 of every vector file and of `manifest.json`, sorted by path; `format-spec.rst` states this file's own digest |
 | `vectors/cluster/<uuid>.seg` | The segment of one cluster commit: a `SpaceRoot` with its lease term, epoch and predecessor |
@@ -227,6 +230,21 @@ A reader passes when, for every entry of `manifest.json`:
     refuses it (ProtoNotSupportedError), never reading either value as nil or as absent. The `values` vectors
     `unknown` and `novalue` give the two wire forms; the `invalid` vectors `value-unknown-*` and `value-novalue-*`
     a body other than 0 and each form inside a list, a tuple or a map key (`corruption`).
+
+20. `migrations`: declared migrations (format spec, "Migrations"; D78). `model` (`migrations_model.json`) lists
+    statements of kind `migration` as items, as in step 16; a migration statement's `value` is the item of a
+    `proto_db.catalog.Migration` (`op`, `from` and `to`, the element before and after, `conversion`, `state`).
+    Compose them over `catalog` as in step 16, a migration at the place of its first acceptance (the replacement
+    `stmt#1…` that moves the rename to `complete` keeps the rename's place): a `rename` renames the element and
+    every copy its subtypes inherit and appends the old name to their `aliases`, a `change_type` sets
+    `value_type`, a `retire` sets `retired`. Its canonical form must be the bytes of `canonical`. Then convert each
+    record of `conversions`: the migrations of its `type` and its supertypes, in that order, each applied when the
+    record is in its `from` shape (a `rename` of `a`: the record holds `a`; a `change_type` from the kind X: the
+    record's value has the kind X; a `retire` converts nothing), the conversion evaluated with the stored record as
+    the current element. The result must be `converted`; `null` means no migration applies and the record converts
+    to itself. `record` is a file holding the atom envelope of a `proto_db.catalog.Migration` (alias 38, the feature
+    `semantic_evolution`, no parents) whose `from`, `to` and `conversion` are refs: decoding it gives `state`, and
+    encoding that state gives its bytes. A reader of format 7 refuses it.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

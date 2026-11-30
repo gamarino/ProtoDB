@@ -38,7 +38,8 @@ from ..errors import ProtoCorruptionError, ProtoValidationError
 from ..values import NO_VALUE, UNKNOWN
 from . import atoms as _a
 
-__all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "VALUE_KINDS", "RULE_LEVELS"]
+__all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "migration_record",
+           "check_migration_item", "VALUE_KINDS", "RULE_LEVELS"]
 
 #: The canonical value kinds a ``value_type`` names (ruling R268).
 VALUE_KINDS = frozenset({"bool", "int", "decimal", "str", "bytes", "date", "time", "datetime", "timedelta",
@@ -90,6 +91,27 @@ def _item_type(item: dict, allowed: tuple):
     else:
         found = _a.Intent
     return found if found in allowed else None
+
+
+def _record_type(name: str, item):
+    """The record type of the item ``item`` that the field ``name`` of kind ``RECORD`` refers to, by its required
+    fields (an Expression has ``ast``, an Entity ``type_name``, a Relationship ``type_name`` and ``roles``, a
+    Constraint ``scope``, an Attribute ``kind``, a Role ``target``); ``None`` when it is none the field takes."""
+    if type(item) is not dict:
+        return None
+    if "ast" in item:
+        found = _a.Expression
+    elif "type_name" in item:
+        found = _a.Relationship if "roles" in item else _a.Entity
+    elif "scope" in item:
+        found = _a.Constraint
+    elif "kind" in item:
+        found = _a.Attribute
+    elif "target" in item:
+        found = _a.Role
+    else:
+        return None
+    return found if found in _a.RECORD_TYPES[name] else None
 
 
 def _short(cls) -> str:
@@ -291,6 +313,11 @@ def _check_field(cls, name: str, kind: str, value, path: str) -> None:
             _check_field(cls, name, _a.MAP, one, f"{path}[{i}]")
     elif kind == _a.EXPRESSION:
         _check_record(_a.Expression, value, path)
+    elif kind == _a.RECORD:
+        found = _record_type(name, value)
+        if found is None:
+            raise _invalid(path, f"a {' or '.join(_short(c) for c in _a.RECORD_TYPES[name])} item, not {value!r}")
+        _check_record(found, value, path)
     elif kind == _a.AST:
         if not isinstance(value, list) or not value or type(value[0]) is not str:      # a list or a FrozenList
             raise _invalid(path, "an expression tree is a list whose first item, the operator, is a str")
@@ -393,6 +420,8 @@ def _record_value(cls, name: str, kind: str, value, context):
         return tuple((pair[0], pair[1]) for pair in value)
     if kind == _a.EXPRESSION:
         return _build(_a.Expression, value, context)
+    if kind == _a.RECORD:
+        return _build(_record_type(name, value), value, context)
     if kind == _a.ENTITY_MAP:
         return {key: _record_value(_a.Entity, key, _ENTITY_MAP_FIELDS[key], v, context)
                 for key, v in value.items() if not _is_entity_map_default(key, v)}
@@ -430,10 +459,35 @@ def from_atoms(catalog) -> dict:
 
 
 def record_item(record, path: str) -> dict:
-    """The model item of the stored catalog record ``record`` (an :class:`~proto_db.catalog.atoms.Extension`:
-    the record a ``Statement.value`` may hold), read as :func:`from_atoms` reads its records; another type, or
-    a malformed record, is ``ProtoCorruptionError`` naming ``path``."""
-    return _read(record, (_a.Extension,), path)
+    """The model item of the stored catalog record ``record`` (an :class:`~proto_db.catalog.atoms.Extension` or a
+    :class:`~proto_db.catalog.atoms.Migration`: the records a ``Statement.value`` may hold), read as
+    :func:`from_atoms` reads its records; another type, or a malformed record, is ``ProtoCorruptionError`` naming
+    ``path``."""
+    item = _read(record, (_a.Extension, _a.Migration), path)
+    if type(record) is _a.Migration:
+        try:
+            check_migration_item(item)
+        except ProtoValidationError as e:
+            raise _malformed(path, str(e)) from e
+    return item
+
+
+def check_migration_item(item) -> None:
+    """Check ``item``, the model item of a :class:`~proto_db.catalog.atoms.Migration` (``{"op", "from"?, "to"?,
+    "conversion"?, "state", "ext"?}``, each referred record an item of the types its field takes): the structure
+    only (what a migration may do to the model is :mod:`proto_db.semantic.migrations`'s).  ``ProtoValidationError``
+    names the first problem."""
+    _check_record(_a.Migration, item, "migration")
+    problem = _a.migration_problem(item)
+    if problem is not None:
+        raise _invalid("migration", problem)
+
+
+def migration_record(item, context) -> "_a.Migration":
+    """The :class:`~proto_db.catalog.atoms.Migration` of the checked item ``item`` (:func:`check_migration_item`),
+    not yet saved, through ``context``, with the records it refers to; no field is written at its default."""
+    check_migration_item(item)
+    return _build(_a.Migration, item, context)
 
 
 def _malformed(path: str, detail: str) -> ProtoCorruptionError:
@@ -497,6 +551,8 @@ def _read_value(cls, name: str, kind: str, value, path: str):
         return dict(value)
     if kind == _a.EXPRESSION:
         return _read(value, (_a.Expression,), path)
+    if kind == _a.RECORD:
+        return _read(value, _a.RECORD_TYPES[name], path)
     return value                            # TEXT, BOOL, INT, VALUE, AST: checked by check_model
 
 
@@ -547,6 +603,8 @@ def _expanded_value(cls, name: str, kind: str, value):
         return tuple((pair[0], pair[1]) for pair in value)
     if kind == _a.EXPRESSION:
         return _expand(_a.Expression, value)
+    if kind == _a.RECORD:
+        return _expand(_record_type(name, value), value)
     if kind == _a.ENTITY_MAP:
         return {key: _expanded_value(_a.Entity, key, _ENTITY_MAP_FIELDS[key], v)
                 for key, v in sorted(value.items()) if not _is_entity_map_default(key, v)}

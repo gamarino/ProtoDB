@@ -112,10 +112,14 @@ it.
 Migrations
 ----------
 
-Status: designed (spec section 7); lands in Task 15 of the implementation plan.
+Status: partly implemented (decision D78): the ``Migration`` record (alias 38), the statement kind ``migration``
+(``SemanticSession.declare_migration``), the operations ``rename``, ``change_type`` and ``retire``, aliases and
+retired elements in the catalog, read-time conversion by the shape of the stored record
+(:mod:`proto_db.semantic.migrations`) and ``describe``'s ``migrations``. Backfill, dry runs, ``relax`` and
+reclassification land in Task 16, promotion (``tighten``) in Task 17.
 
 A migration is declared, not performed. Old entity versions are converted when read, by a pure function of the
-stored record, the entity's stored notes and the catalogs, so every process computes the same result. A backfill
+stored record, the entity's stored notes and the migration records, so every process computes the same result. A backfill
 rewrites converted entities in resumable, idempotent batches that record their reads as preconditions. A dry run
 evaluates a proposed migration over a snapshot and writes nothing. Reclassification changes an entity's type and
 keeps its identity.

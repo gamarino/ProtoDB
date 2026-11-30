@@ -291,6 +291,10 @@ Both are stored in the catalog: Attribute and Role records gain `aliases` and `r
 record). Each is written only when used, under the feature `catalog`.
 *(amended 2026-11-30, pre-flight: the format additions of sections 7.1-7.2 were implied but not listed, so a
 whitelist of format changes taken from the other sections omitted them.)*
+*(amended 2026-11-30, Task 15: under the feature `semantic_evolution` beside `catalog`, not `catalog` alone, as a
+Constraint's `level` (D77) and an Attribute's `unknown_allowed` (D83): a reader of format 6 or 7 refuses a record
+that carries them instead of reading a renamed element under its old name or a retired one as current. The
+`Migration` record is alias 38 under `semantic_evolution` (D78).)*
 
 ### 7.3 Read-time conversion
 

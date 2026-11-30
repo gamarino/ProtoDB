@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``78ba07d4e81811ba1d776c73ae29b1cb262058dd27a2e32924074393bd890647``. ``test_conformance.py`` checks that the committed files
+of that list file is ``fda90f4ac00757990c86b92e61ec7e0fe55fec4fa2ed7736bfd68ef5e6aeeb11``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -746,6 +746,9 @@ its alias; readers also accept its name (format 2 wrote names).
    * - 37
      - ``proto_db.catalog.ValidationReport``
      - yes (added in format 8, feature ``semantic_evolution``; D77)
+   * - 38
+     - ``proto_db.catalog.Migration``
+     - yes (added in format 8, feature ``semantic_evolution``; D78)
 
 Lazy loading (implementation-specific, portable)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1743,7 +1746,8 @@ parents (no ``p``).
    * - ``proto_db.catalog.Entity``
      - ``type_name``; ``supertypes``; ``meaning``; ``label``; ``help``; ``synonyms``; ``key``;
        ``attributes`` (refs to Attribute and Role records); ``intents``; ``constraints``;
-       ``certification``; ``provenance``.
+       ``certification``; ``provenance``; ``retired`` (D78: a ``retire`` migration composed it; like ``level``
+       it puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_).
    * - ``proto_db.catalog.Relationship``
      - The Entity fields plus ``roles``: refs to its Role records, two or more, each with
        ``participant`` true. Its ``attributes`` hold its other elements.
@@ -1754,7 +1758,8 @@ parents (no ``p``).
        ``semantic_evolution``, version 8, `Unknown and no value (format 8)`_);
        ``expression`` (a ref to an Expression); ``languages``; ``meaning``; ``label``; ``help``;
        ``group``; ``order``; ``synonyms``; ``examples``; ``caveats``; ``sensitivity``;
-       ``certification``; ``deprecated``; ``provenance``.
+       ``certification``; ``deprecated``; ``provenance``; ``aliases`` and ``retired`` (D78: composed by
+       migrations; either puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_).
    * - ``proto_db.catalog.Role``
      - The Attribute fields plus ``target``, ``inverse``, ``cardinality``,
        ``inverse_cardinality``, ``participant``, ``ordered``, ``index_by``, ``binding`` and
@@ -1835,7 +1840,8 @@ refs):
   name (a parameter that takes an entity, carried as its cell name), or nil for a parameter whose type is not
   declared (an explicit "unknown", never guessed). The first writer writes no ``effects``.
 
-- ``required``, ``indexed``, ``unknown_allowed``, ``ordered``, ``participant``, ``enforced`` and ``deprecated`` are ``bool``.
+- ``required``, ``indexed``, ``unknown_allowed``, ``ordered``, ``participant``, ``enforced``, ``deprecated`` and
+  ``retired`` are ``bool``. ``aliases`` is a ``@tup`` of ``str``, the names renames left, oldest first.
   ``participant`` is true for a role of a relationship (Chen: a participant of the link) and false for
   the end of a plain relation; a Relationship lists its participant roles in ``roles``, never in
   ``attributes``, and an Entity has none.
@@ -1876,7 +1882,7 @@ refs):
   ``expression``: a role is stored and holds entities, not a value of a kind.
 
 - **Omission.** Defaults are omitted, in the records and in the canonical form: absent text, an empty ``@tup``
-  or ``@map``, ``required`` false, ``indexed`` false, ``unknown_allowed`` false, ``enforced`` true, ``sensitivity`` ``internal``, ``binding``
+  or ``@map``, ``required`` false, ``indexed`` false, ``unknown_allowed`` false, ``retired`` false, ``enforced`` true, ``sensitivity`` ``internal``, ``binding``
   ``identity``, ``on_delete`` ``restrict``, ``ordered`` false, ``participant`` false, ``deprecated`` false and,
   in ``Extension.entity``, ``kind`` ``entity``. A field whose value is a map of such fields (``Extension.entity``) is at its default
   when they all are. A writer writes no field at its default; a reader
@@ -2234,7 +2240,8 @@ it cannot decode. Data that uses none of them keeps its version, byte for byte. 
 ``examples_violating`` (D77) also uses ``semantic_evolution`` beside ``catalog``, decided from its bytes (one of
 those keys in its state), so it is version 8 too and a reader of format 6 or 7 refuses it instead of reading a rule
 without its level or its examples; a Constraint without them is a version-6 record as before (`Rule levels and commit reports`_; the type of alias 37 is listed
-there). The types of this revision:
+there). So do the catalog records a migration composes into (`Migrations`_, where the type of alias 38 is listed). The
+types of this revision:
 
 .. list-table::
    :header-rows: 1
@@ -2300,7 +2307,8 @@ NOT** order statements by id or by key: ids are random. A statement composes onl
 its id is appended to the composed element's ``provenance`` after the modules (once). A statement with
 non-empty ``qualifiers`` composes into no unqualified composition: ``entities`` holds the unqualified
 one. **Conflicts** (spec section 4.6): for a kind of which a subject holds one value (every kind but
-``alt_label``, ``hidden_label``, ``example``, ``not_to_confuse_with``, ``mapping`` and ``verified_query``),
+``alt_label``, ``hidden_label``, ``example``, ``not_to_confuse_with``, ``mapping``, ``verified_query``,
+``rule_exception`` and ``migration``),
 two unqualified statements in force with the same subject and kind and different values (compared as
 values: a map by its keys whatever their order, a sequence element by element, a bool only equal to a bool,
 numbers by D28 equality) are a conflict:
@@ -2345,6 +2353,67 @@ the statements of ``statements_model.json``, whose ids do not sort in commit ord
 retracted replacement and a subtype statement committed before its parent's);
 ``catalog/statement-record-value.msgpack`` is a Statement whose ``value`` is a ref to an Extension
 record.
+
+Migrations
+~~~~~~~~~~
+
+A **migration** (D78, spec section 7) is a statement of kind ``migration`` whose ``value`` is a ref to a
+``Migration`` record (alias 38). It is multi-valued (migrations of one subject never conflict), takes no
+``qualifiers``, and is never retracted: a replacement in force moves it to a later ``state`` only, keeping ``op``,
+``from``, ``to`` and ``conversion``. Declaring one rewrites no stored data.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 38
+     - ``proto_db.catalog.Migration``
+     - ``op``, one of ``rename``, ``change_type``, ``relax``, ``tighten``, ``attribute_to_role``,
+       ``relation_to_relationship``, ``reclassify``, ``retire``, ``promote_note``; ``from`` and ``to``, the element
+       before and after, each a ref to an Attribute, Role, Entity, Relationship or Constraint record (field kind
+       ``record``); ``conversion``, a ref to an Expression record whose current element is the stored record;
+       ``state``, one of ``declared``, ``backfilling``, ``complete``, which only advances; and ``ext``. Required:
+       ``op``, ``state``. A stored Migration with another ``op`` or ``state`` is malformed
+       (``ProtoCorruptionError``). This revision writes ``rename``, ``change_type`` and ``retire``; a reader
+       **MUST** refuse to compose an operation it does not know.
+
+**Composition.** A migration in force composes in commit order at the place of the **first acceptance** of its
+chain (the earliest ``accepted`` statement reached by following ``supersedes`` through accepted statements), so a
+replacement that moves it to ``complete`` never moves it after a later migration of the new name. A ``rename``
+(``to.name`` the new name) renames its element and every copy its subtypes inherit and appends the old name to
+their ``aliases``; a ``change_type`` sets their ``value_type`` to ``to.value_type``; a ``retire`` sets ``retired``
+true on the element and its copies, or on the type (its subject a type). The statement id joins the element's
+``provenance``. A subject resolves by an element's current name, then by its ``aliases``. An ``Attribute`` or
+``Role`` record that carries ``aliases`` or ``retired``, and an ``Entity`` or ``Relationship`` record that carries
+``retired``, uses ``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes; one without them is
+a version-6 record as before.
+
+**Names are perennial** (E3). A name an element keeps as an alias, and the name of a retired element or type, is
+never declared again on the type, its supertypes or its subtypes: not by a module installed later, not by a
+statement, not by another migration. A current read refuses a retired element or type like an undeclared name; a
+reader of an earlier version, whose catalog holds no ``retired``, still reads it.
+
+**Conversion by shape.** An entity version's record does not carry the version that wrote it (spec section 7.3
+as amended): a migration applies to a stored record exactly when the record is in its ``from`` shape. A
+``rename`` of ``a`` applies to a record that holds ``a``; a ``change_type`` from the value kind X applies to a
+record whose value of the attribute has the kind X (``bool`` is not ``int``); a ``retire``, ``relax``,
+``tighten`` or ``reclassify`` converts nothing. A reader converts a stored record of a type by the migrations in
+force of the type and its supertypes, in composition order, each applied in turn when it applies: a ``rename``
+moves the value to the new name, a ``change_type`` replaces it with the ``conversion`` evaluated with the stored
+record as the current element (a conversion reads the record's own attributes only, no role, cell, root or
+aggregate, so the result depends on the stored record and the Migration records alone). A record in no ``from``
+shape converts to itself, so conversion is idempotent. E3 makes the rule sound: a name is never reused, so a record
+that holds an old name holds it from before the rename. A semantic write writes the converted shape. An alias reads
+the element's current name; a writer accepts a write by an alias while its rename is not ``complete``, and refuses
+it after.
+
+The vector ``catalog/migrations-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with
+the migration statements of ``migrations_model.json``, which also lists conversion cases (a stored state and the
+state it converts to); ``catalog/migration-record.msgpack`` is a Migration whose ``from``, ``to`` and
+``conversion`` are refs.
 
 Rule levels and commit reports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -2863,8 +2932,11 @@ Every change since format 1 and how a reader of this revision treats data writte
      - The feature ``semantic_evolution``: built-in types from alias 35, for the optional
        ``DatabaseRoot.attribution`` (alias 35, ``Attribution``) and the root
        ``__semanticStatements`` (alias 36, ``Statement``; ``SemanticCatalog.code_entities``), the root
-       ``__commitReport`` and ``__semanticReports`` (alias 37, ``ValidationReport``) and a ``Constraint`` that carries
-       ``level``, ``examples_conforming`` or ``examples_violating`` (`Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       ``__commitReport`` and ``__semanticReports`` (alias 37, ``ValidationReport``), the value of a ``migration``
+       statement (alias 38, ``Migration``), a ``Constraint`` that carries
+       ``level``, ``examples_conforming`` or ``examples_violating``, an ``Attribute`` or ``Role`` that carries
+       ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired`` (`Evolving semantic
+       model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it

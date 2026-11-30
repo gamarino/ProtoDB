@@ -298,6 +298,13 @@ proto_db.semantic.rules
    :members: LEVELS, CHECKED_LEVELS, REPORT_SAMPLE, effective_level, rule_name, exempted, unchecked_reason,
              evaluate_rule, commit_reports, audit, audit_at, verify_model, query_caveats
 
+proto_db.semantic.migrations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.migrations
+   :members: MIGRATION_OPS, MIGRATION_STATES, BUILT_OPS, ConversionReader, applies, convert, aliases_of,
+             type_migrations, value_kind, declared, check_declarable, check_free_name, names_read
+
 proto_db.semantic.verbalize
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

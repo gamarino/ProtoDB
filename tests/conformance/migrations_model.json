@@ -1,0 +1,266 @@
+{
+ "catalog": "catalog_model.json",
+ "statements": [
+  {
+   "id": "stmt#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "migration",
+   "subject": "conformance.sales.Order.date",
+   "value": {
+    "op": "rename",
+    "from": {
+     "name": "date",
+     "kind": "field",
+     "value_type": "date",
+     "indexed": true
+    },
+    "to": {
+     "name": "placed_on",
+     "kind": "field",
+     "value_type": "date",
+     "indexed": true,
+     "aliases": [
+      "date"
+     ]
+    },
+    "state": "declared"
+   },
+   "status": "proposed",
+   "transaction": 4,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#55555555555555555555555555555555",
+   "kind": "migration",
+   "subject": "conformance.sales.Order.date",
+   "value": {
+    "op": "rename",
+    "from": {
+     "name": "date",
+     "kind": "field",
+     "value_type": "date",
+     "indexed": true
+    },
+    "to": {
+     "name": "placed_on",
+     "kind": "field",
+     "value_type": "date",
+     "indexed": true,
+     "aliases": [
+      "date"
+     ]
+    },
+    "state": "declared"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "transaction": 5,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#cccccccccccccccccccccccccccccccc",
+   "kind": "migration",
+   "subject": "conformance.sales.RushOrder.priority",
+   "value": {
+    "op": "change_type",
+    "from": {
+     "name": "priority",
+     "kind": "field",
+     "value_type": "int"
+    },
+    "to": {
+     "name": "priority",
+     "kind": "field",
+     "value_type": "bool"
+    },
+    "conversion": {
+     "ast": [
+      "!=",
+      [
+       "attr",
+       "priority"
+      ],
+      [
+       "const",
+       0
+      ]
+     ]
+    },
+    "state": "declared"
+   },
+   "status": "proposed",
+   "transaction": 5,
+   "sequence": 1
+  },
+  {
+   "id": "stmt#22222222222222222222222222222222",
+   "kind": "migration",
+   "subject": "conformance.sales.RushOrder.priority",
+   "value": {
+    "op": "change_type",
+    "from": {
+     "name": "priority",
+     "kind": "field",
+     "value_type": "int"
+    },
+    "to": {
+     "name": "priority",
+     "kind": "field",
+     "value_type": "bool"
+    },
+    "conversion": {
+     "ast": [
+      "!=",
+      [
+       "attr",
+       "priority"
+      ],
+      [
+       "const",
+       0
+      ]
+     ]
+    },
+    "state": "declared"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#cccccccccccccccccccccccccccccccc",
+   "transaction": 6,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "kind": "migration",
+   "subject": "conformance.sales.Product.list_price",
+   "value": {
+    "op": "retire",
+    "from": {
+     "name": "list_price",
+     "kind": "field",
+     "value_type": "decimal",
+     "unit": "currency:company",
+     "meaning": "The current price of the product"
+    },
+    "to": {
+     "name": "list_price",
+     "kind": "field",
+     "value_type": "decimal",
+     "unit": "currency:company",
+     "meaning": "The current price of the product",
+     "retired": true
+    },
+    "state": "declared"
+   },
+   "status": "proposed",
+   "transaction": 5,
+   "sequence": 2
+  },
+  {
+   "id": "stmt#33333333333333333333333333333333",
+   "kind": "migration",
+   "subject": "conformance.sales.Product.list_price",
+   "value": {
+    "op": "retire",
+    "from": {
+     "name": "list_price",
+     "kind": "field",
+     "value_type": "decimal",
+     "unit": "currency:company",
+     "meaning": "The current price of the product"
+    },
+    "to": {
+     "name": "list_price",
+     "kind": "field",
+     "value_type": "decimal",
+     "unit": "currency:company",
+     "meaning": "The current price of the product",
+     "retired": true
+    },
+    "state": "declared"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "transaction": 6,
+   "sequence": 1
+  },
+  {
+   "id": "stmt#11111111111111111111111111111111",
+   "kind": "migration",
+   "subject": "conformance.sales.Order.date",
+   "value": {
+    "op": "rename",
+    "from": {
+     "name": "date",
+     "kind": "field",
+     "value_type": "date",
+     "indexed": true
+    },
+    "to": {
+     "name": "placed_on",
+     "kind": "field",
+     "value_type": "date",
+     "indexed": true,
+     "aliases": [
+      "date"
+     ]
+    },
+    "state": "complete"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#55555555555555555555555555555555",
+   "reason": "every order is converted",
+   "transaction": 7,
+   "sequence": 0
+  }
+ ],
+ "conversions": [
+  {
+   "type": "conformance.sales.Order",
+   "state": {
+    "number": 7,
+    "date": "2026-11-30"
+   },
+   "converted": {
+    "number": 7,
+    "placed_on": "2026-11-30"
+   }
+  },
+  {
+   "type": "conformance.sales.Order",
+   "state": {
+    "number": 8,
+    "placed_on": "2026-12-01"
+   },
+   "converted": null
+  },
+  {
+   "type": "conformance.sales.RushOrder",
+   "state": {
+    "number": 9,
+    "date": "2026-11-30",
+    "priority": 3
+   },
+   "converted": {
+    "number": 9,
+    "placed_on": "2026-11-30",
+    "priority": true
+   }
+  },
+  {
+   "type": "conformance.sales.RushOrder",
+   "state": {
+    "number": 10,
+    "placed_on": "2026-12-02",
+    "priority": false
+   },
+   "converted": null
+  },
+  {
+   "type": "conformance.sales.Product",
+   "state": {
+    "name": "chair",
+    "list_price": "12.50"
+   },
+   "converted": null
+  }
+ ]
+}

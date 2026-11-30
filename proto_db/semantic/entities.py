@@ -371,12 +371,23 @@ class _EndIndex:
 
 
 class Schema:
-    """The composed catalog of a session, indexed for its operations."""
+    """The composed catalog of a session, indexed for its operations.  A retired element or type (decision D78) is
+    not indexed: the operations refuse it like an undeclared name.  An alias (a name a rename left) reads the
+    element's current name; a write by an alias writes it while the rename is not ``complete`` (``closed``: the
+    ``(type, alias)`` pairs whose rename is complete), and is refused after."""
 
-    def __init__(self, model: Mapping):
+    def __init__(self, model: Mapping, closed: frozenset = frozenset()):
         self.model = model
-        self._elements = {name: {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", [])}
+        self._elements = {name: {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", [])
+                                 if not e.get("retired")}
                           for name, entity in model["entities"].items()}
+        self._aliases = {name: {alias: e["name"] for e in entity.get("attributes", []) + entity.get("roles", [])
+                                if not e.get("retired") for alias in e.get("aliases", ())}
+                         for name, entity in model["entities"].items()}
+        self._retired = {name: {n for e in entity.get("attributes", []) + entity.get("roles", []) if e.get("retired")
+                                for n in (e["name"], *e.get("aliases", ()))}
+                         for name, entity in model["entities"].items()}
+        self._closed = closed
         self._intents = {name: {i["name"]: i for i in entity.get("intents", [])}
                          for name, entity in model["entities"].items()}
         self._subtypes: dict = {}
@@ -387,10 +398,40 @@ class Schema:
         found = self.model["entities"].get(type_name) if isinstance(type_name, str) else None
         if found is None:
             raise _invalid(f"The semantic catalog describes no type {type_name!r}")
+        if found.get("retired"):
+            raise _invalid(f"The semantic catalog describes no current type {type_name!r}: it is retired")
         return found
 
     def has(self, type_name) -> bool:
-        return isinstance(type_name, str) and type_name in self.model["entities"]
+        return isinstance(type_name, str) and not self.model["entities"].get(type_name, {"retired": True}).get(
+            "retired", False)
+
+    def current_name(self, type_name, name: str) -> str:
+        """The current name of the element ``name`` of ``type_name`` (``name`` itself unless it is an alias)."""
+        return self._aliases.get(type_name, {}).get(name, name)
+
+    def lookup(self, type_name, name: str):
+        """The element ``name`` of ``type_name`` by its current name or an alias; ``None`` when there is none (a
+        retired element included)."""
+        return self.element(type_name, self.current_name(type_name, name))
+
+    def check_not_retired(self, type_name, name: str, where: str) -> None:
+        """Refuse ``name`` when it names a retired element of ``type_name`` (by its name or an alias)."""
+        if name in self._retired.get(type_name, ()):
+            raise _invalid(f"{where}: {name!r} of {type_name!r} is retired; a current read or write refuses it like "
+                           f"an undeclared name (a snapshot of an earlier version still reads it)")
+
+    def written_name(self, type_name, name: str, where: str) -> str:
+        """The name a write by ``name`` writes on ``type_name``: the current name of an alias while its rename is not
+        complete; ``ProtoValidationError`` for a retired element and for an alias whose rename is complete."""
+        self.check_not_retired(type_name, name, where)
+        current = self._aliases.get(type_name, {}).get(name)
+        if current is None:
+            return name
+        if any((owner, name) in self._closed for owner in _compose.linearization(self.model, type_name)):
+            raise _invalid(f"{where}: {name!r} is an alias of {current!r} of {type_name!r}, and its rename is "
+                           f"complete: an alias is read, never written; write {current!r}")
+        return current
 
     def is_relationship(self, type_name: str) -> bool:
         return "roles" in self.model["entities"].get(type_name, {})
@@ -681,11 +722,39 @@ class _ConceptReader(_SessionReader):
     """The session's reader over a catalog: a defined concept, which no code declares, is evaluated from its
     expression (:func:`evaluate_concept`); every other default is the registry chain's."""
 
-    def __init__(self, source, schema: "Schema"):
+    def __init__(self, source, schema: "Schema", convert=None):
         super().__init__(source)
         self._schema = schema
+        self._convert = convert         # the session's conversion of a stored record (D78), or None
+
+    def cell(self, name: str):
+        found = super().cell(name)
+        return found if found is None or self._convert is None else self._convert(found)
+
+    def follow(self, value):
+        found = super().follow(value)
+        if self._convert is not None and not isinstance(value, MutableObject) and isinstance(found, DBObject):
+            return self._convert(found)     # an atom or a bound version; a handle's cell is converted by cell()
+        return found
+
+    def _alias(self, element, name: str):
+        """The current name ``name`` is an alias of on ``element``'s type, or ``None``."""
+        type_name = getattr(type(element), "__type_name__", None)
+        current = self._schema.current_name(type_name, name)
+        return None if current == name else current
+
+    def absent(self, element, name: str):
+        current = self._alias(element, name)
+        if current is not None:
+            found = _stored_step(element, current)
+            return self.absent(element, current) if found is MISSING else found
+        return super().absent(element, name)
 
     def default(self, element, name: str):
+        current = self._alias(element, name)
+        if current is not None:
+            found = _stored_step(element, current)
+            return self.default(element, current) if found is MISSING else found
         declared = self._schema.element(getattr(type(element), "__type_name__", None), name)
         if declared is not None and is_defined_concept(declared):
             return evaluate_concept(declared, element, name, self)
@@ -706,7 +775,7 @@ class _QueryReader(_ConceptReader):
         type_name = getattr(type(element), "__type_name__", None)
         if not self._schema.has(type_name):
             return False
-        if all(self._schema.element(t, name) is None for t in self._schema.subtypes(type_name)):
+        if all(self._schema.lookup(t, name) is None for t in self._schema.subtypes(type_name)):
             raise _plain(_invalid(f"The type {type_name!r} declares no attribute or role {name!r}"))
         return True             # declared by the type or one of its subtypes, as the planning check reads it
 
@@ -720,7 +789,7 @@ class _QueryReader(_ConceptReader):
 
     def absent(self, element, name: str):
         if self._declared(element, name):
-            return MISSING
+            return super().absent(element, name)
         if _SessionReader.default(self, element, name) is not MISSING:
             raise _plain(_invalid(f"The path step {name!r} of {describe_operand(element)} is inherited, not stored; "
                                   f"a query reads an inherited value only at the last step of a path"))
@@ -763,8 +832,12 @@ class Operations:
         self.source = source
         self.schema = schema
         if reader is None:
-            reader = _SessionReader(source) if schema is None else _ConceptReader(source, schema)
+            reader = _SessionReader(source) if schema is None else _ConceptReader(source, schema, self._convert)
         self.reader = reader
+
+    def _convert(self, record):
+        """``record`` as the migrations of its type describe it (the session's conversion, decision D78)."""
+        return record if self.session is None else self.session._converted(record, self.schema.model)
 
     @contextlib.contextmanager
     def reading(self):
@@ -798,7 +871,7 @@ class Operations:
         if not self.schema.has(type_name) or not is_atom(record):
             raise _invalid(f"{where}: the cell {handle.name!r} holds no entity of the semantic catalog "
                            f"({type(record).__name__})")
-        return record, type_name
+        return self._convert(record), type_name
 
     @_consistent
     def version_of(self, raw):
@@ -810,11 +883,11 @@ class Operations:
             return None
         if isinstance(raw, MutableObject):
             record = self.source.get_mutable(raw.name)
-            return None if record is None else Version(self.session, record, raw)
+            return None if record is None else Version(self.session, self._convert(record), raw)
         if isinstance(raw, dict) and isinstance(raw.get("entity"), MutableObject):
-            return Version(self.session, raw["version"], raw["entity"], bound=True)
+            return Version(self.session, self._convert(raw["version"]), raw["entity"], bound=True)
         if is_atom(raw):
-            return Version(self.session, raw, None)
+            return Version(self.session, self._convert(raw), None)
         raise _operand_error(f"A role holds records, identity handles or version-bound references, not "
                              f"{describe_operand(raw)}", raw)
 
@@ -837,8 +910,8 @@ class Operations:
         fields equal it; otherwise ``record``, kept from now on."""
         tr = self.session._store()
         committed = tr.snapshot_mutable(handle.name)
-        if committed is not None and self._same_fields(type_name, committed, record):
-            return {"entity": handle, "version": committed}
+        if committed is not None and self._same_fields(type_name, self._convert(committed), record):
+            return {"entity": handle, "version": committed}     # bound as stored; converted when read
         while True:
             kept = tr.semantic_field_version(handle.name)
             if kept is not None and self._same_fields(type_name, kept, record):
@@ -859,6 +932,8 @@ class Operations:
     def attribute(self, version: Version, name: str):
         record = version._record
         type_name = type(record).__type_name__
+        self.schema.check_not_retired(type_name, name, "read")
+        name = self.schema.current_name(type_name, name)
         if self.schema.intent(type_name, name) is not None:
             from .classes import IntentInvoker
             with self.reading():
@@ -872,7 +947,8 @@ class Operations:
             return self.navigate(version, name)
         if element is not None and is_defined_concept(element):
             with self.reading():
-                found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema))
+                found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema,
+                                                                               self._convert))
             return None if found is MISSING else found      # an absent value reads None, as everywhere (E5)
         with self.reading():
             return record[name]
@@ -884,6 +960,8 @@ class Operations:
         else:
             record, _ = self.record(self.handle(source, "navigate"), "navigate")
         type_name = type(record).__type_name__
+        self.schema.check_not_retired(type_name, role, "navigate")
+        role = self.schema.current_name(type_name, role)
         element = self.schema.element(type_name, role)
         if element is None or "target" not in element:
             raise _invalid(f"{type_name!r} has no role {role!r}")
@@ -1063,7 +1141,10 @@ class Operations:
         """Split ``given`` into ``(fields, roles)``; refuse what is never written and a missing required
         field."""
         fields, linked = {}, {}
-        for name, value in given.items():
+        for given_name, value in given.items():
+            name = self.schema.written_name(type_name, given_name, where)
+            if name != given_name and name in given:
+                raise _invalid(f"{where}: {given_name!r} is an alias of {name!r}; give one of them")
             element = self.schema.element(type_name, name)
             if element is None:
                 raise _invalid(f"{where}: {type_name!r} has no attribute or role {name!r}")
@@ -1138,6 +1219,13 @@ class Operations:
         handle = self.handle(handle, "update")
         where = f"update({handle.name!r})"
         old, type_name = self.record(handle, where)
+        written = {}
+        for given_name, value in changes.items():
+            name = self.schema.written_name(type_name, given_name, where)
+            if name in written:
+                raise _invalid(f"{where}: {given_name!r} and {name!r} name one attribute; give one of them")
+            written[name] = value
+        changes = written
         for name in changes:
             element = self.schema.element(type_name, name)
             if element is None:
@@ -1231,7 +1319,7 @@ class Operations:
         handle = self.handle(source, verb)
         where = f"{verb}({handle.name!r}, {role!r})"
         record, type_name = self.record(handle, where)
-        element = self._role(type_name, role, where)
+        element = self._role(type_name, self.schema.written_name(type_name, role, where), where)
         other, other_record, other_type = self._target(element, target, where)
         self._check_end(record, type_name, element, other, add, where)
         inverse = element.get("inverse")
@@ -1440,7 +1528,7 @@ class Operations:
             self._check_declared(origin, of_type, tree)
         session_reader = self.reader
         if self.schema is not None and type(session_reader) is _ConceptReader:
-            self.reader = _QueryReader(self.source, self.schema)
+            self.reader = _QueryReader(self.source, self.schema, self._convert)
         try:
             return self._query(tree, version, origin, where, select, aggregate, of_type, with_members, selection)
         finally:
@@ -1527,7 +1615,7 @@ class Operations:
         for step in steps:
             if not isinstance(step, str) or step.startswith("@"):
                 return
-            found = [e for e in (self.schema.element(t, step) for t in self.schema.subtypes(base)) if e is not None]
+            found = [e for e in (self.schema.lookup(t, step) for t in self.schema.subtypes(base)) if e is not None]
             if not found:
                 raise _plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}"))
             targets = {e["target"] for e in found if "target" in e}
@@ -1549,7 +1637,9 @@ class Operations:
         for role in roles:
             out, seen = [], {}
             for _, record in current:
-                self._reached((unwrap_entry(raw) for raw in self.reader.members(_stored_step(record, role))),
+                name = role if self.schema is None else \
+                    self.schema.current_name(getattr(type(record), "__type_name__", None), role)
+                self._reached((unwrap_entry(raw) for raw in self.reader.members(_stored_step(record, name))),
                               record, role, out, seen)
             current = out
         return current
@@ -1693,9 +1783,10 @@ class Operations:
         out, seen = [], set()
 
         def add(type_name, name):
-            element = self.schema.element(type_name, name)
-            if element is None or (type_name, name) in seen:
+            element = self.schema.lookup(type_name, name)       # an alias names the element by its current name
+            if element is None or (type_name, element["name"]) in seen:
                 return element
+            name = element["name"]
             seen.add((type_name, name))
             certification = element.get("certification", self.schema.entity(type_name).get("certification"))
             out.append({"type_name": type_name, "name": name, "kind": _kind(element), "certification": certification})

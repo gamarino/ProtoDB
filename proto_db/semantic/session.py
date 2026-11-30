@@ -24,6 +24,12 @@ sees includes its own pending status changes.  The stored statements are read fr
 through the read set; the transaction's first statement records the root ``__semanticStatements`` as a
 precondition, and its first status change ``__semanticCatalog`` too (spec section 4.5 as amended).
 
+Migrations (phase 5; decision D78; :mod:`proto_db.semantic.migrations`): ``declare_migration`` proposes a
+statement of kind ``migration``; accepted, it composes into the catalog.  Every entity read converts the stored
+record by the migrations of its type that apply to its shape (:meth:`SemanticSession._converted`), outside every
+lock that guards the space root, and every write writes the converted shape.  ``describe`` lists the migrations of
+a type under ``migrations``.
+
 Every operation writes the transaction's cells through ``get_mutable``, ``set_mutable``, ``new_mutable`` and
 ``remove_mutable``: the unit is the cell (R3).  While an intent runs, its effects go through
 ``intent_context()`` (R278): the session's write operations raise ``ProtoUserError`` then, and an intent
@@ -44,6 +50,7 @@ from ..catalog.atoms import (COMMIT_REPORT_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import canonical
 from . import compose as _compose
+from . import migrations as _migrations
 from . import rules as _rules
 from . import statements as _statements
 from .classes import _RUNNING
@@ -68,13 +75,15 @@ class SemanticSession:
     """The semantic catalog of one database version (see the module docstring).  Open it with
     :func:`semantic`.  Its answers are neutral data (dicts, lists, strings and canonical values)."""
 
-    __slots__ = ("_source", "_model", "_schema")
+    __slots__ = ("_source", "_model", "_schema", "_migrated", "_conversions")
 
     def __init__(self, source):
         """Bind the session to ``source`` (use :func:`semantic`)."""
         self._source = source
         self._model = None          # (stamp, verified model): see _stamp
         self._schema = None         # (verified model, its Schema)
+        self._migrated = None       # (verified model, [(type, migration item)] in composition order, per-type memo)
+        self._conversions = {}      # (atom pointer, migration ids) -> converted record: one object per version
 
     # -- the source -------------------------------------------------------------------------------------
 
@@ -164,8 +173,87 @@ class SemanticSession:
         model = self._verified()
         memo = self._schema
         if memo is None or memo[0] is not model:
-            memo = self._schema = (model, _entities.Schema(model))
+            memo = self._schema = (model, _entities.Schema(model, self._closed_aliases()))
         return _entities.Operations(self, self._source, memo[1])
+
+    # -- migrations (phase 5; :mod:`proto_db.semantic.migrations`) ---------------------------------------------
+
+    def _migration_items(self) -> list:
+        """The migration statements in force, in composition order (the place of their first acceptance)."""
+        stored, own = self._statement_items()
+        return [item for item in _statements.applicable(stored + own)[0] if item["kind"] == "migration"]
+
+    def _migrations(self, type_name: str, model: Mapping | None = None) -> list:
+        """The migrations (Migration items) that convert a stored record of ``type_name``: those about the type or
+        one of its supertypes, or about an element of one, in composition order.  ``[]`` when there are none, the
+        common case, so a read without migrations converts nothing.  ``model`` is the verified catalog when the
+        caller holds it (the entity operations do), so a read does not verify it again."""
+        model = self._verified() if model is None else model
+        memo = self._migrated
+        if memo is None or memo[0] is not model:
+            entities = model["entities"]
+            ordered = [(_migrations.subject_type(entities, item["subject"]), item["value"])
+                       for item in self._migration_items()]
+            memo = self._migrated = (model, ordered, {})
+        if not memo[1] or type_name not in model["entities"]:
+            return []
+        out = memo[2].get(type_name)
+        if out is None:
+            lin = set(_compose.linearization(model, type_name))
+            out = memo[2][type_name] = [value for owner, value in memo[1] if owner in lin]
+        return out
+
+    def _closed_aliases(self) -> frozenset:
+        """The ``(type, alias)`` pairs whose rename is ``complete``: an alias written no more (D78)."""
+        entities = self._verified()["entities"]
+        return frozenset((_migrations.subject_type(entities, item["subject"]), item["value"]["from"]["name"])
+                         for item in self._migration_items()
+                         if item["value"]["op"] == "rename" and item["value"]["state"] == "complete")
+
+    def _conversion_reader(self) -> "_migrations.ConversionReader":
+        """What a conversion reads beyond the stored record (:class:`~proto_db.semantic.migrations.ConversionReader`):
+        nothing in this revision."""
+        return _migrations.ConversionReader()
+
+    def _converted(self, record, model: Mapping | None = None):
+        """The stored record ``record`` as the migrations of its type describe it
+        (:func:`~proto_db.semantic.migrations.convert`); ``record`` itself when none applies.  A saved record converts
+        to the same object on every read of the session (its identity and oid are stable); refused with the space
+        root held (P-C)."""
+        type_name = getattr(type(record), "__type_name__", None)
+        if type_name is None:
+            return record
+        found = self._migrations(type_name, model)
+        if not found:
+            return record
+        pointer = getattr(record, "atom_pointer", None)
+        key = None if pointer is None else (pointer, id(found))
+        if key is not None:
+            memo = self._conversions.get(key)
+            if memo is not None and memo[0] is found:
+                return memo[1]
+        converted = _migrations.convert(record, found, self._conversion_reader())
+        if key is not None:
+            self._conversions[key] = (found, converted)
+        return converted
+
+    def declare_migration(self, op: str, subject: str, *, to: Mapping | None = None, conversion=None,
+                          reason: str | None = None) -> str:
+        """Propose a statement of kind ``migration`` (spec section 7; decision D78) that declares ``op`` on
+        ``subject`` (``Type.name`` by its current name, or ``Type`` for a ``retire`` of the type), and return its
+        id; :meth:`accept` makes it compose.  ``to`` states the change: ``{"name": new name}`` for a ``rename``,
+        ``{"value_type": kind}`` for a ``change_type``, nothing for a ``retire``.  ``conversion`` (an expression
+        tree, or its text) states how an old value becomes a new one: required by a ``change_type``; it reads the
+        stored record only.  Declaring rewrites nothing.  ``ProtoValidationError`` for what a migration may not
+        change (:func:`~proto_db.semantic.migrations.check_declarable`: a name read by the catalog, a name that is
+        taken or perennial, E3); ``ProtoNotSupportedError`` for an operation a later phase builds."""
+        self._writing()
+        value = _migrations.declared(self._verified(), op, subject, to=to, conversion=conversion)
+        item = {"id": _statements.new_statement_id(), "kind": "migration", "subject": subject, "value": value,
+                "status": "proposed"}
+        if reason is not None:
+            item["reason"] = reason
+        return self._write_statement(item, changes=False)
 
     # -- reading ----------------------------------------------------------------------------------------
 
@@ -177,8 +265,10 @@ class SemanticSession:
 
     def describe(self, type_name: str, *, qualifiers: Mapping | None = None) -> dict:
         """The composed entity ``type_name`` of the version: its fields, attributes, roles, intents,
-        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``) and, when there
-        are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
+        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``), ``migrations``
+        when there are any (``[{"id", "op", "state", "from", "to"}]``, the migrations in force about the type, a
+        supertype or an element of one, in composition order; decision D78; a retired element or type is not
+        described) and, when there are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
         whose kinds do not compose, spec section 4.2; absent means none; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
         view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
         unqualified ones, most specific last.  Two statements in force of one subject and kind and equal specificity
@@ -187,6 +277,13 @@ class SemanticSession:
         ``ProtoValidationError``."""
         model, found = self._view(qualifiers)
         described = _compose.describe(model, type_name, notes=found["notes"], conflicts=found["conflicts"])
+        lin = _compose.linearization(model, type_name)
+        migrations = [{"id": item["id"], "op": item["value"]["op"], "state": item["value"]["state"],
+                       "from": copy.deepcopy(item["value"].get("from")), "to": copy.deepcopy(item["value"].get("to"))}
+                      for item in self._migration_items()
+                      if _migrations.subject_type(model["entities"], item["subject"]) in lin]
+        if migrations:
+            described["migrations"] = migrations
         latest = self.reports()
         shown = {constraint["name"]: latest[_rules.rule_name(type_name, constraint)]
                  for constraint in described.get("constraints", ())
@@ -300,6 +397,8 @@ class SemanticSession:
         needle = None if filter is None else filter.casefold()
         out = []
         for type_name, entity in sorted(self._verified()["entities"].items()):
+            if _migrations.is_retired(entity):
+                continue                # a retired type is not current (D78)
             if needle is not None:
                 texts = [type_name, entity.get("meaning", ""), *entity.get("label", {}).values(),
                          *entity.get("synonyms", ())]
@@ -480,22 +579,30 @@ class SemanticSession:
 
     def replace(self, statement_id: str, value, *, reason: str) -> str:
         """Replace the statement in force ``statement_id`` with one ``accepted`` stating ``value`` that supersedes
-        it, for ``reason`` (required); return its id.  The acceptance policy is evaluated as for :meth:`accept`."""
+        it, for ``reason`` (required); return its id.  The acceptance policy is evaluated as for :meth:`accept`.  A
+        migration is replaced only to move it to a later state (``backfilling``, ``complete``): ``value`` is the
+        migration with its ``state`` changed, nothing else (:func:`_state_change`)."""
         self._writing()
         reason = self._reason(reason, "A replacement")
         target = self._target(statement_id, "in force")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
-        item.update({"id": _statements.new_statement_id(), "value": canonical(value), "status": "accepted",
+        value = _state_change(target, value) if target["kind"] == "migration" else canonical(value)
+        item.update({"id": _statements.new_statement_id(), "value": value, "status": "accepted",
                      "supersedes": statement_id, "reason": reason})
         return self._write_statement(item, changes=True)
 
     def retract(self, statement_id: str, *, reason: str) -> str:
         """Retract the statement in force ``statement_id``: write a statement ``retracted`` that supersedes it,
         for ``reason`` (required); return its id.  The composition is then what it was without the retracted
-        statement (spec section 4.7).  The acceptance policy is evaluated as for :meth:`accept`."""
+        statement (spec section 4.7).  The acceptance policy is evaluated as for :meth:`accept`.  A migration is
+        never retracted (``ProtoValidationError``; E3)."""
         self._writing()
         reason = self._reason(reason, "A retraction")
         target = self._target(statement_id, "in force")
+        if target["kind"] == "migration":
+            raise ProtoValidationError(f"The migration {statement_id!r} is never retracted: the names it made "
+                                       f"perennial stay so (E3), and records already written in its new shape stay "
+                                       f"so; declare another migration instead")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "retracted", "supersedes": statement_id,
                      "reason": reason})
@@ -527,6 +634,23 @@ class SemanticSession:
                     and (status is None or item["status"] == status)):
                 out.append(_statements.statement_view(item))
         return out
+
+
+def _state_change(target: Mapping, value) -> dict:
+    """The value of a replacement of the migration ``target``: ``value`` must be the migration with a later
+    ``state`` and every other field unchanged (``ProtoValidationError`` otherwise)."""
+    from ..catalog.atoms import MIGRATION_STATES
+    old = target["value"]
+    if not isinstance(value, Mapping) or value.get("state") not in MIGRATION_STATES:
+        raise ProtoValidationError(f"A migration is replaced by itself in a later state, one of "
+                                   f"{list(MIGRATION_STATES)}, not {value!r}")
+    if {key: v for key, v in value.items() if key != "state"} != {key: v for key, v in old.items() if key != "state"}:
+        raise ProtoValidationError("A replacement of a migration changes its state only; its operation, 'from', 'to' "
+                                   "and conversion stay as declared (declare another migration instead)")
+    if MIGRATION_STATES.index(value["state"]) <= MIGRATION_STATES.index(old["state"]):
+        raise ProtoValidationError(f"A migration's state only advances ({' -> '.join(MIGRATION_STATES)}); it is "
+                                   f"{old['state']!r}, so it cannot become {value['state']!r}")
+    return {**copy.deepcopy(dict(old)), "state": value["state"]}
 
 
 def _verified_form(item: dict) -> dict:

@@ -404,7 +404,10 @@ class _Withholding:
         self.model = model
         self.raw = raw
         self.entities = {} if model is None else model["entities"]
-        self.elements = {name: {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", [])}
+        # Every element under its current name and every alias a rename left (decision D78), retired ones too:
+        # whatever name a path reads an element by, it is checked against that element's sensitivity (fail closed).
+        self.elements = {name: {n: e for e in entity.get("attributes", []) + entity.get("roles", [])
+                                for n in (*e.get("aliases", ()), e["name"])}
                          for name, entity in self.entities.items()}
         self._subtypes: dict = {}
         self._computed: dict = {}
@@ -717,7 +720,7 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
             return scrubbed("describe", lambda: _without_query_notes(
                 {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
-                 if k != "reports"}), log=_LOG)
+                 if k not in ("reports", "migrations")}), log=_LOG)
         return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:

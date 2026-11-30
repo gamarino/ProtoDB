@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Declared migrations, first part (decision D78, **format addition**): `SemanticSession.declare_migration(op,
+  subject, *, to=None, conversion=None)` proposes a statement of the new kind `migration`, whose value is the new
+  record `proto_db.catalog.Migration` (alias 38: `op`, `from`, `to`, `conversion`, `state`); accepting it changes
+  the model, and declaring rewrites no entity. This revision builds `rename` (the old name stays as an alias, read
+  always and written until the migration is `complete`), `change_type` (with a conversion, an expression that reads
+  the stored record only) and `retire` (hidden from current reads, `describe`, `list_entities`, queries and writes;
+  a snapshot of an earlier version still sees it). Stored records are converted when read, by the shape of the
+  record (`proto_db.semantic.migrations.convert`: a pure, idempotent function of the stored record and the migration
+  records, refused with the space root held), and every semantic write writes the converted shape. Names are
+  perennial (E3): an alias or a retired name is refused for a later module, statement or migration. A migration of an
+  element the catalog's own declarations read (an expression, a key, an index, an inverse) is refused; a migration is
+  never retracted, and a replacement only moves it to a later `state`. `describe` lists a type's `migrations`. A
+  `Migration`, and an `Attribute`, `Role`, `Entity` or `Relationship` that carries `aliases` or `retired`, use the
+  format-8 feature `semantic_evolution`, so an older reader refuses them; data without migrations is unchanged.
+  Conformance: new `vectors/catalog/migrations-canonical.msgpack` and `vectors/catalog/migration-record.msgpack`,
+  over `migrations_model.json`.
 - Unknown and no value (decision D83, **format addition**): `proto_db.UNKNOWN` (the value exists and is not known)
   and `proto_db.NO_VALUE` (it is known not to exist), opt-in per field with `Field(..., unknown_allowed=True)`; a
   semantic write of either to another field is refused. An absent attribute still reads `None` (R150): nothing

@@ -251,6 +251,7 @@ BUILTIN_ATOM_MODULES: dict[str, str] = {
     "proto_db.catalog.Attribution": "proto_db.catalog.atoms",
     "proto_db.catalog.Statement": "proto_db.catalog.atoms",
     "proto_db.catalog.ValidationReport": "proto_db.catalog.atoms",
+    "proto_db.catalog.Migration": "proto_db.catalog.atoms",
 }
 
 
@@ -295,6 +296,7 @@ BUILTIN_TYPE_ALIASES: tuple[str, ...] = (
     "proto_db.catalog.Attribution",
     "proto_db.catalog.Statement",
     "proto_db.catalog.ValidationReport",
+    "proto_db.catalog.Migration",
 )
 _ALIAS_OF = {name: i for i, name in enumerate(BUILTIN_TYPE_ALIASES)}
 

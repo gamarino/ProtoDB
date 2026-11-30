@@ -74,8 +74,9 @@ WRITE_FORMAT_VERSION = 4
 #: feature of root records only, never of an atom's payload.
 #: ``semantic_evolution``: a record of one of the evolving semantic model's built-in types
 #: (:data:`SEMANTIC_EVOLUTION_TYPES`, D75), a ``Constraint`` record that carries ``level`` (D77), an
-#: ``Attribute`` record that carries ``unknown_allowed`` (D83), or a record of any type one of whose attribute
-#: values is ``@unknown`` or ``@novalue`` (D83).
+#: ``Attribute`` record that carries ``unknown_allowed`` (D83), an ``Attribute`` or ``Role`` record that carries
+#: ``aliases`` or ``retired`` or an ``Entity`` or ``Relationship`` record that carries ``retired`` (D78), or a
+#: record of any type one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
 #: a root is never lower than the root it replaces (:func:`next_root_version`).
@@ -99,7 +100,7 @@ CATALOG_TYPES = {
 #: record whose type tag is one of them uses the feature ``semantic_evolution`` (version 8), not
 #: ``catalog``, so a reader that knows format 6 or 7 but not these aliases refuses it cleanly.
 SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35, "proto_db.catalog.Statement": 36,
-                            "proto_db.catalog.ValidationReport": 37}
+                            "proto_db.catalog.ValidationReport": 37, "proto_db.catalog.Migration": 38}
 #: The type tags (alias and name) of ``proto_db.catalog.Constraint``: a Constraint record whose state carries the
 #: field ``level`` (an operational rule's level, D77) also uses the feature ``semantic_evolution``, so a reader of
 #: format 6 or 7 refuses it instead of reading the rule without its level.  One without it is a ``catalog`` record,
@@ -109,10 +110,15 @@ _CONSTRAINT_TAGS = frozenset({"proto_db.catalog.Constraint", 32})
 #: ``proto_db.catalog.atoms.LEVELLED_CONSTRAINT_FIELDS``; a test keeps them in step).
 _LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violating")
 #: The catalog fields that put a record of a ``catalog`` type in the feature ``semantic_evolution`` beside
-#: ``catalog``, by type tag (alias and name): a Constraint's fields of D77 and an Attribute's ``unknown_allowed``
-#: (D83, the same list as ``proto_db.catalog.atoms.UNKNOWN_ATTRIBUTE_FIELDS``).
+#: ``catalog``, by type tag (alias and name): a Constraint's fields of D77, an Attribute's ``unknown_allowed``
+#: (D83, the same list as ``proto_db.catalog.atoms.UNKNOWN_ATTRIBUTE_FIELDS``), and what a migration composes (D78,
+#: ``proto_db.catalog.atoms.MIGRATED_FIELDS``): ``aliases`` and ``retired`` of an Attribute or a Role, ``retired``
+#: of an Entity or a Relationship.
 _EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS for tag in _CONSTRAINT_TAGS},
-                   **{tag: ("unknown_allowed",) for tag in ("proto_db.catalog.Attribute", 29)}}
+                   **{tag: ("unknown_allowed", "aliases", "retired") for tag in ("proto_db.catalog.Attribute", 29)},
+                   **{tag: ("aliases", "retired") for tag in ("proto_db.catalog.Role", 30)},
+                   **{tag: ("retired",) for tag in ("proto_db.catalog.Entity", 27, "proto_db.catalog.Relationship",
+                                                    28)}}
 #: The wire forms of the value kinds ``UNKNOWN`` and ``NO_VALUE`` (D83): a record one of whose attribute values is
 #: one of them uses the feature ``semantic_evolution``.  They are valid only as the direct value of an attribute,
 #: so the state's top-level values are all that is read (O(attributes)).
@@ -130,9 +136,11 @@ def payload_features(payload: dict) -> frozenset:
     Every feature is detectable from the bytes of the records that use it: a node that rebuilds a
     segment header from replicated records derives the version from the segment's first record
     (:func:`framed_version`), so the version of a record never depends on anything but its bytes.  A
-    ``proto_db.catalog.Constraint`` whose state has the key ``level`` (D77), and a ``proto_db.catalog.Attribute``
-    whose state has ``unknown_allowed`` (D83), use ``semantic_evolution`` beside ``catalog``; a record of any type
-    one of whose attribute values is ``{"@unknown": 0}`` or ``{"@novalue": 0}`` uses ``semantic_evolution`` (D83)."""
+    ``proto_db.catalog.Constraint`` whose state has the key ``level`` (D77), a ``proto_db.catalog.Attribute`` whose
+    state has ``unknown_allowed`` (D83), and an Attribute, Role, Entity or Relationship whose state has a field a
+    migration composes (``aliases``, ``retired``; D78) use ``semantic_evolution`` beside ``catalog``; a record of any
+    type one of whose attribute values is ``{"@unknown": 0}`` or ``{"@novalue": 0}`` uses ``semantic_evolution``
+    (D83)."""
     tag = payload.get("t")
     keyed = type(tag) in (int, str)
     used = _TAG_FEATURES.get(tag, _NONE) if keyed else _NONE

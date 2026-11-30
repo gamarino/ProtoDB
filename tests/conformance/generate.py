@@ -1101,6 +1101,45 @@ def gen_statements(manifest):
     manifest["statements"] = entry
 
 
+#: The migrations vector (D78): migration statements over the catalog vector's model (a rename accepted and later
+#: moved to ``complete``, a change of type of a subtype's field with its conversion, a retirement), and conversion
+#: cases: stored record states, each with the state the migrations of its type convert it to (``null``: none applies,
+#: the record converts to itself).
+MIGRATIONS_MODEL = HERE / "migrations_model.json"
+#: The Migration record vector: its ``from`` and ``to`` are refs to Attribute records and its ``conversion`` a ref to
+#: an Expression record, at these offsets of :data:`PTR_SEGMENT`.
+MIGRATION_RECORD_OID = bytes.fromhex("5eed0000000040008000000000009002")
+MIGRATION_RECORD_OFFSETS = {"from": 40, "to": 41, "conversion": 42}
+
+
+def gen_migrations(manifest):
+    """``vectors/catalog/migrations-canonical.msgpack``: the canonical form of the catalog vector's model composed with
+    the migration statements of :data:`MIGRATIONS_MODEL` (D78; a rename renames and leaves an alias on the type and
+    the subtype's copy, a change of type sets ``value_type``, a retirement sets ``retired``).
+    ``vectors/catalog/migration-record.msgpack``: the atom envelope of a ``proto_db.catalog.Migration`` (alias 38,
+    feature ``semantic_evolution``) whose ``from``, ``to`` and ``conversion`` are refs (field kind ``RECORD``)."""
+    from proto_db.catalog.atoms import Migration
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.atom import AtomPointer, type_tag
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(MIGRATIONS_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    entry = {"model": MIGRATIONS_MODEL.name, "catalog": data["catalog"],
+             "canonical": _write("catalog/migrations-canonical.msgpack",
+                                 canonical_form(compose_statements(catalog, data["statements"])))}
+    refs = {name: stub(AtomPointer(PTR_SEGMENT, offset),
+                       "proto_db.catalog.Expression" if name == "conversion" else "proto_db.catalog.Attribute")
+            for name, offset in MIGRATION_RECORD_OFFSETS.items()}
+    record = Migration(op="change_type", state="backfilling", **refs)
+    payload = _pack({"t": type_tag(Migration.__type_name__), "oid": MIGRATION_RECORD_OID,
+                     "s": codec.encode_state(record._state(), saved_pointer)})
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["record"] = {"file": _write("catalog/migration-record.msgpack", payload),
+                       "tag": type_tag(Migration.__type_name__), "type": Migration.__type_name__,
+                       "oid": MIGRATION_RECORD_OID.hex(), "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["migrations"] = entry
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -1768,6 +1807,7 @@ def main():
     gen_attribution_database(manifest)
     gen_unknown_database(manifest)
     gen_statements(manifest)
+    gen_migrations(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

@@ -28,7 +28,10 @@ Kinds (spec section 4.2; D74's kinds table)
     attribute, a role, an intent or a constraint), ``Type.attr=value`` for a ``value_meaning`` only, ``Type.name``
     with a free name for a ``defined_concept``, ``Type`` or ``module:name`` for a ``verified_query``,
     ``Type.constraint`` naming an operational rule for a ``rule_level`` and, where the rule is declared, for a
-    ``rule_exception`` (phase 4, D77; :mod:`proto_db.semantic.rules`).
+    ``rule_exception`` (phase 4, D77; :mod:`proto_db.semantic.rules`), and ``Type`` or ``Type.name`` by its current
+    name for a ``migration`` (phase 5, D78; :mod:`proto_db.semantic.migrations`), whose value is a
+    :class:`~proto_db.catalog.atoms.Migration` record.  A subject that names an element by an alias (a name a rename
+    left) resolves to the element; a statement that states a value about a retired element is refused.
 
 Composition (:func:`compose_statements`)
     The composed catalog is the fold of the code modules (layer 1, :func:`~proto_db.semantic.compose.compose_modules`)
@@ -41,7 +44,11 @@ Composition (:func:`compose_statements`)
     a computed attribute to its type and subtypes, evaluated from its expression on read
     (:func:`is_defined_concept`).  A statement composes only into free fields, and its id joins the composed
     element's ``provenance`` after the modules.  A ``rule_level`` composes into the ``level`` of an operational
-    rule, by the precedence of a ``definition`` (D77).  The stored ``SemanticCatalog`` keeps the code layer as
+    rule, by the precedence of a ``definition`` (D77).  A ``migration`` composes what it changes (D78): a ``rename``
+    renames its element (and the copies its subtypes inherit) and appends the old name to its ``aliases``, a
+    ``change_type`` sets its ``value_type``, a ``retire`` sets ``retired`` on the element or the type.  Migrations
+    compose at the place of their first acceptance: a replacement that moves one to another state keeps its place,
+    so a rename stays before a later migration of the new name.  The stored ``SemanticCatalog`` keeps the code layer as
     ``code_entities`` when it differs from the full composition, so a reader verifies the code layer against its
     own code and layer 3 against the stored statements (spec section 4.4).
 
@@ -83,7 +90,8 @@ STATUSES = STATEMENT_STATUSES
 #: The kinds this revision reads (spec section 4.2): a kind is added with its reader, never before (S2).
 STATEMENT_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                              "alt_label", "hidden_label", "value_meaning", "not_to_confuse_with", "mapping",
-                             "defined_concept", "origin", "verified_query", "rule_level", "rule_exception"})
+                             "defined_concept", "origin", "verified_query", "rule_level", "rule_exception",
+                             "migration"})
 #: The kinds whose value is a map from language tag to text.
 LANGUAGE_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                             "alt_label", "hidden_label", "value_meaning"})
@@ -93,15 +101,15 @@ MAPPING_RELATIONS = ("exact", "close", "broader", "narrower")
 ORIGINS = ("entered", "derived", "imported", "inferred")
 #: The kinds that compose into the catalog: ``definition`` into ``meaning``, ``pref_label`` into ``label``,
 #: ``alt_label`` into ``synonyms``, ``defined_concept`` into a computed attribute, ``rule_level`` into the ``level``
-#: of an operational rule (D77).
-COMPOSED_KINDS = frozenset({"definition", "pref_label", "alt_label", "defined_concept", "rule_level"})
+#: of an operational rule (D77), ``migration`` into the element it changes (D78).
+COMPOSED_KINDS = frozenset({"definition", "pref_label", "alt_label", "defined_concept", "rule_level", "migration"})
 #: The kinds ``describe`` shows as notes of their subject: every kind that does not compose, but ``hidden_label``,
 #: which matches terms (``check_answerable``) and is never shown.
 NOTE_KINDS = STATEMENT_KINDS - COMPOSED_KINDS - {"hidden_label"}
 #: The kinds of which a subject holds several values at once (they accumulate, so they never conflict); a subject
 #: holds one value of every other kind.
 MULTI_VALUED_KINDS = frozenset({"alt_label", "hidden_label", "example", "not_to_confuse_with", "mapping",
-                                "verified_query", "rule_exception"})
+                                "verified_query", "rule_exception", "migration"})
 _LABEL_KINDS = frozenset({"pref_label", "alt_label", "hidden_label"})
 #: The fields of a statement, in the order of the record (``ext`` is kept, never returned).
 STATEMENT_FIELDS = tuple(name for name in Statement._fields if name != "ext")
@@ -121,9 +129,9 @@ def new_statement_id() -> str:
 def _resolve(entities: Mapping, subject: str):
     """``(type name, element field, element name)`` of ``subject`` in the composed ``entities``: a type
     (``(type, None, None)``) or an element of one (``Type.name``, looked up in its attributes, roles, intents
-    and constraints, in that order); ``None`` when the model has no such element.  A subject that names a type
-    is the type, even when it could also be read as ``Type.name`` of another type (a type ``a.B`` and an
-    element ``B`` of a type ``a``)."""
+    and constraints, in that order, then by the aliases a rename left: the element's current name is returned);
+    ``None`` when the model has no such element.  A subject that names a type is the type, even when it could also
+    be read as ``Type.name`` of another type (a type ``a.B`` and an element ``B`` of a type ``a``)."""
     if subject in entities:
         return subject, None, None
     type_name, dot, name = subject.rpartition(".")
@@ -133,7 +141,19 @@ def _resolve(entities: Mapping, subject: str):
     for field in _ELEMENT_FIELDS:
         if any(element["name"] == name for element in entity.get(field, ())):
             return type_name, field, name
+    for field in _ELEMENT_FIELDS:
+        for element in entity.get(field, ()):
+            if name in element.get("aliases", ()):
+                return type_name, field, element["name"]
     return None
+
+
+def _element_of(entities: Mapping, resolved: tuple):
+    """The composed item ``resolved`` (:func:`_resolve`) names: the entity, or the element."""
+    type_name, field, name = resolved
+    if field is None:
+        return entities[type_name]
+    return next(element for element in entities[type_name][field] if element["name"] == name)
 
 
 def is_defined_concept(element: Mapping) -> bool:
@@ -186,6 +206,11 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
     if resolved is None:
         raise _invalid(f"the subject {subject!r} is not an element of the model (a type, or a type's attribute, "
                        f"role, intent or constraint: 'Type.name')")
+    if stating and kind != "migration":
+        from .migrations import is_retired
+        if is_retired(entities[resolved[0]]) or is_retired(_element_of(entities, resolved)):
+            raise _invalid(f"{subject!r} is retired: a statement about it states nothing current (its name is "
+                           f"perennial, E3)")
     if kind == "verified_query" and resolved[1] is not None:
         raise _invalid(f"the subject of a 'verified_query' statement is a type or 'module:name', not {subject!r}")
     if kind in _LABEL_KINDS and resolved[1] in ("intents", "constraints"):
@@ -243,6 +268,13 @@ def _check_free(model: Mapping, subject: str, stating: bool) -> None:
                        f"name, not {subject!r}")
     if not stating:
         return
+    from .compose import linearization
+    for owner in sorted(set(subtypes(model, type_name)) | set(linearization(model, type_name))):
+        for field in _ELEMENT_FIELDS:
+            for element in entities[owner].get(field, ()):
+                if name in element.get("aliases", ()) or (element["name"] == name and element.get("retired")):
+                    raise _invalid(f"the name {name!r} is perennial on {owner!r} (an alias a rename left, or a "
+                                   f"retired element): a name in the model is never reused (E3)")
     for owner in sorted(subtypes(model, type_name)):
         for field in _ELEMENT_FIELDS:
             if any(e["name"] == name and not is_defined_concept(e) for e in entities[owner].get(field, ())):
@@ -323,6 +355,19 @@ _VALUE_CHECKS: dict = {**{kind: _check_language_map for kind in LANGUAGE_KINDS},
                        "rule_exception": _check_rule_exception}
 
 
+def _check_migration(model: Mapping, kind: str, value) -> None:
+    """The value of a ``migration`` statement is the item of a Migration record
+    (:func:`~proto_db.catalog.model.check_migration_item`)."""
+    from ..catalog.model import check_migration_item
+    if type(value) is not dict:
+        raise _invalid(f"the value of a 'migration' statement is a migration (declare it with declare_migration), "
+                       f"not {value!r}")
+    check_migration_item(value)
+
+
+_VALUE_CHECKS["migration"] = _check_migration
+
+
 def check_statement(model: Mapping, item: Mapping) -> None:
     """Check the statement ``item`` (a mapping of its fields; ``transaction`` and ``sequence`` are not needed)
     against the composed catalog ``model``: its kind is one of :data:`STATEMENT_KINDS`, its subject one the kind
@@ -341,6 +386,11 @@ def check_statement(model: Mapping, item: Mapping) -> None:
     _check_subject(model, kind, item.get("subject"), status in ("proposed", "accepted"))
     if status in ("proposed", "accepted"):
         _VALUE_CHECKS[kind](model, kind, item.get("value"))
+        if kind == "migration" and item["value"]["state"] == "declared":
+            from .migrations import check_declarable
+            if item.get("qualifiers"):
+                raise _invalid("a migration changes the model for every view; it takes no qualifiers")
+            check_declarable(model, item["subject"], item["value"])
         if kind == "rule_level":
             _check_rule_level_checkable(model["entities"], item["subject"], item["value"])
     qualifiers = item.get("qualifiers")
@@ -418,6 +468,26 @@ def _scope_applies(scope: Mapping, given: Mapping) -> bool:
     return all(key in given and plain(given[key]) == plain(value) for key, value in scope.items())
 
 
+def _first_acceptances(items: list) -> dict:
+    """For each accepted ``migration`` statement of ``items``, the commit order of the first acceptance of its chain:
+    the earliest accepted statement reached by following ``supersedes`` back through accepted statements (a
+    replacement that moves a migration to another state composes at the place the migration was first accepted;
+    D78)."""
+    by_id = {item["id"]: item for item in items}
+    out = {}
+    for item in items:
+        if item["kind"] != "migration" or item["status"] != "accepted":
+            continue
+        first = item
+        while True:
+            previous = by_id.get(first.get("supersedes"))
+            if previous is None or previous["status"] != "accepted":
+                break
+            first = previous
+        out[item["id"]] = _order(first)
+    return out
+
+
 def applicable(items: Iterable[Mapping], qualifiers: Mapping | None = None) -> tuple:
     """``(statements, conflicts)`` of the view ``qualifiers`` (``None``: the unqualified view) over the statements
     of ``items``: the statements in force that apply, in the order they compose, and the conflicts reported.
@@ -434,11 +504,13 @@ def applicable(items: Iterable[Mapping], qualifiers: Mapping | None = None) -> t
     conflict: the values of a multi-valued kind accumulate in it, and a replacement composes after what it
     supersedes because it retires it.  A new value is stated with ``replace``, never by a second statement
     (E1)."""
+    items = list(items)
     forced = in_force(items)
     given = qualifiers or {}
+    origins = _first_acceptances(items)
     scoped = sorted((item for item in forced if not item.get("qualifiers")
                      or (given and _scope_applies(item["qualifiers"], given))),
-                    key=lambda item: (len(item.get("qualifiers") or ()), _order(item)))
+                    key=lambda item: (len(item.get("qualifiers") or ()), origins.get(item["id"], _order(item))))
     groups: dict = {}
     for item in scoped:
         if item["kind"] not in MULTI_VALUED_KINDS:
@@ -671,10 +743,43 @@ def _compose_rule_level(entities: dict, statement: Mapping, precedence: _Precede
         _joined(target, statement["id"])
 
 
+def _compose_migration(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
+    """A ``migration`` composes the change it states (D78) into its subject and the copies of it its subtypes inherit:
+    a ``rename`` renames the element and appends the old name to its ``aliases``, a ``change_type`` sets its
+    ``value_type``, a ``retire`` sets ``retired`` (on the type, or on the element).  The statement id joins the
+    element's ``provenance``."""
+    value = statement.get("value")
+    if type(value) is not dict or value.get("op") not in ("rename", "change_type", "retire"):
+        raise ProtoValidationError(f"The statement {statement['id']} states a migration this revision does not "
+                                   f"compose: {value!r}")
+    resolved = _resolve(entities, statement["subject"])
+    if resolved is None:
+        raise ProtoValidationError(f"The statement {statement['id']} is about {statement['subject']!r}, which is "
+                                   f"not an element of the model")
+    type_name, collection, name = resolved
+    op = value["op"]
+    if collection is None:
+        if op != "retire":
+            raise ProtoValidationError(f"The statement {statement['id']} states a {op!r} of the type {type_name!r}")
+        entities[type_name]["retired"] = True
+        return
+    for target in _targets(entities, {**statement, "subject": f"{type_name}.{name}"}, precedence, None):
+        if op == "rename":
+            new = value["to"]["name"]
+            if target["name"] != new:
+                target["aliases"] = [*target.get("aliases", ()), target["name"]]
+                target["name"] = new
+        elif op == "change_type":
+            target["value_type"] = value["to"]["value_type"]
+        else:
+            target["retired"] = True
+        _joined(target, statement["id"])
+
+
 #: How each kind composes into the composed entities (the other kinds are notes, read from the statements).
 _COMPOSERS: dict = {"definition": _compose_definition, "pref_label": _compose_pref_label,
                     "alt_label": _compose_alt_label, "defined_concept": _compose_defined_concept,
-                    "rule_level": _compose_rule_level}
+                    "rule_level": _compose_rule_level, "migration": _compose_migration}
 
 
 def _composed(code_model: Mapping, statements: list) -> dict:
@@ -778,7 +883,8 @@ def check_supersessions(items: Iterable[Mapping]) -> None:
 def statement_record(item: Mapping, context) -> Statement:
     """The :class:`~proto_db.catalog.atoms.Statement` of the item ``item`` (with its ``transaction`` and
     ``sequence``), not yet saved, through ``context``.  No field is written empty: absent ``qualifiers``,
-    ``evidence``, ``supersedes`` and ``reason`` are omitted."""
+    ``evidence``, ``supersedes`` and ``reason`` are omitted.  The value of a ``migration`` is its
+    :class:`~proto_db.catalog.atoms.Migration` record."""
     fields = {}
     for name in STATEMENT_FIELDS:
         if name not in item or (item[name] is None and name != "value"):
@@ -792,6 +898,9 @@ def statement_record(item: Mapping, context) -> Statement:
             value = dict(value)
             if not value:
                 continue
+        elif name == "value" and item.get("kind") == "migration" and type(value) is dict:
+            from ..catalog.model import migration_record
+            value = migration_record(value, context)
         fields[name] = value
     return Statement(context=context, **fields)
 

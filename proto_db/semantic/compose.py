@@ -758,11 +758,18 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     element's value, ``Type.attr=value``, included; an element a conflict keeps out of the composition, such as
     a defined concept, too).  With ``conflicts``
     (``[{"subject", "kind", "statements"}]``, spec section 4.6), it gains ``conflicts``, the ones about the same
-    subjects, when there are any."""
+    subjects, when there are any.  A retired type is ``ProtoValidationError`` and a retired element is left out
+    (decision D78): a current read refuses them like an undeclared name."""
     from .rules import unchecked_reason
     composed = _entity(model, type_name)
+    if composed.get("retired"):
+        raise ProtoValidationError(f"The semantic catalog describes no current type {type_name!r}: it is retired "
+                                   f"(a migration retired it; a snapshot of an earlier version still describes it)")
     entity = _neutral(composed)
     entity["kind"] = "relationship" if "roles" in entity else "entity"
+    for field in ("attributes", "roles"):
+        if field in entity:
+            entity[field] = [element for element in entity[field] if not element.get("retired")]
     for described, constraint in zip(entity.get("constraints", ()), composed.get("constraints", ())):
         reason = unenforced_reason(composed, constraint)
         if reason is not None:
