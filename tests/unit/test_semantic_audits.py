@@ -202,3 +202,89 @@ def test_an_agent_describe_shows_reports_but_not_those_of_a_rule_over_a_withheld
     assert "reports" not in shown
     assert "reports" in operations.describe(database, "acme.catalog.Product")
     assert "reports" not in operations.describe(database, "acme.sales.Customer", baseline=True)
+
+
+# -- fix round 1 ----------------------------------------------------------------------------------------------------
+
+def test_an_audit_in_a_writing_transaction_describes_the_version_it_read_only(db, cells):
+    """I1: the pending write is not in the report, so audit_at of the read version reproduces it exactly."""
+    def build(tr):
+        s = semantic(tr)
+        company = next(name for name in tr.mutable_names() if name.startswith("acme.core.Company#"))
+        s.create("acme.catalog.Product", name="free", list_price=Decimal("0"), company=type(cells["company"])(company))
+        return s.audit(RULE)
+    report = db.run(build)
+    assert (report["checked"], report["conforming"], report["violators"]) == (2, 2, [])
+    entry = next(e for e in db.history() if e.version == report["version"])
+    assert rules.audit_at(db.snapshot_at(entry), RULE) == report
+    assert semantic(db.snapshot_at(db.history()[0])).reports()[RULE] == report
+
+
+def test_an_audit_ignores_the_pending_statements_of_its_transaction(db, cells):
+    names = zero_priced(db, 1)
+
+    def build(tr):
+        s = semantic(tr)
+        s.accept(s.propose("rule_exception", RULE, (names[0], "pending")))
+        return s.audit(RULE)
+    report = db.run(build, attribution={"agent": "ann"})
+    assert report["exempted"] == 0 and report["violators"] == names
+
+
+def test_an_audit_covers_the_cells_of_subtypes(db):
+    db.run(lambda tr: tr.install_module("acme_rush"))
+    model = semantic(db.new_transaction()).catalog()
+    names = ["acme.sales.Order#1", "acme.sales.RushOrder#2", "acme.sales.Customer#3"]
+    assert rules._of_type(model, "acme.sales.Order", names) == ["acme.sales.Order#1", "acme.sales.RushOrder#2"]
+
+
+def test_a_concurrent_update_of_an_audited_cell_conflicts_the_audit(db, cells):
+    a = db.new_transaction()
+    semantic(a).audit(RULE)
+    db.run(lambda tr: semantic(tr).update(cells["widget"], list_price=Decimal("0")))
+    with pytest.raises(ProtoConflictError):
+        a.commit()
+
+
+def _far(enforced_key: dict) -> dict:
+    return {"modules": {}, "module_set": [], "entities": {"t.T": {
+        "type_name": "t.T", "attributes": [{"name": "other", "target": "t.T", "cardinality": "0..1"},
+                                           {"name": "n", "value_type": "int"}],
+        "constraints": [{"name": "far", "scope": "entity", "meaning": "The other one is positive",
+                         "expression": {"ast": [">", ["attr", "other", "n"], ["const", 0]]}, **enforced_key}]}}}
+
+
+def test_caveats_never_present_an_unchecked_rule_as_checked():
+    tree = {"from": ["root", "x"], "where": ["==", ["attr", "other"], ["const", None]]}
+    [caveat] = rules.query_caveats(_far({"enforced": False, "level": "warned"}), ["t.T"], tree, dict)
+    assert caveat["level"] == "described" and caveat["paths"] == ["/where/1"]
+    [caveat] = rules.query_caveats(_far({}), ["t.T"], tree, dict)       # enforced, yet this revision cannot enforce it
+    assert caveat["level"] == "described"
+
+
+def test_caveats_follow_aggregates_and_roles_to_the_type_they_read(db, cells):
+    lines = semantic(db.new_transaction()).query(
+        {"from": ["via", ["cell", cells["orders"][0].name], "lines"],
+         "aggregate": ["sum", ["attr", "product", "list_price"]]})
+    assert [(c["rule"], c["paths"]) for c in lines["caveats"]] == [(RULE, ["/aggregate/1"])]
+    model = semantic(db.new_transaction()).catalog()
+    tree = {"from": ["root", "x"], "where": [">", ["sum", "products", ["attr", "list_price"]], ["const", 0]]}
+    [caveat] = rules.query_caveats(model, ["acme.core.Company"], tree, dict)
+    assert (caveat["rule"], caveat["paths"]) == (RULE, ["/where/1/2"])
+    via = {"from": ["root", "x"], "group_by": [["sum", ["via", ["self"], "products"], ["attr", "list_price"]]]}
+    assert [c["paths"] for c in rules.query_caveats(model, ["acme.core.Company"], via, dict)] == [["/group_by/0/2"]]
+    assert rules.query_caveats(model, ["acme.core.Company"],
+                               {"from": ["root", "x"], "where": [">", ["attr", "name"], ["const", "a"]]}, dict) == []
+
+
+def test_an_agent_query_drops_the_caveat_of_a_rule_that_reads_a_withheld_attribute(space):
+    database = space.new_database("secret2")
+    for module in ("acme_sales", "acme_rules", "acme_tighten"):
+        database.run(lambda tr, module=module: tr.install_module(module))
+    world = _load(database)
+    answer = operations.query(database, {"from": ["via", ["cell", world["company"].name], "products"],
+                                         "aggregate": ["sum", ["attr", "list_price"]]})
+    assert [c["rule"] for c in answer["caveats"]] == [RULE]
+    policy = operations._Strictest(operations._Withholding(semantic(database.new_transaction()).catalog()))
+    assert policy.rule_withheld("acme.sales.Customer.limit_cap") and not policy.rule_withheld(RULE)
+    assert operations._caveats([{"rule": "acme.sales.Customer.limit_cap"}, {"rule": RULE}], policy) == [{"rule": RULE}]

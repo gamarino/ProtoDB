@@ -224,31 +224,8 @@ def _of_type(model: Mapping, type_name: str, names) -> list:
     return sorted(name for name in names if name.rsplit("#", 1)[0] in types)
 
 
-def audit(session, rule: str) -> dict:
-    """Audit ``rule`` (``Type.constraint``) over every stored entity of its type and subtypes, in the transaction of
-    ``session``: the report (see the module docstring) is written under ``rule`` when the transaction commits, and
-    returned.  ``version`` is the version the transaction read.  Reads ``mutable_names()`` and each cell of the type
-    through the transaction (``CELL_NAMES`` and ``CELL`` preconditions), so a write that lands between the audit and
-    the commit conflicts it; the rule is evaluated outside every lock over a read-only snapshot of that version."""
-    transaction = session._transaction()
-    model = session._verified()
-    type_name, constraint = _find_rule(model, rule)
-    stored, own = session._statement_items()
-    exempt = exempted(stored + own, rule)
-    names = _of_type(model, type_name, transaction.mutable_names())
-    cells = [(name, transaction.get_mutable(name)) for name in names]
-    probe = _unrecorded(session)
-    operations = probe._operations()
-    with operations.reading():
-        report = _tally(rule, constraint, session.version()["number"],
-                        [(name, record) for name, record in cells if record is not None], exempt, operations.reader)
-    transaction._add_audit_report(rule, report)
-    return report
-
-
-def audit_at(snapshot, rule: str) -> dict:
-    """The audit report of ``rule`` over ``snapshot`` (a ``Snapshot``), the same counts :func:`audit` gives in a
-    transaction that reads that version; nothing is written."""
+def _audit_over(snapshot, rule: str) -> tuple:
+    """``(report, the cell names audited)`` of ``rule`` over ``snapshot``, the committed version alone."""
     from .session import semantic
     session = semantic(snapshot)
     model = session._verified()
@@ -258,8 +235,33 @@ def audit_at(snapshot, rule: str) -> dict:
     names = _of_type(model, type_name, snapshot.iter_mutable_names())
     operations = session._operations()
     with operations.reading():
-        return _tally(rule, constraint, snapshot.version, [(name, snapshot.get_mutable(name)) for name in names],
-                      exempt, operations.reader)
+        report = _tally(rule, constraint, snapshot.version, [(name, snapshot.get_mutable(name)) for name in names],
+                        exempt, operations.reader)
+    return report, names
+
+
+def audit(session, rule: str) -> dict:
+    """Audit ``rule`` (``Type.constraint``) over every stored entity of its type and subtypes, in the transaction of
+    ``session``: the report (see the module docstring) is written under ``rule`` when the transaction commits, and
+    returned.  It describes the **committed version the transaction read** and nothing else: the rule, the
+    exceptions and the entities are those of that version, never the transaction's own pending writes or statements
+    (a transaction that writes and audits reports the version it started from), so :func:`audit_at` of that version
+    reproduces it exactly.  It runs over a read-only snapshot of that version, outside every lock, so the evaluation
+    records no precondition; the transaction then reads ``mutable_names()`` and each cell audited
+    (``CELL_NAMES`` and ``CELL`` preconditions), so a write that lands between the audit and the commit conflicts it."""
+    transaction = session._transaction()
+    report, names = _audit_over(_unrecorded(session)._source, rule)
+    transaction.mutable_names()
+    for name in names:
+        transaction.get_mutable(name)
+    transaction._add_audit_report(rule, report)
+    return report
+
+
+def audit_at(snapshot, rule: str) -> dict:
+    """The audit report of ``rule`` over ``snapshot`` (a ``Snapshot``), the same report :func:`audit` gives in a
+    transaction that reads that version; nothing is written."""
+    return _audit_over(snapshot, rule)[0]
 
 
 def _unrecorded(session):
@@ -301,32 +303,82 @@ def verify_model(model: Mapping) -> list:
 
 # -- query caveats ----------------------------------------------------------------------------------------------
 
-#: The operators whose operands belong to the members of another element: an ``attr`` below one is not a read of
-#: the queried members' own attribute.
-_OTHER_MEMBERS = frozenset({"via", "sum", "count", "min", "max", "avg", "exists", "all"})
+def reported_level(entity: Mapping, constraint: Mapping) -> str:
+    """The level of the rule ``constraint`` of the composed ``entity`` as ``describe`` reports it: :func:`effective_level`
+    after marking what the engine cannot do, so that a rule that cannot be checked reads as ``described`` and an
+    invariant declared enforced that this revision cannot enforce is not ``structural``.  The one level source of
+    ``describe``, the verbalization, the reports and the caveats."""
+    from .constraints import unenforced_reason
+    marked = dict(constraint)
+    if unenforced_reason(entity, constraint) is not None:
+        marked["not_enforced"] = True
+    if unchecked_reason(entity, constraint) is not None:
+        marked["not_checked"] = True
+    return effective_level(marked)
 
 
-def _reads(path: str, node, names: frozenset, out: list) -> None:
-    """Append to ``out`` the slash path of every ``attr`` of ``node`` (found at ``path``) whose first step is in
-    ``names``, not descending into what belongs to the members of another element."""
-    if not isinstance(node, list) or not node or not isinstance(node[0], str):
-        return
-    if node[0] == "attr":
-        if len(node) > 1 and node[1] in names:
-            out.append(path)
-        return
-    if node[0] in ("const", "root") or node[0] in _OTHER_MEMBERS:
-        return
-    for index, child in enumerate(node[1:], start=1):
-        _reads(f"{path}/{index}", child, names, out)
+class _Reads:
+    """The attribute and role reads of a query tree, ``(type, step, slash path of the node)``, each step of every
+    ``attr`` path, ``via`` and aggregate ``over`` resolved to the type it is read on through the composed model."""
+
+    def __init__(self, model: Mapping):
+        self.entities = model["entities"]
+        self.found: list = []
+
+    def _target(self, type_name, step: str, path: str):
+        """Record the read of ``step`` on ``type_name`` and return the type it reaches (``None`` when not known)."""
+        if type_name is None:
+            return None
+        self.found.append((type_name, step, path))
+        entity = self.entities.get(type_name, {})
+        element = next((e for e in entity.get("attributes", []) + entity.get("roles", []) if e["name"] == step), None)
+        target = None if element is None else element.get("target")
+        return target if target in self.entities else None
+
+    def _via(self, node, path: str, current):
+        origin = node[1]
+        if origin[0] == "self":
+            type_name = current
+        elif origin[0] == "cell":
+            type_name = origin[1].rsplit("#", 1)[0]
+            type_name = type_name if type_name in self.entities else None
+        else:
+            type_name = None
+        for role in node[2:]:
+            type_name = self._target(type_name, role, path)
+        return type_name
+
+    def walk(self, node, path: str, current) -> None:
+        if not isinstance(node, list) or not node or not isinstance(node[0], str):
+            return
+        op = node[0]
+        if op == "attr":
+            for step in node[1:]:
+                current = self._target(current, step, path)
+        elif op == "via":
+            self._via(node, path, current)
+        elif op in ("const", "root"):
+            return
+        elif op in ("sum", "count", "min", "max", "avg"):
+            over = node[1]
+            member = self._target(current, over, f"{path}/1") if isinstance(over, str) else \
+                self._via(over, f"{path}/1", current) if over[0] == "via" else None
+            for index, operand in enumerate(node[2:], start=2):
+                self.walk(operand, f"{path}/{index}", member)
+        else:
+            for index, child in enumerate(node[1:], start=1):
+                self.walk(child, f"{path}/{index}", current)
 
 
 def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
     """The rule caveats of the query ``tree`` over members of ``types`` (type names): for each operational rule
-    (``Type.constraint``) of those types whose expression reads an attribute that the ``where``, ``aggregate``,
-    ``group_by`` or ``order_by`` of the tree reads, ``{"kind": "rule", "rule", "level", "report": the rule's latest
-    audit report or None, "paths": [the slash paths of the terms that read it]}``, in rule-name order.  ``reports`` is a
+    (``Type.constraint``) whose expression reads an attribute or role that the ``where``, ``aggregate``, ``group_by`` or
+    ``order_by`` of the tree reads anywhere (through ``attr`` paths, ``via`` and aggregate operands, each step resolved
+    to the type it is read on; a rule applies to reads on its type, its subtypes and its supertypes),
+    ``{"kind": "rule", "rule", "level", "report": the rule's latest audit report or None, "paths": [the slash paths
+    of the terms that read it]}``, in rule-name order.  The level is :func:`reported_level`.  ``reports`` is a
     callable giving ``{rule: latest report}``, called only when a rule is found."""
+    from .compose import subtypes
     from .expressions import dependencies
     parts: list = []
     if tree.get("where") is not None:
@@ -337,22 +389,30 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
     parts += [(f"/group_by/{i}", term) for i, term in enumerate(tree.get("group_by") or ())]
     parts += [(f"/order_by/{i}/0", term) for i, (term, _) in enumerate(tree.get("order_by") or ())
               if term != "aggregate"]
-    caveats: dict = {}
+    reads = _Reads(model)
     for type_name in sorted(types):
-        entity = model["entities"].get(type_name)
-        if entity is None or "roles" in entity:
+        if type_name in model["entities"]:
+            for path, term in parts:
+                reads.walk(term, path, type_name)
+    caveats: dict = {}
+    for type_name, entity in sorted(model["entities"].items()):
+        if "roles" in entity:
             continue
+        related = None
         for constraint in entity.get("constraints", ()):
-            level = effective_level(constraint)
-            rule = rule_name(type_name, constraint)
-            if level == "structural" or rule in caveats:
+            if "inherited_from" in constraint:
+                continue
+            level = reported_level(entity, constraint)
+            if level == "structural":
                 continue
             names = dependencies(constraint["expression"]["ast"])
-            paths: list = []
-            for path, term in parts:
-                _reads(path, term, names, paths)
+            if related is None:
+                related = subtypes(model, type_name) | {n for n in model["entities"] if type_name in subtypes(model, n)}
+            paths = [path for read_type, step, path in reads.found if read_type in related and step in names]
             if paths:
-                caveats[rule] = {"kind": "rule", "rule": rule, "level": level, "report": None, "paths": paths}
+                caveats[rule_name(type_name, constraint)] = {
+                    "kind": "rule", "rule": rule_name(type_name, constraint), "level": level, "report": None,
+                    "paths": list(dict.fromkeys(paths))}
     if not caveats:
         return []
     latest = reports()
