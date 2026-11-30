@@ -190,7 +190,10 @@ def test_the_baseline_describe_keeps_the_old_shape(db, cells):
     accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": tree})
     accepted(db, "scope_note", ORDER, {"en": "a note"})
     old = operations.to_json(semantic(db.new_transaction()).describe(ORDER))
-    assert operations.describe(db, ORDER, baseline=True) == old
+    baseline = operations.describe(db, ORDER, baseline=True)
+    assert "How many orders?" not in str(baseline) and "verified_query" not in str(baseline)   # no unscreened tree
+    assert baseline == {**old, "notes": {ORDER: {"scope_note": old["notes"][ORDER]["scope_note"]}}}
+    assert set(old["notes"][ORDER]) == {"scope_note", "verified_query"}
     new = operations.describe(db, ORDER)
     assert {"verbalization", "verified_queries"} <= set(new) and not {"verbalization", "verified_queries"} & set(old)
     raw = asyncio.run(build_server(db, baseline=True).call_tool("describe", {"type_name": ORDER}))
@@ -204,3 +207,10 @@ def test_the_article_follows_the_letter_with_the_regular_exceptions(db):
         model["entities"][ORDER]["attributes"] = [{"name": "link", "target": CUSTOMER, "cardinality": "one"}]
         model["entities"][CUSTOMER]["label"] = {"und": target}
         assert verbalize.verbalize(model, ORDER) == [f"Each Order has exactly one link: {article} {target}."]
+
+
+def test_the_baseline_describe_hides_a_verified_query_that_reads_a_personal_attribute(db, cells):
+    tree = {"from": ["via", ["cell", cells["company"]], "customers"], "where": ["==", ["attr", "name"], ["const", "Bob"]]}
+    accepted(db, "verified_query", CUSTOMER, {"question": "Who is Bob?", "tree": tree})
+    assert "Bob" not in str(operations.describe(db, CUSTOMER, baseline=True))
+    assert "notes" not in operations.describe(db, CUSTOMER, baseline=True)

@@ -701,7 +701,8 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
             raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}; list_entities gives "
                                        f"the types it describes")
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
-            return scrubbed("describe", lambda: to_json(session.describe(type_name, qualifiers=qualifiers)), log=_LOG)
+            return scrubbed("describe", lambda: _without_query_notes(
+                to_json(session.describe(type_name, qualifiers=qualifiers))), log=_LOG)
         return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:
@@ -714,14 +715,22 @@ def _described(session, model: Mapping, type_name: str, qualifiers) -> dict:
     and rules (derived, spec section 8.4) and, when there are any, the verified queries it may run."""
     answer = to_json(session.describe(type_name, qualifiers=qualifiers))
     answer["verbalization"] = session.verbalization(type_name, qualifiers=qualifiers)
-    # A verified query is offered below, screened; as a note it would carry its tree unscreened.
-    notes = {subject: {kind: value for kind, value in kinds.items() if kind != "verified_query"}
-             for subject, kinds in answer.pop("notes", {}).items()}
-    if any(notes.values()):
-        answer["notes"] = {subject: kinds for subject, kinds in notes.items() if kinds}
+    answer = _without_query_notes(answer)
     found = _readable(session.verified_queries(type_name), _Strictest(_Withholding(model)))
     if found:
         answer["verified_queries"] = found
+    return answer
+
+
+def _without_query_notes(answer: dict) -> dict:
+    """``answer`` (a description) without the ``verified_query`` notes: such a note carries a query tree that may name
+    or filter on a withheld attribute, so it reaches an agent only through :func:`verified_queries`, screened.  The
+    ``notes`` key goes when nothing else is left in it."""
+    notes = {subject: {kind: value for kind, value in kinds.items() if kind != "verified_query"}
+             for subject, kinds in answer.pop("notes", {}).items()}
+    notes = {subject: kinds for subject, kinds in notes.items() if kinds}
+    if notes:
+        answer["notes"] = notes
     return answer
 
 
