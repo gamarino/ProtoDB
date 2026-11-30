@@ -949,7 +949,7 @@ def test_query_select_aggregate_and_residual(db):
     with pytest.raises(ProtoValidationError):
         s.query({"from": ["via", ["cell", order.name], "lines"], "where": ["frobnicate"]})
     with pytest.raises(ProtoValidationError, match="unknown"):
-        s.query({**lines, "limit": 3})
+        s.query({**lines, "offset": 3})
     tr.abort()
 
 

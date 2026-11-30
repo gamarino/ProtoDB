@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Queries: `group_by`, `order_by` and `limit`, and the aggregates `min`, `max` and `avg` in the query tree (rows
+  `{"group": [...], <op>: value}`; a `limit` still reads every member, D73). Every question of the semantic kit's
+  experiments is now one tree: `POST` and `ERP_POST` and the `post` key of `ground_truth` are removed (decision D79).
 - Expressions: `/` (exact decimal, division by zero is an error), `in`, `is_missing`, and the aggregates `min`, `max`, `avg`
   (conformance case `reserved-operator-not-supported` now uses `exists`; `division-refused` became `division-int-by-int`).
 - Agent experiment: an ERP schema of 26 types and questions that depend on meaning (spec section 9)

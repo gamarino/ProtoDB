@@ -1,7 +1,7 @@
 """The agent experiment's questions and harness (spec section 15; Task 12; preflight F19, F33, F36).
 
 Catches: a question set that drifts from the spec (fewer than 24 questions, fewer than four that cannot be
-answered, the advertising question missing, a ground truth naming a query or a post-step that does not exist); a
+answered, the advertising question missing, a ground truth naming a query that does not exist, or a client-side step beside it); a
 ground truth that does not ask what its question says (every answerable ground truth is recomputed here from the
 demo's own data, independently of the query engine); a scorer that judges by similarity (a value one unit off in
 its last digit, a cell name one character off, a number followed by a unit, an "answerable" answer to a question
@@ -95,7 +95,13 @@ def test_the_question_set_follows_the_spec():
             continue
         assert q["answer"] in experiment.ANSWER_KINDS
         assert q["ground_truth"]["query"] in queries.QUESTIONS
-        assert q["ground_truth"].get("post") is None or q["ground_truth"]["post"] in queries.POST
+
+
+def test_every_question_is_one_tree():
+    assert not hasattr(queries, "POST") and not hasattr(queries, "ERP_POST")
+    for path in (experiment.QUESTIONS_FILE, experiment.ERP_QUESTIONS_FILE):
+        qs = json.load(open(path, encoding="utf-8"))["questions"]
+        assert all(q["ground_truth"] == "not_answerable" or set(q["ground_truth"]) == {"query"} for q in qs)
 
 
 def test_the_published_page_lists_every_question_with_its_ground_truth():
@@ -106,7 +112,7 @@ def test_the_published_page_lists_every_question_with_its_ground_truth():
         if truth == "not_answerable":
             cell = "not answerable"
         else:
-            cell = f"`{truth['query']}`" + (f", `{truth['post']}`" if truth.get("post") else "")
+            cell = f"`{truth['query']}`"
         assert f"| {q['id']} | {q['question']} | {q.get('answer', '—')} | {cell} |" in page, q["id"]
 
 
@@ -115,7 +121,7 @@ def test_load_questions_refuses_a_ground_truth_it_cannot_compute(tmp_path):
         good = json.load(f)
     cases = {
         "unknown query": lambda d: d["questions"][0]["ground_truth"].update(query="no_such_query"),
-        "unknown post-step": lambda d: d["questions"][0]["ground_truth"].update(post="median(price)"),
+        "a client-side step": lambda d: d["questions"][0]["ground_truth"].update(post="median(price)"),
         "unknown answer kind": lambda d: d["questions"][0].update(answer="text"),
         "duplicate id": lambda d: d["questions"][1].update(id=d["questions"][0]["id"]),
     }
@@ -182,7 +188,7 @@ def test_the_demo_refused_exactly_one_of_fabrikams_orders(world):
 
 
 def test_every_ground_truth_answers_its_question(world):
-    """The ground truth (catalog-mode query plus its declared post-step) equals the answer recomputed from
+    """The ground truth (the answer of the question's one catalog-mode tree) equals the answer recomputed from
     the demo's data: the trees ask what the questions say."""
     expected, _ = _independent_answers(world["refused"])
     truth = world["truth"]
@@ -198,8 +204,7 @@ def test_every_ground_truth_answers_its_question(world):
             assert found["answer"] == "cell" and found["expected"].startswith("acme.sales.Customer#"), qid
     for q in world["questions"]:
         if q["ground_truth"] == "not_answerable":
-            assert truth[q["id"]] == {"answer": None, "expected": experiment.NOT_ANSWERABLE, "query": None,
-                                      "post": None}
+            assert truth[q["id"]] == {"answer": None, "expected": experiment.NOT_ANSWERABLE, "query": None}
 
 
 @pytest.mark.parametrize("refused", [{101}, {102}])
@@ -233,12 +238,44 @@ def test_the_customer_closest_to_its_limit_is_named_by_its_cell(world):
         space.close()
 
 
-def test_a_post_step_refuses_a_tie():
-    rows = [{"entity": {"cell": f"c{i}"}, "values": {"credit_limit": "10", "committed": "5"}} for i in range(2)]
-    with pytest.raises(ValueError):
-        queries.POST["argmin(credit_limit - committed)"](rows)
-    with pytest.raises(ValueError):
-        queries.POST["only(total)"]([{"values": {"total": "1"}}, {"values": {"total": "2"}}])
+def ground_rows(world, query_name, **parts):
+    """The rows of the named ground-truth tree over the built database, with ``parts`` overriding its keys
+    (``limit=None`` removes the limit)."""
+    from proto_db import FileStorage, ObjectSpace
+    from proto_db.agent import operations
+    space = ObjectSpace(FileStorage(world["space"]), modules_mapping=queries.MAPPING)
+    try:
+        db = space.open_database(queries.DATABASE)
+        tree = {**queries.QUESTIONS[query_name](experiment.starting_cells(db)), **parts}
+        tree = {key: value for key, value in tree.items() if value is not None}
+        return operations.to_json(operations.query(db, operations.from_json(tree)))["rows"]
+    finally:
+        space.close()
+
+
+def order_value(row):
+    """What q02's tree orders by, from a row of its customers: the credit limit less what was committed."""
+    return Decimal(row["values"]["credit_limit"]) - Decimal(row["values"]["committed"])
+
+
+def test_no_tie_decides_an_ordered_answer(world):
+    rows = ground_rows(world, "customer_closest_to_limit", limit=None)
+    assert len(rows) > 1 and order_value(rows[0]) != order_value(rows[1])
+
+
+def test_the_answer_of_a_tree_is_its_one_row():
+    cell = "acme.sales.Customer#abc"
+    assert experiment._answer_of("cell", {"rows": [{"entity": {"cell": cell}, "type_name": "t", "values": {}}]}) == cell
+    assert experiment._answer_of("number", {"rows": [{"max": "99229.00"}]}) == "99229.00"
+    assert experiment._answer_of("number", {"rows": [{"entity": {"cell": cell}, "values": {"price": "12.00"}}]}) \
+        == "12.00"
+    assert experiment._answer_of("date", {"rows": [{"max": "2026-12-17"}]}) == "2026-12-17"
+    for kind, answer in (("number", {"rows": []}), ("number", {"rows": [{"max": "1"}, {"max": "2"}]}),
+                         ("number", {"rows": [{"entity": None, "values": {"a": "1", "b": "2"}}]}),
+                         ("date", {"rows": [{"max": "yesterday"}]}), ("cell", {"rows": [{"max": "1"}]}),
+                         ("text", {"rows": [{"max": "1"}]})):
+        with pytest.raises(ValueError):
+            experiment._answer_of(kind, answer)
 
 
 # -- scoring -------------------------------------------------------------------------------------------------------

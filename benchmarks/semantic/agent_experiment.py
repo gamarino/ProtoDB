@@ -22,8 +22,8 @@ of spec section 9; :func:`run_experiment`'s is 1) in each mode of the MCP server
 The database is built by the demo (:func:`docs.kit.semantic.semantic_demo.build_database`, steps 3 and 4) in
 ``--workdir`` (default ``FILE`` without its extension, plus ``.work``), or reused when it is already there.  The
 ground truth is computed before any agent runs, in this process, by running each question's named query
-(``docs/kit/semantic/queries.py``, ``QUESTIONS``) in catalog mode and its declared post-step (``POST``); the
-space is closed before the agents start.
+(``docs/kit/semantic/queries.py``, ``QUESTIONS``) in catalog mode: each question is one tree, whose answer is its
+one row (:func:`_answer_of`); the space is closed before the agents start.
 
 The agent command is the operator's choice: a template with ``{mcp_config}`` (the path of an MCP client
 configuration, the ``mcpServers`` form, that starts the server in the run's mode) and ``{question}`` (the
@@ -119,10 +119,10 @@ COMPLEXITIES = (1, 2, 3)
 MEANINGS = (None, "agreed_vs_current", "unit_dependent_term", "opaque_status", "implicit_unit")
 
 
-def _truth_tables(erp: bool) -> tuple:
-    """The named queries and post-steps the ground truth of a question file may name: the demo's, or the ERP's."""
+def _truth_table(erp: bool) -> dict:
+    """The named queries the ground truth of a question file may name: the demo's, or the ERP's."""
     queries = _queries()
-    return (queries.ERP_QUESTIONS, queries.ERP_POST) if erp else (queries.QUESTIONS, queries.POST)
+    return queries.ERP_QUESTIONS if erp else queries.QUESTIONS
 
 
 def _check_schema(schema: str) -> None:
@@ -148,12 +148,11 @@ def _questions_file(schema: str) -> str:
 
 def load_questions(path: str = QUESTIONS_FILE, *, erp: bool = False) -> list:
     """The questions of ``path``, checked: unique ids and texts; per question either ``"not_answerable"`` or an
-    answer kind of :data:`ANSWER_KINDS` and a ground truth naming a query of ``queries.QUESTIONS`` and, if any,
-    a post-step of ``queries.POST`` (``queries.ERP_QUESTIONS`` and ``queries.ERP_POST`` with ``erp``, the ERP
-    experiment's file, whose questions also carry ``complexity`` (1, 2 or 3) and ``meaning`` (:data:`MEANINGS`))."""
+    answer kind of :data:`ANSWER_KINDS` and a ground truth naming a query of ``queries.QUESTIONS`` and nothing else
+    (``queries.ERP_QUESTIONS`` with ``erp``, the ERP experiment's file, whose questions also carry ``complexity`` (1, 2 or 3) and ``meaning`` (:data:`MEANINGS`))."""
     with open(path, encoding="utf-8") as f:
         questions = json.load(f)["questions"]
-    named_queries, named_posts = _truth_tables(erp)
+    named_queries = _truth_table(erp)
     ids, texts = set(), set()
     for q in questions:
         where = q.get("id")
@@ -173,8 +172,9 @@ def load_questions(path: str = QUESTIONS_FILE, *, erp: bool = False) -> list:
             raise ExperimentError(f"question {where}: answer kind {q.get('answer')!r} is not one of {ANSWER_KINDS}")
         if not isinstance(truth, dict) or truth.get("query") not in named_queries:
             raise ExperimentError(f"question {where}: the ground truth names no query of the question tables")
-        if truth.get("post") is not None and truth["post"] not in named_posts:
-            raise ExperimentError(f"question {where}: post-step {truth['post']!r} is not a declared post-step")
+        if set(truth) != {"query"}:
+            raise ExperimentError(f"question {where}: a ground truth is one query and nothing else (no client-side "
+                                  f"step), not {sorted(truth)}")
     return questions
 
 
@@ -214,21 +214,38 @@ def starting_cells(db) -> dict:
     return cells
 
 
-def _answer_of(kind: str, value) -> str:
-    """A ground-truth value in the results' JSON form, checked against its kind."""
+def _answer_of(kind: str, answer: dict) -> str:
+    """The ground-truth answer of a question of ``kind`` from the agent interface's JSON ``answer`` to its one
+    tree: the rows must be exactly one row; a ``cell`` is its ``entity.cell``; a ``number`` or a ``date`` is the
+    row's only value (the value of an aggregate, or the one selected value).  Anything else is ``ValueError``:
+    a question whose tree needs a step on the client has no ground truth here."""
+    rows = answer["rows"]
+    if len(rows) != 1:
+        raise ValueError(f"{len(rows)} rows, not one")
+    [row] = rows
+    if kind == "cell":
+        entity = row.get("entity")
+        if not isinstance(entity, dict) or not isinstance(entity.get("cell"), str) or "#" not in entity["cell"]:
+            raise ValueError(f"a ground truth of kind cell is a row of {sorted(row)}")
+        return entity["cell"]
+    if kind not in ("number", "date"):
+        raise ValueError(f"no answer of kind {kind!r}")
+    values = row["values"] if "values" in row else row
+    if len(values) != 1:
+        raise ValueError(f"a ground truth of kind {kind} is one value, not {sorted(values)}")
+    [value] = values.values()
     if kind == "number":
         number = Decimal(str(value))
         if not number.is_finite():
-            raise ExperimentError(f"a ground truth of kind number is {value!r}")
+            raise ValueError(f"a ground truth of kind number is {value!r}")
         return str(number)
-    if not isinstance(value, str) or (kind == "date" and not _DATE.fullmatch(value)) or \
-            (kind == "cell" and "#" not in value):
-        raise ExperimentError(f"a ground truth of kind {kind} is {value!r}")
+    if not isinstance(value, str) or not _DATE.fullmatch(value):
+        raise ValueError(f"a ground truth of kind date is {value!r}")
     return value
 
 
 def ground_truth(space_path: str, questions: list, schema: str = "acme") -> dict:
-    """Per question id: ``{"answer": kind, "expected": the answer in JSON form, "query": the tree run, "post"}``
+    """Per question id: ``{"answer": kind, "expected": the answer in JSON form, "query": the tree run}``
     (``expected`` is ``"not_answerable"`` and the rest ``None`` for a question the database cannot answer),
     computed in catalog mode on the current version of the space at ``space_path`` (of ``schema``), which is closed
     after."""
@@ -249,24 +266,20 @@ def ground_truth_in(db, questions: list, cells: dict, *, erp: bool = False) -> d
     """:func:`ground_truth` over the open database ``db``, from the starting ``cells`` (``erp``: the ERP's named
     queries)."""
     from proto_db.agent import operations
-    named_queries, named_posts = _truth_tables(erp)
+    named_queries = _truth_table(erp)
     out = {}
     for q in questions:
         truth = q["ground_truth"]
         if truth == NOT_ANSWERABLE:
-            out[q["id"]] = {"answer": None, "expected": NOT_ANSWERABLE, "query": None, "post": None}
+            out[q["id"]] = {"answer": None, "expected": NOT_ANSWERABLE, "query": None}
             continue
         tree = named_queries[truth["query"]](cells)
-        rows = operations.to_json(operations.query(db, operations.from_json(tree)))["rows"]
-        post = truth.get("post")
-        if post is not None:
-            value = named_posts[post](rows)
-        elif len(rows) == 1 and len(rows[0]) == 1 and set(rows[0]) <= {"sum", "count"}:
-            [value] = rows[0].values()
-        else:
-            raise ExperimentError(f"question {q['id']}: a query without a post-step must be an aggregate")
-        out[q["id"]] = {"answer": q["answer"], "expected": _answer_of(q["answer"], value), "query": tree,
-                        "post": post}
+        answer = operations.to_json(operations.query(db, operations.from_json(tree)))
+        try:
+            expected = _answer_of(q["answer"], answer)
+        except ValueError as error:
+            raise ExperimentError(f"question {q['id']}: {error}") from error
+        out[q["id"]] = {"answer": q["answer"], "expected": expected, "query": tree}
     return out
 
 
@@ -577,7 +590,7 @@ def run_experiment(template: str, out: str, *, model: str, workdir: str | None =
     report = {"model": model, "commit": _commit(), "agent_command": template, "python": sys.version,
               "started": started, "finished": _now(), "database": {"workdir": workdir, "version": version},
               "schema": schema, "repetitions": repetitions, "modes": list(modes), "question_ids": [q["id"] for q in questions],
-              "ground_truth": {q["id"]: {"query": truth[q["id"]]["query"], "post": truth[q["id"]]["post"]}
+              "ground_truth": {q["id"]: {"query": truth[q["id"]]["query"]}
                                for q in questions},
               "runs": runs, "summary": summarize(runs, modes)}
     problems = _check(report, os.path.dirname(os.path.abspath(out)))

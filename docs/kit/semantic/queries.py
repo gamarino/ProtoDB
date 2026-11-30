@@ -2,13 +2,10 @@
 
 One module defines every query tree the kit asks, so that the demo's step 5, the step-6 expected output
 (``proto_db.agent.step6``, the protoBaseST handoff) and the ground truth of the agent experiment's questions
-(``benchmarks/semantic/questions.json``: ``QUESTIONS`` and ``POST``) ask the same thing.  A tree is the agent
+(``benchmarks/semantic/questions.json``: ``QUESTIONS``) ask the same thing.  A tree is the agent
 interface's JSON form (spec section 11); the cells it starts from are arguments, because a cell name carries a
 random identity.  Import this module as ``docs.kit.semantic.queries`` (preflight F41).
 """
-from datetime import date
-from decimal import Decimal
-
 from docs.kit.semantic import erp_experiment
 
 #: Registry module name -> import path of its code (the runtime's ``modules_mapping``), the one canonical path
@@ -88,13 +85,20 @@ def _order_number(number: int) -> list:
     return ["==", ["attr", "number"], ["const", number]]
 
 
+#: What a customer still has available: its credit limit less what it committed.
+_LEFT = ["-", ["attr", "credit_limit"], ["attr", "committed"]]
+
+
 #: The ground-truth queries of the experiment's questions, by name.  Each maps the starting cells (``company``
 #: and one per product name, found through ``list_entities`` and :func:`product_named`) to its tree.  The
-#: ground truth runs the tree in catalog mode; a question whose answer is not the tree's aggregate names a
-#: post-step of :data:`POST` too.
+#: ground truth runs the tree in catalog mode.  Every question is one tree whose answer is its one row (an aggregate,
+#: or one row of ``select``, or the first row of an ``order_by`` with ``limit`` 1): there is no client-side step.
 QUESTIONS = {
     "widget_units_in_june": lambda cells: _lines(cells, "widget", where=JUNE, aggregate=["sum", ["attr", "quantity"]]),
-    "customer_limits": lambda cells: customer_limits(cells["company"]),
+    "customer_closest_to_limit": lambda cells: {
+        "from": ["via", ["cell", cells["company"]], "customers"], "order_by": [[_LEFT, "asc"]], "limit": 1},
+    "customer_largest_credit_left": lambda cells: {"from": ["via", ["cell", cells["company"]], "customers"],
+                                                   "aggregate": ["max", _LEFT]},
     "order_count": lambda cells: _orders(cells, aggregate=["count"]),
     "orders_total": lambda cells: _orders(cells, aggregate=["sum", ["attr", "total"]]),
     "customer_count": lambda cells: {"from": ["via", ["cell", cells["company"]], "customers"],
@@ -102,7 +106,7 @@ QUESTIONS = {
     "credit_limits_total": lambda cells: {"from": ["via", ["cell", cells["company"]], "customers"],
                                           "aggregate": ["sum", ["attr", "credit_limit"]]},
     "widget_list_price": lambda cells: {**product_named(cells["company"], WIDGET_NAME), "select": ["list_price"]},
-    "widget_agreed_prices": lambda cells: _lines(cells, "widget", select=["price"]),
+    "widget_highest_agreed_price": lambda cells: _lines(cells, "widget", aggregate=["max", ["attr", "price"]]),
     "gizmo_units": lambda cells: _lines(cells, "gizmo", aggregate=["sum", ["attr", "quantity"]]),
     "gadget_value_first_quarter": lambda cells: _lines(cells, "gadget",
                                                        where=between(("order", "date"), "2026-01-01", "2026-03-31"),
@@ -119,53 +123,13 @@ QUESTIONS = {
         "from": ["via", ["cell", cells["company"]], "customers"],
         "where": [">", ["*", ["attr", "committed"], ["const", 2]], ["attr", "credit_limit"]],
         "aggregate": ["count"]},
-    "order_dates": lambda cells: _orders(cells, select=["number", "date"]),
+    "latest_order_date": lambda cells: _orders(cells, aggregate=["max", ["attr", "date"]]),
     "orders_total_second_half": lambda cells: _orders(cells, where=between(("date",), "2026-07-01", "2026-12-31"),
                                                       aggregate=["sum", ["attr", "total"]]),
 }
 
 
-def _number(row: dict, name: str) -> Decimal:
-    return Decimal(str(row["values"][name]))
-
-
-def _extreme(rows: list, key, pick) -> dict:
-    """The one row where ``key`` is ``pick`` (min or max); a tie has no single answer and is refused."""
-    if not rows:
-        raise ValueError("no rows")
-    best = pick(key(row) for row in rows)
-    found = [row for row in rows if key(row) == best]
-    if len(found) != 1:
-        raise ValueError(f"{len(found)} rows tie at {best}")
-    return found[0]
-
-
-def _only(rows: list) -> dict:
-    if len(rows) != 1:
-        raise ValueError(f"{len(rows)} rows, not one")
-    return rows[0]
-
-
-def _left(row: dict) -> Decimal:
-    return _number(row, "credit_limit") - _number(row, "committed")
-
-
-#: The declared client-side post-steps (preflight F19: the MVP tree has no ``min``, ``max`` or ordering).  Each
-#: reads the rows of a query as the agent interface answers them (JSON form: decimals as strings, dates in ISO
-#: 8601) and returns the answer: a number (``Decimal``), a cell name or an ISO date.  An argmin or argmax over
-#: a tie, or ``only`` over anything but one row, raises ``ValueError``: such a question has no single answer.
-POST = {
-    "argmin(credit_limit - committed)": lambda rows: _extreme(rows, _left, min)["entity"]["cell"],
-    "max(credit_limit - committed)": lambda rows: max(_left(row) for row in rows),
-    "max(price)": lambda rows: max(_number(row, "price") for row in rows),
-    "max(date)": lambda rows: max(date.fromisoformat(row["values"]["date"]) for row in rows).isoformat(),
-    "only(list_price)": lambda rows: _number(_only(rows), "list_price"),
-    "only(total)": lambda rows: _number(_only(rows), "total"),
-    "only(date)": lambda rows: _only(rows)["values"]["date"],
-}
-
-
-# -- the ERP experiment's ground truth (Task 3, phase 0; removed again with the merge of Task 6) -----------------
+# -- the ERP experiment's ground truth (Task 3, phase 0; one tree each since Task 6) -----------------
 
 #: The ERP database's modules: the import paths of ``erp_model`` and ``erp_sales`` (``examples/tutorial``).
 ERP_MAPPING = erp_experiment.MAPPING
@@ -197,7 +161,8 @@ ERP_QUESTIONS = {
     "order_gadget_agreed_price": lambda cells: _from(cells, "order", "lines",
                                                      where=_equals(("product", "name"), "gadget"),
                                                      select=["agreed_price"]),
-    "widget_agreed_prices": lambda cells: _from(cells, "widget", "order_lines", select=["agreed_price"]),
+    "widget_highest_agreed_price": lambda cells: _from(cells, "widget", "order_lines",
+                                                       aggregate=["max", ["attr", "agreed_price"]]),
     "widget_agreed_value": lambda cells: _from(cells, "widget", "order_lines", aggregate=_sum("amount")),
     "retail_invoiced": lambda cells: _from(cells, "retail", "invoices", aggregate=_sum("amount")),
     "wholesale_ordered": lambda cells: _from(cells, "wholesale", "orders", aggregate=_sum("total")),
@@ -211,11 +176,4 @@ ERP_QUESTIONS = {
     "company_lines_on_hold": lambda cells: _from(cells, "company", "orders", "lines",
                                                  where=_equals(("order", "state"), "H"), aggregate=["count"]),
     "retail_invoice_count": lambda cells: _from(cells, "retail", "invoices", aggregate=["count"]),
-}
-
-#: The ERP questions' post-steps (as :data:`POST`).
-ERP_POST = {
-    "only(price)": lambda rows: _number(_only(rows), "price"),
-    "only(agreed_price)": lambda rows: _number(_only(rows), "agreed_price"),
-    "max(agreed_price)": lambda rows: max(_number(row, "agreed_price") for row in rows),
 }

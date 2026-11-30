@@ -30,9 +30,10 @@ model and the commit.
   siblings. Pass an `--agent-dir` of its own, outside `--out` and the work directory; isolation rests on the
   agent's tool restrictions above.
 - **Ground truth.** Each answerable question names a query of `docs/kit/semantic/queries.py` (`QUESTIONS`), run
-  in catalog mode, and possibly a declared client-side post-step (`POST`) over its rows, for what the MVP's query
-  tree cannot say (it has no ordering, minimum or maximum). An argmin or argmax over a tie is refused, so every
-  question has one answer.
+  in catalog mode. Every question is one tree (phase 1 of the evolving semantic model: `group_by`, `order_by`,
+  `limit`, `min`, `max`), and its answer is the tree's one row: an aggregate's value, the one value a `select`
+  gives, or the entity of the first row of an `order_by` with `limit` 1. There is no client-side step; the test
+  suite checks that no order that decides an answer is a tie, so every question has one answer.
 - **Scoring** never judges by similarity. The agent ends with one line `ANSWER: <answer>`. A number must be a
   plain decimal equal to the ground truth after `Decimal` parsing (`1980` equals `1980.00`; `$1980`, `1,980.00`
   and `1980 units` are unparsable, hence incorrect); a date must be `YYYY-MM-DD` and equal; a cell name must be
@@ -77,27 +78,27 @@ model and the commit.
 
 ## The questions
 
-| Id | Question | Answer | Ground truth (query, post-step) |
+| Id | Question | Answer | Ground truth (one tree) |
 |---|---|---|---|
 | q01 | How many units of the widget did we sell in June 2026? | number | `widget_units_in_june` |
-| q02 | Which customer is closest to its credit limit? | cell | `customer_limits`, `argmin(credit_limit - committed)` |
-| q03 | What is the largest amount of credit that any customer still has available? | number | `customer_limits`, `max(credit_limit - committed)` |
+| q02 | Which customer is closest to its credit limit? | cell | `customer_closest_to_limit` |
+| q03 | What is the largest amount of credit that any customer still has available? | number | `customer_largest_credit_left` |
 | q04 | How many orders has the company received? | number | `order_count` |
 | q05 | What is the total amount of all the company's orders? | number | `orders_total` |
 | q06 | How many customers does the company have? | number | `customer_count` |
 | q07 | What is the sum of the credit limits of all customers? | number | `credit_limits_total` |
-| q08 | What is the current list price of the widget? | number | `widget_list_price`, `only(list_price)` |
-| q09 | What is the highest unit price ever agreed for the widget on an order? | number | `widget_agreed_prices`, `max(price)` |
+| q08 | What is the current list price of the widget? | number | `widget_list_price` |
+| q09 | What is the highest unit price ever agreed for the widget on an order? | number | `widget_highest_agreed_price` |
 | q10 | How many units of the gizmo have we sold in total? | number | `gizmo_units` |
 | q11 | What is the value of the gadget sold in the first quarter of 2026, at the prices agreed on the orders? | number | `gadget_value_first_quarter` |
 | q12 | How much have the widget's sales amounted to, at the prices agreed on the orders? | number | `widget_value` |
 | q13 | How many order lines include the gizmo? | number | `gizmo_line_count` |
 | q14 | How many orders were placed from July to December 2026? | number | `orders_second_half_count` |
-| q15 | What is the total of order number 7? | number | `order_7_total`, `only(total)` |
-| q16 | On what date was order number 15 placed? | date | `order_15_date`, `only(date)` |
+| q15 | What is the total of order number 7? | number | `order_7_total` |
+| q16 | On what date was order number 15 placed? | date | `order_15_date` |
 | q17 | How many order lines are there in all the company's orders? | number | `order_line_count` |
 | q18 | How many customers have committed more than half of their credit limit? | number | `customers_over_half_their_limit` |
-| q19 | What is the date of the most recently dated order? | date | `order_dates`, `max(date)` |
+| q19 | What is the date of the most recently dated order? | date | `latest_order_date` |
 | q20 | What is the total amount of the orders placed from July to December 2026? | number | `orders_total_second_half` |
 | q21 | How much did we spend on advertising in 2026? | — | not answerable |
 | q22 | How many units of the gizmo are in stock in the warehouse? | — | not answerable |

@@ -100,7 +100,7 @@ Versions and navigation
 
 The query engine (preflight F17, F18)
     :meth:`Operations.query` is the session's single query engine.  The tree is spec section 11's
-    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "as_of"?}``.  When ``from`` ends in a ``many``
+    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?}``.  When ``from`` ends in a ``many``
     end of one element (``["via", ["cell", name], ..., role]``), the conjuncts of ``where`` that the planner
     can answer exactly go to it over that end's stored collection, so its indexes answer them: over a
     maintained-key end, a conjunct on the key's path is rewritten to ``["attr", "key"]`` over the entries
@@ -149,7 +149,7 @@ from . import compose as _compose
 from . import constraints as _constraints
 from .classes import IntentContext
 from .descriptors import RegistryReader
-from .expressions import (Reader, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand,
+from .expressions import (AGGREGATES, Reader, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
@@ -158,7 +158,7 @@ __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", 
 #: The end cardinalities that hold one target; the others hold a collection.
 _SINGLE = frozenset({"one", "0..1"})
 #: The keys of a query tree (spec section 11).
-_QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "as_of"})
+_QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "group_by", "order_by", "limit", "as_of"})
 
 
 def _invalid(detail: str) -> ProtoValidationError:
@@ -173,6 +173,7 @@ _EVALUATION_FAILURES = (ProtoValidationError, ProtoNotSupportedError, ProtoUserE
 
 #: The parts of a query an evaluation failure is tagged with (a selected path names itself).
 _FROM, _WHERE, _AGGREGATE = "the query's 'from'", "the query's 'where'", "the query's aggregate"
+_GROUP, _ORDER = "the query's 'group_by'", "the query's 'order_by'"
 #: The operators whose operands a term's declared-attribute check follows (their ``attr`` reads the member);
 #: the others (``via``, ``root``, aggregates, constants) read other elements, or nothing.
 _CHECKED_OPERATORS = frozenset({"+", "-", "*", "==", "!=", "<", "<=", ">", ">=", "and", "or", "not"})
@@ -1316,13 +1317,60 @@ class Operations:
     def _path(self, name: str, member):
         return evaluate(["attr", *name.split(".")], member, reader=self.reader)
 
-    def _sum(self, members, node):
-        total = 0
+    def _evaluated(self, part: str, term, member):
+        """``term`` evaluated on ``member``; a failure is tagged with the query ``part`` the term belongs to."""
+        try:
+            return evaluate(term, member, reader=self.reader)
+        except _EVALUATION_FAILURES as error:
+            _tag(error, part)
+            raise
+
+    def _aggregated(self, op: str, members, node):
+        """The aggregate ``op`` of the term ``node`` over ``members``; ``MISSING`` where ``min``, ``max`` or ``avg``
+        has no contributing term."""
+        return fold_terms(op, (evaluate(node, member, reader=self.reader) for _, member in members))
+
+    def _grouped(self, members, group_by, aggregate) -> list:
+        """The rows ``{"group": [values], op: value}`` of ``members`` grouped by the terms ``group_by``, in the
+        order the groups first appear.  A group value that is ``MISSING`` is a value like any other (members
+        without it group together); a group none of whose terms contribute has no ``op`` key."""
+        op, node = aggregate[0], aggregate[1] if len(aggregate) > 1 else None
+        groups: dict = {}
         for _, member in members:
-            value = _number("sum", evaluate(node, member, reader=self.reader))
-            if value is not MISSING:
-                total = _arithmetic("+", total, value)
-        return total
+            values = [self._evaluated(_GROUP, term, member) for term in group_by]
+            for value in values:
+                _tagged(_GROUP, _checked_order, "group_by", value)
+            key = tuple(order_key(value) for value in values)
+            terms = groups.setdefault(key, (values, []))[1]
+            terms.append(1 if node is None else self._evaluated(_AGGREGATE, node, member))
+        rows = []
+        for values, terms in groups.values():
+            row = {"group": values}
+            result = _tagged(_AGGREGATE, fold_terms, op, terms)
+            if result is not MISSING:
+                row[op] = result
+            rows.append(row)
+        return rows
+
+    @staticmethod
+    def _row_keys(row: dict, order_by, group_by) -> list:
+        """The values a grouped ``row`` is ordered by: its aggregate (``"aggregate"``) or one of its group values."""
+        return [next((v for k, v in row.items() if k != "group"), MISSING) if term == "aggregate"
+                else row["group"][group_by.index(term)] for term, _ in order_by]
+
+    def _ordered(self, items, keys_of, order_by, part):
+        """``items`` sorted by ``order_by`` (``[term, "asc" | "desc"]`` items): ``keys_of(item)`` gives the item's
+        values, one per item of ``order_by``.  Stable, so ties keep their scan order; a value no order ranks raises,
+        and under the agent rules two kinds of different ranks are refused as a comparison of them is."""
+        keyed = [(item, keys_of(item)) for item in items]
+        for index, (_, direction) in reversed(list(enumerate(order_by))):
+            for _, values in keyed:
+                _tagged(part, _checked_order, "order_by", values[index])
+            keyed.sort(key=lambda pair: order_key(pair[1][index]), reverse=direction == "desc")
+            present = [pair[1][index] for pair in keyed if pair[1][index] is not MISSING]
+            for left, right in zip(present, present[1:]):
+                _tagged(part, check_kinds, "order_by", left, right)
+        return [item for item, _ in keyed]
 
     @_consistent
     def query(self, tree: Mapping, *, with_members: bool = False, selection=None) -> dict:
@@ -1336,7 +1384,7 @@ class Operations:
         if of_type is not None and self.schema is not None:
             self.schema.entity(of_type)
         if self.schema is not None:
-            self._check_declared(origin, of_type, where, aggregate, select)
+            self._check_declared(origin, of_type, tree)
         session_reader = self.reader
         if self.schema is not None and type(session_reader) is _SessionReader:
             self.reader = _QueryReader(self.source, self.schema)
@@ -1352,18 +1400,34 @@ class Operations:
                 allowed = self.schema.subtypes(of_type) if self.schema is not None else frozenset({of_type})
                 members = [(raw, m) for raw, m in members if getattr(type(m), "__type_name__", None) in allowed]
                 member_type = of_type
-            if aggregate is not None and aggregate[0] == "count":
-                rows = [{"count": len(members)}]
+            scanned = members                       # the scan read every member, whatever order and limit keep
+            group_by, order_by, limit = tree.get("group_by"), tree.get("order_by"), tree.get("limit")
+            if group_by is not None:
+                rows = self._grouped(members, group_by, aggregate)
+                if order_by is not None:
+                    rows = self._ordered(rows, lambda row: self._row_keys(row, order_by, group_by), order_by, _ORDER)
             elif aggregate is not None:
-                rows = [{"sum": _tagged(_AGGREGATE, self._sum, members, aggregate[1])}]
-            elif select is not None:
-                rows = [self._selected(member, select, selection) for _, member in members]
+                value = len(members) if aggregate[0] == "count" else \
+                    _tagged(_AGGREGATE, self._aggregated, aggregate[0], members, aggregate[1])
+                rows = [{} if value is MISSING else {aggregate[0]: value}]
             else:
-                rows = [self._row_version(raw, member) for raw, member in members]
-        reads = [t for t in (where, aggregate[1] if aggregate and aggregate[0] == "sum" else None) if t is not None]
+                if order_by is not None:
+                    members = self._ordered(members, lambda pair: [
+                        self._evaluated(_ORDER, term, pair[1]) for term, _ in order_by],
+                        order_by, _ORDER)
+                if limit is not None:
+                    members = members[:limit]
+                if select is not None:
+                    rows = [self._selected(member, select, selection) for _, member in members]
+                else:
+                    rows = [self._row_version(raw, member) for raw, member in members]
+            if group_by is not None and limit is not None:
+                rows = rows[:limit]
+        reads = [t for t in (where, aggregate[1] if aggregate and len(aggregate) > 1 else None) if t is not None]
+        reads += list(group_by or ()) + [term for term, _ in order_by or () if term != "aggregate"]
         reads += [["attr", *name.split(".")] for name in select or ()]
         types = [member_type] if member_type is not None else \
-            sorted({getattr(type(m), "__type_name__", type(m).__name__) for _, m in members})
+            sorted({getattr(type(m), "__type_name__", type(m).__name__) for _, m in scanned})
         terms = [] if self.schema is None else self._terms(used, types, reads)
         answer = {"rows": rows, "explain": explain, "version": version, "query": copy.deepcopy(dict(tree)),
                   "terms": terms}
@@ -1371,17 +1435,20 @@ class Operations:
             answer["members"] = [self._row_version(raw, member) for raw, member in members]
         return answer
 
-    def _check_declared(self, origin, of_type, where, aggregate, select) -> None:
+    def _check_declared(self, origin, of_type, tree) -> None:
         """Refuse, before anything is read, a term whose path names an attribute or a role that the members'
         type does not declare (catalog mode): read as missing, it would make a sum answer 0.  The members' type
         is ``of_type`` or the type the ``from`` reaches, subtypes included; when the ``from`` says nothing
         about it (a root origin, or a cell the catalog does not type), nothing is refused here: each row is
         checked as it is read (:class:`_QueryReader`).  A step after an attribute that is not a role, or one
         starting with ``@``, is not checked."""
+        where, aggregate, select = tree.get("where"), tree.get("aggregate"), tree.get("select")
         base = of_type if of_type is not None else self._static_types(origin)[1]
         if base is None:
             return
-        terms = [(_WHERE, where), (_AGGREGATE, aggregate[1] if aggregate and aggregate[0] == "sum" else None)]
+        terms = [(_WHERE, where), (_AGGREGATE, aggregate[1] if aggregate and len(aggregate) > 1 else None)]
+        terms += [(_GROUP, term) for term in tree.get("group_by") or ()]
+        terms += [(_ORDER, term) for term, _ in tree.get("order_by") or () if term != "aggregate"]
         terms += [(f"the selected path {name!r}", ["attr", *name.split(".")]) for name in select or ()]
         for part, term in terms:
             stack = [] if term is None else [term]
@@ -1662,10 +1729,17 @@ class _AnyName:
 _ANY_NAME = _AnyName()
 
 
+def _checked_order(clause: str, value) -> None:
+    """Refuse a ``group_by`` or ``order_by`` value that no order ranks (a list, a map, NaN); MISSING is ranked."""
+    if value is not MISSING and not is_orderable(value):
+        raise _operand_error(f"The query's {clause!r} needs values that have an order, not {describe_operand(value)}",
+                             value)
+
+
 def check_query(tree) -> None:
     """Check the shape of a query tree (spec section 11), before anything is read: its keys, a ``from`` that
     is a ``via`` from a root or a cell or a bare root, a ``where`` and an ``aggregate`` term that are
-    expressions of the language, an ``aggregate`` that is ``["sum", term]`` or ``["count"]``, a ``select``
+    expressions of the language, an ``aggregate`` that is ``["count"]`` or ``[op, term]``, ``group_by``, ``order_by`` and ``limit``, a ``select``
     that is a list of attribute paths.  ``ProtoValidationError`` names what is wrong."""
     if not isinstance(tree, Mapping):
         raise _invalid(f"A query is a mapping (spec section 11), not {type(tree).__name__}")
@@ -1686,11 +1760,37 @@ def check_query(tree) -> None:
         raise _invalid(f"A query's 'select' is a list of attribute paths, not {select!r}")
     aggregate = tree.get("aggregate")
     if aggregate is not None:
-        if not isinstance(aggregate, list) or not aggregate or aggregate[0] not in ("sum", "count") \
-                or len(aggregate) != (2 if aggregate[0] == "sum" else 1):
-            raise _invalid(f"A query's 'aggregate' is ['sum', term] or ['count'], not {aggregate!r}")
-        if aggregate[0] == "sum":
+        if not isinstance(aggregate, list) or not aggregate or aggregate[0] not in AGGREGATES \
+                or len(aggregate) != (1 if aggregate[0] == "count" else 2):
+            raise _invalid(f"A query's 'aggregate' is ['count'] or [op, term] with op one of sum, min, max, avg, "
+                           f"not {aggregate!r}")
+        if aggregate[0] != "count":
             check_ast(aggregate[1], in_query=True)
+    group_by, order_by, limit = tree.get("group_by"), tree.get("order_by"), tree.get("limit")
+    if group_by is not None:
+        if aggregate is None:
+            raise _invalid("A query's 'group_by' needs an 'aggregate': it gives one row per group")
+        if not isinstance(group_by, list) or not group_by:
+            raise _invalid(f"A query's 'group_by' is a non-empty list of terms, not {group_by!r}")
+        for term in group_by:
+            check_ast(term, in_query=True)
+    if order_by is not None:
+        if not isinstance(order_by, list) or not order_by or not all(
+                isinstance(item, list) and len(item) == 2 and item[1] in ("asc", "desc") for item in order_by):
+            raise _invalid(f"A query's 'order_by' is a non-empty list of [term, 'asc' | 'desc'] items, not "
+                           f"{order_by!r}")
+        for term, _ in order_by:
+            if term == "aggregate":
+                if group_by is None:
+                    raise _invalid("An 'order_by' term 'aggregate' needs a 'group_by'")
+                continue
+            check_ast(term, in_query=True)
+            if group_by is not None and term not in group_by:
+                raise _invalid(f"A grouped query's 'order_by' terms are its group terms or 'aggregate', not {term!r}")
+        if aggregate is not None and group_by is None:
+            raise _invalid("An 'order_by' with an 'aggregate' needs a 'group_by': an aggregate alone is one row")
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise _invalid(f"A query's 'limit' is an int of at least 1, not {limit!r}")
     of_type = tree.get("of_type")
     if of_type is not None and (not isinstance(of_type, str) or not of_type):
         raise _invalid(f"A query's 'of_type' is a type name, not {of_type!r}")

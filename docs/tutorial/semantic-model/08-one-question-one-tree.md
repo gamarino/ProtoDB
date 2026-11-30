@@ -1,21 +1,20 @@
 # 8. One question, one tree
 
-> **Draft.** The samples of this chapter are marked `python-pending`: they show the API as designed, they are
-> not run yet, and the outputs under `Output (pending):` are what the design says they print. Each sample names
-> the task of the [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that
-> makes it run (`# pending: Task N`); that task turns the block into a runnable one and the chapter's script is
-> generated from it. The prose is complete.
+> **Draft.** The samples of this chapter that run (query keys, division, what the reads record) are generated
+> into the chapter's script. The last one, marked `python-pending`, shows an API as designed: it is not run yet,
+> and the output under `Output (pending):` is what the design says it prints. It names the task of the
+> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
+> (`# pending: Task N`). The prose is complete.
 
 Chapter 2 ended with the query tree: a path of relations, a condition, a projection or one aggregate. That is
 enough to ask "what is this user's opportunity worth?". It is not enough to ask "which owner has the largest
 open pipeline?", and the way it fails is the subject of this chapter. The design is the [evolving semantic
 model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md), section 8.1 and 8.2; this
-chapter gives its reasoning, and the samples follow once the code lands.
+chapter gives its reasoning, and the samples run against the code.
 
 The chapter keeps the ERP of the previous ones. Its data, five opportunities of two owners:
 
-```python-pending
-# pending: Task 6
+```python
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -81,8 +80,7 @@ Three keys and three aggregates close the gap. `group_by` names the terms that s
 `aggregate` is computed per group; `order_by` is a list of `[term, "asc" | "desc"]`; `limit` keeps the first
 rows after ordering. Aggregates are now `sum`, `min`, `max`, `avg` and `count`.
 
-```python-pending
-# pending: Task 6
+```python
 tr = db.new_transaction()
 s = semantic(tr)
 
@@ -99,7 +97,7 @@ for op in ("min", "max", "avg"):
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
 [{'group': ['proposal'], 'sum': Decimal('20000')}, {'group': ['won'], 'sum': Decimal('8000')}, {'group': ['lost'], 'sum': Decimal('2500')}]
@@ -146,25 +144,24 @@ So the design takes the third: **division is exact decimal arithmetic at a fixed
 dividing by zero is an error value the query reports**. An integer divided by an integer is a decimal, not a
 truncated integer: the share of a deal in the pipeline is not zero.
 
-```python-pending
-# pending: Task 6
+```python
 tr = db.new_transaction()
 s = semantic(tr)
 share = s.query({"from": PIPELINE, "where": ["==", ["attr", "number"], ["const", 2]],
-                 "select": [["/", ["attr", "amount"], ["const", Decimal("30500")]]]})
+                 "aggregate": ["max", ["/", ["attr", "amount"], ["const", Decimal("30500")]]]})
 print(share["rows"])
 try:
-    s.query({"from": PIPELINE, "select": [["/", ["attr", "amount"], ["attr", "probability"]]]})
+    s.query({"from": PIPELINE, "aggregate": ["sum", ["/", ["attr", "amount"], ["attr", "probability"]]]})
 except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[-1])
 tr.abort()
 space.close()
 ```
 
-Output (pending):
+Output:
 
 ```text
-[{'amount / 30500': Decimal('0.09836065573770491803278688525')}]
+[{'max': Decimal('0.09836065573770491803278688525')}]
 refused: division by zero in '/'
 ```
 

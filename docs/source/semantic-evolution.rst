@@ -84,7 +84,10 @@ keeps its identity.
 Agents
 ------
 
-Status: designed (spec section 8); lands in Task 5 of the implementation plan.
+Status: designed (spec section 8); phase 1 is partly implemented: expressions with exact division, ``in``,
+``is_missing`` and the aggregates ``min``, ``max`` and ``avg`` (Task 5), and the query keys ``group_by``,
+``order_by`` and ``limit``, so that every question of the kit is one tree (Task 6, decision D79). Query validation,
+proposals, verified queries and verbalization land in later tasks of the implementation plan.
 
 Queries gain grouping, ordering, limits and more aggregates so that a question is one tree; a query can be
 checked before it runs, with diagnostics that explain what the catalog says. The only agent write is a proposal;

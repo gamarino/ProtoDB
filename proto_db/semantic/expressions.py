@@ -582,23 +582,32 @@ def _aggregate(op: str, args, element, reader: Reader, depth: int):
         members = _members_of(over, element, reader)
     term, where = (args[1], args[2] if len(args) > 2 else None) if op != "count" else \
         (None, args[1] if len(args) > 1 else None)
+
+    def terms():
+        for member in members:
+            if where is not None and not _truth(op, _eval(where, member, reader, below), "its where"):
+                continue
+            yield 1 if term is None else _eval(term, member, reader, below)
+    return fold_terms(op, terms())
+
+
+def fold_terms(op: str, values):
+    """The aggregate ``op`` (``sum``, ``count``, ``min``, ``max`` or ``avg``) of the terms ``values`` (an iterable,
+    each a term's value or ``MISSING``), as :func:`_aggregate` folds them; ``count`` counts every value it is
+    given.  The query engine folds the terms of a group with it."""
     total, count, best = 0, 0, MISSING
-    for member in members:
-        if where is not None and not _truth(op, _eval(where, member, reader, below), "its where"):
-            continue
-        if term is None:
+    for value in values:
+        if op == "count":
             count += 1
-            continue
-        value = _eval(term, member, reader, below)
-        if op in ("min", "max"):
+        elif op in ("min", "max"):
             if value is not MISSING:
                 _orderable(op, value)
                 best = value if best is MISSING else _extreme(op, best, value)
-            continue
-        value = _number(op, value)
-        if value is not MISSING:
-            count += 1
-            total = _arithmetic("+", total, value)
+        else:
+            value = _number(op, value)
+            if value is not MISSING:
+                count += 1
+                total = _arithmetic("+", total, value)
     if op == "count":
         return count
     if op == "avg":

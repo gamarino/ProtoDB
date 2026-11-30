@@ -46,7 +46,10 @@ Rows
     {"type_name", "values"}}``, the version it binds (the product as sold), whose own roles, records and
     collections are shown as below; a record held inside another is ``{"record": type name}``, a collection
     ``{"collection": "list" | "set", "count": n}``; ``from`` reaches what they hold.  An aggregate query
-    answers ``[{"sum": value}]`` or ``[{"count": n}]``.
+    answers ``[{"sum": value}]``, ``[{"count": n}]`` (or ``min``, ``max``, ``avg``; a row without the key when no
+    term contributes), and with ``group_by`` one row per group, ``{"group": [value, ...], "sum": value}``, in the
+    order of ``order_by`` (a group term or ``"aggregate"``) and cut at ``limit``; a group value that is an entity is
+    ``{"cell": name}``.  ``order_by`` and ``limit`` of a query without an aggregate order and cut its rows.
 
 Sensitivity (spec section 11; ``describe`` lists every attribute, ``query`` omits the personal ones)
     An attribute or role whose ``sensitivity`` is ``personal`` or ``secret`` never reaches the agent, neither
@@ -54,7 +57,7 @@ Sensitivity (spec section 11; ``describe`` lists every attribute, ``query`` omit
     when its expression reads a withheld attribute, at any depth and across roles, and a computed attribute
     whose expression is Python-only is withheld, since what it reads cannot be checked.
 
-    - A ``from``, ``where`` or ``aggregate`` that reads a withheld attribute is refused before anything is
+    - A ``from``, ``where``, ``aggregate``, ``group_by`` or ``order_by`` that reads a withheld attribute is refused before anything is
       read (``ProtoValidationError`` naming it): a filter or a sum over a personal value discloses it.  The
       check is static and conservative: where the members' type is not known (a ``root`` origin), every type
       of the catalog is a candidate, and a step is withheld when it is withheld in any candidate type (a
@@ -830,6 +833,7 @@ def _answerable(snapshot, model: Mapping | None, terms) -> dict:
 
 #: The query parts an origin refusal names (as the engine's evaluation failures name them).
 _FROM_PART, _WHERE_PART, _AGGREGATE_PART = "the query's 'from'", "the query's 'where'", "the query's aggregate"
+_GROUP_PART, _ORDER_PART = "the query's 'group_by'", "the query's 'order_by'"
 
 
 def _origins(tree: Mapping) -> list:
@@ -838,6 +842,8 @@ def _origins(tree: Mapping) -> list:
     ``part`` names the query part it first appears in.  Linear in the tree (a dict de-duplicates)."""
     found: dict = {}
     stack = [(tree.get("aggregate"), _AGGREGATE_PART), (tree.get("where"), _WHERE_PART), (tree["from"], _FROM_PART)]
+    stack[:0] = [(term, _ORDER_PART) for term, _ in reversed(tree.get("order_by") or ()) if term != "aggregate"]
+    stack[:0] = [(term, _GROUP_PART) for term in reversed(tree.get("group_by") or ())]
     while stack:
         node, part = stack.pop()
         if isinstance(node, list) and node and isinstance(node[0], str) and node[0] != "const":
@@ -875,8 +881,13 @@ def _screen(policy: _Withholding, tree) -> frozenset | None:
     policy.refuse("'from'", finding)
     policy.refuse("'where'", None if tree.get("where") is None else policy.tree(tree["where"], types))
     aggregate = tree.get("aggregate")
-    if aggregate is not None and aggregate[0] == "sum":
+    if aggregate is not None and aggregate[0] != "count":
         policy.refuse("aggregate", policy.tree(aggregate[1], types))
+    for term in tree.get("group_by") or ():
+        policy.refuse("'group_by'", policy.tree(term, types))
+    for term, _ in tree.get("order_by") or ():
+        if term != "aggregate":
+            policy.refuse("'order_by'", policy.tree(term, types))
     if tree.get("of_type") in policy.entities:
         types = policy.subtypes(tree["of_type"])
     return types
