@@ -558,15 +558,32 @@ def test_combine_reports_the_models_and_the_protocol(world, tmp_path):
     a = _run(world, tmp_path / "a", "echo", ids=["q04"], repetitions=5, model="model-a")
     b = _run(world, tmp_path / "b", "echo", ids=["q04"], repetitions=5, model="model-b")
     combined = experiment.combine([a["path"], b["path"]], str(tmp_path / "c.json"))
-    assert combined["meets_protocol"] is True and combined["models"] == ["model-a", "model-b"]
-    assert combined["repetitions"] == 5 and set(combined["summary"]) == {"model-a", "model-b"}
+    # two models and five repetitions, but of one question: not the protocol (the full case is the next test's)
+    assert combined["meets_protocol"] is False and combined["models"] == ["model-a", "model-b"]
+    assert combined["repetitions"] == 5 and combined["protocol_gaps"] and set(combined["summary"]) == {"model-a", "model-b"}
     assert combined["summary"]["model-a"]["catalog"]["correct"] == 5
     assert experiment.combine([a["path"]], str(tmp_path / "d.json"))["meets_protocol"] is False
     short = _run(world, tmp_path / "s", "echo", ids=["q04"], repetitions=4, model="model-c")
     assert experiment.combine([a["path"], short["path"]], str(tmp_path / "e.json"))["meets_protocol"] is False
     assert experiment.main(["--combine", str(tmp_path / "f.json"), a["path"], b["path"]]) == 0
     with open(tmp_path / "f.json", encoding="utf-8") as f:
-        assert json.load(f)["meets_protocol"] is True
+        assert json.load(f)["models"] == ["model-a", "model-b"]
+
+
+def test_a_partial_run_never_meets_the_protocol(world, erp_world, tmp_path):
+    """Spec section 9: five runs of every question in every mode by two models, on one schema."""
+    full = {m: _run(world, tmp_path / m, "echo", repetitions=5, model=m) for m in ("model-a", "model-b")}
+    paths = [r["path"] for r in full.values()]
+    assert experiment.combine(paths, str(tmp_path / "ok.json"))["meets_protocol"] is True
+
+    few = _run(world, tmp_path / "few", "echo", ids=["q04"], repetitions=5, model="model-c")
+    one_mode = _run(world, tmp_path / "mode", "echo", modes=("catalog",), repetitions=5, model="model-d")
+    erp = _run(erp_world, tmp_path / "erp", "echo", schema="erp", repetitions=5, model="model-e")
+    for name, other, reason in (("questions", few, "fewer than 5 runs"), ("modes", one_mode, "(raw)"),
+                                ("schemas", erp, "different schemas")):
+        combined = experiment.combine([paths[0], other["path"]], str(tmp_path / f"{name}.json"))
+        assert combined["meets_protocol"] is False, name
+        assert any(reason in gap for gap in combined["protocol_gaps"]), (name, combined["protocol_gaps"])
 
 
 def test_combine_refuses_a_report_that_does_not_verify(world, tmp_path):

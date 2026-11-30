@@ -320,7 +320,8 @@ def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str 
                      usage_log: str | None = None) -> str:
     """Write the MCP client configuration of ``mode`` in ``directory`` and return its path: one server,
     ``proto_db``, which is ``python -m proto_db.agent`` over the schema's database (``--raw`` in raw mode), with
-    this repository first on its ``PYTHONPATH`` (and ``examples/tutorial`` for ``erp``, where its modules are).
+    this repository first on its ``PYTHONPATH`` (and ``examples/tutorial`` for ``erp``, where its modules
+    are).
     ``usage_log`` is the file the server appends one line per tool call to (``None``: not measured).  The path names no mode (``<directory>/server-<n>/mcp.json``,
     ``n`` the mode's position in :data:`MODES`): only the configuration's content says which arm it serves."""
     if mode not in MODES:
@@ -598,6 +599,8 @@ def _check(report: dict, base: str) -> list:
     seen = [(run["id"], run["mode"], run.get("repetition", 1)) for run in report["runs"]]
     if len(seen) != len(set(seen)):
         problems.append("a run is recorded twice")
+    for qid, mode, k in sorted(set(seen) - expected_runs):
+        problems.append(f"run {qid} ({mode}) repetition {k} is not one of the report's runs")
     for qid, mode, k in sorted(expected_runs - set(seen)):
         problems.append(f"run {qid} ({mode}) repetition {k} is missing")
     for run in report["runs"]:
@@ -642,10 +645,37 @@ def verify(out: str) -> list:
     return _check(report, os.path.dirname(os.path.abspath(out)))
 
 
+def _protocol_gaps(reports: list, summary: dict, repetitions: int) -> list:
+    """Why the combined reports fall short of the protocol of spec section 9 (empty: they meet it): fewer than
+    :data:`PROTOCOL_MODELS` models, fewer than :data:`PROTOCOL_REPETITIONS` repetitions, reports of different
+    schemas, or a report that does not cover every question of its schema's file and every mode of
+    :data:`MODES` with at least that many runs per question and mode."""
+    gaps = []
+    if len(summary) < PROTOCOL_MODELS:
+        gaps.append(f"{len(summary)} models, {PROTOCOL_MODELS} are needed")
+    if repetitions < PROTOCOL_REPETITIONS:
+        gaps.append(f"{repetitions} repetitions, {PROTOCOL_REPETITIONS} are needed")
+    if len({report["schema"] for report in reports}) > 1:
+        gaps.append("the reports are of different schemas")
+    for report in reports:
+        wanted = {q["id"] for q in load_questions(_questions_file(report["schema"]), erp=report["schema"] == "erp")}
+        for mode in MODES:
+            runs = {qid: 0 for qid in wanted}
+            for qid, counts in summary[report["model"]].get(mode, {}).get("by_question", {}).items():
+                if qid in runs:
+                    runs[qid] = counts["runs"]
+            short = sorted(qid for qid, count in runs.items() if count < PROTOCOL_REPETITIONS)
+            if short:
+                gaps.append(f"{report['model']} ({mode}) has fewer than {PROTOCOL_REPETITIONS} runs of "
+                            f"{len(short)} questions ({short[0]}...)")
+    return gaps
+
+
 def combine(paths: list, out: str) -> dict:
     """Merge the written reports ``paths`` (one per model) into ``out`` and return the combined report:
     ``models``, ``repetitions`` (the least of the reports), ``meets_protocol`` (at least
-    :data:`PROTOCOL_MODELS` models and :data:`PROTOCOL_REPETITIONS` repetitions: spec section 9), the ``reports``
+    :data:`PROTOCOL_MODELS` models, one schema, and every question and mode run :data:`PROTOCOL_REPETITIONS`
+    times by every model: spec section 9; ``protocol_gaps`` says what is missing), the ``reports``
     (path, model, schema, repetitions, commit, database version) and per model its ``summary``.  A report that does
     not verify against its transcripts, or a second report of a model, is refused."""
     if not paths:
@@ -664,9 +694,9 @@ def combine(paths: list, out: str) -> dict:
                         "repetitions": report.get("repetitions", 1), "commit": report["commit"],
                         "database_version": report["database"]["version"]})
     repetitions = min(report["repetitions"] for report in reports)
-    combined = {"models": list(summary), "repetitions": repetitions,
-                "meets_protocol": len(summary) >= PROTOCOL_MODELS and repetitions >= PROTOCOL_REPETITIONS,
-                "reports": reports, "summary": summary}
+    gaps = _protocol_gaps(reports, summary, repetitions)
+    combined = {"models": list(summary), "repetitions": repetitions, "meets_protocol": not gaps,
+                "protocol_gaps": gaps, "reports": reports, "summary": summary}
     with open(out, "w", encoding="utf-8") as f:
         json.dump(combined, f, indent=2)
     return combined
