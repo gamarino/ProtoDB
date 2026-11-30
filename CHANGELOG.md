@@ -50,6 +50,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   against `entities`. A catalog without statements is written exactly as before. Conformance:
   `vectors/catalog/statements-canonical.msgpack` (`statements_model.json`, README step 16) and
   `vectors/catalog/statement-record-value.msgpack`; no existing vector changes.
+- Statements: the kinds `scope_note`, `example`, `history_note`, `editorial_note`, `pref_label`, `alt_label`,
+  `hidden_label`, `value_meaning` (subject `Type.attr=value`, a declared value), `not_to_confuse_with`, `mapping`
+  (`(relation, term)`, relation `exact`, `close`, `broader` or `narrower`), `defined_concept` (a computed attribute
+  `Type.name` with a free name, evaluated from its expression on read and in queries), `origin` (`entered`,
+  `derived`, `imported` or `inferred`) and `verified_query` (`{"question", "tree"}` on `Type` or `module:name`)
+  (decision D74). `pref_label` and `alt_label` compose into `label` and `synonyms`; a hidden label matches in
+  `check_answerable` and is never shown; the other kinds are returned by `describe` under `notes`. `describe(type,
+  qualifiers=...)` (semantic session and agent operation) composes the qualified statements that apply, most
+  specific last, and reports equally specific statements of different scopes that disagree under `conflicts`,
+  applying neither. `check_answerable` returns `not_to_confuse_with` for matched elements.
+  `proto_db.semantic.statements.coverage(db, type_name)` and `SemanticSession.coverage` report, per attribute, the
+  declared origin, how many entities have a value and the source of each entity's current version (a history
+  walk). No format change. The ERP experiment's database states what "sales" means per business unit and what each
+  order state code means.
 
 ## [2.0.0rc5] - 2026-11-26
 

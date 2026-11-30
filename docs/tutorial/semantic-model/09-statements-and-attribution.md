@@ -1,8 +1,9 @@
 # 9. Statements and attribution
 
-> **Draft.** The samples of this chapter that run (attribution on the commit, statements and commit order) are
-> generated into the chapter's script. The others, marked `python-pending`, show the API as designed: they are
-> not run yet, and the outputs under `Output (pending):` are what the design says they print. Each names the task of the
+> **Draft.** The samples of this chapter that run (attribution on the commit, statements and commit order,
+> qualifiers) are generated into the chapter's script. The others, marked `python-pending`, show the API as
+> designed: they are not run yet, and the outputs under `Output (pending):` are what the design says they print.
+> Each names the task of the
 > [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
 > (`# pending: Task N`). The prose is complete.
 
@@ -165,8 +166,8 @@ did, every suggestion an agent made would abort every concurrent write to the da
 ## Commit order
 
 Statements compose in an order, because a statement may replace another about the same subject, and a
-replacement composes after what it replaces. (Two unrelated statements that disagree are not ordered at all:
-they are a conflict, as the Qualifiers section below shows.) The question is what "after" means across
+replacement composes after what it replaces. (Two statements of different scopes that disagree are not ordered
+at all: they are a conflict, as the Qualifiers section below shows.) The question is what "after" means across
 processes that never talk to each other.
 
 The obvious order is the key order: statements live in a dictionary keyed by identifier, so iterate it. It
@@ -223,8 +224,7 @@ A statement may carry **qualifiers**, a map that scopes where it holds. A read m
 apply to it: the statements whose qualifiers are a subset of those given compose after the unqualified ones,
 the most specific last. A read without qualifiers sees the unqualified statements only, as before.
 
-```python-pending
-# pending: Task 10
+```python
 def accepted(kind, subject, value, **qualifiers):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value, qualifiers=qualifiers or None),
                       attribution={"agent": "ann"})
@@ -247,7 +247,7 @@ print(amount_meaning(business_unit="projects"))
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
 ('The amount of the sale if it is won', None)
@@ -257,10 +257,35 @@ Output (pending):
 
 What if two statements say different things in the same scope? The tempting rule is "last write wins", and it
 is the wrong one for meaning: it would let a later, careless statement silently overturn an earlier, careful
-one with no one noticing. Two accepted statements with the same subject, the same kind, the same specificity
-and different values are a **conflict**. `describe` reports it under `conflicts`, names both statements, and
-applies neither. A disagreement about what a word means is information the model's users need; resolving it is
-a human act (a replacement with a reason), never a side effect of ordering.
+one with no one noticing. Two accepted statements with the same subject, the same kind and the same specificity
+but different scopes, that state different values, are a **conflict**. `describe` reports it under `conflicts`,
+names both statements, and applies neither. A disagreement about what a word means is information the model's
+users need; resolving it is a human act (a replacement with a reason, or a more specific statement for the
+combined scope), never a side effect of ordering. (Two statements of the *same* scope are not a disagreement
+between scopes: the later one composes after the earlier, as unqualified statements do, and a replacement is the
+way to say so explicitly.)
+
+```python
+accepted("definition", "erp.Opportunity.amount", {"en": "The amount booked in Argentina"}, country="AR")
+tr = db.new_transaction()
+described = semantic(tr).describe("erp.Opportunity", qualifiers={"business_unit": "retail", "country": "AR"})
+print([(conflict["kind"], len(conflict["statements"])) for conflict in described["conflicts"]])
+print(next(a["meaning"] for a in described["attributes"] if a["name"] == "amount"))
+tr.abort()
+```
+
+Output:
+
+```text
+[('definition', 2)]
+The amount of the sale if it is won
+```
+
+Each kind adds its own reading. `alt_label` and `pref_label` compose into the element's synonyms and label;
+`hidden_label` matches a term in `check_answerable` and is never shown; `scope_note`, `example`, `value_meaning`
+(the meaning of one value of an enumeration, `erp.Opportunity.stage=won`), `mapping`, `origin` and the others are
+returned by `describe` under `notes`; a `defined_concept` adds a read-only attribute evaluated from its
+expression, which a query can filter on like any computed attribute.
 
 ## Agents propose, people accept
 

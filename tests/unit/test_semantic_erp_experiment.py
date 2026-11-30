@@ -107,3 +107,18 @@ def test_the_starting_cells_are_what_the_fixtures_promise(erp_db, erp_cells):
     assert erp_cells["widget"] not in {line.product.entity.name for line in order.lines}
     payments = s.query({"from": ["via", ["cell", erp_cells["company"]], "payments"]})["rows"]
     assert len({p.currency for p in payments}) == 2
+
+
+def test_the_erp_states_what_sales_and_the_state_codes_mean(erp_db):
+    s = semantic(erp_db.new_transaction())
+
+    def total(**qualifiers):
+        described = s.describe("erp.SalesOrder", qualifiers=qualifiers or None)
+        return next(a for a in described["attributes"] if a["name"] == "total").get("meaning"), described
+
+    assert total()[0] is None
+    assert "invoices" in total(business_unit="Retail")[0] and "orders it books" in total(business_unit="Wholesale")[0]
+    notes = s.describe("erp.SalesOrder")["notes"]
+    assert {subject: kinds["value_meaning"]["en"].split(":")[0] for subject, kinds in notes.items()} == {
+        "erp.SalesOrder.state=A": "Active", "erp.SalesOrder.state=H": "On hold for credit",
+        "erp.SalesOrder.state=X": "Cancelled", "erp.SalesOrder.state=C": "Closed"}

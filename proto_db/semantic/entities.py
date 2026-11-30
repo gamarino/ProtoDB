@@ -127,6 +127,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import contextvars
 import copy
 import functools
 from collections.abc import Mapping
@@ -149,6 +150,7 @@ from . import compose as _compose
 from . import constraints as _constraints
 from .classes import IntentContext
 from .descriptors import RegistryReader
+from .statements import is_defined_concept
 from .expressions import (AGGREGATES, Reader, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
@@ -650,7 +652,45 @@ class _SessionReader(RegistryReader):
         return self._source.get_root_object(name)
 
 
-class _QueryReader(_SessionReader):
+#: The defined concepts being evaluated in this context, as ``(id(record), name)``: one that reads itself, directly or
+#: through another, is refused instead of recursing without end.
+_EVALUATING: contextvars.ContextVar = contextvars.ContextVar("proto_db_semantic_concepts", default=frozenset())
+
+
+def evaluate_concept(element: Mapping, record, name: str, reader):
+    """The value of the defined concept ``element`` (:func:`~proto_db.semantic.statements.is_defined_concept`) named
+    ``name`` on ``record``: its expression evaluated with ``record`` as the current element, through ``reader``.
+    It is catalog-declared, so the language's total rules apply as for a computed attribute
+    (:func:`~proto_db.semantic.expressions.total_rules`).  A concept that reads itself is ``ProtoValidationError``."""
+    key = (id(record), name)
+    active = _EVALUATING.get()
+    if key in active:
+        raise _invalid(f"The defined concept {name!r} of {getattr(type(record), '__type_name__', None)!r} reads "
+                       f"itself")
+    token = _EVALUATING.set(active | {key})
+    try:
+        with total_rules():
+            return evaluate(element["expression"]["ast"], record, reader=reader)
+    finally:
+        _EVALUATING.reset(token)
+
+
+class _ConceptReader(_SessionReader):
+    """The session's reader over a catalog: a defined concept, which no code declares, is evaluated from its
+    expression (:func:`evaluate_concept`); every other default is the registry chain's."""
+
+    def __init__(self, source, schema: "Schema"):
+        super().__init__(source)
+        self._schema = schema
+
+    def default(self, element, name: str):
+        declared = self._schema.element(getattr(type(element), "__type_name__", None), name)
+        if declared is not None and is_defined_concept(declared):
+            return evaluate_concept(declared, element, name, self)
+        return super().default(element, name)
+
+
+class _QueryReader(_ConceptReader):
     """The session's reader while a catalog-mode query evaluates its terms: a path step a row does not hold is
     never read as missing unless the row's type declares it.  A row of a catalogued type follows the catalog
     (an attribute its type or one of its subtypes declares is its default or MISSING when the row does not hold
@@ -659,10 +699,6 @@ class _QueryReader(_SessionReader):
     refused, an inherited intermediate step with a message that says so).  The planning check
     (:meth:`Operations._check_declared`) refuses what it can before anything is read; this covers rows whose
     type the ``from`` does not tell."""
-
-    def __init__(self, source, schema: "Schema"):
-        super().__init__(source)
-        self._schema = schema
 
     def _declared(self, element, name: str) -> bool:
         type_name = getattr(type(element), "__type_name__", None)
@@ -675,7 +711,7 @@ class _QueryReader(_SessionReader):
     def default(self, element, name: str):
         if self._declared(element, name):
             return super().default(element, name)
-        found = super().default(element, name)
+        found = _SessionReader.default(self, element, name)
         if found is MISSING:
             raise _not_stored(element, name)
         return found
@@ -683,7 +719,7 @@ class _QueryReader(_SessionReader):
     def absent(self, element, name: str):
         if self._declared(element, name):
             return MISSING
-        if super().default(element, name) is not MISSING:
+        if _SessionReader.default(self, element, name) is not MISSING:
             raise _plain(_invalid(f"The path step {name!r} of {describe_operand(element)} is inherited, not stored; "
                                   f"a query reads an inherited value only at the last step of a path"))
         raise _not_stored(element, name)
@@ -724,7 +760,9 @@ class Operations:
         self.session = session
         self.source = source
         self.schema = schema
-        self.reader = _SessionReader(source) if reader is None else reader
+        if reader is None:
+            reader = _SessionReader(source) if schema is None else _ConceptReader(source, schema)
+        self.reader = reader
 
     @contextlib.contextmanager
     def reading(self):
@@ -830,6 +868,10 @@ class Operations:
         element = self.schema.element(type_name, name)
         if element is not None and "target" in element:
             return self.navigate(version, name)
+        if element is not None and is_defined_concept(element):
+            with self.reading():
+                found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema))
+            return None if found is MISSING else found      # an absent value reads None, as everywhere (E5)
         with self.reading():
             return record[name]
 
@@ -1391,7 +1433,7 @@ class Operations:
         if self.schema is not None:
             self._check_declared(origin, of_type, tree)
         session_reader = self.reader
-        if self.schema is not None and type(session_reader) is _SessionReader:
+        if self.schema is not None and type(session_reader) is _ConceptReader:
             self.reader = _QueryReader(self.source, self.schema)
         try:
             return self._query(tree, version, origin, where, select, aggregate, of_type, with_members, selection)

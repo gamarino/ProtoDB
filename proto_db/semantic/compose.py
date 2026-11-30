@@ -735,12 +735,19 @@ def _neutral(value):
     return value
 
 
-def describe(model: Mapping, type_name: str) -> dict:
+def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
+             conflicts: list | None = None) -> dict:
     """The composed entity ``type_name`` of ``model`` as neutral data (dicts, lists, strings and canonical
     values): its fields, attributes, roles, intents, constraints, provenance and certification, plus
     ``kind`` (``entity`` or ``relationship``).  An invariant declared enforced that this revision does not
     enforce (a stored catalog written by another writer may hold one) carries ``not_enforced``, the reason
-    (:func:`~proto_db.semantic.constraints.unenforced_reason`)."""
+    (:func:`~proto_db.semantic.constraints.unenforced_reason`).
+
+    With ``notes`` (``{subject: {kind: value}}``, the statements in force that do not compose, spec section 4.2),
+    the entity gains ``notes``: those about the type itself, and about an element it holds, declared by it or by
+    one of its supertypes (an element's value, ``Type.attr=value``, included).  With ``conflicts``
+    (``[{"subject", "kind", "statements"}]``, spec section 4.6), it gains ``conflicts``, the ones about the same
+    subjects, when there are any."""
     composed = _entity(model, type_name)
     entity = _neutral(composed)
     entity["kind"] = "relationship" if "roles" in entity else "entity"
@@ -748,6 +755,22 @@ def describe(model: Mapping, type_name: str) -> dict:
         reason = unenforced_reason(composed, constraint)
         if reason is not None:
             described["not_enforced"] = reason
+    if notes is None and not conflicts:
+        return entity
+    lin = linearization(model, type_name)
+    held = {e["name"] for field in ("attributes", "roles", "intents", "constraints") for e in composed.get(field, ())}
+
+    def about(subject: str) -> bool:
+        path = subject.partition("=")[0]
+        if path == type_name:
+            return True
+        owner, dot, name = path.rpartition(".")
+        return bool(dot) and owner in lin and name in held
+    if notes is not None:
+        entity["notes"] = {subject: _neutral(kinds) for subject, kinds in notes.items() if about(subject)}
+    found = [_neutral(conflict) for conflict in conflicts or () if about(conflict["subject"])]
+    if found:
+        entity["conflicts"] = found
     return entity
 
 

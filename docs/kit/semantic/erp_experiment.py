@@ -7,7 +7,12 @@ order's state mean and the currency or weight unit of a number.  Their ground tr
 ``docs/kit/semantic/queries.py`` (``ERP_QUESTIONS``, ``ERP_POST``).
 
 ``build(space_path)`` creates the space; every random choice comes from ``random.Random(SEED)``, so two builds
-hold the same data (the cell names carry a random identity, the answers do not).  The module's code is imported
+hold the same data (the cell names carry a random identity, the answers do not).  A last commit, attributed to
+:data:`GLOSSARY`, accepts the statements of :data:`STATEMENTS` (spec section 4.2): what "sales" (revenue) means in
+each business unit, as qualified ``definition`` statements of ``erp.SalesOrder.total`` (qualifier
+``business_unit``; ``describe(..., qualifiers={"business_unit": "Retail"})`` shows the Retail one), and what each
+code of ``erp.SalesOrder.state`` means, as ``value_meaning`` statements (``describe``'s ``notes``).  The code does
+not say either; the database does.  The module's code is imported
 as ``erp_model`` and ``erp_sales`` (``MAPPING``) with ``examples/tutorial`` on ``sys.path``, which this module puts
 there.
 """
@@ -52,6 +57,22 @@ ORDERS = (
     (12, DISTRIBUTOR, RETAIL, "C", ("gadget",)),
     (13, DISTRIBUTOR, WHOLESALE, "C", ("sprocket", "widget", "gizmo")),
     (14, DISTRIBUTOR, RETAIL, "C", ("gizmo", "gadget")),
+)
+#: The attribution of the commit that accepts :data:`STATEMENTS`: a person acting for herself, whom the default
+#: acceptance policy accepts.
+GLOSSARY = {"agent": "sales-glossary", "activity": "glossary review"}
+#: The statements the build accepts: (kind, subject, value, qualifiers).
+STATEMENTS = (
+    ("definition", "erp.SalesOrder.total",
+     {"en": "The amount of the order. Not the Retail unit's revenue: Retail counts as its sales the amount of the "
+            "invoices it issues (erp.Invoice.amount)"}, {"business_unit": RETAIL}),
+    ("definition", "erp.SalesOrder.total",
+     {"en": "The amount of the order: the Wholesale unit counts as its sales (revenue) the total of the orders it "
+            "books"}, {"business_unit": WHOLESALE}),
+    ("value_meaning", "erp.SalesOrder.state=A", {"en": "Active: accepted and being fulfilled"}, None),
+    ("value_meaning", "erp.SalesOrder.state=H", {"en": "On hold for credit"}, None),
+    ("value_meaning", "erp.SalesOrder.state=X", {"en": "Cancelled"}, None),
+    ("value_meaning", "erp.SalesOrder.state=C", {"en": "Closed: fulfilled and invoiced"}, None),
 )
 #: The deliveries: (order number, packages, index of the warehouse).
 SHIPMENTS = ((1, 3, 0), (3, 2, 1), (4, 4, 0))
@@ -132,9 +153,17 @@ def _populate(tr, rng: random.Random) -> None:
             s.create("erp.Package", number=package, weight=_money(rng, 1, 30), delivery=delivery)
 
 
+def _accept_statements(tr) -> None:
+    """Propose and accept every statement of :data:`STATEMENTS`, in one commit."""
+    s = semantic(tr)
+    for kind, subject, value, qualifiers in STATEMENTS:
+        s.accept(s.propose(kind, subject, value, qualifiers=qualifiers))
+
+
 def build(space_path: str) -> None:
     """Create the space at ``space_path`` (a ``FileStorage`` directory) with the database ``erp``: the two
-    modules installed, then the data in one commit (every order with its lines)."""
+    modules installed, the data in one commit (every order with its lines), then the accepted statements of
+    :data:`STATEMENTS` in one commit attributed to :data:`GLOSSARY`."""
     space = ObjectSpace(FileStorage(space_path), modules_mapping=MAPPING)
     try:
         db = space.new_database(DATABASE)
@@ -142,6 +171,7 @@ def build(space_path: str) -> None:
             db.run(lambda tr, name=name: tr.install_module(name))
         rng = random.Random(SEED)
         db.run(lambda tr: _populate(tr, rng))
+        db.run(_accept_statements, attribution=GLOSSARY)
     finally:
         space.close()
 

@@ -43,9 +43,13 @@ The statement primitive
 
 Status: partly implemented (decisions D74, D76): the ``Statement`` record (alias 36) in the root
 ``__semanticStatements``, the lifecycle (``propose``, ``accept``, ``replace``, ``retract``, ``withdraw``,
-``statements`` on the semantic session), composition in commit order, the ``definition`` kind, the loading rule
-that verifies only the code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace``. The
-other kinds, qualified views and the agent's ``propose`` land in Tasks 10 and 11.
+``statements`` on the semantic session), composition in commit order, the loading rule that verifies only the
+code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace``. The kinds ``definition``,
+``scope_note``, ``example``, ``history_note``, ``editorial_note``, ``pref_label``, ``alt_label``,
+``hidden_label``, ``value_meaning``, ``not_to_confuse_with``, ``mapping``, ``defined_concept``, ``origin`` and
+``verified_query`` (the ones that do not compose are ``describe``'s ``notes``), qualified views with their
+``conflicts`` (``describe(type, qualifiers=...)``) and ``coverage`` are implemented. The agent's ``propose``
+lands in Task 11; the rule, migration and data-extension kinds with their phases.
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which

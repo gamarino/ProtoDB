@@ -10,7 +10,8 @@ The experiment asks questions whose answer depends on what a name means, which t
 
 * an order line's ``agreed_price`` is the price agreed at the sale; ``erp.PriceListItem.price`` is today's;
 * what "sales" counts depends on the business unit (``erp.BusinessUnit.sales_basis``);
-* an order's ``state`` is a code, and what each code means is written here in a comment only;
+* an order's ``state`` is a code, and what each code means is written here in a comment only (the experiment's
+  database states it, and what "sales" means per unit, with statements);
 * a payment's ``amount`` is in the currency its ``currency`` field holds, and a package's ``weight`` is in
   kilograms, which the field name does not say.
 
@@ -140,8 +141,9 @@ class SalesOrder(DBObject):
     __key__ = ("number",)
     number = Field(int, required=True, label="Number")
     date = Field(date, label="Date")
-    # The codes of the state: A active, H on hold for credit, X cancelled, C closed.  (A comment: the model
-    # does not say it, which is what the experiment's questions on the state test.)
+    # The codes of the state: A active, H on hold for credit, X cancelled, C closed.  (A comment: the code does
+    # not say it, which is what the experiment's questions on the state test; the experiment's database states it
+    # with value_meaning statements, docs/kit/semantic/erp_experiment.py.)
     state = Field(Enum("A", "H", "X", "C"), default="A")
     customer = Relation("erp.Company", cardinality="many-to-one", inverse="orders")
     contact = Relation("erp.Person", cardinality="many-to-one", inverse="orders")

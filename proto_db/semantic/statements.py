@@ -21,17 +21,36 @@ Commit order (spec section 4.3)
     every process and every language composes the same catalog from the same version.  Never the key order:
     ids are random.
 
+Kinds (spec section 4.2; D74's kinds table)
+    :data:`STATEMENT_KINDS`.  A kind composes into the catalog (:data:`COMPOSED_KINDS`), is a **note** that
+    ``describe`` returns under ``notes`` (:data:`NOTE_KINDS`), or is a ``hidden_label``, which only
+    ``check_answerable`` reads.  The subject grammar (:func:`check_statement`): ``Type`` or ``Type.name`` (an
+    attribute, a role, an intent or a constraint), ``Type.attr=value`` for a ``value_meaning`` only, ``Type.name``
+    with a free name for a ``defined_concept``, ``Type`` or ``module:name`` for a ``verified_query``.
+
 Composition (:func:`compose_statements`)
     The composed catalog is the fold of the code modules (layer 1, :func:`~proto_db.semantic.compose.compose_modules`)
     and then the statements in force (layer 3) in commit order; layer 2, data extensions, arrives with the kind
-    ``data_extension``.  Of the kinds this revision knows, ``definition`` composes into the ``meaning`` of its
-    subject (the ``und`` text, else the text of the smallest language tag), and into the copies of an element
-    its subtypes inherit unless a more specific type redefines that element's meaning, in the code or by a
-    definition in force (the most specific element wins, whatever the commit order).  A statement composes
-    only into free fields, and its id joins the composed element's ``provenance`` after the modules.  A qualified
-    statement composes into no unqualified view (spec section 4.6).  The stored ``SemanticCatalog`` keeps the
-    code layer as ``code_entities`` when it differs from the full composition, so a reader verifies the code
-    layer against its own code and layer 3 against the stored statements (spec section 4.4).
+    ``data_extension``.  A ``definition`` composes into the ``meaning`` of its subject (the ``und`` text, else the
+    text of the smallest language tag), and into the copies of an element its subtypes inherit unless a more
+    specific type redefines that element's meaning, in the code or by a definition in force (the most specific
+    element wins, whatever the commit order); a ``pref_label`` into its ``label``, per language, by the same rule;
+    an ``alt_label`` adds its texts to the ``synonyms`` of the element and of every copy; a ``defined_concept`` adds
+    a computed attribute to its type and subtypes, evaluated from its expression on read
+    (:func:`is_defined_concept`).  A statement composes only into free fields, and its id joins the composed
+    element's ``provenance`` after the modules.  The stored ``SemanticCatalog`` keeps the code layer as
+    ``code_entities`` when it differs from the full composition, so a reader verifies the code layer against its
+    own code and layer 3 against the stored statements (spec section 4.4).
+
+Qualified views (:func:`applicable`, :func:`view`; spec section 4.6)
+    The stored catalog is the unqualified view: a qualified statement composes into no unqualified view.  A read
+    that passes qualifiers composes, after the unqualified statements, those whose qualifiers are a subset of the
+    given ones, by ascending specificity, then commit order; equally specific statements of different scopes that
+    disagree are a conflict, reported and never applied.
+
+Coverage (:func:`coverage`)
+    Per attribute of a type: its declared ``origin``, how many entities hold a value, and the source of each
+    entity's current version, from the history.
 
 The composition is engine code over catalog records: it runs at commit under the root lock and evaluates no
 expression and no user code (P-C).  The acceptance policy is user code: it runs when the status-changing call
@@ -46,17 +65,39 @@ from collections.abc import Callable, Iterable, Mapping
 from ..catalog.atoms import STATEMENT_ID, STATEMENT_STATUSES, STATEMENTS_ROOT, Statement, statement_problem
 from ..catalog.model import record_item
 from ..core.atom import Atom
-from ..errors import ProtoCorruptionError, ProtoValidationError
+from ..errors import ProtoCorruptionError, ProtoNotSupportedError, ProtoValidationError
 from ..purity import check_not_holding_root
 
-__all__ = ["STATUSES", "STATEMENT_KINDS", "STATEMENT_FIELDS", "new_statement_id", "check_statement", "in_force",
+__all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS", "ORIGINS", "COMPOSED_KINDS",
+           "NOTE_KINDS", "MULTI_VALUED_KINDS", "STATEMENT_FIELDS", "new_statement_id", "check_statement", "in_force",
+           "applicable", "view", "is_defined_concept", "plain", "coverage",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
            "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL"]
 
 #: The statuses of a statement, in lifecycle order.
 STATUSES = STATEMENT_STATUSES
 #: The kinds this revision reads (spec section 4.2): a kind is added with its reader, never before (S2).
-STATEMENT_KINDS = frozenset({"definition"})
+STATEMENT_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
+                             "alt_label", "hidden_label", "value_meaning", "not_to_confuse_with", "mapping",
+                             "defined_concept", "origin", "verified_query"})
+#: The kinds whose value is a map from language tag to text.
+LANGUAGE_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
+                            "alt_label", "hidden_label", "value_meaning"})
+#: The relations of a ``mapping`` (SKOS mapping properties).
+MAPPING_RELATIONS = ("exact", "close", "broader", "narrower")
+#: The values of an ``origin``: how the values of its subject come to be.
+ORIGINS = ("entered", "derived", "imported", "inferred")
+#: The kinds that compose into the catalog: ``definition`` into ``meaning``, ``pref_label`` into ``label``,
+#: ``alt_label`` into ``synonyms``, ``defined_concept`` into a computed attribute.
+COMPOSED_KINDS = frozenset({"definition", "pref_label", "alt_label", "defined_concept"})
+#: The kinds ``describe`` shows as notes of their subject: every kind that does not compose, but ``hidden_label``,
+#: which matches terms (``check_answerable``) and is never shown.
+NOTE_KINDS = STATEMENT_KINDS - COMPOSED_KINDS - {"hidden_label"}
+#: The kinds of which a subject holds several values at once (they accumulate, so they never conflict); a subject
+#: holds one value of every other kind.
+MULTI_VALUED_KINDS = frozenset({"alt_label", "hidden_label", "example", "not_to_confuse_with", "mapping",
+                                "verified_query"})
+_LABEL_KINDS = frozenset({"pref_label", "alt_label", "hidden_label"})
 #: The fields of a statement, in the order of the record (``ext`` is kept, never returned).
 STATEMENT_FIELDS = tuple(name for name in Statement._fields if name != "ext")
 #: The message of a status change the acceptance policy refuses.
@@ -90,13 +131,82 @@ def _resolve(entities: Mapping, subject: str):
     return None
 
 
+def is_defined_concept(element: Mapping) -> bool:
+    """Whether the composed element ``element`` is a defined concept: a computed attribute that no module
+    declares, only statements (its ``provenance`` holds statement ids only).  It is evaluated from its
+    expression when read, since no code declares it."""
+    provenance = element.get("provenance")
+    return (element.get("kind") == "computed" and bool(provenance)
+            and all(is_statement_id(origin) for origin in provenance))
+
+
 # -- checking -------------------------------------------------------------------------------------------
 
 def _invalid(detail: str) -> ProtoValidationError:
     return ProtoValidationError(f"Invalid statement: {detail}")
 
 
-def _check_language_map(kind: str, value) -> None:
+def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
+    """Check the subject grammar of spec section 4.1 for a statement of ``kind``: ``Type`` or ``Type.name`` (an
+    attribute, a role, an intent or a constraint); ``Type.attr=value`` for a ``value_meaning`` only, ``value`` one
+    the attribute declares; ``Type.name`` with a name free on the type and its subtypes for a ``defined_concept``
+    that states a value (``stating``: a retraction or a withdrawal of one needs its type only, so a name a module
+    declared since never blocks it); ``Type`` or ``module:name`` (an installed module) for a ``verified_query``."""
+    entities = model["entities"]
+    if type(subject) is not str or not subject:
+        raise _invalid(f"the subject is an element path (a non-empty str), not {subject!r}")
+    if kind == "value_meaning":
+        path, equals, value = subject.partition("=")
+        resolved = _resolve(entities, path) if equals else None
+        if resolved is None or resolved[1] != "attributes":
+            raise _invalid(f"the subject of a 'value_meaning' statement is 'Type.attr=value', a value of an attribute "
+                           f"of the model, not {subject!r}")
+        element = next(e for e in entities[resolved[0]]["attributes"] if e["name"] == resolved[2])
+        if value not in element.get("values", ()):
+            raise _invalid(f"{path!r} declares no value {value!r}; its values are {list(element.get('values', ()))}")
+        return
+    if "=" in subject:
+        raise _invalid(f"a subject 'Type.attr=value' ({subject!r}) is the subject of a 'value_meaning' statement only")
+    if ":" in subject:
+        module, _, name = subject.partition(":")
+        if kind != "verified_query":
+            raise _invalid(f"a subject 'module:name' ({subject!r}) is the subject of a 'verified_query' statement only")
+        if module not in model.get("modules", {}) or not name:
+            raise _invalid(f"the subject {subject!r} is not 'module:name' of an installed module")
+        return
+    if kind == "defined_concept":
+        _check_free(model, subject, stating)
+        return
+    resolved = _resolve(entities, subject)
+    if resolved is None:
+        raise _invalid(f"the subject {subject!r} is not an element of the model (a type, or a type's attribute, "
+                       f"role, intent or constraint: 'Type.name')")
+    if kind == "verified_query" and resolved[1] is not None:
+        raise _invalid(f"the subject of a 'verified_query' statement is a type or 'module:name', not {subject!r}")
+    if kind in _LABEL_KINDS and resolved[1] in ("intents", "constraints"):
+        raise _invalid(f"an intent or a constraint has no label: the subject of a {kind!r} statement is a type, an "
+                       f"attribute or a role, not {subject!r}")
+
+
+def _check_free(model: Mapping, subject: str, stating: bool) -> None:
+    """A ``defined_concept`` names ``Type.name``: a type of the model and, when it states a value, a name that no
+    element of the type or of its subtypes holds, but a defined concept (one of the same name is replaced)."""
+    from .compose import subtypes
+    entities = model["entities"]
+    type_name, dot, name = subject.rpartition(".")
+    if not dot or type_name not in entities or not name.isidentifier():
+        raise _invalid(f"the subject of a 'defined_concept' statement is 'Type.name', a type of the model and a new "
+                       f"name, not {subject!r}")
+    if not stating:
+        return
+    for owner in sorted(subtypes(model, type_name)):
+        for field in _ELEMENT_FIELDS:
+            if any(e["name"] == name and not is_defined_concept(e) for e in entities[owner].get(field, ())):
+                raise _invalid(f"the name {name!r} is not free on {owner!r}: a defined concept takes a name that no "
+                               f"element of the type or of its subtypes holds")
+
+
+def _check_language_map(model: Mapping, kind: str, value) -> None:
     if not isinstance(value, Mapping) or not value:
         raise _invalid(f"the value of a {kind!r} statement is a non-empty map from language tag to text, not "
                        f"{value!r}")
@@ -106,17 +216,62 @@ def _check_language_map(kind: str, value) -> None:
                            f"{text!r} is not one")
 
 
+def _check_element_path(model: Mapping, kind: str, value) -> None:
+    if type(value) is not str or _resolve(model["entities"], value) is None:
+        raise _invalid(f"the value of a {kind!r} statement is the path of an element of the model ('Type' or "
+                       f"'Type.name'), not {value!r}")
+
+
+def _check_mapping(model: Mapping, kind: str, value) -> None:
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)) or len(value) != 2 \
+            or value[0] not in MAPPING_RELATIONS or type(value[1]) is not str or not value[1]:
+        raise _invalid(f"the value of a 'mapping' statement is a pair (relation, external term), the relation one of "
+                       f"{list(MAPPING_RELATIONS)} and the term a non-empty str, not {value!r}")
+
+
+def _check_expression(model: Mapping, kind: str, value) -> None:
+    from .expressions import check_ast
+    if not isinstance(value, (list, tuple)) or not value:
+        raise _invalid(f"the value of a 'defined_concept' statement is an expression tree, not {value!r}")
+    try:
+        check_ast(plain(value))
+    except (ProtoValidationError, ProtoNotSupportedError) as error:
+        raise _invalid(f"the value of a 'defined_concept' statement is an expression of the model's language: "
+                       f"{error}") from None
+
+
+def _check_origin(model: Mapping, kind: str, value) -> None:
+    if value not in ORIGINS:
+        raise _invalid(f"the value of an 'origin' statement is one of {list(ORIGINS)}, not {value!r}")
+
+
+def _check_verified_query(model: Mapping, kind: str, value) -> None:
+    from .entities import check_query
+    if not isinstance(value, Mapping) or set(value) != {"question", "tree"}:
+        raise _invalid(f"the value of a 'verified_query' statement is a map {{'question': str, 'tree': query tree}}, "
+                       f"not {value!r}")
+    if type(value["question"]) is not str or not value["question"].strip():
+        raise _invalid("the question of a 'verified_query' statement is a non-empty str")
+    try:
+        check_query(plain(value["tree"]))
+    except (ProtoValidationError, ProtoNotSupportedError) as error:
+        raise _invalid(f"the tree of a 'verified_query' statement is a query: {error}") from None
+
+
 #: The check of the value of each kind's statements that state one (``proposed`` and ``accepted``).
-_VALUE_CHECKS: dict = {"definition": _check_language_map}
+_VALUE_CHECKS: dict = {**{kind: _check_language_map for kind in LANGUAGE_KINDS},
+                       "not_to_confuse_with": _check_element_path, "mapping": _check_mapping,
+                       "defined_concept": _check_expression, "origin": _check_origin,
+                       "verified_query": _check_verified_query}
 
 
 def check_statement(model: Mapping, item: Mapping) -> None:
     """Check the statement ``item`` (a mapping of its fields; ``transaction`` and ``sequence`` are not needed)
-    against the composed catalog ``model``: its kind is one of :data:`STATEMENT_KINDS`, its subject an element of
-    the model, its value of the kind's shape (for a ``proposed`` or ``accepted`` statement), its ``qualifiers``
-    a map from ``str``, its ``evidence`` a sequence of ``str``, and a ``retracted`` or ``superseded`` statement
-    has a non-empty ``reason``.  ``ProtoValidationError`` otherwise.  A replacement's reason is required by
-    :meth:`~proto_db.semantic.session.SemanticSession.replace`, which knows it replaces."""
+    against the composed catalog ``model``: its kind is one of :data:`STATEMENT_KINDS`, its subject one the kind
+    takes (:func:`_check_subject`), its value of the kind's shape (for a ``proposed`` or ``accepted`` statement),
+    its ``qualifiers`` a map from ``str``, its ``evidence`` a sequence of ``str``, and a ``retracted`` or
+    ``superseded`` statement has a non-empty ``reason``.  ``ProtoValidationError`` otherwise.  A replacement's
+    reason is required by :meth:`~proto_db.semantic.session.SemanticSession.replace`, which knows it replaces."""
     if not isinstance(item, Mapping):
         raise _invalid(f"a statement is a mapping of its fields, not a {type(item).__name__}")
     kind = item.get("kind")
@@ -125,12 +280,9 @@ def check_statement(model: Mapping, item: Mapping) -> None:
     status = item.get("status")
     if status not in STATUSES:
         raise _invalid(f"status {status!r} is not one of {list(STATUSES)}")
-    subject = item.get("subject")
-    if type(subject) is not str or _resolve(model["entities"], subject) is None:
-        raise _invalid(f"the subject {subject!r} is not an element of the model (a type, or a type's attribute, "
-                       f"role, intent or constraint: 'Type.name')")
+    _check_subject(model, kind, item.get("subject"), status in ("proposed", "accepted"))
     if status in ("proposed", "accepted"):
-        _VALUE_CHECKS[kind](kind, item.get("value"))
+        _VALUE_CHECKS[kind](model, kind, item.get("value"))
     qualifiers = item.get("qualifiers")
     if qualifiers is not None and (not isinstance(qualifiers, Mapping)
                                    or any(type(key) is not str or not key for key in qualifiers)):
@@ -144,6 +296,19 @@ def check_statement(model: Mapping, item: Mapping) -> None:
         raise _invalid(f"reason is a str, not a {type(reason).__name__}")
     if status in ("retracted", "superseded") and not reason:
         raise _invalid(f"a {status} statement states its reason")
+
+
+def plain(value):
+    """``value`` with every tuple a list, recursively (a map's values too), but the operand of a ``const`` node,
+    which is kept as it is: the form an expression or a query tree is checked and evaluated in, whether it was
+    given or read back from a stored statement."""
+    if isinstance(value, (list, tuple)):
+        if value and value[0] == "const":
+            return ["const", *value[1:]]
+        return [plain(child) for child in value]
+    if isinstance(value, Mapping):
+        return {key: plain(child) for key, child in value.items()}
+    return value
 
 
 # -- commit order and the in-force set ----------------------------------------------------------------
@@ -183,6 +348,80 @@ def in_force(items: Iterable[Mapping]) -> list:
     return [dict(item) for item in ordered if forced[item["id"]]]
 
 
+# -- qualified views (spec section 4.6) -----------------------------------------------------------------
+
+def _scope_applies(scope: Mapping, given: Mapping) -> bool:
+    """Whether a statement qualified by ``scope`` holds in a view qualified by ``given``: every qualifier of
+    ``scope`` is given, with an equal value."""
+    return all(key in given and plain(given[key]) == plain(value) for key, value in scope.items())
+
+
+def applicable(items: Iterable[Mapping], qualifiers: Mapping | None = None) -> tuple:
+    """``(statements, conflicts)`` of the view ``qualifiers`` (``None``: the unqualified view) over the statements
+    of ``items``: the statements in force that apply, in the order they compose, and the conflicts reported.
+
+    The unqualified statements apply in commit order.  With ``qualifiers``, those whose qualifiers are a subset of
+    the given ones apply after them, by ascending number of qualifier keys (specificity), then commit order (spec
+    section 4.6).  For a kind of which a subject holds one value, the statements of one specificity, one subject
+    and one kind are compared by the last of each scope (a later statement of the same scope composes after an
+    earlier one, as unqualified statements do); when those disagree they are a **conflict**: none of them
+    applies, and the conflict is reported as ``{"subject", "kind", "statements": [ids]}`` unless a statement of a
+    higher specificity for the same subject and kind settles it.  Never resolved by commit order."""
+    forced = in_force(items)
+    out = [item for item in forced if not item.get("qualifiers")]
+    if not qualifiers:
+        return out, []
+    scoped = sorted((item for item in forced if item.get("qualifiers") and _scope_applies(item["qualifiers"],
+                                                                                          qualifiers)),
+                    key=lambda item: (len(item["qualifiers"]), _order(item)))
+    groups: dict = {}
+    for item in scoped:
+        if item["kind"] not in MULTI_VALUED_KINDS:
+            groups.setdefault((item["subject"], item["kind"]), {}).setdefault(len(item["qualifiers"]), []).append(item)
+    dropped, conflicts = set(), []
+    for (subject, kind), levels in groups.items():
+        for level, members in levels.items():
+            last: list = []                     # the last statement of each scope, in commit order
+            for item in members:
+                scope = plain(item["qualifiers"])
+                last = [kept for kept in last if plain(kept["qualifiers"]) != scope] + [item]
+            if len({repr(plain(item["value"])) for item in last}) > 1:
+                dropped.update(item["id"] for item in members)
+                if level == max(levels):
+                    conflicts.append({"subject": subject, "kind": kind,
+                                      "statements": [item["id"] for item in sorted(last, key=_order)]})
+    out += [item for item in scoped if item["id"] not in dropped]
+    return out, conflicts
+
+
+def view(items: Iterable[Mapping], qualifiers: Mapping | None = None, *, code_model: Mapping | None = None) -> dict:
+    """What the statements of ``items`` say in the view ``qualifiers`` (:func:`applicable`): ``{"notes",
+    "conflicts", "hidden_labels"}`` and, with ``code_model``, ``"model"``, the catalog composed for that view
+    (:func:`compose_statements`).  ``notes`` maps a subject to ``{kind: value}`` for the kinds of
+    :data:`NOTE_KINDS` (a list of the values, in composition order, for a kind of :data:`MULTI_VALUED_KINDS`);
+    ``hidden_labels`` maps a subject to its hidden labels' texts."""
+    statements, conflicts = applicable(items, qualifiers)
+    notes: dict = {}
+    hidden: dict = {}
+    for statement in statements:
+        kind, value = statement["kind"], plain(copy.deepcopy(statement["value"]))
+        if kind == "hidden_label":
+            texts = hidden.setdefault(statement["subject"], [])
+            texts.extend(text for text in value.values() if text not in texts)
+        elif kind in NOTE_KINDS:
+            kinds = notes.setdefault(statement["subject"], {})
+            if kind in MULTI_VALUED_KINDS:
+                values = kinds.setdefault(kind, [])
+                if value not in values:
+                    values.append(value)
+            else:
+                kinds[kind] = value
+    out = {"notes": notes, "conflicts": conflicts, "hidden_labels": hidden}
+    if code_model is not None:
+        out["model"] = _composed(code_model, statements)
+    return out
+
+
 # -- composition ----------------------------------------------------------------------------------------
 
 def _text(value: Mapping) -> str:
@@ -201,28 +440,36 @@ def _namespace(field: str) -> str:
     return "constraint" if field == "constraints" else "element"
 
 
+#: The catalog field each kind that sets one composes into, for the precedence of inherited elements.
+_SET_FIELDS = {"definition": "meaning", "pref_label": "label"}
+
+
 class _Precedence:
-    """What decides which definition of an inherited element reaches a type (MVP precedence: the most specific
-    element wins).  A definition of ``T.n`` reaches the copy of ``n`` in a type ``E`` whose linearization holds
-    ``T`` only when no type before ``T`` in it (``E`` included) redefines the meaning of ``n`` in the code (an
-    Extension of it states ``meaning`` for ``n``) or is the subject of a definition of ``n`` in force: a more
-    specific declaration or statement is never overwritten by a less specific one, whatever the commit order."""
+    """What decides which statement of an inherited element reaches a type (MVP precedence: the most specific
+    element wins).  A ``definition`` (``pref_label``) of ``T.n`` reaches the copy of ``n`` in a type ``E`` whose
+    linearization holds ``T`` only when no type before ``T`` in it (``E`` included) redefines the ``meaning``
+    (``label``) of ``n`` in the code (an Extension of it states that field for ``n``) or is the subject of a
+    statement of the same kind about ``n`` that composes: a more specific declaration or statement is never
+    overwritten by a less specific one, whatever the commit order.  An ``alt_label`` adds synonyms, so it
+    reaches every copy."""
 
     def __init__(self, model: Mapping, entities: Mapping, statements: list):
         self._entities = entities
         self._linearizations: dict = {}
-        self.specific = set()       # (type, namespace, element name): a code redefinition of its meaning
+        self.specific = {field: set() for field in _SET_FIELDS.values()}   # (type, namespace, element name)
         for module in model.get("modules", {}).values():
             for extension in module.get("extensions", ()):
                 for element in extension.get("elements", ()):
-                    if "meaning" in element:
-                        namespace = "constraint" if "scope" in element else "element"
-                        self.specific.add((extension["extends"], namespace, element["name"]))
+                    namespace = "constraint" if "scope" in element else "element"
+                    for field, found in self.specific.items():
+                        if field in element:
+                            found.add((extension["extends"], namespace, element["name"]))
         for statement in statements:
-            if statement["kind"] == "definition":
+            field = _SET_FIELDS.get(statement["kind"])
+            if field is not None:
                 resolved = _resolve(entities, statement["subject"])
                 if resolved is not None and resolved[1] is not None:
-                    self.specific.add((resolved[0], _namespace(resolved[1]), resolved[2]))
+                    self.specific[field].add((resolved[0], _namespace(resolved[1]), resolved[2]))
 
     def linearization(self, type_name: str) -> list:
         found = self._linearizations.get(type_name)
@@ -231,52 +478,109 @@ class _Precedence:
             found = self._linearizations[type_name] = linearization({"entities": self._entities}, type_name)
         return found
 
-    def reaches(self, type_name: str, namespace: str, name: str, owner: str) -> bool:
-        """Whether a definition of ``type_name``'s element ``name`` reaches the copy of it in ``owner``."""
+    def reaches(self, field, type_name: str, namespace: str, name: str, owner: str) -> bool:
+        """Whether a statement setting ``field`` (``None``: one that adds) of ``type_name``'s element ``name``
+        reaches the copy of it in ``owner``."""
         if owner == type_name:
             return True
         lin = self.linearization(owner)
         if type_name not in lin:
             return False
-        return not any((node, namespace, name) in self.specific for node in lin[:lin.index(type_name)])
+        if field is None:
+            return True
+        return not any((node, namespace, name) in self.specific[field] for node in lin[:lin.index(type_name)])
 
 
-def _compose_definition(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
-    """A ``definition`` sets the ``meaning`` of its subject; on an element, also of the copies of it in the
-    subject type's subtypes that it reaches (:class:`_Precedence`)."""
+def _targets(entities: dict, statement: Mapping, precedence: _Precedence, field) -> list:
+    """The composed items a statement about a type or an element composes into: the type's entity (entity-level
+    fields are never inherited), or the element and the copies of it in the subject type's subtypes that it
+    reaches (:class:`_Precedence`)."""
     resolved = _resolve(entities, statement["subject"])
     if resolved is None:
         raise ProtoValidationError(f"The statement {statement['id']} is about {statement['subject']!r}, which is "
                                    f"not an element of the model")
-    _check_language_map("definition", statement.get("value"))
+    type_name, collection, name = resolved
+    if collection is None:
+        return [entities[type_name]]
+    namespace = _namespace(collection)
+    return [element for owner, entity in entities.items() for element in entity.get(collection, ())
+            if element["name"] == name and precedence.reaches(field, type_name, namespace, name, owner)]
+
+
+def _compose_definition(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
+    """A ``definition`` sets the ``meaning`` of its subject (and of the copies it reaches)."""
+    targets = _targets(entities, statement, precedence, "meaning")
+    _check_language_map(None, "definition", statement.get("value"))
     text = _text(statement["value"])
-    type_name, field, name = resolved
-    if field is None:
-        targets = [entities[type_name]]         # entity-level fields are never inherited
-    else:
-        namespace = _namespace(field)
-        targets = [element for owner, entity in entities.items() for element in entity.get(field, ())
-                   if element["name"] == name and precedence.reaches(type_name, namespace, name, owner)]
     for target in targets:
         target["meaning"] = text
         _joined(target, statement["id"])
 
 
-#: How each kind composes into the composed entities (a kind its readers read from the statements is absent).
-_COMPOSERS: dict = {"definition": _compose_definition}
+def _labelled(entities: dict, statement: Mapping, precedence: _Precedence, field) -> list:
+    """The targets (:func:`_targets`) of a label statement; an intent or a constraint has no label
+    (``ProtoValidationError``)."""
+    resolved = _resolve(entities, statement["subject"])
+    if resolved is not None and resolved[1] in ("intents", "constraints"):
+        raise ProtoValidationError(f"The statement {statement['id']} labels {statement['subject']!r}, which has "
+                                   f"no label")
+    return _targets(entities, statement, precedence, field)
 
 
-def compose_statements(code_model: Mapping, items: Iterable[Mapping]) -> dict:
-    """The catalog model of ``code_model`` (its ``entities`` the composition of its modules, the code layer)
-    with the statements of ``items`` in force folded into ``entities`` in commit order (see the module
-    docstring).  ``code_entities`` holds the code layer when the result differs from it, and is absent
-    otherwise.  A statement in force whose subject is not in the model, or whose value is malformed, is
-    ``ProtoValidationError``.  ``code_model`` is not changed."""
+def _compose_pref_label(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
+    """A ``pref_label`` sets the ``label`` of its subject in each language it states (the other languages keep
+    theirs)."""
+    _check_language_map(None, "pref_label", statement.get("value"))
+    for target in _labelled(entities, statement, precedence, "label"):
+        target["label"] = {**target.get("label", {}), **statement["value"]}
+        _joined(target, statement["id"])
+
+
+def _compose_alt_label(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
+    """An ``alt_label`` adds its texts to the ``synonyms`` of its subject (and of every copy of it), once each, in
+    the order of their language tags."""
+    _check_language_map(None, "alt_label", statement.get("value"))
+    value = statement["value"]
+    for target in _labelled(entities, statement, precedence, None):
+        synonyms = target.setdefault("synonyms", [])
+        synonyms.extend(text for text in (value[tag] for tag in sorted(value)) if text not in synonyms)
+        _joined(target, statement["id"])
+
+
+def _compose_defined_concept(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
+    """A ``defined_concept`` of ``Type.name`` adds the computed attribute ``name``, its expression the statement's
+    value, to ``Type`` and its subtypes (``inherited_from`` ``Type`` on a subtype), replacing a defined concept of
+    that name.  A type where a module has since declared the name keeps the module's element: the code layer is
+    never overwritten.  Evaluated on read, never here (P-C)."""
+    from .compose import subtypes
+    type_name, _, name = statement["subject"].rpartition(".")
+    if type_name not in entities:
+        raise ProtoValidationError(f"The statement {statement['id']} is about {statement['subject']!r}, whose type is "
+                                   f"not in the model")
+    ast = plain(statement["value"])
+    for owner in sorted(subtypes({"entities": entities}, type_name)):
+        entity = entities[owner]
+        held = [e for field in _ELEMENT_FIELDS for e in entity.get(field, ()) if e["name"] == name]
+        if any(not is_defined_concept(e) for e in held):
+            continue
+        attributes = [e for e in entity.get("attributes", ()) if e["name"] != name]
+        element = {"name": name, "kind": "computed", "expression": {"ast": copy.deepcopy(ast)},
+                   "provenance": [statement["id"]]}
+        if owner != type_name:
+            element["inherited_from"] = type_name
+        entity["attributes"] = attributes + [element]
+
+
+#: How each kind composes into the composed entities (the other kinds are notes, read from the statements).
+_COMPOSERS: dict = {"definition": _compose_definition, "pref_label": _compose_pref_label,
+                    "alt_label": _compose_alt_label, "defined_concept": _compose_defined_concept}
+
+
+def _composed(code_model: Mapping, statements: list) -> dict:
+    """The catalog model of ``code_model`` with ``statements`` (applicable, in composition order) folded in."""
     model = {key: copy.deepcopy(value) for key, value in code_model.items() if key != "code_entities"}
     code_entities = model["entities"]
     entities = copy.deepcopy(code_entities)
-    # A qualified statement composes into a qualified view only (spec section 4.6).
-    statements = [statement for statement in in_force(items) if not statement.get("qualifiers")]
     precedence = _Precedence(model, entities, statements)
     for statement in statements:
         composer = _COMPOSERS.get(statement["kind"])
@@ -286,6 +590,16 @@ def compose_statements(code_model: Mapping, items: Iterable[Mapping]) -> dict:
         model["entities"] = entities
         model["code_entities"] = code_entities
     return model
+
+
+def compose_statements(code_model: Mapping, items: Iterable[Mapping], *, qualifiers: Mapping | None = None) -> dict:
+    """The catalog model of ``code_model`` (its ``entities`` the composition of its modules, the code layer)
+    with the statements of ``items`` in force folded into ``entities`` (see the module docstring): the
+    unqualified view, or with ``qualifiers`` the view of spec section 4.6 (:func:`applicable`).  ``code_entities``
+    holds the code layer when the result differs from it, and is absent otherwise.  A statement in force whose
+    subject is not in the model, or whose value is malformed, is ``ProtoValidationError``.  ``code_model`` is not
+    changed."""
+    return _composed(code_model, applicable(items, qualifiers)[0])
 
 
 # -- the acceptance policy -------------------------------------------------------------------------------
@@ -395,3 +709,78 @@ def statement_view(item: Mapping) -> dict:
 def is_statement_id(value) -> bool:
     """Whether ``value`` has the form of a statement id."""
     return type(value) is str and STATEMENT_ID.fullmatch(value) is not None
+
+
+# -- coverage ------------------------------------------------------------------------------------------------
+
+def _same_value(one, other) -> bool:
+    """Whether two versions of a cell hold the same value: the same object, or the same stored atom."""
+    if one is other:
+        return True
+    pointer = getattr(one, "atom_pointer", None)
+    return pointer is not None and pointer == getattr(other, "atom_pointer", None)
+
+
+def _source_of(entries: list, cell: str):
+    """The source of the value of ``cell`` in ``entries[0]`` (history entries, newest first): the ``source``, else
+    the ``agent``, of the attribution of the newest version whose value of the cell differs from the previous
+    version's; ``None`` when that version has no attribution (unknown)."""
+    for position, entry in enumerate(entries):
+        previous = entries[position + 1].get_mutable(cell) if position + 1 < len(entries) else None
+        if not _same_value(entry.get_mutable(cell), previous):
+            attribution = entry.attribution
+            return None if attribution is None else attribution.get("source", attribution["agent"])
+    return None
+
+
+def coverage(db, type_name: str, *, at=None) -> dict:
+    """How much of ``type_name``'s data has values, and where they came from, in the current version of the
+    database ``db`` (or the version ``at`` names: a reference or a ``Snapshot``, as ``Database.snapshot_at`` takes):
+    ``{"type_name", "entities", "attributes": {name: {"declared_origin", "with_value", "sources"}}}``.
+
+    ``entities`` counts the cells holding an entity of the type or of a subtype.  For each attribute the type
+    describes (fields, computed attributes, aggregates, defined concepts), ``declared_origin`` is the value of the
+    unqualified ``origin`` statement in force about ``Type.attribute`` (``None`` when none), ``with_value`` the
+    number of entities whose value of it is not ``None``, and ``sources`` counts those entities by the source of
+    their current version: the attribution (its ``source``, else its ``agent``; ``None`` when unknown) of the newest
+    version whose value of the entity's cell differs from the previous version's.  That is a walk of the history
+    per entity: O(versions x entities x log n), n the number of cells, so this is a report to run on demand, never
+    on a hot path."""
+    from ..values import MutableObject
+    from .compose import subtypes
+    from .session import semantic
+    if at is None:
+        tr = db.new_transaction()
+        try:
+            at = tr.snapshot_ref
+        finally:
+            tr.abort()
+    snapshot = db.snapshot_at(at)
+    session = semantic(snapshot)
+    described = session.describe(type_name)
+    types = subtypes(session.catalog(), type_name)
+    entries = [entry for entry in db.history() if entry.version <= snapshot.version]
+    stored, _ = session._statement_items()
+    notes = view(stored)["notes"]
+    attributes = {element["name"]: {"declared_origin": notes.get(f"{type_name}.{element['name']}", {}).get("origin"),
+                                    "with_value": 0, "sources": {}}
+                  for element in described.get("attributes", ())}
+    count = 0
+    for cell in snapshot.iter_mutable_names():
+        if getattr(type(snapshot.get_mutable(cell)), "__type_name__", None) not in types:
+            continue
+        count += 1
+        version = session.get(MutableObject(cell))
+        source = _MISSING_SOURCE
+        for name, report in attributes.items():
+            if getattr(version, name) is None:
+                continue
+            if source is _MISSING_SOURCE:
+                source = _source_of(entries, cell)
+            report["with_value"] += 1
+            report["sources"][source] = report["sources"].get(source, 0) + 1
+    return {"type_name": type_name, "entities": count, "attributes": attributes}
+
+
+#: The source of an entity not looked up yet (``None`` is a source: unknown).
+_MISSING_SOURCE = object()

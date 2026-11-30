@@ -288,7 +288,7 @@ def test_an_element_definition_composes_into_the_element(db):
 
 
 @pytest.mark.parametrize("kind, subject, value, match", [
-    ("scope_note", CUSTOMER, {"en": "x"}, "kind"),
+    ("no_such_kind", CUSTOMER, {"en": "x"}, "kind"),
     ("definition", "acme.sales.Nobody", {"en": "x"}, "subject"),
     ("definition", CUSTOMER + ".nothing", {"en": "x"}, "subject"),
     ("definition", CUSTOMER, "a text", "value"),

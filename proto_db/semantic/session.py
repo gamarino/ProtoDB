@@ -171,11 +171,41 @@ class SemanticSession:
         it changes nothing stored."""
         return copy.deepcopy(self._verified())
 
-    def describe(self, type_name: str) -> dict:
+    def describe(self, type_name: str, *, qualifiers: Mapping | None = None) -> dict:
         """The composed entity ``type_name`` of the version: its fields, attributes, roles, intents,
-        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``).  A type
-        the catalog does not describe is ``ProtoValidationError``."""
-        return _compose.describe(self._verified(), type_name)
+        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``) and ``notes``
+        (``{subject: {kind: value}}``: the statements in force about the type and its elements whose kinds do not
+        compose, spec section 4.2; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
+        view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
+        unqualified ones, most specific last, and two equally specific statements of different scopes that
+        disagree are reported under ``conflicts`` and neither applies
+        (:func:`~proto_db.semantic.statements.applicable`).  A type the catalog does not describe is
+        ``ProtoValidationError``."""
+        model, found = self._view(qualifiers)
+        return _compose.describe(model, type_name, notes=found["notes"], conflicts=found["conflicts"])
+
+    def coverage(self, type_name: str) -> dict:
+        """How much of ``type_name``'s data has values in the session's version, and the source of each entity's
+        current version (:func:`~proto_db.semantic.statements.coverage`, a history walk: a report, never a hot
+        path).  The pending writes of a transaction are not counted: the report reads the version it started
+        from."""
+        from ..transactions import Snapshot
+        source = self._source
+        at = source if isinstance(source, Snapshot) else source.snapshot_ref
+        return _statements.coverage(source._database, type_name, at=at)
+
+    def _view(self, qualifiers: Mapping | None = None) -> tuple:
+        """``(model, view)``: the catalog model of the view ``qualifiers`` (the verified catalog when there are
+        none) and what the statements say in it (:func:`~proto_db.semantic.statements.view`)."""
+        model = self._verified()
+        stored, own = self._statement_items()
+        if qualifiers is None or (isinstance(qualifiers, Mapping) and not qualifiers):
+            return model, _statements.view(stored + own)
+        if not isinstance(qualifiers, Mapping) or any(type(key) is not str or not key for key in qualifiers):
+            raise ProtoValidationError(f"qualifiers is a map from a non-empty str to a value, not {qualifiers!r}")
+        given = {key: canonical(value) for key, value in qualifiers.items()}
+        found = _statements.view(stored + own, given, code_model=_store.code_model(model))
+        return found.pop("model"), found
 
     def list_entities(self, filter: str | None = None) -> list:
         """The types the catalog describes, by type name: ``{"type_name", "label", "meaning"}`` each
@@ -328,9 +358,10 @@ class SemanticSession:
 
     def propose(self, kind: str, subject: str, value, *, qualifiers: Mapping | None = None,
                 evidence: Sequence[str] = (), reason: str | None = None) -> str:
-        """Write a statement ``proposed`` about ``subject`` (an element path: ``Type`` or ``Type.name``) of the
-        kind ``kind`` stating ``value`` (a canonical value of the kind's shape: a ``definition`` states a map
-        from language tag to text), scoped by ``qualifiers`` (spec section 4.6), supported by ``evidence``
+        """Write a statement ``proposed`` about ``subject`` (an element path: ``Type``, ``Type.name``,
+        ``Type.attr=value`` for a ``value_meaning``, ``module:name`` for a ``verified_query``) of the kind ``kind``
+        stating ``value`` (a canonical value of the kind's shape, decision D74's kinds table: a ``definition``
+        states a map from language tag to text), scoped by ``qualifiers`` (spec section 4.6), supported by ``evidence``
         (references, each a ``str``), with an optional ``reason``; return its id.  A proposal changes nothing
         anyone reads, so the acceptance policy never sees it and its commit writes only
         ``__semanticStatements``.  ``ProtoValidationError`` for an unknown kind, a subject not in the model or a

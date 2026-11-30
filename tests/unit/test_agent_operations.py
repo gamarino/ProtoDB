@@ -49,8 +49,9 @@ def db(space):
     return database
 
 
-def _load(db, *, rush: bool = False) -> dict:
-    """A company, two customers, two products and four orders (two in June), every ``one`` role set."""
+def _load(db, *, rush: bool = False, attribution=None) -> dict:
+    """A company, two customers, two products and four orders (two in June), every ``one`` role set, in one commit
+    attributed with ``attribution`` (D75; ``None``: unknown)."""
     def build(tr):
         s = semantic(tr)
         company = s.create("acme.core.Company", name="ACME")
@@ -74,7 +75,7 @@ def _load(db, *, rush: bool = False) -> dict:
                               customer=bob, priority=1)
         return {"company": company, "bob": bob, "ann": ann, "widget": widget, "gadget": gadget, "orders": orders,
                 "rush": rushed}
-    return db.run(build)
+    return db.run(build, attribution=attribution)
 
 
 def _index_names(explain) -> set:

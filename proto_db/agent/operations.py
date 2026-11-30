@@ -674,20 +674,30 @@ def list_entities(db, filter: str | None = None, *, limit: int = LIST_LIMIT, aft
 
 
 @_boundary("describe")
-def describe(db, type_name: str, *, raw: bool = False) -> dict:
-    """The composed entity ``type_name``: attributes, roles, intents, constraints, provenance and
-    certification (personal and secret attributes are listed, with their sensitivity).  Raw mode: what the
-    stored records of the type hold, ``{"type_name", "cells", "records", "attributes": {name: [kinds]}}``
-    (``records`` counts those held inside other records' collections)."""
+def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | None = None) -> dict:
+    """The composed entity ``type_name``: attributes, roles, intents, constraints, provenance, certification and
+    the notes of the statements in force (personal and secret attributes are listed, with their sensitivity; a
+    hidden label never is).  With ``qualifiers``, the qualified view of spec section 4.6, with ``conflicts`` when
+    equally specific statements disagree (:meth:`SemanticSession.describe
+    <proto_db.semantic.session.SemanticSession.describe>`).  Raw mode: what the stored records of the type hold,
+    ``{"type_name", "cells", "records", "attributes": {name: [kinds]}}`` (``records`` counts those held inside
+    other records' collections); it takes no qualifiers."""
     if not isinstance(type_name, str):
         raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
+    if qualifiers is not None and (not isinstance(qualifiers, Mapping)
+                                   or not all(isinstance(key, str) and key for key in qualifiers)):
+        raise ProtoValidationError(f"qualifiers is a map from a non-empty str to a value, not {qualifiers!r}")
+    if raw and qualifiers:
+        raise ProtoValidationError("Raw mode describes stored records, which no statement qualifies; it takes no "
+                                   "qualifiers")
     snapshot = _snapshot(db)
     if not raw:
-        model = _verified_catalog(semantic(snapshot), "describe")
+        session = semantic(snapshot)
+        model = _verified_catalog(session, "describe")
         if type_name not in model["entities"]:
             raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}; list_entities gives "
                                        f"the types it describes")
-        return scrubbed("describe", lambda: to_json(_compose.describe(model, type_name)), log=_LOG)
+        return scrubbed("describe", lambda: to_json(session.describe(type_name, qualifiers=qualifiers)), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:
         raise ProtoValidationError(f"No stored record has the type {type_name!r}")
@@ -768,9 +778,10 @@ def _texts(item: Mapping) -> list:
             + [("synonym", text) for text in item.get("synonyms", ())])
 
 
-def _vocabulary(snapshot, model: Mapping | None) -> list:
-    """``(candidate, [(via, text)])`` for everything a term may name: in the catalog ``model``, or, without one
-    (raw mode), in the stored records."""
+def _vocabulary(snapshot, model: Mapping | None, hidden: Mapping | None = None) -> list:
+    """``(candidate, [(via, text)])`` for everything a term may name: in the catalog ``model`` (with the hidden
+    labels of ``hidden``, ``{subject: [texts]}``, as ``hidden_label`` texts), or, without one (raw mode), in the
+    stored records."""
     out = []
     if model is None:
         types: dict = {}
@@ -784,14 +795,18 @@ def _vocabulary(snapshot, model: Mapping | None) -> list:
             out.extend(({"kind": "attribute", "type_name": type_name, "name": name}, [("stored", name)])
                        for name in sorted(names))
         return out
+    hidden = hidden or {}
     for type_name, entity in sorted(model["entities"].items()):
         texts = [("name", type_name), ("name", type_name.rsplit(".", 1)[-1])]
         texts += [("label", text) for text in entity.get("label", {}).values()]
         texts += [("synonym", text) for text in entity.get("synonyms", ())]
+        texts += [("hidden_label", text) for text in hidden.get(type_name, ())]
         out.append(({"kind": "entity", "type_name": type_name, "name": None}, texts))
         for element in entity.get("attributes", []) + entity.get("roles", []):
             kind = "role" if "target" in element else "attribute"
-            out.append(({"kind": kind, "type_name": type_name, "name": element["name"]}, _texts(element)))
+            texts = _texts(element) + [("hidden_label", text)
+                                       for text in hidden.get(f"{type_name}.{element['name']}", ())]
+            out.append(({"kind": kind, "type_name": type_name, "name": element["name"]}, texts))
     return out
 
 
@@ -801,17 +816,25 @@ def check_answerable(db, terms: list, *, raw: bool = False) -> dict:
     docstring).  ``matches`` maps every term to its candidates (empty when unmatched), ``suggestions`` every
     unmatched term to the candidates whose texts contain it; a candidate is ``{"kind", "type_name", "name",
     "via"}`` (``kind`` ``entity``, ``attribute`` or ``role``; ``name`` ``None`` for an entity; ``via``
-    ``name``, ``label`` or ``synonym``, ``stored`` in raw mode)."""
+    ``name``, ``label``, ``synonym`` (an ``alt_label`` statement composes into the synonyms) or ``hidden_label``
+    (a hidden label matches, and its text is never answered), ``stored`` in raw mode).  ``not_to_confuse_with``,
+    present when it is not empty, maps the path of a matched element (``Type`` or ``Type.name``) to the elements
+    the statements in force say it must not be confused with (spec section 4.2)."""
     if isinstance(terms, str) or not isinstance(terms, (list, tuple)) \
             or not all(isinstance(term, str) and term.strip() for term in terms):
         raise ProtoValidationError(f"check_answerable takes a list of non-empty terms (str), not {terms!r}")
     snapshot = _snapshot(db)
-    model = None if raw else _verified_catalog(semantic(snapshot), "check_answerable")
-    return scrubbed("check_answerable", _answerable, snapshot, model, terms, log=_LOG)
+    if raw:
+        return scrubbed("check_answerable", _answerable, snapshot, None, None, terms, log=_LOG)
+    session = semantic(snapshot)
+    model = _verified_catalog(session, "check_answerable")
+    return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session._view()[1], terms), log=_LOG)
 
 
-def _answerable(snapshot, model: Mapping | None, terms) -> dict:
-    vocabulary = _vocabulary(snapshot, model)
+def _answerable(snapshot, model: Mapping | None, said: Mapping | None, terms) -> dict:
+    """The answer of :func:`check_answerable` over the catalog ``model`` and what its statements say (``said``,
+    :func:`~proto_db.semantic.statements.view`), or over the stored records (both ``None``)."""
+    vocabulary = _vocabulary(snapshot, model, None if said is None else said["hidden_labels"])
     matches, unmatched, suggestions = {}, [], {}
     for term in terms:
         wanted = term.strip().casefold()
@@ -828,8 +851,18 @@ def _answerable(snapshot, model: Mapping | None, terms) -> dict:
         if not found:
             unmatched.append(term)
             suggestions[term] = near
-    return {"answerable": bool(terms) and not unmatched, "matches": matches, "unmatched": unmatched,
-            "suggestions": suggestions}
+    out = {"answerable": bool(terms) and not unmatched, "matches": matches, "unmatched": unmatched,
+           "suggestions": suggestions}
+    confused = {}
+    notes = {} if said is None else said["notes"]
+    for candidate in (candidate for candidates in matches.values() for candidate in candidates):
+        path = candidate["type_name"] if candidate["name"] is None else f"{candidate['type_name']}.{candidate['name']}"
+        targets = notes.get(path, {}).get("not_to_confuse_with")
+        if targets:
+            confused[path] = list(targets)
+    if confused:
+        out["not_to_confuse_with"] = confused
+    return out
 
 
 # -- query ---------------------------------------------------------------------------------------------------
