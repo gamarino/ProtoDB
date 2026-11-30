@@ -1332,12 +1332,14 @@ class Operations:
 
     def _grouped(self, members, group_by, aggregate) -> list:
         """The rows ``{"group": [values], op: value}`` of ``members`` grouped by the terms ``group_by``, in the
-        order the groups first appear.  A group value that is ``MISSING`` is a value like any other (members
-        without it group together); a group none of whose terms contribute has no ``op`` key."""
+        order the groups first appear.  Members whose group term is ``MISSING`` (or nil) form one group, whose value
+        :meth:`_query` gives as ``None`` once the rows are ordered and cut; a group none of whose terms contribute has
+        no ``op`` key."""
         op, node = aggregate[0], aggregate[1] if len(aggregate) > 1 else None
         groups: dict = {}
         for _, member in members:
             values = [self._evaluated(_GROUP, term, member) for term in group_by]
+            values = [MISSING if value is None else value for value in values]       # nil and absent group together
             for value in values:
                 _tagged(_GROUP, _checked_order, "group_by", value)
             key = tuple(order_key(value) for value in values)
@@ -1361,12 +1363,15 @@ class Operations:
     def _ordered(self, items, keys_of, order_by, part):
         """``items`` sorted by ``order_by`` (``[term, "asc" | "desc"]`` items): ``keys_of(item)`` gives the item's
         values, one per item of ``order_by``.  Stable, so ties keep their scan order; a value no order ranks raises,
-        and under the agent rules two kinds of different ranks are refused as a comparison of them is."""
+        and under the agent rules two kinds of different ranks are refused as a comparison of them is.  A MISSING
+        value sorts last, ``asc`` or ``desc``."""
         keyed = [(item, keys_of(item)) for item in items]
         for index, (_, direction) in reversed(list(enumerate(order_by))):
             for _, values in keyed:
                 _tagged(part, _checked_order, "order_by", values[index])
-            keyed.sort(key=lambda pair: order_key(pair[1][index]), reverse=direction == "desc")
+            descending = direction == "desc"
+            # a MISSING value sorts last in both directions (as min and max skip it); ties keep their order
+            keyed.sort(key=lambda pair: _sort_key(pair[1][index], descending), reverse=descending)
             present = [pair[1][index] for pair in keyed if pair[1][index] is not MISSING]
             for left, right in zip(present, present[1:]):
                 _tagged(part, check_kinds, "order_by", left, right)
@@ -1421,8 +1426,11 @@ class Operations:
                     rows = [self._selected(member, select, selection) for _, member in members]
                 else:
                     rows = [self._row_version(raw, member) for raw, member in members]
-            if group_by is not None and limit is not None:
-                rows = rows[:limit]
+            if group_by is not None:
+                if limit is not None:
+                    rows = rows[:limit]
+                rows = [{**row, "group": [None if value is MISSING else value for value in row["group"]]}
+                        for row in rows]
         reads = [t for t in (where, aggregate[1] if aggregate and len(aggregate) > 1 else None) if t is not None]
         reads += list(group_by or ()) + [term for term, _ in order_by or () if term != "aggregate"]
         reads += [["attr", *name.split(".")] for name in select or ()]
@@ -1727,6 +1735,14 @@ class _AnyName:
 
 
 _ANY_NAME = _AnyName()
+
+
+def _sort_key(value, descending: bool) -> tuple:
+    """The sort key of ``value`` for one pass of an ``order_by`` (the sort is reversed when ``descending``): a
+    MISSING value ends up last in either direction."""
+    if value is MISSING:
+        return (0 if descending else 1, (0, 0))
+    return (1 if descending else 0, order_key(value))
 
 
 def _checked_order(clause: str, value) -> None:

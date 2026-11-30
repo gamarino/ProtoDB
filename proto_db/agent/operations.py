@@ -49,7 +49,8 @@ Rows
     answers ``[{"sum": value}]``, ``[{"count": n}]`` (or ``min``, ``max``, ``avg``; a row without the key when no
     term contributes), and with ``group_by`` one row per group, ``{"group": [value, ...], "sum": value}``, in the
     order of ``order_by`` (a group term or ``"aggregate"``) and cut at ``limit``; a group value that is an entity is
-    ``{"cell": name}``.  ``order_by`` and ``limit`` of a query without an aggregate order and cut its rows.
+    ``{"cell": name}``, and the group of members that lack the term is ``null``; in an ``order_by`` a missing value
+    sorts last.  ``order_by`` and ``limit`` of a query without an aggregate order and cut its rows.
 
 Sensitivity (spec section 11; ``describe`` lists every attribute, ``query`` omits the personal ones)
     An attribute or role whose ``sensitivity`` is ``personal`` or ``secret`` never reaches the agent, neither
@@ -837,7 +838,7 @@ _GROUP_PART, _ORDER_PART = "the query's 'group_by'", "the query's 'order_by'"
 
 
 def _origins(tree: Mapping) -> list:
-    """The ``root`` and ``cell`` origins of the ``from``, ``where`` and aggregate of ``tree``, in the order they
+    """The ``root`` and ``cell`` origins of the ``from``, ``where``, aggregate, ``group_by`` and ``order_by`` of ``tree``, in the order they
     appear (a ``via``'s origin, a bare root, an aggregate's ``over``), each once, as ``((kind, name), part)`` where
     ``part`` names the query part it first appears in.  Linear in the tree (a dict de-duplicates)."""
     found: dict = {}
@@ -874,7 +875,7 @@ def _check_origins(snapshot, tree: Mapping, version: str) -> None:
 
 
 def _screen(policy: _Withholding, tree) -> frozenset | None:
-    """Refuse a ``from``, ``where`` or ``aggregate`` that reads an attribute ``policy`` withholds (see
+    """Refuse a ``from``, ``where``, ``aggregate``, ``group_by`` or ``order_by`` that reads an attribute ``policy`` withholds (see
     "Sensitivity"); return the types the members may have (``None``: any), for the default selection."""
     origin = tree["from"]
     finding, types = (None, None) if origin[0] == "root" else policy.via_types(origin, None, frozenset())

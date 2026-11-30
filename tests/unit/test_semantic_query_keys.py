@@ -74,6 +74,74 @@ def test_a_limit_still_reads_every_member(db, cells):
         a.commit()
 
 
+def _products_with_one_lacking_a_price(db, cells):
+    """Add a product without a list price (the term is MISSING for it); return the tree over the products."""
+    db.run(lambda tr: semantic(tr).create("acme.catalog.Product", name="gizmo", company=MutableObject(cells["company"])))
+    return {"from": ["via", ["cell", cells["company"]], "products"]}
+
+
+@pytest.mark.parametrize("direction, first", [("asc", "widget"), ("desc", "gadget")])
+def test_a_member_lacking_the_ordered_term_sorts_last_and_never_wins_a_limit(db, cells, direction, first):
+    base = _products_with_one_lacking_a_price(db, cells)
+    order = [[["attr", "list_price"], direction]]
+    [row] = query(db, {**base, "order_by": order, "limit": 1})["rows"]
+    assert row.entity == MutableObject(cells[first])
+    rows = query(db, {**base, "order_by": order})["rows"]
+    assert len(rows) == 3 and rows[0].entity == MutableObject(cells[first])
+    assert rows[2].entity not in (MutableObject(cells["widget"]), MutableObject(cells["gadget"]))
+    op, value = ("min", Decimal("10")) if direction == "asc" else ("max", Decimal("25"))
+    assert query(db, {**base, "aggregate": [op, ["attr", "list_price"]]})["rows"] == [{op: value}]
+
+
+def test_ties_keep_the_scan_order_and_a_second_key_breaks_them(db, cells):
+    base = {"from": ["via", ["cell", cells["company"]], "orders"]}
+    scan = [r.entity for r in query(db, base)["rows"]]
+    tied = query(db, {**base, "order_by": [[["attr", "date"], "asc"], [["attr", "number"], "desc"]]})["rows"]
+    assert [r.record.number for r in tied] == [4, 1, 2, 3]
+    flat = query(db, {**base, "order_by": [[["const", 1], "desc"]]})["rows"]
+    assert [r.entity for r in flat] == scan
+
+
+def test_limit_without_an_order_still_reads_every_member(db, cells):
+    a = db.new_transaction()
+    semantic(a).query({"from": ["via", ["cell", cells["company"]], "customers"], "limit": 1})
+    db.run(lambda tr: semantic(tr).update(MutableObject(cells["bob"]), credit_limit=Decimal("2000")))
+    a.set_root_object("touch", 1)
+    with pytest.raises(ProtoConflictError):
+        a.commit()
+
+
+def test_limit_cuts_grouped_rows_after_the_order(db, cells):
+    rows = query(db, {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["count"],
+                      "group_by": [["attr", "customer"]], "order_by": [["aggregate", "asc"], [["attr", "customer"], "asc"]],
+                      "limit": 1})["rows"]
+    assert len(rows) == 1 and rows[0]["count"] == 2
+
+
+def test_an_aggregate_with_no_contributing_term_is_a_row_without_the_key(db, cells):
+    base = _products_with_one_lacking_a_price(db, cells)
+    tree = {**base, "where": ["==", ["attr", "name"], ["const", "gizmo"]]}
+    for op in ("min", "max", "avg"):
+        assert query(db, {**tree, "aggregate": [op, ["attr", "list_price"]]})["rows"] == [{}]
+
+
+def _group_by_credit_limit(db, cells):
+    base = _products_with_one_lacking_a_price(db, cells)
+    return {**base, "aggregate": ["count"], "group_by": [["attr", "list_price"]],
+            "order_by": [[["attr", "list_price"], "asc"]]}
+
+
+def test_members_without_the_group_term_form_one_group_read_as_none(db, cells):
+    rows = query(db, _group_by_credit_limit(db, cells))["rows"]
+    assert rows == [{"group": [Decimal("10")], "count": 1}, {"group": [Decimal("25")], "count": 1},
+                    {"group": [None], "count": 1}]
+
+
+def test_a_missing_group_value_is_null_through_the_agent_interface(db, cells):
+    rows = operations.query(db, _group_by_credit_limit(db, cells))["rows"]
+    assert rows == [{"group": ["10"], "count": 1}, {"group": ["25"], "count": 1}, {"group": [None], "count": 1}]
+
+
 def test_group_by_on_a_withheld_attribute_is_refused_to_agents(db, cells):
     with pytest.raises(ProtoValidationError, match="personal"):
         operations.query(db, {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["count"],

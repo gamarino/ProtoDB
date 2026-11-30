@@ -42,7 +42,7 @@ _QUERY_HELP = (
     "\"select\": [<attribute path>, ...]?, \"aggregate\": [\"count\"] | [\"sum\" | \"min\" | \"max\" | \"avg\", <expression>]?, "
     "\"group_by\": [<expression>, ...]? (needs an aggregate; one row {\"group\": [...], <op>: value} per group), "
     "\"order_by\": [[<expression>, \"asc\" | \"desc\"], ...]? (over groups: a group expression or \"aggregate\"), "
-    "\"limit\": <int >= 1>? (the first rows after the order), "
+    "\"limit\": <int >= 1>? (the first rows after the order; a missing value sorts last, and a group of missing values has the group value null), "
     "\"as_of\": <the 'ref' of a version an earlier answer gave>?}.  Expressions are lists: [\"attr\", step, ...], "
     "[\"const\", value], [\"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", a, b], [\"+\" | \"-\" | \"*\" | \"/\", a, b], [\"in\", a, [\"const\", [...]]], [\"is_missing\", a], "
     "[\"and\", ...], [\"or\", ...], [\"not\", a].  A constant that JSON cannot spell is a one-key object: "

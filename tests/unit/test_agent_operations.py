@@ -225,11 +225,9 @@ def test_product_sales_in_june(db):
 def test_closest_to_limit(db):
     world = _load(db)
     answer = query(db, {"from": ["via", ["cell", world["company"].name], "customers"],
-                        "select": ["name", "committed", "credit_limit"]})
-    rows = answer["rows"]
-    assert len(rows) == 2
-    # the declared post-step (preflight F19): argmin(credit_limit - committed), computed by the client
-    closest = min(rows, key=lambda r: Decimal(r["values"]["credit_limit"]) - Decimal(r["values"]["committed"]))
+                        "select": ["name", "committed", "credit_limit"],
+                        "order_by": [[["-", ["attr", "credit_limit"], ["attr", "committed"]], "asc"]], "limit": 1})
+    [closest] = answer["rows"]                      # one tree: the engine orders and cuts
     assert closest["entity"] == {"cell": world["ann"].name}
     assert closest["values"] == {"committed": "70", "credit_limit": "100"}       # name is personal: omitted
 
