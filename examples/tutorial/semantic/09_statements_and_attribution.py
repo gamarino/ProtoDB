@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 09-statements-and-attribution.md, line 20 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 15 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -68,7 +68,7 @@ def load(tr):
 
 licences = db.run(load, attribution={"agent": "loader", "activity": "crm-import", "source": "crm:lead/4411"})
 
-# -- 09-statements-and-attribution.md, line 59 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 54 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(licences, stage="proposal"),
        attribution={"agent": "ann", "activity": "intent:move_to"})
 db.run(lambda tr: semantic(tr).update(licences, amount=Decimal("12500")))        # no attribution given
@@ -81,7 +81,7 @@ _expect("""
 2 {'agent': 'loader', 'activity': 'crm-import', 'source': 'crm:lead/4411'}
 """)
 
-# -- 09-statements-and-attribution.md, line 133 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 128 ----------------------------------------
 MEANING = "A possible sale: from the first qualified contact until it is won or lost"
 
 def propose(tr):
@@ -104,7 +104,7 @@ A possible sale: from the first qualified contact until it is won or lost
 [('proposed', False), ('accepted', True)]
 """)
 
-# -- 09-statements-and-attribution.md, line 186 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 181 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 def define_then_replace(tr):
@@ -124,7 +124,7 @@ A contact at a customer company
 [('accepted', 2)]
 """)
 
-# -- 09-statements-and-attribution.md, line 227 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 222 ----------------------------------------
 def accepted(kind, subject, value, **qualifiers):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value, qualifiers=qualifiers or None),
                       attribution={"agent": "ann"})
@@ -151,7 +151,7 @@ _expect("""
 ('The contract value of the sale, over its whole term', None)
 """)
 
-# -- 09-statements-and-attribution.md, line 268 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 263 ----------------------------------------
 accepted("definition", "erp.Opportunity.amount", {"en": "The amount booked in Argentina"}, country="AR")
 tr = db.new_transaction()
 described = semantic(tr).describe("erp.Opportunity", qualifiers={"business_unit": "retail", "country": "AR"})
@@ -161,6 +161,27 @@ tr.abort()
 _expect("""
 [('definition', 2)]
 The amount of the sale if it is won
+""")
+
+# -- 09-statements-and-attribution.md, line 297 ----------------------------------------
+from proto_db.agent import operations
+
+operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "deal"},
+                        "reason": "the sales team says 'deal'; found in 14 titles"},
+                   attribution={"agent": "claude", "on_behalf_of": "ann", "activity": "propose"})
+tr = db.new_transaction(attribution={"agent": "claude", "on_behalf_of": "ann"})
+s = semantic(tr)
+[proposed] = s.statements(kind="alt_label", status="proposed")
+print(proposed["status"], proposed["subject"])
+try:
+    s.accept(proposed["id"])
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1])
+tr.abort()
+space.close()
+_expect("""
+proposed erp.Opportunity
+refused: the acceptance policy refuses this statement
 """)
 
 print("09_statements_and_attribution: OK")

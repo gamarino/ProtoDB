@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Agents write only proposals (decision D81): the MCP tool `propose` (`operations.propose`) writes a statement
+  `proposed` under the attribution the server was started with (`python -m proto_db.agent --agent-name
+  --on-behalf-of`), so an agent can never accept; `verified_queries(type)` lists the verified queries in force and
+  `query({"verified": id})` runs one under the same screening as any query; `describe` adds a `verbalization` of the
+  roles and rules (`proto_db.semantic.verbalize`, derived on every call, never stored).
 - Queries: `group_by`, `order_by` and `limit`, and the aggregates `min`, `max` and `avg` in the query tree (rows
   `{"group": [...], <op>: value}`; a `limit` still reads every member, D73). Every question of the semantic kit's
   experiments is now one tree: `POST` and `ERP_POST` and the `post` key of `ground_truth` are removed (decision D79).

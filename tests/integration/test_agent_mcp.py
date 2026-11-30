@@ -1,6 +1,6 @@
 """The MCP server of the agent interface over stdio (spec section 11; Task 7; preflight F30).
 
-Catches: a server that does not expose the four operations as tools of the same names, or whose
+Catches: a server that does not expose the operations as tools of the same names, or whose
 ``describe`` answer is not the operation's JSON (label, meaning, provenance).  It needs the optional
 ``agent`` extra (the MCP SDK); without it the test skips with that reason.
 """
@@ -50,7 +50,7 @@ async def _session_calls(path: str):
     return tools, described, missing, listed, raw
 
 
-def test_mcp_server_lists_the_four_tools_and_answers_describe(tmp_path):
+def test_mcp_server_lists_the_tools_and_answers_describe(tmp_path):
     path = str(tmp_path / "space")
     space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
     try:
@@ -60,7 +60,7 @@ def test_mcp_server_lists_the_four_tools_and_answers_describe(tmp_path):
     finally:
         space.close()
     tools, described, missing, listed, raw = asyncio.run(_session_calls(path))
-    assert sorted(tool.name for tool in tools.tools) == ["check_answerable", "describe", "list_entities", "query"]
+    assert sorted(tool.name for tool in tools.tools) == ["check_answerable", "describe", "list_entities", "propose", "query", "verified_queries"]
     assert not described.isError
     order = json.loads(described.content[0].text)
     assert order["type_name"] == "acme.sales.Order" and order["meaning"].startswith("A customer's order")
@@ -136,7 +136,7 @@ def test_both_modes_present_the_same_server_to_the_agent(tmp_path):
         space.close()
     catalog = asyncio.run(_what_the_agent_sees(path))
     raw = asyncio.run(_what_the_agent_sees(path, "--raw"))
-    assert catalog[0] == "proto_db" and len(catalog[2]) == 4
+    assert catalog[0] == "proto_db" and len(catalog[2]) == 6
     assert raw == catalog
 
 

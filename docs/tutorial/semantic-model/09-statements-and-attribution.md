@@ -1,11 +1,6 @@
 # 9. Statements and attribution
 
-> **Draft.** The samples of this chapter that run (attribution on the commit, statements and commit order,
-> qualifiers) are generated into the chapter's script. The others, marked `python-pending`, show the API as
-> designed: they are not run yet, and the outputs under `Output (pending):` are what the design says they print.
-> Each names the task of the
-> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
-> (`# pending: Task N`). The prose is complete.
+> **Draft.** Every sample of this chapter runs, and is generated into the chapter's script.
 
 A model that describes itself is read by people who were not there when it was written. Chapter 6 showed how
 the *structure* of a model changes: a module installed into a database that already holds data. Most of what
@@ -299,8 +294,7 @@ the agent's own attribution. Acceptance is outside its reach: the server always 
 started with (`agent`, `on_behalf_of`), so an agent using it cannot present itself as a person. A proposal
 changes nothing anyone reads until a person accepts it.
 
-```python-pending
-# pending: Task 11
+```python
 from proto_db.agent import operations
 
 operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "deal"},
@@ -318,12 +312,19 @@ tr.abort()
 space.close()
 ```
 
-Output (pending):
+Output:
 
 ```text
 proposed erp.Opportunity
 refused: the acceptance policy refuses this statement
 ```
+
+The same interface lets the agent reuse what people already verified. A `verified_query` statement in force holds a
+question and the query tree that answers it; the agent lists them with `verified_queries(type)` and runs one by
+reference, `query({"verified": id})`, under the same screening as any query it writes itself: a verified query
+that reads a personal or secret attribute is not offered and is not run. `describe` also says in plain sentences
+what the roles and rules of a type state ("Each Order has exactly one customer: a Customer."). Those sentences are
+derived from the catalog every time and never stored, so a label a statement adds shows in the next one.
 
 Who may accept is a **policy**, not a format question, so the engine provides a hook, `accept_policy(statement,
 attribution) -> bool`, evaluated when an acceptance, a replacement or a retraction is made. The default accepts

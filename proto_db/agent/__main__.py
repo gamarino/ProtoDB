@@ -1,11 +1,14 @@
-"""``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw] [--checked] [--log FILE] [--usage-log FILE]``:
+"""``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw] [--checked] [--log FILE] [--usage-log FILE] [--agent-name NAME] [--on-behalf-of WHO]``:
 the MCP server of the agent interface over stdio (:func:`proto_db.agent.mcp_server.serve`).
 
 The operator's log (what the agent is not told) is discarded unless ``--log FILE`` names a file to append it
 to; it never goes to the server's stderr, which the MCP client collects.
 
 ``--usage-log FILE`` appends one JSON line per tool call, ``{"tool", "request_bytes", "response_bytes"}`` (the
-UTF-8 bytes of the JSON arguments and of the answer): the agent experiment's cost measures."""
+UTF-8 bytes of the JSON arguments and of the answer): the agent experiment's cost measures.
+
+The only write is ``propose``; the server attributes every proposal to ``--agent-name`` acting ``--on-behalf-of``
+someone (defaults ``mcp-agent`` and ``operator``), which the agent cannot change: it never accepts."""
 import argparse
 import os
 import sys
@@ -35,6 +38,8 @@ def main(argv=None) -> int:
                                                       "never the server's stderr, which the MCP client collects)")
     parser.add_argument("--usage-log", metavar="FILE", help="append one JSON line per tool call to FILE: "
                         '{"tool", "request_bytes", "response_bytes"} (default: not measured)')
+    parser.add_argument("--agent-name", default="mcp-agent", help="the agent the proposals are attributed to")
+    parser.add_argument("--on-behalf-of", default="operator", help="who the agent acts for in the attribution")
     args = parser.parse_args(argv)
     if os.getcwd() not in sys.path:
         sys.path.insert(0, os.getcwd())     # mapped modules import from the working directory (preflight F41)
@@ -44,7 +49,7 @@ def main(argv=None) -> int:
         raise SystemExit("The MCP server needs the optional extra 'agent': pip install proto_db[agent]") from None
     from .mcp_server import serve
     serve(args.path, args.database, mapping=parse_mapping(args.mapping), raw=args.raw, checked=args.checked, log=args.log,
-          usage_log=args.usage_log)
+          usage_log=args.usage_log, agent_name=args.agent_name, on_behalf_of=args.on_behalf_of)
     return 0
 
 

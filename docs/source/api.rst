@@ -291,6 +291,12 @@ proto_db.semantic.diagnostics
 .. automodule:: proto_db.semantic.diagnostics
    :members: diagnose, DIAGNOSTIC_CODES
 
+proto_db.semantic.verbalize
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.verbalize
+   :members: verbalize, TEMPLATES
+
 proto_db.agent
 --------------
 

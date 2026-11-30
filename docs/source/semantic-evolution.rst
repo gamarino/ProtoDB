@@ -49,7 +49,8 @@ code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace`
 ``hidden_label``, ``value_meaning``, ``not_to_confuse_with``, ``mapping``, ``defined_concept``, ``origin`` and
 ``verified_query`` (the ones that do not compose are ``describe``'s ``notes``), qualified views with their
 ``conflicts`` (``describe(type, qualifiers=...)``) and ``coverage`` are implemented. The agent's ``propose``
-lands in Task 11; the rule, migration and data-extension kinds with their phases.
+(the interface's only write, always under the server's own attribution, so an agent never accepts; decision D81) is
+implemented; the rule, migration and data-extension kinds land with their phases.
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which
@@ -101,7 +102,10 @@ Status: designed (spec section 8); phase 1 is partly implemented, and phase 2's 
 ``order_by`` and ``limit``, so that every question of the kit is one tree (Task 6, decision D79). Query validation
 is ``check_query`` (Task 7, decision D80): ``python -m proto_db.agent --checked`` serves it, ``query`` then answers the
 diagnostics instead of rows when one is an error, and the agent experiment has it as mode C (``checked``; not
-measured yet). Proposals, verified queries and verbalization land in later tasks of the implementation plan. In an ``order_by`` a
+measured yet). The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
+accepts), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference
+(``{"verified": id}``), and ``describe`` adds a ``verbalization`` of each role and rule, derived from the catalog on
+every call (Task 11, decision D81). In an ``order_by`` a
 member whose term is missing sorts last, ascending or descending; in a ``group_by`` the members that lack the term
 form one group whose value is ``None`` (``null`` in the agent's JSON).
 

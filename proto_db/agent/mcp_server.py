@@ -1,6 +1,6 @@
 """The MCP server of the agent interface (spec section 11; Task 7; ruling R266).
 
-:func:`serve` exposes the four operations of :mod:`proto_db.agent.operations` as MCP tools of the same
+:func:`serve` exposes the operations of :mod:`proto_db.agent.operations` (the four reads, ``verified_queries`` and ``propose``) as MCP tools of the same
 names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStorage` space.  Each tool
 answers the operation's JSON as text; an error answers the tool error with the operation's message.  With
 ``checked=True`` the server also serves ``check_query`` and ``query`` diagnoses before it runs (mode C of the agent
@@ -35,7 +35,9 @@ _INSTRUCTIONS = (
     "database (suggestions are only suggestions).  query runs a query tree on one version and answers its "
     "rows, explain(), the version read and the catalog terms used; personal and secret attributes are never "
     "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
-    "a root or a cell that does not exist in the version read.  Agents never write.")
+    "a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a "
+    "statement for a person to accept (an agent never accepts); verified_queries lists the questions a person "
+    "verified, which query runs by reference.")
 
 _QUERY_HELP = (
     "Run a query tree (spec section 11): {\"from\": [\"via\", [\"cell\", <cell name>], <role>, ...] or "
@@ -88,8 +90,12 @@ def _usage_recorder(usage_log: str | None):
     return decorate
 
 
-def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None):
-    """The MCP server (a ``FastMCP``) whose four tools run the operations on ``db``; with ``checked`` (catalog mode
+def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
+                 agent_name: str = "mcp-agent", on_behalf_of: str = "operator"):
+    """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``
+    and ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
+    to ``{"agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"}``: the agent cannot choose it,
+    so it cannot present itself as a person, and no tool accepts (spec section 4.8); with ``checked`` (catalog mode
     only) ``query`` runs :func:`~proto_db.agent.operations.check_query` first and a fifth tool, ``check_query``,
     says what it found without running the query (mode C of the agent experiment).  ``usage_log`` names a file
     each tool call appends its usage line to (see :func:`_usage_recorder`); ``None``: not measured."""
@@ -116,6 +122,25 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     @recorded
     def describe(type_name: str) -> str:
         return _dump(operations.describe(db, type_name, raw=raw))
+
+    @server.tool(name="verified_queries", description="The questions a person verified about the entity type_name, "
+                 "each with its id, the question and its query tree.  query runs one by reference: "
+                 "{\"verified\": id}.")
+    @recorded
+    def verified_queries(type_name: str) -> str:
+        return _dump(operations.verified_queries(db, type_name, raw=raw))
+
+    @server.tool(name="propose", description="Propose a statement for a person to accept; you cannot accept "
+                 "one.  {\"kind\": definition | pref_label | alt_label | hidden_label | scope_note | example | "
+                 "value_meaning | not_to_confuse_with | mapping | defined_concept | origin | verified_query, "
+                 "\"subject\": an element path (Type, Type.name, Type.attr=value), \"value\": what the kind "
+                 "states (a definition is {language tag: text}), \"qualifiers\"?: {...}, \"evidence\"?: "
+                 "[reference, ...], \"reason\"?: text}.  Answers {\"id\"}.  The proposal changes nothing anyone "
+                 "reads until accepted.")
+    @recorded
+    def propose(statement: dict) -> str:
+        return _dump(operations.propose(db, operations.from_json(statement), raw=raw, attribution={
+            "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"}))
 
     @server.tool(name="check_answerable", description="Whether the catalog names every term of a question: per "
                  "term its exact matches (case-folded, on name, label or synonym), the unmatched terms, and "
@@ -166,11 +191,13 @@ def _operator_log(log: str | None):
 
 
 def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None, raw: bool = False,
-          checked: bool = False, log: str | None = None, usage_log: str | None = None) -> None:
+          checked: bool = False, log: str | None = None, usage_log: str | None = None,
+          agent_name: str = "mcp-agent", on_behalf_of: str = "operator") -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
     the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
-    ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured)."""
+    ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured);
+    ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`)."""
     from ..storage.file import FileStorage
     from ..transactions import ObjectSpace
 
@@ -178,7 +205,7 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
         space = ObjectSpace(FileStorage(path), modules_mapping=dict(mapping) if mapping else None)
         try:
             server = build_server(space.open_database(database), raw=raw, checked=checked,
-                                  usage_log=usage_log)
+                                  usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of)
             server.run("stdio")
         finally:
             space.close()

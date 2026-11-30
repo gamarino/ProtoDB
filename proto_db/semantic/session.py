@@ -46,6 +46,7 @@ from . import statements as _statements
 from .classes import _RUNNING
 from . import entities as _entities
 from . import store as _store
+from . import verbalize as _verbalize
 
 __all__ = ["SemanticSession", "semantic"]
 
@@ -213,6 +214,30 @@ class SemanticSession:
         given = {key: canonical(value) for key, value in qualifiers.items()}
         found = _statements.view(stored + own, given, code_model=_store.code_model(model))
         return found.pop("model"), found
+
+    def verbalization(self, type_name: str, *, qualifiers: Mapping | None = None, language: str = "en") -> list:
+        """The sentences that say what the roles and rules of ``type_name`` state in the view ``qualifiers``
+        (:func:`~proto_db.semantic.verbalize.verbalize`): derived from the composed catalog on every call, never
+        stored (spec section 8.4)."""
+        return _verbalize.verbalize(self._view(qualifiers)[0], type_name, language=language)
+
+    def verified_queries(self, type_name: str) -> list:
+        """The ``verified_query`` statements in force about ``type_name``, in commit order:
+        ``[{"id", "question", "tree"}]``, the tree as a plain query tree (spec section 8.3).  A type the catalog does
+        not describe is ``ProtoValidationError``."""
+        if type_name not in self._verified()["entities"]:
+            raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}")
+        return [_verified_form(item) for item in self._verified_items() if item["subject"] == type_name]
+
+    def verified_query(self, statement_id: str) -> dict | None:
+        """The ``verified_query`` statement ``statement_id`` when it is in force, as :meth:`verified_queries` gives
+        it plus its ``subject``; ``None`` when there is none (not a statement, not of that kind, or not in force)."""
+        return next((dict(_verified_form(item), subject=item["subject"]) for item in self._verified_items()
+                     if item["id"] == statement_id), None)
+
+    def _verified_items(self) -> list:
+        stored, own = self._statement_items()
+        return [item for item in _statements.in_force(stored + own) if item["kind"] == "verified_query"]
 
     def list_entities(self, filter: str | None = None) -> list:
         """The types the catalog describes, by type name: ``{"type_name", "label", "meaning"}`` each
@@ -450,6 +475,11 @@ class SemanticSession:
                     and (status is None or item["status"] == status)):
                 out.append(_statements.statement_view(item))
         return out
+
+
+def _verified_form(item: dict) -> dict:
+    value = _statements.plain(item["value"])
+    return {"id": item["id"], "question": value["question"], "tree": value["tree"]}
 
 
 def statements_root_value(snapshot):

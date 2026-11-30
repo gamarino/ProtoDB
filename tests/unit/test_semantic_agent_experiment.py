@@ -518,9 +518,9 @@ def test_the_checked_mode_serves_check_query(world, tmp_path):
     for run in report["runs"]:
         with open(os.path.join(str(tmp_path), run["transcript"]), encoding="utf-8") as f:
             tools[run["mode"]] = re.search(r"^tools seen: (.*)$", json.load(f)["stdout"], re.M).group(1)
-    base = "check_answerable, describe, list_entities, query"
+    base = "check_answerable, describe, list_entities, propose, query, verified_queries"
     assert tools == {"catalog": base, "raw": base, "checked": "check_answerable, check_query, describe, "
-                                                              "list_entities, query"}
+                                                              "list_entities, propose, query, verified_queries"}
 
 
 def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):

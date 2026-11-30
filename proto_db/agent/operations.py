@@ -154,7 +154,8 @@ from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import MutableObject, check_text, is_atom
 
-__all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "to_json", "from_json"]
+__all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
+           "to_json", "from_json"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -697,11 +698,80 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
         if type_name not in model["entities"]:
             raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}; list_entities gives "
                                        f"the types it describes")
-        return scrubbed("describe", lambda: to_json(session.describe(type_name, qualifiers=qualifiers)), log=_LOG)
+        return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:
         raise ProtoValidationError(f"No stored record has the type {type_name!r}")
     return answer
+
+
+def _described(session, model: Mapping, type_name: str, qualifiers) -> dict:
+    """The description of ``type_name`` an agent receives: the session's, plus the verbalization of its relations
+    and rules (derived, spec section 8.4) and, when there are any, the verified queries it may run."""
+    answer = to_json(session.describe(type_name, qualifiers=qualifiers))
+    answer["verbalization"] = session.verbalization(type_name, qualifiers=qualifiers)
+    # A verified query is offered below, screened; as a note it would carry its tree unscreened.
+    notes = {subject: {kind: value for kind, value in kinds.items() if kind != "verified_query"}
+             for subject, kinds in answer.pop("notes", {}).items()}
+    if any(notes.values()):
+        answer["notes"] = {subject: kinds for subject, kinds in notes.items() if kinds}
+    found = _readable(session.verified_queries(type_name), _Strictest(_Withholding(model)))
+    if found:
+        answer["verified_queries"] = found
+    return answer
+
+
+def _readable(queries: list, policy: "_Strictest") -> list:
+    """The verified queries of ``queries`` as JSON that ``policy`` lets an agent read: one whose tree reads a
+    withheld attribute (:func:`_screen`) is left out, as listing it would describe what a query could not read.  Fail
+    closed: a tree the screen cannot judge is left out too."""
+    out = []
+    for item in queries:
+        try:
+            check_shape(item["tree"])
+            policy.screen(item["tree"])
+        except Exception as error:      # noqa: BLE001 -- not judged means not shown
+            _LOG.info("The verified query %s is not offered to agents (%s)", item["id"], type(error).__name__)
+            continue
+        out.append(to_json(item))
+    return out
+
+
+@_boundary("verified_queries")
+def verified_queries(db, type_name: str, *, raw: bool = False) -> list:
+    """The verified queries in force about the type ``type_name``: ``[{"id", "question", "tree"}]``, each a query
+    ``query`` runs by reference (``{"verified": id}``).  Screened as ``query`` is: a query that reads a personal
+    or secret attribute is not listed.  Raw mode has no statements: none."""
+    if not isinstance(type_name, str):
+        raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
+    if raw:
+        return []
+    session = semantic(_snapshot(db))
+    model = _verified_catalog(session, "verified_queries")
+    return scrubbed("verified_queries", lambda: _readable(session.verified_queries(type_name),
+                                                           _Strictest(_Withholding(model))), log=_LOG)
+
+
+_PROPOSAL_FIELDS = frozenset({"kind", "subject", "value", "qualifiers", "evidence", "reason"})
+
+
+@_boundary("propose")
+def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False) -> dict:
+    """Write ``statement`` (``kind``, ``subject``, ``value`` and optionally ``qualifiers``, ``evidence`` and
+    ``reason``; typed values as :func:`from_json` reads them) as a statement ``proposed`` under ``attribution``,
+    and answer ``{"id"}``.  The only write of the agent interface: a status, a ``supersedes`` or any other field
+    is refused, so a proposal changes nothing anyone reads until a person accepts it (spec section 4.8).  The
+    caller gives the attribution; the MCP server always gives its own.  Raw mode has no catalog to state anything
+    about."""
+    if raw:
+        raise ProtoValidationError("Raw mode has no semantic catalog: there is nothing to propose a statement about")
+    if not isinstance(statement, Mapping) or not {"kind", "subject", "value"} <= set(statement) <= _PROPOSAL_FIELDS:
+        raise ProtoValidationError(f"A proposal is a map with a kind, a subject and a value, and optionally "
+                                   f"{sorted(_PROPOSAL_FIELDS - {'kind', 'subject', 'value'})}; it states no status")
+    fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
+    written = db.run(lambda tr: semantic(tr).propose(statement["kind"], statement["subject"],
+                                                      statement["value"], **fields), attribution=attribution)
+    return {"id": written}
 
 
 def _stored_records(snapshot):
@@ -1012,6 +1082,26 @@ def _screened(db, tree: Mapping, operation: str, raw: bool):
     return snapshot, run, session, policy, types
 
 
+def _referenced(db, tree: Mapping, raw: bool) -> Mapping:
+    """``tree`` itself, or, for a reference ``{"verified": statement id, "as_of"?: ref}``, the tree of that
+    ``verified_query`` statement in force in the version read (``as_of`` is kept).  The tree then goes through
+    the same screening as one the agent wrote: a statement is no way around it."""
+    if not isinstance(tree, Mapping) or "verified" not in tree:
+        return tree
+    if raw:
+        raise ProtoValidationError("Raw mode has no semantic catalog, so no verified queries")
+    if not set(tree) <= {"verified", "as_of"}:
+        raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'as_of'?: ref}; "
+                                   "it takes nothing else")
+    session = semantic(_snapshot(db, tree.get("as_of")))
+    _verified_catalog(session, "query")
+    found = session.verified_query(tree["verified"]) if isinstance(tree["verified"], str) else None
+    if found is None:
+        raise ProtoValidationError(f"{tree['verified']!r} is not a verified query in force in the version read; "
+                                   f"describe and verified_queries give the ones that are")
+    return {**found["tree"], **({"as_of": tree["as_of"]} if "as_of" in tree else {})}
+
+
 def _diagnosed(session, tree: Mapping, policy: _Strictest) -> list:
     """The diagnostics of ``tree`` (see :func:`check_query`), probing under the query's own withholding rules,
     without any that names an element ``policy`` withholds: a diagnostic never describes what a query could
@@ -1037,6 +1127,7 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
     so a diagnostic is never an oracle on what ``query`` withholds.  A tree that is not a query is
     ``ProtoValidationError``, as for :func:`query`.  Raw mode has no catalog to check against: it answers ok,
     with no diagnostics."""
+    tree = _referenced(db, tree, raw)
     check_shape(tree)
     if raw:
         return {"ok": True, "diagnostics": []}
@@ -1056,6 +1147,7 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dic
     :func:`check_query` says what it checks) a query whose diagnostics hold an error is not run: the answer is
     ``{"ok": False, "diagnostics", "version"}`` without ``rows``; the warnings of a query that runs come as
     ``"diagnostics"`` beside its rows."""
+    tree = _referenced(db, tree, raw)
     snapshot, run, session, policy, types = _screened(db, tree, "query", raw)
     found = _diagnosed(session, run, policy) if checked and not raw else []
     if any(d["severity"] == "error" for d in found):
