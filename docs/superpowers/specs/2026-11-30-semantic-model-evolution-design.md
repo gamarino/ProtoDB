@@ -103,13 +103,15 @@ A new built-in atom type `proto_db.catalog.Statement` (feature `catalog`, the ne
 | `id` | `str` | unique, generated (`stmt#<32 hex digits>`) |
 | `kind` | `str` | one of the kinds of section 4.2 |
 | `subject` | `str` | element path: `Type`, `Type.attr`, `Type.role`, `Type.attr=value` (an enumeration value), `Type.constraint`, `module:name` |
-| `value` | canonical value | what is stated; its shape depends on `kind` |
+| `value` | canonical value, or a ref to a catalog record | what is stated; its shape depends on `kind` (a `Migration` record for `migration`, an Extension record for `data_extension`, section 4.2) |
 | `qualifiers` | `@map` str -> canonical value | scope of validity: `unit`, `country`, `period`, free keys allowed |
 | `status` | `str` | `proposed`, `accepted`, `superseded`, `retracted` |
 | `supersedes` | `str` | id of the statement this one replaces or retracts |
 | `reason` | `str` | why (required for `retracted` and `superseded`) |
 | `evidence` | `@tup` of `str` | references: URLs, report ids, statement ids |
 | `ext` | `@map` | as every record: kept, never interpreted |
+
+*(amended 2026-11-30, pre-flight: section 4.2 makes the `migration` and `data_extension` values catalog records, which a canonical value cannot hold; typing `value` for both from the first published `Statement` vector avoids a later encoding change of a published record)* The `value` field holds either a canonical value or a ref to a catalog record, decided by its stored form.
 
 The author is not a field of the statement. It comes from the attribution of the commit that wrote it
 (section 5), so a statement cannot claim an author its commit does not carry.
@@ -157,12 +159,20 @@ something to compare against; `entities` remains the full composition and a cach
 
 ### 4.5 Concurrency
 
-A statement write is a write of the root `__semanticStatements` and of `__semanticCatalog` (recomposed). Both are
-ROOT preconditions of every semantic write already (R37). Consequences:
+A statement write is a write of the root `__semanticStatements`; a statement that changes the in-force set
+(an acceptance, a replacement, a retraction) is also a write of `__semanticCatalog` (recomposed), and a proposal
+or a withdrawal is not. `__semanticCatalog` is a ROOT precondition of every semantic write already (R37); data
+writes do not read `__semanticStatements`. Consequences:
 - a statement accepted concurrently with a data write conflicts the data write, which retries against the new
   catalog. This is a conservative failure (P5, P-A);
+- a proposal concurrent with a data write does not conflict it: the composed catalog the data write was checked
+  against is unchanged;
 - two statements written concurrently conflict; one retries. Statements are rare and the coarse unit is
   acceptable. A finer unit (KEY per statement id) is possible later and changes no format.
+
+*(amended 2026-11-30, pre-flight: the text said every statement write rewrites `__semanticCatalog`; a proposal
+changes no composition, and rewriting the catalog for it would make every agent proposal conflict every concurrent
+data write. Recorded in D74.)*
 
 Composition runs at commit under the root lock, as today (`transactions.py:3814-3834`). That is allowed by P-C
 because composition is engine code over catalog records: it never evaluates user code, and it evaluates no
@@ -226,6 +236,12 @@ Adding a field to `DatabaseRoot` is a format change (section 13, D75).
 The proposal's levels "verified at write" and "guaranteed for everything stored" are structural: a rule that
 refuses is structural by definition.
 
+A constraint's `enforced` field is structural: a module, a data module or a statement changes it only through a
+`tighten` or `relax` migration (section 7), never as a free field.
+*(amended 2026-11-30, pre-flight: `enforced` was a free constraint field (MVP spec section 5); left free, a later
+module could make an operational rule structural with no audit (bypassing section 6.4) or a structural rule
+operational with no migration. This amends MVP spec section 5; recorded in D77.)*
+
 ### 6.2 Exceptions
 
 A `rule_exception` statement exempts one entity from one operational rule, with a reason. A structural rule
@@ -270,6 +286,12 @@ A `migration` statement's value is a `Migration` record:
 `complete`. `retire` hides the element from current reads; history reads at earlier versions still see it. No
 migration frees a name (E3).
 
+Both are stored in the catalog: Attribute and Role records gain `aliases` and `retired`, Entity records gain
+`retired`, and the `Migration` record refers to catalog records through a new field kind (a ref to a catalog
+record). Each is written only when used, under the feature `catalog`.
+*(amended 2026-11-30, pre-flight: the format additions of sections 7.1-7.2 were implied but not listed, so a
+whitelist of format changes taken from the other sections omitted them.)*
+
 ### 7.3 Read-time conversion
 
 Declaring a migration rewrites nothing. An entity version written before the migration is converted when read.
@@ -277,6 +299,9 @@ Two properties make this safe:
 - **Purity.** The conversion is a function of (the stored entity version, the catalog of the version that wrote
   it, the current catalog) only. Every process and every language computes the same result. No clock, no
   process state, no user code outside the expression language.
+  *(amended 2026-11-30, pre-flight: `promote_note` (section 10.2) needs the entity's note, which is stored
+  outside the entity record.)* The inputs also include the entity's stored notes at the same version as the
+  stored entity version; they are stored history like the record, so the function stays pure.
 - **The writing catalog is known.** An entity version belongs to a commit, and that commit's version has its own
   catalog. No per-entity model tag is stored. **To verify before phase 5:** that the version which wrote an entity
   version is reachable from it without scanning history. If it is not, the alternative is to record the catalog
