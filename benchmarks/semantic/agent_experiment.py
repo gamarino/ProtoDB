@@ -98,13 +98,26 @@ def _queries():
     return queries
 
 
-def load_questions(path: str = QUESTIONS_FILE) -> list:
+#: The axes of the questions of the ERP experiment (spec section 9): the complexity of the question, and the
+#: kind of meaning it depends on (``None``: none).
+COMPLEXITIES = (1, 2, 3)
+MEANINGS = (None, "agreed_vs_current", "unit_dependent_term", "opaque_status", "implicit_unit")
+
+
+def _truth_tables(erp: bool) -> tuple:
+    """The named queries and post-steps the ground truth of a question file may name: the demo's, or the ERP's."""
+    queries = _queries()
+    return (queries.ERP_QUESTIONS, queries.ERP_POST) if erp else (queries.QUESTIONS, queries.POST)
+
+
+def load_questions(path: str = QUESTIONS_FILE, *, erp: bool = False) -> list:
     """The questions of ``path``, checked: unique ids and texts; per question either ``"not_answerable"`` or an
     answer kind of :data:`ANSWER_KINDS` and a ground truth naming a query of ``queries.QUESTIONS`` and, if any,
-    a post-step of ``queries.POST``."""
+    a post-step of ``queries.POST`` (``queries.ERP_QUESTIONS`` and ``queries.ERP_POST`` with ``erp``, the ERP
+    experiment's file, whose questions also carry ``complexity`` (1, 2 or 3) and ``meaning`` (:data:`MEANINGS`))."""
     with open(path, encoding="utf-8") as f:
         questions = json.load(f)["questions"]
-    queries = _queries()
+    named_queries, named_posts = _truth_tables(erp)
     ids, texts = set(), set()
     for q in questions:
         where = q.get("id")
@@ -112,6 +125,9 @@ def load_questions(path: str = QUESTIONS_FILE) -> list:
             raise ExperimentError(f"question {where!r}: a missing or duplicated id or text")
         ids.add(where)
         texts.add(q["question"])
+        if erp and (q.get("complexity") not in COMPLEXITIES or "meaning" not in q or q["meaning"] not in MEANINGS):
+            raise ExperimentError(f"question {where}: a complexity of {COMPLEXITIES} and a meaning of {MEANINGS} "
+                                  f"are required")
         truth = q.get("ground_truth")
         if truth == NOT_ANSWERABLE:
             if "answer" in q:
@@ -119,10 +135,10 @@ def load_questions(path: str = QUESTIONS_FILE) -> list:
             continue
         if q.get("answer") not in ANSWER_KINDS:
             raise ExperimentError(f"question {where}: answer kind {q.get('answer')!r} is not one of {ANSWER_KINDS}")
-        if not isinstance(truth, dict) or truth.get("query") not in queries.QUESTIONS:
-            raise ExperimentError(f"question {where}: the ground truth names no query of queries.QUESTIONS")
-        if truth.get("post") is not None and truth["post"] not in queries.POST:
-            raise ExperimentError(f"question {where}: post-step {truth['post']!r} is not one of queries.POST")
+        if not isinstance(truth, dict) or truth.get("query") not in named_queries:
+            raise ExperimentError(f"question {where}: the ground truth names no query of the question tables")
+        if truth.get("post") is not None and truth["post"] not in named_posts:
+            raise ExperimentError(f"question {where}: post-step {truth['post']!r} is not a declared post-step")
     return questions
 
 
@@ -175,32 +191,38 @@ def ground_truth(space_path: str, questions: list) -> dict:
     (``expected`` is ``"not_answerable"`` and the rest ``None`` for a question the database cannot answer),
     computed in catalog mode on the current version of the space at ``space_path``, which is closed after."""
     from proto_db import FileStorage, ObjectSpace
-    from proto_db.agent import operations
     queries = _queries()
     space = ObjectSpace(FileStorage(space_path), modules_mapping=queries.MAPPING)
     try:
         db = space.open_database(queries.DATABASE)
-        cells = starting_cells(db)
-        out = {}
-        for q in questions:
-            truth = q["ground_truth"]
-            if truth == NOT_ANSWERABLE:
-                out[q["id"]] = {"answer": None, "expected": NOT_ANSWERABLE, "query": None, "post": None}
-                continue
-            tree = queries.QUESTIONS[truth["query"]](cells)
-            rows = operations.to_json(operations.query(db, operations.from_json(tree)))["rows"]
-            post = truth.get("post")
-            if post is not None:
-                value = queries.POST[post](rows)
-            elif len(rows) == 1 and len(rows[0]) == 1 and set(rows[0]) <= {"sum", "count"}:
-                [value] = rows[0].values()
-            else:
-                raise ExperimentError(f"question {q['id']}: a query without a post-step must be an aggregate")
-            out[q["id"]] = {"answer": q["answer"], "expected": _answer_of(q["answer"], value), "query": tree,
-                            "post": post}
-        return out
+        return ground_truth_in(db, questions, starting_cells(db))
     finally:
         space.close()
+
+
+def ground_truth_in(db, questions: list, cells: dict, *, erp: bool = False) -> dict:
+    """:func:`ground_truth` over the open database ``db``, from the starting ``cells`` (``erp``: the ERP's named
+    queries)."""
+    from proto_db.agent import operations
+    named_queries, named_posts = _truth_tables(erp)
+    out = {}
+    for q in questions:
+        truth = q["ground_truth"]
+        if truth == NOT_ANSWERABLE:
+            out[q["id"]] = {"answer": None, "expected": NOT_ANSWERABLE, "query": None, "post": None}
+            continue
+        tree = named_queries[truth["query"]](cells)
+        rows = operations.to_json(operations.query(db, operations.from_json(tree)))["rows"]
+        post = truth.get("post")
+        if post is not None:
+            value = named_posts[post](rows)
+        elif len(rows) == 1 and len(rows[0]) == 1 and set(rows[0]) <= {"sum", "count"}:
+            [value] = rows[0].values()
+        else:
+            raise ExperimentError(f"question {q['id']}: a query without a post-step must be an aggregate")
+        out[q["id"]] = {"answer": q["answer"], "expected": _answer_of(q["answer"], value), "query": tree,
+                        "post": post}
+    return out
 
 
 def database_version(space_path: str) -> int:

@@ -5,6 +5,11 @@ All notable changes to `proto_db` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Agent experiment: an ERP schema of 26 types and questions that depend on meaning (spec section 9)
+  (`examples/tutorial/erp_sales.py`, `docs/kit/semantic/erp_experiment.py`, `benchmarks/semantic/questions-erp.json`).
+
 ## [2.0.0rc5] - 2026-11-26
 
 **The precondition concurrency model** (decision D73; specification

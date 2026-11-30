@@ -9,6 +9,8 @@ random identity.  Import this module as ``docs.kit.semantic.queries`` (preflight
 from datetime import date
 from decimal import Decimal
 
+from docs.kit.semantic import erp_experiment
+
 #: Registry module name -> import path of its code (the runtime's ``modules_mapping``), the one canonical path
 #: of the kit's modules (preflight F41).
 MAPPING = {"acme_sales": "docs.kit.semantic.acme_sales", "acme_delivery": "docs.kit.semantic.acme_delivery"}
@@ -160,4 +162,60 @@ POST = {
     "only(list_price)": lambda rows: _number(_only(rows), "list_price"),
     "only(total)": lambda rows: _number(_only(rows), "total"),
     "only(date)": lambda rows: _only(rows)["values"]["date"],
+}
+
+
+# -- the ERP experiment's ground truth (Task 3, phase 0; removed again with the merge of Task 6) -----------------
+
+#: The ERP database's modules: the import paths of ``erp_model`` and ``erp_sales`` (``examples/tutorial``).
+ERP_MAPPING = erp_experiment.MAPPING
+
+
+def _from(cells: dict, cell: str, *roles: str, **parts) -> dict:
+    """The tree from the members reached from the starting cell ``cell`` through ``roles``."""
+    return {"from": ["via", ["cell", cells[cell]], *roles], **parts}
+
+
+def _equals(path: tuple, value) -> list:
+    return ["==", ["attr", *path], ["const", value]]
+
+
+def _sum(name: str) -> list:
+    return ["sum", ["attr", name]]
+
+
+#: The ERP questions' ground-truth queries, by name (as :data:`QUESTIONS`, over the ERP's starting cells).
+ERP_QUESTIONS = {
+    "company_order_count": lambda cells: _from(cells, "company", "orders", aggregate=["count"]),
+    "company_orders_on_hold": lambda cells: _from(cells, "company", "orders", where=_equals(("state",), "H"),
+                                                  aggregate=["count"]),
+    "retail_orders_closed": lambda cells: _from(cells, "retail", "orders", where=_equals(("state",), "C"),
+                                                aggregate=["count"]),
+    "wholesale_cancelled_total": lambda cells: _from(cells, "wholesale", "orders", where=_equals(("state",), "X"),
+                                                     aggregate=_sum("total")),
+    "widget_current_price": lambda cells: _from(cells, "widget", "price_items", select=["price"]),
+    "order_gadget_agreed_price": lambda cells: _from(cells, "order", "lines",
+                                                     where=_equals(("product", "name"), "gadget"),
+                                                     select=["agreed_price"]),
+    "widget_agreed_prices": lambda cells: _from(cells, "widget", "order_lines", select=["agreed_price"]),
+    "widget_agreed_value": lambda cells: _from(cells, "widget", "order_lines", aggregate=_sum("amount")),
+    "retail_invoiced": lambda cells: _from(cells, "retail", "invoices", aggregate=_sum("amount")),
+    "wholesale_ordered": lambda cells: _from(cells, "wholesale", "orders", aggregate=_sum("total")),
+    "company_paid_eur": lambda cells: _from(cells, "company", "payments", where=_equals(("currency",), "EUR"),
+                                            aggregate=_sum("amount")),
+    "company_paid_usd": lambda cells: _from(cells, "company", "payments", where=_equals(("currency",), "USD"),
+                                            aggregate=_sum("amount")),
+    "order_package_weight": lambda cells: _from(cells, "order", "deliveries", "packages", aggregate=_sum("weight")),
+    "company_units_ordered": lambda cells: _from(cells, "company", "orders", "lines", aggregate=_sum("quantity")),
+    "contact_line_count": lambda cells: _from(cells, "order", "contact", "orders", "lines", aggregate=["count"]),
+    "company_lines_on_hold": lambda cells: _from(cells, "company", "orders", "lines",
+                                                 where=_equals(("order", "state"), "H"), aggregate=["count"]),
+    "retail_invoice_count": lambda cells: _from(cells, "retail", "invoices", aggregate=["count"]),
+}
+
+#: The ERP questions' post-steps (as :data:`POST`).
+ERP_POST = {
+    "only(price)": lambda rows: _number(_only(rows), "price"),
+    "only(agreed_price)": lambda rows: _number(_only(rows), "agreed_price"),
+    "max(agreed_price)": lambda rows: max(_number(row, "agreed_price") for row in rows),
 }
