@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Promotion of a rule (decisions D77 and D78 completed; no format change): `SemanticSession.promote(rule, *, reason)`
+  makes an operational rule (`Type.constraint`) structural, or a stored field (`Type.attr`) required, as a `tighten`
+  migration. In the calling transaction it audits the rule over the version the transaction read (outside every
+  lock) and is refused with `ProtoValidationError` naming the number of violators and of exceptions in force when
+  either is not zero; otherwise it writes the migration's proposal and its acceptance in the same commit, with the
+  audit report. The acceptance is subject to the acceptance policy, so an agent can propose a `tighten`
+  (`declare_migration("tighten", ...)`) but never accept one, and accepting a `tighten` always runs the audit in the
+  accepting transaction. The audit reads every cell of the type family through the transaction, so a violating write
+  that commits first conflicts the promotion (whose retry audits again); one that commits after it conflicts on the
+  catalog and its retry is refused by the structural rule; a violating write of the promoting transaction itself is
+  refused at its commit. Audits now cover an entity reclassified into the rule's type from a cell named for a
+  supertype. Fixed: an enforced invariant that reads a renamed or retyped element is re-checked when the value
+  changes under its storage key (a write to such an element no longer skips the check).
 - Declared migrations, second part (decision D78 continued; no format change): `proto_db.semantic.migrations.backfill(db,
   statement_id, *, attribution, batch=100, on_batch=None)` rewrites the records a migration still converts as
   ordinary commits of up to `batch` records, in cell-name order; each batch reads every record it rewrites through

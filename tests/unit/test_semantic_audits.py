@@ -16,7 +16,7 @@ from decimal import Decimal
 import pytest
 
 from proto_db.errors import ProtoConflictError, ProtoUserError, ProtoValidationError
-from proto_db.semantic import rules, semantic
+from proto_db.semantic import migrations, rules, semantic
 from proto_db.semantic.rules import REPORT_SAMPLE
 from proto_db.agent import operations
 from proto_db.storage.memory import MemoryStorage
@@ -235,7 +235,8 @@ def test_an_audit_covers_the_cells_of_subtypes(db):
     db.run(lambda tr: tr.install_module("acme_rush"))
     model = semantic(db.new_transaction()).catalog()
     names = ["acme.sales.Order#1", "acme.sales.RushOrder#2", "acme.sales.Customer#3"]
-    assert rules._of_type(model, "acme.sales.Order", names) == ["acme.sales.Order#1", "acme.sales.RushOrder#2"]
+    prefixes = migrations._family(model, "acme.sales.Order")[0]     # the cells an audit reads (Task 17)
+    assert list(migrations.family_cells(names, prefixes)) == ["acme.sales.Order#1", "acme.sales.RushOrder#2"]
 
 
 def test_a_concurrent_update_of_an_audited_cell_conflicts_the_audit(db, cells):

@@ -67,10 +67,22 @@ What a migration may change (:func:`check_declarable`)
     field without a default or an enumeration that no persisted index files records by, to another value kind, and
     requires a conversion, which reads the attribute it converts and constants only.  A ``retire`` takes an attribute, a role or a type that the catalog's
     own declarations do not read (an expression, a key, an index path, an inverse, a role target or a supertype
-    naming it would read a retired name).  ``relax``, ``attribute_to_role`` and ``relation_to_relationship`` are
-    checked as their section above says.  ``tighten`` and ``promote_note`` are built by later phases, and a
+    naming it would read a retired name).  ``relax``, ``tighten``, ``attribute_to_role`` and
+    ``relation_to_relationship`` are checked as their sections say.  ``promote_note`` is built by a later phase, and a
     reclassification is a data write of one entity (:meth:`~proto_db.semantic.session.SemanticSession.reclassify`),
     not a statement (``ProtoNotSupportedError``).
+
+Promotion (spec section 6.4; Task 17)
+    ``tighten`` is the inverse of a ``relax``: an operational rule becomes structural (``enforced``, no ``level``) or
+    a stored field ``required``.  It converts no record; what it needs is that every stored entity already satisfies
+    the tighter element.  So the acceptance of a ``tighten`` runs the promotion audit in the accepting transaction
+    (:func:`check_promotable`) and is refused while it finds a violator or, for a rule, an exception in force;
+    :func:`promote` is the proposal, the audit and the acceptance in one transaction.  The audit evaluates over the
+    snapshot of the version the transaction read, outside every lock, and reads the cell names and every cell of the
+    type family through the transaction, so a write committed before the acceptance conflicts it (and its retry
+    audits again); a semantic write committed after it holds ``__semanticCatalog`` as a precondition, which the
+    acceptance rewrote, so it conflicts and its retry meets the structural rule; the accepting transaction's own
+    writes are checked at its commit (:func:`check_tightened`).  No window, under any schedule (P5).
 
 The conversion is user-level code in the expression language: it never runs with the space root held
 (``ProtoUnexpectedError``, P-C).
@@ -91,11 +103,12 @@ from .expressions import AGGREGATES, Reader, check_ast, evaluate, total_rules
 __all__ = ["MIGRATION_OPS", "MIGRATION_STATES", "BUILT_OPS", "ConversionReader", "applies", "convert",
            "aliases_of", "value_kind", "storage_key", "declared", "check_declarable", "check_free_name", "names_read",
            "filed_names", "is_retired", "reused_names", "subject_type", "type_migrations", "pending",
-           "in_force_migration", "family_cells", "left_to_convert", "backfill", "backfill_batch", "dry_run"]
+           "in_force_migration", "family_cells", "family_records", "left_to_convert", "backfill", "backfill_batch",
+           "dry_run", "check_promotable", "promote", "check_tightened"]
 
-#: The operations this revision declares and composes; the others are designed (spec section 7.1) and built by
-#: later phases.
-BUILT_OPS = ("rename", "change_type", "retire", "relax", "attribute_to_role", "relation_to_relationship")
+#: The operations this revision declares and composes; ``promote_note`` is designed (spec section 7.1) and built
+#: by a later phase.
+BUILT_OPS = ("rename", "change_type", "retire", "relax", "tighten", "attribute_to_role", "relation_to_relationship")
 #: The cardinalities a ``relax`` may widen to, from each: the same storage (a handle or a collection), fewer
 #: requirements.
 _WIDER = {"one": ("0..1",), "1..*": ("many",)}
@@ -104,6 +117,8 @@ _LEVELS = ("described", "warned", "audited")
 #: The pseudo-operator of a ``relation_to_relationship`` conversion: ``["atom", [name, tree], ...]``, the
 #: relationship atom's roles and fields, each a constant or (the member role) ``["self"]``, the old member.
 ATOM = "atom"
+#: The operations whose subject may be a constraint (``Type.constraint``).
+_ON_CONSTRAINTS = frozenset({"relax", "tighten"})
 #: The operations that move no storage key, so convert no record.
 _NO_CONVERSION = frozenset({"relax", "tighten", "reclassify"})
 #: The fields of a composed element that describe its composition, not the element: a migration's ``from`` and
@@ -528,6 +543,7 @@ def _item(element: Mapping) -> dict:
 #: The change (``to`` as :func:`declared` takes it) each operation states.
 _CHANGE_KEYS = {"rename": ({"name"},), "change_type": ({"value_type"},), "retire": (set(),),
                 "relax": ({"required"}, {"cardinality"}, {"enforced", "level"}),
+                "tighten": ({"enforced"}, {"required"}),
                 "attribute_to_role": ({"name", "target"},),
                 "relation_to_relationship": ({"relationship", "role", "member"},)}
 
@@ -556,6 +572,10 @@ def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> d
         else:
             after.update(to)
         return after
+    if op == "tighten":
+        if "required" in to:
+            return {**before, "required": True}
+        return {key: value for key, value in before.items() if key not in ("enforced", "level")}   # enforced
     if op == "attribute_to_role":
         return {"name": to["name"], "target": to["target"], "cardinality": "0..1", "inverse_cardinality": "many"}
     if op == "relation_to_relationship":
@@ -581,6 +601,10 @@ def _change_of(op: str, item: Mapping) -> dict | None:
         if after.get("cardinality") != before.get("cardinality"):
             return {"cardinality": after.get("cardinality")}
         return {"enforced": after.get("enforced"), "level": after.get("level")}
+    if op == "tighten":
+        if after.get("required") and not before.get("required"):
+            return {"required": True}
+        return {"enforced": after.get("enforced", True)}
     if op == "attribute_to_role":
         return {"name": after.get("name"), "target": after.get("target")}
     tree = (item.get("conversion") or {}).get("ast")
@@ -635,7 +659,8 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
     if op not in MIGRATION_OPS:
         raise _invalid(f"op is {op!r}, not one of {list(MIGRATION_OPS)}")
     _check_built(op)
-    found = _element(model["entities"], subject, constraints=op == "relax") if isinstance(subject, str) else None
+    found = _element(model["entities"], subject, constraints=op in _ON_CONSTRAINTS) if isinstance(subject, str) \
+        else None
     if found is None:
         raise _invalid(f"the subject {subject!r} is not a type or an attribute or a role of the model, by its current "
                        f"name")
@@ -645,6 +670,8 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
             not isinstance(to, Mapping) or set(to) not in _CHANGE_KEYS[op])):
         raise _invalid(f"a {op!r} migration states {' or '.join(str(sorted(k)) for k in _CHANGE_KEYS[op])} in "
                        f"'to', not {to!r}")
+    if op == "tighten" and any(value is not True for value in to.values()):
+        raise _invalid(f"a tighten states a tighter element: 'enforced' or 'required' true, not {to!r}")
     item = {"op": op, "from": before, "to": _expected_to(model, op, before, to), "state": "declared"}
     if op == "relation_to_relationship":
         item["conversion"] = _atom_conversion({} if conversion is None else conversion, to["member"])
@@ -675,7 +702,7 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
     op = item["op"]
     _check_built(op)
     entities = model["entities"]
-    found = _element(entities, subject, constraints=op == "relax")
+    found = _element(entities, subject, constraints=op in _ON_CONSTRAINTS)
     if found is None:
         raise _invalid(f"the subject {subject!r} is not a type or an attribute or a role of the model, by its current "
                        f"name (an alias or a retired name names no element a migration can change)")
@@ -731,10 +758,13 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
             raise _invalid(f"a retirement takes an attribute, a role or a type, not the constraint {subject!r}")
         if "conversion" in item:
             raise _invalid("a retirement converts nothing; it states no conversion")
-    elif op == "relax":
-        _check_relax(subject, collection, element, change)
+    elif op in ("relax", "tighten"):
+        if op == "relax":
+            _check_relax(subject, collection, element, change)
+        else:
+            _check_tighten(subject, collection, element, change, entities[type_name])
         if "conversion" in item:
-            raise _invalid("a relax converts nothing; it states no conversion")
+            raise _invalid(f"a {op} converts nothing; it states no conversion")
     elif op == "attribute_to_role":
         _check_attribute_to_role(model, subject, type_name, collection, element, change, item)
     else:
@@ -765,6 +795,27 @@ def _check_relax(subject: str, collection: str, element: Mapping, change: Mappin
             raise _invalid(f"{looser}: 'enforced' false of an enforced constraint; {subject!r} is not one")
         if change.get("enforced") is not False or change.get("level") not in _LEVELS:
             raise _invalid(f"{looser}: 'enforced' false with a level, one of {list(_LEVELS)}, not {change!r}")
+
+
+def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapping, entity: Mapping) -> None:
+    """A ``tighten`` only tightens, and only what the engine can then enforce: ``enforced`` true of an operational
+    rule whose expression reads its entity's own attributes (the restriction of enforced invariants,
+    :func:`proto_db.semantic.constraints.unenforced_reason`), or ``required`` true of a stored field that is not
+    required.  Whether the stored entities already satisfy it is the acceptance's audit (:func:`check_promotable`)."""
+    from .constraints import unenforced_reason
+    tighter = "a tighten states a tighter element"
+    if "required" in change:
+        if change["required"] is not True or collection != "attributes" or "target" in element \
+                or element.get("kind", "field") != "field" or element.get("required"):
+            raise _invalid(f"{tighter}: 'required' true of a stored field that is not required; {subject!r} is not "
+                           f"one, or {change['required']!r} is not true")
+        return
+    if collection != "constraints" or element.get("enforced", True) is not False or change.get("enforced") is not True:
+        raise _invalid(f"{tighter}: 'enforced' true of an operational rule; {subject!r} is not one, or "
+                       f"{change.get('enforced')!r} is not true")
+    reason = unenforced_reason(entity, {**element, "enforced": True})
+    if reason is not None:
+        raise _invalid(f"{subject!r} cannot become structural: {reason}")
 
 
 def _check_attribute_to_role(model: Mapping, subject: str, type_name: str, collection: str, element: Mapping,
@@ -925,6 +976,21 @@ def _snapshot_names(snapshot, prefixes: Sequence[str], after: str | None = None)
                 return
             yield name
     return heapq.merge(*(of(prefix) for prefix in prefixes))
+
+
+def family_records(model: Mapping, type_name: str, snapshot) -> tuple:
+    """``(names, records)`` of the type family of ``type_name`` in ``snapshot`` (a ``Snapshot``), read without a
+    precondition: ``names`` every cell, in name order, whose type prefix is a supertype of the type or of one of its
+    subtypes (:func:`_family`), and ``records`` the ``(name, record)`` pairs among them whose record is of the type
+    or a subtype.  Where every entity of a type is, under reclassification and multiple inheritance."""
+    prefixes, kinds = _family(model, type_name)
+    names = list(_snapshot_names(snapshot, prefixes))
+    records = []
+    for name in names:
+        record = snapshot.get_mutable(name)
+        if getattr(type(record), "__type_name__", None) in kinds:
+            records.append((name, record))
+    return names, records
 
 
 def left_to_convert(session, item: Mapping, names, read, *, limit: int | None = None) -> list:
@@ -1120,3 +1186,103 @@ def dry_run(db, statement_id: str, *, as_of=None, sample: int = 20) -> dict:
         if len(shown) < sample:
             shown.append({"cell": name, **_difference(record, after)})
     return {"version": snapshot.version, "converted": converted, "failures": failures, "sample": shown}
+
+
+# -- promotion (spec section 6.4; Task 17) -------------------------------------------------------------------------
+
+def _required_tree(name: str) -> list:
+    """The predicate "the entity holds ``name``": a value that is neither absent nor nil (a default counts)."""
+    return ["!=", ["attr", name], ["const", None]]
+
+
+def check_promotable(session, subject: str) -> dict:
+    """The audit that accepting a ``tighten`` of ``subject`` needs (spec section 6.4), run in the transaction of
+    ``session``, and its report; ``ProtoValidationError`` naming the number of violators and of exceptions in force
+    when either is not zero.  For a rule (``Type.constraint``), :func:`proto_db.semantic.rules.audit`, whose report
+    the commit stores; the exceptions counted are the ``rule_exception`` statements in force in the transaction's
+    view (stored and its own).  For a field (``Type.attr``), :func:`proto_db.semantic.rules.audit_expression` of "the
+    entity holds the field", which stores no report (a report is about a rule).  Either evaluates over the snapshot
+    of the version the transaction read, outside every lock (P-C), and reads the cell names and every cell of the
+    type family through the transaction, so a write that lands before the commit conflicts it (P5)."""
+    from . import rules
+    model = session._verified()
+    found = _element(model["entities"], subject, constraints=True)
+    if found is None or found[1] not in ("constraints", "attributes"):
+        raise _invalid(f"a promotion takes an operational rule ('Type.constraint') or a field ('Type.attr'), not "
+                       f"{subject!r}")
+    type_name, collection, element = found
+    if collection == "constraints":
+        report = rules.audit(session, subject)
+        stored, own = session._statement_items()
+        exceptions = len(rules.exempted(stored + own, subject))
+        what = "rule"
+    else:
+        report = rules.audit_expression(session, subject, type_name, _required_tree(element["name"]))
+        exceptions = 0
+        what = "field"
+    violators = report["checked"] - report["conforming"]
+    if violators or exceptions:
+        raise ProtoValidationError(
+            f"The {what} {subject!r} cannot be promoted: at version {report['version']}, {violators} violator(s) "
+            f"and {exceptions} exception(s) in force; a promotion needs none of either, so that every stored entity "
+            f"satisfies what becomes structural (spec section 6.4)")
+    return report
+
+
+def promote(session, subject: str, *, reason: str) -> str:
+    """Promote ``subject`` to structural in the transaction of ``session`` (spec section 6.4): an operational rule
+    (``Type.constraint``) becomes ``enforced``, a field (``Type.attr``) ``required``.  The ``tighten`` is checked as
+    a declaration (:func:`declared`), the promotion audit runs (:func:`check_promotable`; refused with
+    ``ProtoValidationError`` naming the violators and exceptions), then a ``proposed`` migration statement and its
+    acceptance, which supersedes it, are written at consecutive sequences of the same commit, with the audit
+    report.  The acceptance goes through the statement lifecycle: the acceptance policy evaluates it (an agent,
+    attributed ``on_behalf_of`` someone, cannot promote; it proposes a ``tighten``, and the person who accepts it
+    runs the audit).  Return the id of the accepting statement."""
+    reason = session._reason(reason, "A promotion")
+    session._writing()
+    model = session._verified()
+    found = _element(model["entities"], subject, constraints=True) if isinstance(subject, str) else None
+    to = {"enforced": True} if found is not None and found[1] == "constraints" else {"required": True}
+    declared(model, "tighten", subject, to=to)
+    check_promotable(session, subject)
+    proposal = session.declare_migration("tighten", subject, to=to, reason=reason)
+    return session._accept(proposal, reason=reason, audited=True)
+
+
+def check_tightened(session, touched: Mapping) -> None:
+    """At commit (:func:`proto_db.semantic.constraints.check_commit`): the entities ``touched`` (identity handle ->
+    the record the commit writes) of the type family of each ``tighten`` this transaction accepts must satisfy it.
+    The promotion audit read the version the transaction started from, so it did not see the transaction's own
+    writes; a write after the acceptance is checked by its operation against the promoted catalog, and one before it
+    is checked here.  ``ProtoConstraintError`` naming the rule (``Type.constraint``) or ``Type.attr.required``."""
+    from ..errors import ProtoConstraintError
+    from .compose import subtypes
+    from .constraints import _check_invariants
+    _, own = session._statement_items()
+    tightened = [item for item in own if item["kind"] == "migration" and item["status"] == "accepted"
+                 and item["value"]["op"] == "tighten"]
+    if not tightened:
+        return
+    operations = session._operations()
+    model = operations.schema.model
+    entities = model["entities"]
+    with operations.reading():
+        for item in tightened:
+            type_name, _, name = item["subject"].rpartition(".")
+            kinds = subtypes(model, type_name) | {type_name}
+            for handle, record in touched.items():
+                record_type = getattr(type(record), "__type_name__", None)
+                if record_type not in kinds:
+                    continue
+                entity = entities[record_type]
+                if "required" in item["value"]["to"]:
+                    held = evaluate(_required_tree(name), record, reader=operations.reader)
+                    if held is not True:
+                        raise ProtoConstraintError(
+                            f"The {record_type} {handle.name} has no {name}, which this transaction made required",
+                            constraint=f"{item['subject']}.required", meaning=f"Every {type_name} has a {name}",
+                            entity=handle.name, values={name: MISSING})
+                else:
+                    rule = [c for c in entity.get("constraints", ()) if c["name"] == name]
+                    _check_invariants(model, record_type, {**entity, "constraints": rule}, handle, record, None, True,
+                                      operations.reader)

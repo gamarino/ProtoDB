@@ -106,10 +106,13 @@ def check_commit(tr) -> list:
     """Called by ``Transaction.commit`` under the transaction's lock while it is still active, outside the root
     lock: the cardinality of every entity the transaction's semantic operations wrote, read through the
     transaction (the reads record their preconditions; a violation raises).  Invariants were checked by each
-    operation.  Return the commit's reports: the ``warned`` and ``audited`` rules those entities violate
-    (:func:`proto_db.semantic.rules.commit_reports`, without the version), which never refuse the commit and record
-    no precondition beyond what the cardinality check reads (D77)."""
+    operation, against the catalog it saw; a rule or a field this transaction promotes is checked here on every
+    entity it wrote, since a write before the promotion was checked against the rule still operational
+    (:func:`proto_db.semantic.migrations.check_tightened`, D77).  Return the commit's reports: the ``warned`` and
+    ``audited`` rules those entities violate (:func:`proto_db.semantic.rules.commit_reports`, without the version),
+    which never refuse the commit and record no precondition beyond what the cardinality check reads (D77)."""
     from . import rules
+    from .migrations import check_tightened
     from .session import SemanticSession
     names = tr.semantic_touched()
     touched = {}
@@ -122,6 +125,7 @@ def check_commit(tr) -> list:
     session = SemanticSession(tr)
     operations = session._operations()
     operations.check_constraints(touched, None, invariants=False)
+    check_tightened(session, touched)
     stored, own = session._statement_items()
     with operations.reading():
         return rules.commit_reports(operations.schema.model, {handle.name: record for handle, record in touched.items()},
@@ -189,20 +193,26 @@ def _declared(entity: Mapping, name: str):
 
 
 def _operands(entity: Mapping, tree) -> set:
-    """The stored attribute names of ``entity`` that ``tree`` reads: its
-    :func:`~proto_db.semantic.expressions.dependencies`, a computed attribute among them replaced by the
-    dependencies of its expression, for a tree :func:`unenforced_reason` accepts."""
+    """The stored keys of ``entity`` that ``tree`` reads: its :func:`~proto_db.semantic.expressions.dependencies`, a
+    computed attribute among them replaced by the dependencies of its expression, for a tree
+    :func:`unenforced_reason` accepts.  An element a migration moved (D78) is read under its current name, its
+    aliases and its storage key: a record written before the migration holds an old key and one written after it
+    the current one, so every key it may be stored under counts, and a change under any of them re-checks the
+    invariant (a rename never lets a write skip it)."""
     names, seen, pending = set(), set(), list(dependencies(tree))
     while pending:
         name = pending.pop()
         if name in seen:
             continue
         seen.add(name)
-        element = _declared(entity, name)
+        element = next((e for e in list(entity.get("attributes", ())) + list(entity.get("roles", ()))
+                        if e["name"] == name or name in e.get("aliases", ())), None)
         if element is not None and element.get("kind") == "computed" and "expression" in element:
             pending.extend(dependencies(element["expression"]["ast"]))
-        else:
+        elif element is None:
             names.add(name)
+        else:
+            names.update((name, element["name"], *element.get("aliases", ()), element.get("storage", element["name"])))
     return names
 
 

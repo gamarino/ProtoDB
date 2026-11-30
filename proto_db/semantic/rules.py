@@ -80,8 +80,8 @@ from ..purity import check_not_holding_root
 from .expressions import evaluate
 
 __all__ = ["LEVELS", "CHECKED_LEVELS", "REPORT_SAMPLE", "effective_level", "rule_name", "exempted",
-           "unchecked_reason", "evaluate_rule", "commit_reports", "audit", "audit_at", "verify_model",
-           "query_caveats"]
+           "unchecked_reason", "evaluate_rule", "commit_reports", "audit", "audit_at", "audit_expression",
+           "verify_model", "query_caveats"]
 
 #: The levels of an operational rule, in increasing cost (spec section 6.1).
 LEVELS = RULE_LEVELS
@@ -224,27 +224,46 @@ def _tally(rule: str, constraint: Mapping, version: int, cells, exempt: frozense
             "exempted": exempted, "violators": violators[:REPORT_SAMPLE]}
 
 
-def _of_type(model: Mapping, type_name: str, names) -> list:
-    """The cell names among ``names`` named ``<type>#...`` of ``type_name`` or a subtype, in code-point order."""
-    from .compose import subtypes
-    types = subtypes(model, type_name)
-    return sorted(name for name in names if name.rsplit("#", 1)[0] in types)
+def _evaluated_over(session, label: str, type_name: str, constraint: Mapping, exempt: frozenset) -> tuple:
+    """``(report, the cell names read)`` of the rule ``constraint`` (named ``label`` in the report) over every
+    entity of ``type_name`` or a subtype in the version of ``session``, a session over a snapshot.  The entities are
+    found in the cells of the type family (:func:`proto_db.semantic.migrations.family_records`: an entity
+    reclassified into the type lives in a cell named for a supertype of its own type), and the cell names read are
+    every cell of the family, so that a reclassification into the type is a change of a cell read."""
+    from .migrations import family_records
+    snapshot = session._source
+    names, records = family_records(session._verified(), type_name, snapshot)
+    operations = session._operations()
+    with operations.reading():
+        report = _tally(label, constraint, snapshot.version, records, exempt, operations.reader)
+    return report, names
 
 
 def _audit_over(snapshot, rule: str) -> tuple:
     """``(report, the cell names audited)`` of ``rule`` over ``snapshot``, the committed version alone."""
     from .session import semantic
     session = semantic(snapshot)
-    model = session._verified()
-    type_name, constraint = _find_rule(model, rule)
+    type_name, constraint = _find_rule(session._verified(), rule)
     stored, own = session._statement_items()
-    exempt = exempted(stored + own, rule)
-    names = _of_type(model, type_name, snapshot.iter_mutable_names())
-    operations = session._operations()
-    with operations.reading():
-        report = _tally(rule, constraint, snapshot.version, [(name, snapshot.get_mutable(name)) for name in names],
-                        exempt, operations.reader)
-    return report, names
+    return _evaluated_over(session, rule, type_name, constraint, exempted(stored + own, rule))
+
+
+def _read_through(transaction, names) -> None:
+    """Read the cell names and each cell of ``names`` through ``transaction``: ``CELL_NAMES`` and ``CELL``
+    preconditions, so a creation, a removal or a change of one of them committed meanwhile conflicts its commit."""
+    transaction.mutable_names()
+    for name in names:
+        transaction.get_mutable(name)
+
+
+def audit_expression(session, label: str, type_name: str, tree) -> dict:
+    """The audit report (named ``label``) of the predicate ``tree`` over every entity of ``type_name`` or a subtype,
+    as :func:`audit` computes one for a rule, in the transaction of ``session``: evaluated over the snapshot of the
+    version the transaction read, outside every lock, and the cells read through the transaction.  Nothing is
+    written; no entity is exempted.  The audit of a field a promotion makes required (D77)."""
+    report, names = _evaluated_over(_unrecorded(session), label, type_name, {"expression": {"ast": tree}}, frozenset())
+    _read_through(session._transaction(), names)
+    return report
 
 
 def audit(session, rule: str) -> dict:
@@ -254,13 +273,13 @@ def audit(session, rule: str) -> dict:
     exceptions and the entities are those of that version, never the transaction's own pending writes or statements
     (a transaction that writes and audits reports the version it started from), so :func:`audit_at` of that version
     reproduces it exactly.  It runs over a read-only snapshot of that version, outside every lock, so the evaluation
-    records no precondition; the transaction then reads ``mutable_names()`` and each cell audited
-    (``CELL_NAMES`` and ``CELL`` preconditions), so a write that lands between the audit and the commit conflicts it."""
+    records no precondition; the transaction then reads ``mutable_names()`` and each cell of the type family
+    (``CELL_NAMES`` and ``CELL`` preconditions), so a write that lands between the audit and the commit conflicts it.
+    The entities audited are those of the rule's type or a subtype, wherever their cell is: one reclassified into the
+    type from a cell named for a supertype is audited too (Task 17)."""
     transaction = session._transaction()
     report, names = _audit_over(_unrecorded(session)._source, rule)
-    transaction.mutable_names()
-    for name in names:
-        transaction.get_mutable(name)
+    _read_through(transaction, names)
     transaction._add_audit_report(rule, report)
     return report
 

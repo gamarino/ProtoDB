@@ -748,12 +748,15 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
     a ``rename`` renames the element, appends the old name to its ``aliases`` and renames the inverses that name it, a
     ``change_type`` sets its ``value_type``, a ``retire`` sets ``retired`` (on the type, or on the element), and the
     element takes the storage key the migration's ``to`` states (``storage``).  A ``relax`` makes the element the
-    looser ``to``; an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the type (and an
-    inherited copy to each subtype); a ``relation_to_relationship`` makes the end the relationship's (its ``target``
-    and ``inverse``) and the relationship's holder role the end's inverse.  The statement id joins the element's
-    ``provenance``."""
+    looser ``to``; a ``tighten`` (a promotion, spec section 6.4) makes a rule enforced (``enforced`` absent, its
+    canonical form) with no ``level`` (a ``rule_level`` composed before it no longer applies: a structural rule has
+    no level) or a field ``required``; an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the
+    type (and an inherited copy to each subtype); a ``relation_to_relationship`` makes the end the relationship's
+    (its ``target`` and ``inverse``) and the relationship's holder role the end's inverse.  The statement id joins
+    the element's ``provenance``."""
     value = statement.get("value")
-    composed = ("rename", "change_type", "retire", "relax", "attribute_to_role", "relation_to_relationship")
+    composed = ("rename", "change_type", "retire", "relax", "tighten", "attribute_to_role",
+                "relation_to_relationship")
     if type(value) is not dict or value.get("op") not in composed:
         raise ProtoValidationError(f"The statement {statement['id']} states a migration this revision does not "
                                    f"compose: {value!r}")
@@ -784,6 +787,12 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
                     target[key] = copy.deepcopy(to[key])
                 else:
                     target.pop(key, None)
+        elif op == "tighten":
+            if "required" in to:
+                target["required"] = True
+            else:
+                target.pop("enforced", None)        # absent: enforced (the canonical form of a structural rule)
+                target.pop("level", None)
         elif op == "relation_to_relationship":
             for key in ("target", "inverse", "inverse_cardinality"):
                 target[key] = to[key]

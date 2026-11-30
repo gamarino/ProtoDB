@@ -255,7 +255,9 @@ class SemanticSession:
         """Propose a statement of kind ``migration`` (spec section 7; decision D78) that declares ``op`` on
         ``subject`` (``Type.name`` by its current name, or ``Type`` for a ``retire`` of the type), and return its
         id; :meth:`accept` makes it compose.  ``to`` states the change: ``{"name": new name}`` for a ``rename``,
-        ``{"value_type": kind}`` for a ``change_type``, nothing for a ``retire``.  ``conversion`` (an expression
+        ``{"value_type": kind}`` for a ``change_type``, nothing for a ``retire``, ``{"enforced": True}`` or
+        ``{"required": True}`` for a ``tighten`` (whose acceptance runs the promotion audit; :meth:`promote` proposes
+        and accepts in one transaction).  ``conversion`` (an expression
         tree, or its text) states how an old value becomes a new one: required by a ``change_type``; it reads the
         stored record only.  Declaring rewrites nothing.  ``ProtoValidationError`` for what a migration may not
         change (:func:`~proto_db.semantic.migrations.check_declarable`: a name read by the catalog, a name that is
@@ -592,13 +594,32 @@ class SemanticSession:
         supersedes it, and return its id.  It changes the in-force set, so the space's acceptance policy is
         evaluated now (``ProtoValidationError`` "the acceptance policy refuses this statement" when it refuses;
         the default refuses a transaction without attribution or attributed ``on_behalf_of`` someone)."""
+        return self._accept(statement_id, reason=reason, audited=False)
+
+    def _accept(self, statement_id: str, *, reason: str | None, audited: bool) -> str:
+        """:meth:`accept`; the acceptance of a ``tighten`` migration runs the promotion audit in this transaction
+        (:func:`~proto_db.semantic.migrations.check_promotable`, spec section 6.4) unless ``audited`` (the caller,
+        :meth:`promote`, ran it in this transaction already)."""
         self._writing()
         target = self._target(statement_id, "proposed")
+        if not audited and target["kind"] == "migration" and target["value"]["op"] == "tighten":
+            _migrations.check_promotable(self, target["subject"])
         item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
         if reason is not None:
             item["reason"] = reason
         return self._write_statement(item, changes=True)
+
+    def promote(self, rule: str, *, reason: str) -> str:
+        """Promote ``rule`` to structural in this transaction (spec section 6.4; decisions D77, D78): an operational
+        rule (``Type.constraint``) becomes enforced, a field (``Type.attr``) required.  The promotion audit runs over
+        the version the transaction read and is refused (``ProtoValidationError`` naming the number of violators and
+        of exceptions in force) unless it finds neither; then a ``tighten`` migration is proposed and accepted in the
+        same commit, with the audit report, the acceptance subject to the acceptance policy.  Return the id of the
+        accepting statement (:func:`~proto_db.semantic.migrations.promote`).  A violating write committed meanwhile
+        conflicts the commit, whose retry audits again; a write committed after it conflicts on the catalog and its
+        retry meets the structural rule; the transaction's own writes are checked by its commit."""
+        return _migrations.promote(self, rule, reason=reason)
 
     def replace(self, statement_id: str, value, *, reason: str) -> str:
         """Replace the statement in force ``statement_id`` with one ``accepted`` stating ``value`` that supersedes

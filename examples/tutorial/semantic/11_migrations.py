@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 11-migrations.md, line 19 ----------------------------------------
+# -- 11-migrations.md, line 15 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -68,7 +68,7 @@ def load(tr):
 
 deals = db.run(load, attribution={"agent": "loader", "activity": "crm-import"})
 
-# -- 11-migrations.md, line 68 ----------------------------------------
+# -- 11-migrations.md, line 64 ----------------------------------------
 def rename_amount(tr):
     return semantic(tr).declare_migration("rename", "erp.Opportunity.amount", to={"name": "contract_value"})
 
@@ -88,7 +88,7 @@ stored as amount: True
 [('rename', 'amount', 'contract_value', 'declared')]
 """)
 
-# -- 11-migrations.md, line 107 ----------------------------------------
+# -- 11-migrations.md, line 103 ----------------------------------------
 tr = db.new_transaction()
 semantic(tr).update(deals[1], amount=Decimal(2500))
 stored = tr.get_mutable(deals[1].name)
@@ -98,7 +98,7 @@ _expect("""
 2500 False
 """)
 
-# -- 11-migrations.md, line 161 ----------------------------------------
+# -- 11-migrations.md, line 157 ----------------------------------------
 def reuse(tr):
     return semantic(tr).propose("defined_concept", "erp.Opportunity.amount", ["const", 0])
 
@@ -128,7 +128,7 @@ title before: True
 refused: 'title' of 'erp.Opportunity' is retired (the 'retire' migration of erp.Opportunity.title)
 """)
 
-# -- 11-migrations.md, line 215 ----------------------------------------
+# -- 11-migrations.md, line 211 ----------------------------------------
 from proto_db.semantic.migrations import backfill
 
 batches = []
@@ -148,7 +148,7 @@ stored as amount: False
 ['complete', 'declared']
 """)
 
-# -- 11-migrations.md, line 264 ----------------------------------------
+# -- 11-migrations.md, line 260 ----------------------------------------
 from proto_db.semantic.migrations import dry_run
 
 def retype(tr):
@@ -165,7 +165,7 @@ _expect("""
 a value of the kind 'decimal', not a 'int'
 """)
 
-# -- 11-migrations.md, line 305 ----------------------------------------
+# -- 11-migrations.md, line 301 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_sales"))
 globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
 db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})
@@ -182,6 +182,46 @@ except ProtoValidationError as error:
 _expect("""
 erp.KeyAccount True Rosa Vega
 refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
+""")
+
+# -- 11-migrations.md, line 351 ----------------------------------------
+from proto_db import ProtoConstraintError
+
+RULE = "erp.Opportunity.positive_amount"
+db.run(lambda tr: tr.install_module("erp_rules"))
+db.run(lambda tr: semantic(tr).update(deals[2], contract_value=Decimal("0")))
+
+def promote(tr):
+    return semantic(tr).promote(RULE, reason="every deal carries its value")
+
+try:
+    db.run(promote, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split("promoted: ", 1)[1].split(";")[0])
+
+db.run(lambda tr: semantic(tr).update(deals[2], contract_value=Decimal("3000")))
+try:
+    db.run(promote, attribution={"agent": "claude", "on_behalf_of": "carla"})
+except ProtoValidationError as error:
+    print("agent:", error)
+accepted = db.run(promote, attribution={"agent": "carla"})
+
+s = semantic(db.new_transaction())
+proposal, acceptance = [st for st in s.statements(kind="migration") if st["value"]["op"] == "tighten"]
+print(proposal["status"], acceptance["status"], acceptance["id"] == accepted,
+      acceptance["transaction"] == proposal["transaction"], acceptance["sequence"] - proposal["sequence"])
+report = s.reports()[RULE]
+print(report["checked"], report["conforming"], report["violators"])
+try:
+    db.run(lambda tr: semantic(tr).update(deals[2], contract_value=Decimal("0")))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+_expect("""
+refused: at version 15, 1 violator(s) and 0 exception(s) in force
+agent: the acceptance policy refuses this statement
+proposed accepted True True 1
+3 3 []
+refused: positive_amount
 """)
 
 print("11_migrations: OK")

@@ -77,13 +77,14 @@ database root exactly as before.
 Rules
 -----
 
-Status: partly implemented (decision D77): rule levels (``Invariant(..., enforced=False, level=...)``,
+Status: implemented (decisions D77, D78): rule levels (``Invariant(..., enforced=False, level=...)``,
 ``rules.effective_level``), the statements ``rule_level`` and ``rule_exception``, ``enforced`` as a structural
 field, commit reports (``ValidationReport``, alias 37, in the root ``__commitReport``;
 ``SemanticSession.commit_report``), audit runs (``SemanticSession.audit``, ``rules.audit_at``, the root
 ``__semanticReports``; ``describe`` shows the latest report of each rule in ``reports``), query ``caveats``, and the
-model examples of a rule (``examples_conforming``, ``examples_violating``, ``SemanticSession.verify_model``).
-Promotion lands in Task 17.
+model examples of a rule (``examples_conforming``, ``examples_violating``, ``SemanticSession.verify_model``), and
+promotion (``SemanticSession.promote``: a ``tighten`` migration proposed and accepted in one commit after an audit
+in the accepting transaction).
 
 Structural rules refuse a commit; operational rules are described, warned or audited and never refuse. An
 exception exempts one entity from one operational rule. A commit evaluates its warned and audited rules on the
@@ -91,8 +92,10 @@ entities it writes, outside the root lock, and stores what they violated as that
 the next commit replaces. An audit run writes a report about one version, which never becomes stale: the same audit
 over the snapshot of that version gives the same report. A query that reads an attribute an operational rule reads
 carries the rule, its level and its latest report as a caveat of its answer. Promoting an
-operational rule to structural is a migration, accepted only when an audit in the accepting transaction finds no
-violation.
+operational rule to structural (or a field to required) is a ``tighten`` migration, accepted only when an audit
+in the accepting transaction finds no violation and no exception in force; a write that lands before the commit
+conflicts it, a write that lands after it conflicts on the catalog and meets the structural rule on its retry, and
+the promoting transaction's own writes are checked by its commit. Agents can propose a promotion, never accept one.
 
 Unknown and no value
 --------------------
@@ -120,7 +123,8 @@ attribute access, and ``describe``'s ``migrations``; the structural operations `
 and ``relation_to_relationship`` (whose old members read as transient relationship atoms), resumable batched
 backfill (``migrations.backfill``), the check that a migration is ``complete`` only when no record of the current
 version still needs converting, dry runs (``migrations.dry_run``) and reclassification
-(``SemanticSession.reclassify``). Promotion (``tighten``) lands in Task 17, ``promote_note`` in Task 19.
+(``SemanticSession.reclassify``), and ``tighten``, the promotion of a rule or a field (``SemanticSession.promote``).
+``promote_note`` lands in Task 19.
 
 A migration is declared, not performed. Old entity versions are converted when read, by a pure function of the
 stored record, the entity's stored notes and the migration records, so every process computes the same result. A backfill

@@ -220,7 +220,7 @@ def test_a_new_subtype_or_a_supertype_extension_cannot_reuse_a_perennial_name(db
 
 def test_an_operation_a_later_task_builds_is_not_supported(db, items):
     with pytest.raises(ProtoNotSupportedError):
-        db.run(lambda tr: semantic(tr).declare_migration("tighten", "acme.inv.Item.label"), attribution=ann)
+        db.run(lambda tr: semantic(tr).declare_migration("promote_note", "acme.inv.Item.label"), attribution=ann)
     with pytest.raises(ProtoNotSupportedError, match="reclassify"):       # a data write, not a statement (D78)
         db.run(lambda tr: semantic(tr).declare_migration("reclassify", "acme.inv.Item"), attribution=ann)
 

@@ -1,11 +1,7 @@
 # 11. Migrations
 
-> **Draft.** The prose is complete. The samples before "Promoting a rule" run: they are generated into the
-> chapter's script, `examples/tutorial/semantic/11_migrations.py`, with their outputs. The later samples are
-> marked `python-pending`: they show the API as designed, they are not run yet, and the outputs under
-> `Output (pending):` are what the design says they print. Each names the task of the
-> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
-> (`# pending: Task N`).
+> **Draft.** The prose is complete, and every sample of this chapter runs: they are generated into the chapter's
+> script, `examples/tutorial/semantic/11_migrations.py`, with their outputs.
 
 Chapter 6 changed a model by installing a module over a database that already held data: a new field with a
 default, a new aggregate. Those are changes that add. The changes that hurt are the ones that *rename*, *retype*
@@ -341,25 +337,72 @@ structural one. The promotion is a migration, of op `tighten`, and the reasoning
 an invariant the database advertises ("every stored entity satisfies this") must stay true.
 
 So the acceptance carries its own proof. The audit runs **in the accepting transaction**, and it accepts only if
-the audit finds no violation and no exception. The audit's scans record **WHOLE reads** of the collections
-they cover (D73), so a write between the audit and the commit conflicts the acceptance, which reruns the audit
-on the new state. A check that ran in a *separate* transaction first would be true at the time of the check and
-false at the time of the commit, and a promotion built on it would let a violating entity in through the gap.
+the audit finds no violation and no exception in force. It evaluates the rule over the version the transaction
+started from, and reads the list of cells and every cell of the type through the transaction (D73), so a write
+committed between the audit and the commit conflicts the acceptance, which reruns the audit on the new state. A
+check that ran in a *separate* transaction first would be true at the time of the check and false at the time of
+the commit, and a promotion built on it would let a violating entity in through the gap.
 
-```python-pending
-# pending: Task 17
-from proto_db.semantic.migrations import Tighten
+`promote` does the whole of it in one transaction: the audit, then the `tighten` proposed and accepted in the same
+commit, with the audit's report. The acceptance is a statement like any other, so the acceptance policy of chapter
+9 judges it: an agent can propose a `tighten`, never accept one. Here the rules of chapter 10 are installed, one
+deal is set to zero, and the promotion is refused until it is fixed:
 
-proposal = db.run(lambda tr: semantic(tr).propose_migration(Tighten("erp.positive_amount")),
-                  attribution={"agent": "claude", "on_behalf_of": "carla"})
-accepted = db.run(lambda tr: semantic(tr).accept(proposal, reason="audit clean"), attribution={"agent": "carla"})
-print(accepted["status"], accepted["audit"]["violations"])
+```python
+from proto_db import ProtoConstraintError
+
+RULE = "erp.Opportunity.positive_amount"
+db.run(lambda tr: tr.install_module("erp_rules"))
+db.run(lambda tr: semantic(tr).update(deals[2], contract_value=Decimal("0")))
+
+def promote(tr):
+    return semantic(tr).promote(RULE, reason="every deal carries its value")
+
+try:
+    db.run(promote, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split("promoted: ", 1)[1].split(";")[0])
+
+db.run(lambda tr: semantic(tr).update(deals[2], contract_value=Decimal("3000")))
+try:
+    db.run(promote, attribution={"agent": "claude", "on_behalf_of": "carla"})
+except ProtoValidationError as error:
+    print("agent:", error)
+accepted = db.run(promote, attribution={"agent": "carla"})
+
+s = semantic(db.new_transaction())
+proposal, acceptance = [st for st in s.statements(kind="migration") if st["value"]["op"] == "tighten"]
+print(proposal["status"], acceptance["status"], acceptance["id"] == accepted,
+      acceptance["transaction"] == proposal["transaction"], acceptance["sequence"] - proposal["sequence"])
+report = s.reports()[RULE]
+print(report["checked"], report["conforming"], report["violators"])
+try:
+    db.run(lambda tr: semantic(tr).update(deals[2], contract_value=Decimal("0")))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
 ```
 
-Output (pending):
+Output:
 
 ```text
-accepted 0
+refused: at version 15, 1 violator(s) and 0 exception(s) in force
+agent: the acceptance policy refuses this statement
+proposed accepted True True 1
+3 3 []
+refused: positive_amount
 ```
+
+The first attempt names what stands in the way and at which version; nothing was written. The agent's attempt is
+refused by the policy, not by the data. The person's attempt writes the proposal and its acceptance in one
+commit, one after the other, with the audit report of the version it checked, and from then on the rule refuses
+the write it used to warn about. The rule reads `amount`, which this chapter renamed `contract_value`: the alias
+keeps resolving, and the check follows the value under its new name.
+
+There is no window under any schedule. A write that commits before the promotion changed a cell the audit read,
+so the promotion conflicts and audits again. A write that commits after it read the catalog where the rule was
+operational, and every semantic write holds the catalog as a precondition, so it conflicts and its retry meets the
+structural rule. A write of the promoting transaction itself is checked by that transaction's commit. A field is
+promoted the same way: `promote("Type.attr", reason=...)` makes a stored field required, once every entity of the
+type holds a value for it.
 
 Next: [12. Data modules and notes](12-data-modules-and-notes.md)
