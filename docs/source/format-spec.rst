@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``c7100b15656fd00fd4ff4cfb887069a04068e9984ab002b3257e543d33267072``. ``test_conformance.py`` checks that the committed files
+of that list file is ``91cae25b191a0ca4eec2dba32c33d9a8e79da626e4f23cea91896a517234712a``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -2241,8 +2241,9 @@ it cannot decode. Data that uses none of them keeps its version, byte for byte. 
 ``examples_violating`` (D77) also uses ``semantic_evolution`` beside ``catalog``, decided from its bytes (one of
 those keys in its state), so it is version 8 too and a reader of format 6 or 7 refuses it instead of reading a rule
 without its level or its examples; a Constraint without them is a version-6 record as before (`Rule levels and commit reports`_; the type of alias 37 is listed
-there). So do the catalog records a migration composes into (`Migrations`_, where the type of alias 38 is listed). The
-types of this revision:
+there). So do the catalog records a migration composes into (`Migrations`_, where the type of alias 38 is listed),
+and the catalog records that carry an ER or UML addition (`Generalization and enumerations`_, where the type of
+alias 39 is listed). The types of this revision:
 
 .. list-table::
    :header-rows: 1
@@ -2450,6 +2451,56 @@ The vector ``catalog/migrations-canonical.msgpack`` is the canonical form of ``c
 the migration statements of ``migrations_model.json``, which also lists conversion cases (a stored state and the
 state it converts to); ``catalog/migration-record.msgpack`` is a Migration whose ``from``, ``to`` and
 ``conversion`` are refs.
+
+Generalization and enumerations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ER and UML additions (D84, spec section 11) add three entity-level fields, an end form and a record type, all
+under ``semantic_evolution``:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 39
+     - ``proto_db.catalog.Enumeration``
+     - ``name`` (a dotted name, like a type's), ``values`` (distinct non-empty strings, in declaration order),
+       ``enforced`` (bool, default false: omitted when false), ``meaning``, ``provenance`` and ``ext``. Required:
+       ``name``, ``values``.
+
+**Generalization.** An ``Entity`` or ``Relationship`` record (and the ``entity`` map of an ``Extension``) may carry
+``abstract`` and ``complete`` (bool, default false, omitted when false) and ``disjoint_with`` (distinct type names).
+They are a type's own, never inherited. ``disjoint_with`` composes symmetrically: a type's composed list is, in code
+point order, every type it names and every type that names it. A type is never disjoint with itself, a supertype or
+a subtype, and no type has two disjoint types in its linearization. A record that carries one of them uses
+``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes.
+
+**Bounds.** An end's ``cardinality`` and ``inverse_cardinality`` may be a bound besides ``one``, ``many``, ``0..1``
+and ``1..*``: ``n..m`` with ``0 <= n <= m`` and ``m >= 2``, or ``n..*`` with ``n >= 2``, decimal without leading
+zeros. A bounded end holds a collection, whose number of members is checked at commit for every entity the commit
+touches. A ``Role`` record with a bound uses ``semantic_evolution`` (version 8); the four earlier spellings stay
+version 6.
+
+**Enumerations.** A ``SemanticCatalog`` carries ``enumerations`` (a dictionary from name to Enumeration record) and a
+``Module`` record ``enumerations`` (Enumeration records in code-point order of their names, without
+``provenance``). They compose by name in load order: the first module defines one, a later one states the same
+``values`` and ``enforced`` (structural) and joins ``provenance``; its ``meaning`` is free. An ``Attribute`` that
+names one carries ``enumeration`` (the name) and the enumeration's ``values``. An enumeration's name is never the
+name of a type (one namespace of perennial names, E3). An enforced enumeration refuses a write of another value
+(``ProtoConstraintError`` named ``Type.field.enumeration``; nil, unknown and no-value are accepted); one that is not
+enforced is published only. A record that carries ``enumerations`` or ``enumeration`` uses ``semantic_evolution``.
+
+**Stricter on stored data.** An install never makes a stored type abstract or complete, gives a stored field an
+enforced enumeration, or adds a bounded end with a lower bound of at least one to a stored type: each is a
+``tighten`` migration (`Migrations`_) whose ``to`` states ``abstract`` or ``complete`` true (its subject a type) or a
+narrower ``cardinality`` (its subject an end), accepted after an audit of the stored data. Its composition sets the
+field on the type, or the bound on the end, its subtype copies and the inverse end's ``inverse_cardinality``.
+
+The vector ``catalog/uml-canonical.msgpack`` is the canonical form of the composition of the Module items of
+``uml_model.json``; ``catalog/enumeration-record.msgpack`` is an Enumeration record.
 
 Notes
 ~~~~~
@@ -2997,8 +3048,10 @@ Every change since format 1 and how a reader of this revision treats data writte
        ``__commitReport`` and ``__semanticReports`` (alias 37, ``ValidationReport``), the value of a ``migration``
        statement (alias 38, ``Migration``), a ``Constraint`` that carries
        ``level``, ``examples_conforming`` or ``examples_violating``, an ``Attribute`` or ``Role`` that carries
-       ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired`` (`Evolving semantic
-       model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML
+       additions of D84: ``Enumeration`` (alias 39), the ``enumerations`` of a ``SemanticCatalog`` or ``Module``, an
+       ``Attribute``'s ``enumeration``, a type's ``abstract``, ``complete`` or ``disjoint_with`` and a ``Role``'s
+       bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it

@@ -138,8 +138,8 @@ from ..collections.lists import List
 from ..collections.sets import Set
 from ..core.atom import Atom
 from ..core.dbobject import DBObject
-from ..errors import ProtoClosedError, ProtoCorruptionError, ProtoNotSupportedError, ProtoUserError, \
-    ProtoValidationError
+from ..errors import ProtoClosedError, ProtoConstraintError, ProtoCorruptionError, ProtoNotSupportedError, \
+    ProtoUserError, ProtoValidationError
 from ..indexing.keyspec import _step as _stored_step
 from ..indexing.range import RangeIndex
 from ..query.expressions import And
@@ -1245,6 +1245,7 @@ class Operations:
                 linked[name] = (element, value)
             elif kind == "field":
                 _check_absence(element, value, type_name, where)
+                _check_enumeration(self.schema.model, element, value, type_name, where)
                 fields[name] = value
             elif kind == "computed_stored":
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is a maintained aggregate; it is never written")
@@ -1286,6 +1287,7 @@ class Operations:
         entity = self.schema.entity(type_name)
         if "roles" in entity:
             raise _invalid(f"{where}: {type_name!r} is a relationship; its atoms are created with relate")
+        _check_instantiable(self.schema, type_name, entity, where)
         cls = self._semantic_class(type_name)
         fields, linked = self._fields(type_name, given, where)
         links = []
@@ -1329,6 +1331,7 @@ class Operations:
                 what = "a maintained aggregate" if kind == "computed_stored" else "computed"
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is {what}; it is never written")
             _check_absence(element, changes[name], type_name, where)
+            _check_enumeration(self.schema.model, element, changes[name], type_name, where, cell=handle.name)
         if not changes:
             return
         new = old.with_(**self.schema.keys(type_name, changes))
@@ -1425,6 +1428,7 @@ class Operations:
         entity = self.schema.entity(type_name)
         if "roles" not in entity:
             raise _invalid(f"{where}: {type_name!r} is not a relationship; create it with create")
+        _check_instantiable(self.schema, type_name, entity, where)
         cls = self._semantic_class(type_name)
         fields, linked = self._fields(type_name, given, where)
         roles = [role["name"] for role in entity["roles"]]
@@ -1478,6 +1482,8 @@ class Operations:
                            f"its subtypes (R260); {type_name!r} is not one")
         if type_name == current:
             return
+        _check_instantiable(self.schema, type_name, entity, where)
+        _check_not_disjoint(self.schema.model, current, type_name, where)
         cls = self._semantic_class(type_name)
         elements = self.schema.elements(type_name)
         declared = {self.schema.key(type_name, name) for name in elements}
@@ -2142,6 +2148,50 @@ def _skipped_caveats(tree: Mapping, counts: dict) -> list:
                 note(node[2], f"{here}/2")
             stack.extend(reversed([(child, f"{here}/{i}") for i, child in enumerate(node[1:], start=1)]))
     return found
+
+
+def _check_instantiable(schema, type_name: str, entity: Mapping, where: str) -> None:
+    """Refuse an entity whose type is ``type_name`` itself when the type is abstract or complete (spec section 11,
+    D84): ``ProtoValidationError`` naming the subtypes an entity may be of instead."""
+    for field, why in (("abstract", "no entity is of the type itself"),
+                       ("complete", "every entity is of one of its subtypes")):
+        if entity.get(field):
+            below = sorted(name for name in schema.subtypes(type_name) if name != type_name)
+            raise _invalid(f"{where}: {type_name!r} is {field}: {why}; an entity is of one of its subtypes "
+                           f"{below} (D84)")
+
+
+def _check_not_disjoint(model: Mapping, current: str, type_name: str, where: str) -> None:
+    """Refuse a reclassification from ``current`` to ``type_name`` when a type of one's linearization is disjoint with a
+    type of the other's (spec section 11, D84): the entity would be, over its history, of two disjoint types."""
+    entities = model["entities"]
+    targets = set(_compose.linearization(model, type_name))
+    for node in _compose.linearization(model, current):
+        clash = sorted(set(entities[node].get("disjoint_with", ())) & targets)
+        if clash:
+            raise _invalid(f"{where}: {node!r} and {clash[0]!r} are disjoint: no entity of one becomes one of the "
+                           f"other (D84)")
+
+
+def _check_enumeration(model: Mapping, element: Mapping, value, type_name: str, where: str,
+                       cell: str | None = None) -> None:
+    """Refuse ``value`` as the value of the field ``element`` of ``type_name`` when the field names an enforced
+    enumeration (spec section 11, D84) that does not declare it: ``ProtoConstraintError`` named
+    ``<type>.<field>.enumeration``.  Nil clears the field; ``UNKNOWN`` and ``NO_VALUE`` are the opt-in of D83.  An
+    enumeration that is not enforced is an operational rule of level ``described``: never checked."""
+    name = element.get("enumeration")
+    if name is None or value is None or value is UNKNOWN or value is NO_VALUE:
+        return
+    found = model.get("enumerations", {}).get(name)
+    if found is None or not found.get("enforced"):
+        return
+    if type(value) is str and value in found["values"]:
+        return
+    rule = f"{type_name}.{element['name']}.enumeration"
+    raise ProtoConstraintError(f"{where}: {value!r} is not a value of the enforced enumeration {name!r} of "
+                               f"{type_name}.{element['name']}: {list(found['values'])}",
+                               constraint=rule, meaning=found.get("meaning") or f"A value of {name}", entity=cell,
+                               values={element["name"]: value})
 
 
 def _check_absence(element: Mapping, value, type_name: str, where: str) -> None:

@@ -401,6 +401,15 @@ class SemanticSession:
             described["reports"] = shown
         return described
 
+    def describe_enumeration(self, name: str) -> dict:
+        """The named enumeration ``name`` of the version (spec section 11, D84): ``{"name", "values", "enforced",
+        "meaning"?, "level", "fields"}``, ``level`` ``structural`` for an enforced enumeration (a write of another value
+        is refused) and ``described`` otherwise (published, never checked), ``fields`` the fields that name it
+        (:func:`~proto_db.semantic.compose.describe_enumeration`).  What each value means is a ``value_meaning``
+        statement about a field's value (``Type.field=value``), described with the field's type.  An unknown name is
+        ``ProtoValidationError``."""
+        return _compose.describe_enumeration(self._verified(), name)
+
     def coverage(self, type_name: str) -> dict:
         """How much of ``type_name``'s data has values in the session's version, and the source of each entity's
         current version (:func:`~proto_db.semantic.statements.coverage`, a history walk: a report, never a hot
@@ -711,7 +720,7 @@ class SemanticSession:
                 _migrations.check_promotable(self, target["subject"])
         return self._write_statement(item, changes=True)
 
-    def promote(self, rule: str, *, reason: str) -> str:
+    def promote(self, rule: str, *, reason: str, to: Mapping | None = None) -> str:
         """Promote ``rule`` to structural in this transaction (spec section 6.4; decisions D77, D78): an operational
         rule (``Type.constraint``) becomes enforced, a field (``Type.attr``) required.  The promotion audit runs over
         the version the transaction read and is refused (``ProtoValidationError`` naming the number of violators and
@@ -719,8 +728,10 @@ class SemanticSession:
         same commit, with the audit report, the acceptance subject to the acceptance policy.  Return the id of the
         accepting statement (:func:`~proto_db.semantic.migrations.promote`).  A violating write committed meanwhile
         conflicts the commit, whose retry audits again; a write committed after it conflicts on the catalog and its
-        retry meets the structural rule; the transaction's own writes are checked by its commit."""
-        return _migrations.promote(self, rule, reason=reason)
+        retry meets the structural rule; the transaction's own writes are checked by its commit.  With ``to``, the
+        stricter declaration of spec section 11 (D84): a type ``{"abstract": True}`` or ``{"complete": True}``, an end
+        ``{"cardinality": "n..m"}`` narrower than its bound, each audited the same way."""
+        return _migrations.promote(self, rule, reason=reason, to=to)
 
     def replace(self, statement_id: str, value, *, reason: str) -> str:
         """Replace the statement in force ``statement_id`` with one ``accepted`` stating ``value`` that supersedes

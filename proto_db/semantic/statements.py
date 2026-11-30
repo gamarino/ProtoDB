@@ -75,7 +75,8 @@ import copy
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 
-from ..catalog.atoms import STATEMENT_ID, STATEMENT_STATUSES, STATEMENTS_ROOT, Statement, statement_problem
+from ..catalog.atoms import (LEGACY_CARDINALITIES, STATEMENT_ID, STATEMENT_STATUSES, STATEMENTS_ROOT, Statement,
+                             statement_problem)
 from ..catalog.model import check_extension_item, record_item
 from ..core.atom import Atom
 from ..errors import ProtoCorruptionError, ProtoNotSupportedError, ProtoValidationError
@@ -551,6 +552,18 @@ def _check_data_value(code_entities: Mapping, statement_id, value: Mapping, earl
         if "default" in element:
             raise _data_refusal(statement_id, value, f"{name!r} states a default, which code resolves; a "
                                                      f"data-declared field reads None when absent (E5)")
+        if "enumeration" in element:
+            raise _data_refusal(statement_id, value, f"{name!r} names an enumeration: a named enumeration is "
+                                                     f"declared by code, and one that is enforced makes the model "
+                                                     f"stricter on stored data, which only an audited tighten does "
+                                                     f"(D84)")
+        bounded = [key for key in ("cardinality", "inverse_cardinality")
+                   if key in element and element[key] not in LEGACY_CARDINALITIES]
+        if bounded:
+            raise _data_refusal(statement_id, value, f"{name!r} states a bound as its {bounded[0]} "
+                                                     f"({element[bounded[0]]!r}): a bound is declared by code, and a "
+                                                     f"data-declared role is optional ('0..1' or 'many', at both ends; "
+                                                     f"D84)")
         existing, owner = _existing(code_entities, earlier, type_name, element)
         if existing is None:
             if element.get("kind") == "computed" and ("languages" in element or "expression" not in element):
@@ -1077,7 +1090,8 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
     element takes the storage key the migration's ``to`` states (``storage``).  A ``relax`` makes the element the
     looser ``to``; a ``tighten`` (a promotion, spec section 6.4) makes a rule enforced (``enforced`` absent, its
     canonical form) with no ``level`` (a ``rule_level`` composed before it no longer applies: a structural rule has
-    no level) or a field ``required``; an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the
+    no level), a field ``required``, an end's bound narrower (and its inverse end's ``inverse_cardinality``) or a type
+    ``abstract`` or ``complete`` (D84); an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the
     type (and an inherited copy to each subtype); a ``relation_to_relationship`` makes the end the relationship's
     (its ``target`` and ``inverse``) and the relationship's holder role the end's inverse; a ``promote_note`` changes
     no field of the element (D82).  The statement id joins the element's ``provenance``."""
@@ -1094,6 +1108,11 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
     type_name, collection, name = resolved
     op = value["op"]
     if collection is None:
+        if op == "tighten":
+            for key in ("abstract", "complete"):        # the type's own fields (D84): never inherited
+                if value["to"].get(key) is True:
+                    entities[type_name][key] = True
+            return
         if op != "retire":
             raise ProtoValidationError(f"The statement {statement['id']} states a {op!r} of the type {type_name!r}")
         entities[type_name]["retired"] = True
@@ -1115,7 +1134,9 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
                 else:
                     target.pop(key, None)
         elif op == "tighten":
-            if "required" in to:
+            if "target" in to:
+                target["cardinality"] = to["cardinality"]   # a narrower bound of the end (D84)
+            elif "required" in to:
                 target["required"] = True
             else:
                 target.pop("enforced", None)        # absent: enforced (the canonical form of a structural rule)
@@ -1130,6 +1151,11 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
         if isinstance(to, dict) and "storage" in to and op != "attribute_to_role":
             target["storage"] = to["storage"]
         _joined(target, statement["id"])
+    if op == "tighten" and "target" in to and to.get("inverse"):
+        for entity in entities.values():                # the inverse end and its copies state the bound too
+            for end in [*entity.get("attributes", ()), *entity.get("roles", ())]:
+                if end["name"] == to["inverse"] and end.get("target") == type_name and end.get("inverse") == name:
+                    end["inverse_cardinality"] = to["cardinality"]
     if op == "attribute_to_role":
         _added_role(entities, type_name, to, statement["id"])
     elif op == "relation_to_relationship":

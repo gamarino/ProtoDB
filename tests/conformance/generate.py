@@ -1161,6 +1161,36 @@ def gen_data_extensions(manifest):
                             canonical_form(compose_statements(catalog, data["statements"])))}
 
 
+#: The ER and UML additions vector (D84, Task 20): Module items whose composition carries an abstract and complete
+#: type, a disjointness stated at both types, a bounded end and a named enforced enumeration restated by a later module.
+UML_MODEL = HERE / "uml_model.json"
+#: The oid of the Enumeration record vector.
+ENUMERATION_RECORD_OID = bytes.fromhex("5eed000000004000800000000000d084")
+
+
+def gen_uml(manifest):
+    """``vectors/catalog/uml-canonical.msgpack``: the canonical form of the composition of the Module items of
+    :data:`UML_MODEL` (spec section 11; format spec "Generalization and enumerations").
+    ``vectors/catalog/enumeration-record.msgpack``: the atom envelope of a ``proto_db.catalog.Enumeration`` (alias 39,
+    feature ``semantic_evolution``)."""
+    from proto_db.catalog.atoms import Enumeration
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.atom import type_tag
+    from proto_db.semantic.compose import compose_modules
+    data = json.loads(UML_MODEL.read_text())
+    entry = {"model": UML_MODEL.name,
+             "canonical": _write("catalog/uml-canonical.msgpack", canonical_form(compose_modules(data["modules"])))}
+    record = Enumeration(name="conformance.uml.Priority", values=("low", "high"), enforced=True,
+                         meaning="How soon a ticket is handled", provenance=("conformance.uml",))
+    payload = _pack({"t": type_tag(Enumeration.__type_name__), "oid": ENUMERATION_RECORD_OID,
+                     "s": codec.encode_state(record._state(), saved_pointer)})
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["record"] = {"file": _write("catalog/enumeration-record.msgpack", payload),
+                       "tag": type_tag(Enumeration.__type_name__), "type": Enumeration.__type_name__,
+                       "oid": ENUMERATION_RECORD_OID.hex(), "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["uml"] = entry
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -1830,6 +1860,7 @@ def main():
     gen_statements(manifest)
     gen_migrations(manifest)
     gen_data_extensions(manifest)
+    gen_uml(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

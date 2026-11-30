@@ -15,6 +15,12 @@ The experiment asks questions whose answer depends on what a name means, which t
 * a payment's ``amount`` is in the currency its ``currency`` field holds, and a package's ``weight`` is in
   kilograms, which the field name does not say.
 
+The model also states what the ER and UML diagrams of the sales side draw (spec section 11, decision D84; chapter 13
+of the semantic model tutorial): a ``Party`` is abstract and complete (every party is a company or an individual,
+and nothing is created as a bare party), a company is never an individual and a key account never a distributor
+(disjoint), an order's ``state`` is one of the codes of the enforced enumeration ``erp.OrderState``, an order has at
+least one line and a delivery from 1 to 20 packages.
+
 The registry module name is the import path, ``erp_sales``: put ``examples/tutorial`` on ``sys.path``.
 """
 from datetime import date
@@ -64,6 +70,8 @@ class Party(DBObject):
     __type_name__ = "erp.Party"
     __meaning__ = "Someone the company does business with"
     __label__ = "Party"
+    __abstract__ = True             # never created as a bare party ...
+    __complete__ = True             # ... every party is one of its subtypes
     name = Field(str, required=True, label="Name")
     addresses = Relation("erp.Address", cardinality="one-to-many", inverse="party")
 
@@ -72,6 +80,7 @@ class Company(Party):
     __type_name__ = "erp.Company"
     __meaning__ = "A company that buys from us"
     __label__ = "Company"
+    __disjoint_with__ = ("erp.Individual",)
     orders = Relation("erp.SalesOrder", cardinality="one-to-many", inverse="customer")
     payments = Relation("erp.Payment", cardinality="one-to-many", inverse="company")
 
@@ -80,6 +89,7 @@ class KeyAccount(Company):
     __type_name__ = "erp.KeyAccount"
     __meaning__ = "A customer company managed by a dedicated account manager"
     __label__ = "Key account"
+    __disjoint_with__ = ("erp.Distributor",)
     account_manager = Field(str, label="Account manager", sensitivity="personal")
 
 
@@ -144,12 +154,12 @@ class SalesOrder(DBObject):
     # The codes of the state: A active, H on hold for credit, X cancelled, C closed.  (A comment: the code does
     # not say it, which is what the experiment's questions on the state test; the experiment's database states it
     # with value_meaning statements, docs/kit/semantic/erp_experiment.py.)
-    state = Field(Enum("A", "H", "X", "C"), default="A")
+    state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A")
     customer = Relation("erp.Company", cardinality="many-to-one", inverse="orders")
     contact = Relation("erp.Person", cardinality="many-to-one", inverse="orders")
     opportunity = Relation("erp.Opportunity", cardinality="many-to-one", inverse="orders")
     business_unit = Relation("erp.BusinessUnit", cardinality="many-to-one", inverse="orders")
-    lines = RelationTo("erp.OrderLine", role="order", ordered=True)
+    lines = RelationTo("erp.OrderLine", role="order", ordered=True, cardinality="1..*")
     total = Aggregate(over="lines", sum="amount", maintained=True, unit="currency:order")
     invoices = Relation("erp.Invoice", cardinality="one-to-many", inverse="order")
     deliveries = Relation("erp.Delivery", cardinality="one-to-many", inverse="order")
@@ -158,7 +168,7 @@ class SalesOrder(DBObject):
 class OrderLine(Relationship):
     __type_name__ = "erp.OrderLine"
     __meaning__ = "A product on an order, with the terms agreed at the sale"
-    order = Role("erp.SalesOrder", inverse="lines", ordered=True)
+    order = Role("erp.SalesOrder", inverse="lines", ordered=True, inverse_cardinality="1..*")
     product = Role("erp.Product", inverse="order_lines")
     quantity = Field(Decimal, required=True, unit="unit:product")
     agreed_price = Field(Decimal, required=True, unit="currency:order",
@@ -216,7 +226,7 @@ class Delivery(DBObject):
     date = Field(date, label="Date")
     order = Relation("erp.SalesOrder", cardinality="many-to-one", inverse="deliveries")
     warehouse = Relation("erp.Warehouse", cardinality="many-to-one", inverse="deliveries")
-    packages = Relation("erp.Package", cardinality="one-to-many", inverse="delivery")
+    packages = Relation("erp.Package", cardinality="one-to-1..20", inverse="delivery")
 
 
 class Package(DBObject):
@@ -225,4 +235,4 @@ class Package(DBObject):
     __label__ = "Package"
     number = Field(int, required=True, label="Number")
     weight = Field(Decimal, required=True, unit="mass:kg")
-    delivery = Relation("erp.Delivery", cardinality="many-to-one", inverse="packages")
+    delivery = Relation("erp.Delivery", cardinality="1..20-to-one", inverse="packages")

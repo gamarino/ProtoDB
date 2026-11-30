@@ -76,7 +76,10 @@ WRITE_FORMAT_VERSION = 4
 #: (:data:`SEMANTIC_EVOLUTION_TYPES`, D75), a ``Constraint`` record that carries ``level`` (D77), an
 #: ``Attribute`` record that carries ``unknown_allowed`` (D83), an ``Attribute`` or ``Role`` record that carries
 #: ``aliases``, ``retired`` or ``storage`` or an ``Entity`` or ``Relationship`` record that carries ``retired``
-#: (D78), or a record of any type one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
+#: (D78), a record that carries an ER or UML addition (D84: ``enumerations`` of a ``SemanticCatalog`` or a
+#: ``Module``, ``enumeration`` of an ``Attribute``, ``abstract``, ``disjoint_with`` or ``complete`` of an ``Entity`` or a
+#: ``Relationship`` or in an ``Extension``'s ``entity``, a bound as a ``Role``'s cardinality), or a record of any type
+#: one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
 #: a root is never lower than the root it replaces (:func:`next_root_version`).
@@ -100,7 +103,8 @@ CATALOG_TYPES = {
 #: record whose type tag is one of them uses the feature ``semantic_evolution`` (version 8), not
 #: ``catalog``, so a reader that knows format 6 or 7 but not these aliases refuses it cleanly.
 SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35, "proto_db.catalog.Statement": 36,
-                            "proto_db.catalog.ValidationReport": 37, "proto_db.catalog.Migration": 38}
+                            "proto_db.catalog.ValidationReport": 37, "proto_db.catalog.Migration": 38,
+                            "proto_db.catalog.Enumeration": 39}
 #: The type tags (alias and name) of ``proto_db.catalog.Constraint``: a Constraint record whose state carries the
 #: field ``level`` (an operational rule's level, D77) also uses the feature ``semantic_evolution``, so a reader of
 #: format 6 or 7 refuses it instead of reading the rule without its level.  One without it is a ``catalog`` record,
@@ -113,13 +117,26 @@ _LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violati
 #: ``catalog``, by type tag (alias and name): a Constraint's fields of D77, an Attribute's ``unknown_allowed``
 #: (D83, the same list as ``proto_db.catalog.atoms.UNKNOWN_ATTRIBUTE_FIELDS``), and what a migration composes (D78,
 #: ``proto_db.catalog.atoms.MIGRATED_FIELDS``): ``aliases``, ``retired`` and ``storage`` of an Attribute or a Role,
-#: ``retired`` of an Entity or a Relationship.
+#: ``retired`` of an Entity or a Relationship; and the ER and UML additions (D84, the same lists as
+#: ``proto_db.catalog.atoms.evolved_fields``): ``enumeration`` of an Attribute, ``abstract``, ``disjoint_with`` and
+#: ``complete`` of an Entity or a Relationship, ``enumerations`` of a SemanticCatalog or a Module.
+_GENERALIZATION_FIELDS = ("abstract", "disjoint_with", "complete")
 _EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS for tag in _CONSTRAINT_TAGS},
-                   **{tag: ("unknown_allowed", "aliases", "retired", "storage") for tag in ("proto_db.catalog.Attribute",
-                                                                                         29)},
+                   **{tag: ("unknown_allowed", "aliases", "retired", "storage", "enumeration")
+                      for tag in ("proto_db.catalog.Attribute", 29)},
                    **{tag: ("aliases", "retired", "storage") for tag in ("proto_db.catalog.Role", 30)},
-                   **{tag: ("retired",) for tag in ("proto_db.catalog.Entity", 27, "proto_db.catalog.Relationship",
-                                                    28)}}
+                   **{tag: ("retired",) + _GENERALIZATION_FIELDS
+                      for tag in ("proto_db.catalog.Entity", 27, "proto_db.catalog.Relationship", 28)},
+                   **{tag: ("enumerations",) for tag in ("proto_db.catalog.SemanticCatalog", 24,
+                                                         "proto_db.catalog.Module", 25)}}
+#: The type tags of ``proto_db.catalog.Extension``: one whose ``entity`` map states a generalization field uses the
+#: feature ``semantic_evolution`` (D84).
+_EXTENSION_TAGS = frozenset({"proto_db.catalog.Extension", 26})
+#: The type tags of ``proto_db.catalog.Role``, and the cardinalities of format 6: a Role whose ``cardinality`` or
+#: ``inverse_cardinality`` is another value (a bound, D84; the same set as
+#: ``proto_db.catalog.atoms.LEGACY_CARDINALITIES``) uses the feature ``semantic_evolution``.
+_ROLE_TAGS = frozenset({"proto_db.catalog.Role", 30})
+_LEGACY_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
 #: The wire forms of the value kinds ``UNKNOWN`` and ``NO_VALUE`` (D83): a record one of whose attribute values is
 #: one of them uses the feature ``semantic_evolution``.  They are valid only as the direct value of an attribute,
 #: so the state's top-level values are all that is read (O(attributes)).
@@ -141,7 +158,9 @@ def payload_features(payload: dict) -> frozenset:
     state has ``unknown_allowed`` (D83), and an Attribute, Role, Entity or Relationship whose state has a field a
     migration composes (``aliases``, ``retired``, ``storage``; D78) use ``semantic_evolution`` beside ``catalog``;
     a record of any type one of whose attribute values is ``{"@unknown": 0}`` or ``{"@novalue": 0}`` uses
-    ``semantic_evolution`` (D83)."""
+    ``semantic_evolution`` (D83); so does a catalog record that carries an ER or UML addition (D84: the fields of
+    :data:`_EVOLVED_FIELDS`, a generalization field in an Extension's ``entity`` map, a bound as a Role's
+    cardinality)."""
     tag = payload.get("t")
     keyed = type(tag) in (int, str)
     used = _TAG_FEATURES.get(tag, _NONE) if keyed else _NONE
@@ -149,6 +168,12 @@ def payload_features(payload: dict) -> frozenset:
     if isinstance(state, dict):
         evolved = _EVOLVED_FIELDS.get(tag) if keyed else None
         if evolved is not None and any(name in state for name in evolved):
+            used = used | _SEMANTIC_EVOLUTION
+        elif keyed and tag in _EXTENSION_TAGS and any(name in _map_keys(state.get("entity"))
+                                                     for name in _GENERALIZATION_FIELDS):
+            used = used | _SEMANTIC_EVOLUTION
+        elif keyed and tag in _ROLE_TAGS and any(name in state and state[name] not in _LEGACY_CARDINALITIES
+                                                 for name in ("cardinality", "inverse_cardinality")):
             used = used | _SEMANTIC_EVOLUTION
         elif any(type(value) is dict and len(value) == 1 and next(iter(value)) in _ABSENCE_TAGS
                  for value in state.values()):
@@ -165,6 +190,14 @@ _SEMANTIC_EVOLUTION = frozenset({"semantic_evolution"})
 _TAG_FEATURES = {tag: feature for types, feature in ((REGISTRY_TYPES, _REGISTRY), (CATALOG_TYPES, _CATALOG),
                                                      (SEMANTIC_EVOLUTION_TYPES, _SEMANTIC_EVOLUTION))
                  for name, alias in types.items() for tag in (name, alias)}
+
+
+def _map_keys(value) -> tuple:
+    """The keys of ``value`` when it is the wire form of a map (``{"@map": [[key, value], ...]}``), else ``()``."""
+    pairs = value.get("@map") if type(value) is dict and len(value) == 1 else None
+    if type(pairs) is not list:
+        return ()
+    return tuple(pair[0] for pair in pairs if type(pair) in (list, tuple) and len(pair) == 2)
 
 
 def atom_version(payload: dict, features=frozenset()) -> int:

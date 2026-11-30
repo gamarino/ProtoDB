@@ -3,7 +3,8 @@
 The **model** is plain data, the same in every language: ``{"module_set": [str], "modules": {name:
 module}, "entities": {type_name: entity}}``, plus ``"ext"`` when the SemanticCatalog record carries one and
 ``"code_entities"`` (of the form of ``entities``: the composition of the modules alone) when statements in
-force make ``entities`` differ from it (decision D76).  Every item is a dict whose keys are exactly the field names
+force make ``entities`` differ from it (decision D76), and ``"enumerations"`` (``{name: Enumeration item}``, the
+composition of the modules' named enumerations, D84) when a module declares one.  Every item is a dict whose keys are exactly the field names
 of ``docs/source/format-spec.rst``, "Semantic catalog (format 6)", and whose values have the field's
 encoding, with lists where a record holds a ``@tup`` and nested items where it holds a ref (an
 ``expression`` is the item ``{"ast": tree}``).  A field that is not required is omitted when it is not
@@ -29,6 +30,8 @@ A Role with ``participant`` true is a role of a relationship: it is listed in th
 """
 from __future__ import annotations
 
+import re
+
 import msgpack
 
 from ..collections.dictionaries import Dictionary
@@ -39,7 +42,8 @@ from ..values import NO_VALUE, UNKNOWN
 from . import atoms as _a
 
 __all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "migration_record",
-           "check_migration_item", "check_extension_item", "extension_record", "VALUE_KINDS", "RULE_LEVELS"]
+           "check_migration_item", "check_extension_item", "extension_record", "VALUE_KINDS", "RULE_LEVELS",
+           "cardinality_bounds", "CARDINALITY_FORMS"]
 
 #: The canonical value kinds a ``value_type`` names (ruling R268).
 VALUE_KINDS = frozenset({"bool", "int", "decimal", "str", "bytes", "date", "time", "datetime", "timedelta",
@@ -54,8 +58,6 @@ _ENUMERATIONS = {
     "kind": frozenset({"field", "computed", "computed_stored"}),
     "scope": frozenset({"attribute", "entity", "relation", "aggregate"}),
     "binding": frozenset({"identity", "version"}),
-    "cardinality": frozenset({"one", "many", "0..1", "1..*"}),
-    "inverse_cardinality": frozenset({"one", "many", "0..1", "1..*"}),
     "value_type": VALUE_KINDS,
     "sensitivity": SENSITIVITIES,
     "on_delete": ON_DELETE,
@@ -64,15 +66,39 @@ _ENUMERATIONS = {
 #: The fields an ``Extension.entity`` map may state, with their value kinds: ``kind`` (``entity`` or
 #: ``relationship``, default ``entity``) and Entity fields, each with the encoding of the Entity field.
 _ENTITY_MAP_FIELDS = {"kind": _a.TEXT, **{name: _a.Entity._fields[name] for name in (
-    "meaning", "label", "help", "synonyms", "key", "supertypes", "certification")}}
+    "meaning", "label", "help", "synonyms", "key", "supertypes", "certification") + _a.GENERALIZATION_FIELDS}}
 _TOP_FIELDS = ("module_set", "modules", "entities")
-_TOP_OPTIONAL = ("code_entities", "ext")
+_TOP_OPTIONAL = ("code_entities", "enumerations", "ext")
+#: The spellings of a cardinality (D84): the four of format 6 (:data:`~proto_db.catalog.atoms.LEGACY_CARDINALITIES`),
+#: and the bounds ``n..m`` (integers, ``0 <= n <= m``, ``m >= 2``) and ``n..*`` (``n >= 2``), written without leading
+#: zeros.  ``0..1``, ``1..1`` (``one``) and ``1..*`` keep their format-6 spelling, so one bound has one spelling.
+CARDINALITY_FORMS = "'one', 'many', '0..1', '1..*', 'n..m' (0 <= n <= m, m >= 2) or 'n..*' (n >= 2)"
+_BOUND = re.compile(r"(0|[1-9][0-9]*)\.\.(0|[1-9][0-9]*|\*)")
+
+
+def cardinality_bounds(cardinality) -> tuple | None:
+    """``(lower, upper)`` of the cardinality ``cardinality`` (``upper`` ``None``: unbounded), or ``None`` when it is not
+    one of :data:`CARDINALITY_FORMS`: ``one`` is ``(1, 1)``, ``0..1`` ``(0, 1)``, ``many`` ``(0, None)``, ``1..*`` ``(1,
+    None)``.  The end holds a single target when ``upper`` is 1, a collection otherwise."""
+    legacy = {"one": (1, 1), "0..1": (0, 1), "many": (0, None), "1..*": (1, None)}
+    if type(cardinality) is not str:
+        return None
+    if cardinality in legacy:
+        return legacy[cardinality]
+    match = _BOUND.fullmatch(cardinality)
+    if match is None:
+        return None
+    lower = int(match.group(1))
+    upper = None if match.group(2) == "*" else int(match.group(2))
+    if upper is None:
+        return (lower, None) if lower >= 2 else None
+    return (lower, upper) if lower <= upper and upper >= 2 else None
 
 
 def _element_types(cls, name: str) -> tuple:
     """The record types an element of the field ``name`` of ``cls`` may be."""
     if cls is _a.Module:
-        return (_a.Extension,)
+        return (_a.Enumeration,) if name == "enumerations" else (_a.Extension,)
     if cls is _a.Extension:
         return (_a.Attribute, _a.Role, _a.Constraint, _a.Intent)
     if name == "attributes":
@@ -118,15 +144,19 @@ def _short(cls) -> str:
     return cls.__type_name__.rsplit(".", 1)[1]
 
 
-def _is_default(name: str, kind: str, value) -> bool:
-    """Whether ``value`` of the field ``name`` (of value kind ``kind``) is that field's default.  An
-    ``Extension.entity`` map is at its default when every field it holds is (review I2)."""
+_NO_DEFAULT = object()
+
+
+def _is_default(name: str, kind: str, value, cls=None) -> bool:
+    """Whether ``value`` of the field ``name`` (of value kind ``kind``) of the record type ``cls`` (an Entity's field
+    when ``None``) is that field's default.  An ``Extension.entity`` map is at its default when every field it holds
+    is (review I2)."""
     if kind == _a.ENTITY_MAP:
         return all(_is_entity_map_default(key, v) for key, v in value.items())
     if kind in _a.COLLECTION_KINDS:
         return len(value) == 0
-    if name in _a.FIELD_DEFAULTS:
-        default = _a.FIELD_DEFAULTS[name]
+    default = _a.field_default((cls or _a.Entity).__type_name__, name, _NO_DEFAULT)
+    if default is not _NO_DEFAULT:
         return type(value) is type(default) and value == default
     return False
 
@@ -172,6 +202,8 @@ def check_model(model) -> None:
     for top in ("entities", "code_entities"):
         if top in model:
             _check_entities(top, model[top])
+    if "enumerations" in model:
+        _check_dictionary("enumerations", model["enumerations"], _a.Enumeration, "name")
     _check_relationship_extensions(model["modules"], model["entities"])
 
 
@@ -235,6 +267,22 @@ def _check_record(cls, item, path: str) -> None:
     if cls is _a.Constraint and "level" in item and item.get("enforced", True) is not False:
         raise _invalid(f"{path}.level", "a level is the level of an operational rule: a Constraint states it only "
                                         "with enforced false (D77)")
+    if cls is _a.Enumeration:
+        if not TYPE_NAME_PATTERN.match(item["name"]):
+            raise _invalid(f"{path}.name", f"{item['name']!r} is not a dotted name (an enumeration is named like a type)")
+        values = item["values"]
+        if not values or len(set(values)) != len(values) or any(not v for v in values):
+            raise _invalid(f"{path}.values", "an enumeration has one or more distinct, non-empty values")
+    if cls is _a.Attribute and "enumeration" in item:
+        if item.get("kind") != "field" or not item.get("values"):
+            raise _invalid(f"{path}.enumeration", "a stored field names an enumeration with its values (D84)")
+        if not TYPE_NAME_PATTERN.match(item["enumeration"]):
+            raise _invalid(f"{path}.enumeration", f"{item['enumeration']!r} is not an enumeration name")
+    if cls in (_a.Entity, _a.Relationship) or cls is _a.Extension:
+        names = item.get("disjoint_with", ()) if cls is not _a.Extension else item.get("entity", {}).get(
+            "disjoint_with", ())
+        if any(not TYPE_NAME_PATTERN.match(name) for name in names) or len(set(names)) != len(names):
+            raise _invalid(f"{path}.disjoint_with", "a list of distinct type names")
     if cls is _a.Extension and item.get("entity", {}).get("kind", _a.ENTITY_KIND_DEFAULT) != "relationship":
         for i, element in enumerate(item.get("elements", ())):
             if "kind" not in element and "target" in element and element.get("participant"):
@@ -281,6 +329,10 @@ def _check_field(cls, name: str, kind: str, value, path: str) -> None:
     if kind == _a.TEXT:
         if type(value) is not str:
             raise _invalid(path, f"a str, not a {type(value).__name__}")
+        if name in ("cardinality", "inverse_cardinality"):
+            if cardinality_bounds(value) is None:
+                raise _invalid(path, f"{value!r} is not a cardinality: {CARDINALITY_FORMS}")
+            return
         allowed = _ENUMERATIONS.get(name)
         if allowed is not None and value not in allowed:
             raise _invalid(path, f"{value!r} is not one of {sorted(allowed)}")
@@ -348,7 +400,7 @@ def _check_field(cls, name: str, kind: str, value, path: str) -> None:
             item_path = f"{path}[{i}]"
             if type(item) is not dict:
                 raise _invalid(item_path, f"an item is a dict of its fields, not a {type(item).__name__}")
-            element = _a.Extension if allowed == (_a.Extension,) else _item_type(item, allowed)
+            element = allowed[0] if allowed in ((_a.Extension,), (_a.Enumeration,)) else _item_type(item, allowed)
             if element is None:
                 raise _invalid(item_path, f"not one of {[_short(c) for c in allowed]} (an Attribute has kind, "
                                           f"a Role target, a Constraint scope)")
@@ -363,6 +415,10 @@ def _check_field(cls, name: str, kind: str, value, path: str) -> None:
                 if name == "attributes" and participant:
                     raise _invalid(item_path, "a participant role is listed in a Relationship's roles, not in "
                                               "attributes")
+        if cls is _a.Module and name == "enumerations":
+            names = [item["name"] for item in value]
+            if names != sorted(set(names)):
+                raise _invalid(path, "a module's enumerations are distinct and in code-point order of their names")
         if cls is _a.Relationship and name == "roles" and len(value) < 2:
             raise _invalid(path, "a relationship has two or more roles")
     else:                                   # DICTIONARY and NAME_PAIR are not fields of model items
@@ -382,6 +438,11 @@ def to_atoms(model: dict, context) -> _a.SemanticCatalog:
     extra = {}
     if "code_entities" in model:
         extra["code_entities"] = _entity_dictionary(model["code_entities"], context)
+    if model.get("enumerations"):
+        enumerations = Dictionary(context=context)
+        for name in sorted(model["enumerations"]):
+            enumerations = enumerations.set_at(name, _build(_a.Enumeration, model["enumerations"][name], context))
+        extra["enumerations"] = enumerations
     if model.get("ext"):
         extra["ext"] = dict(model["ext"])
     return _a.SemanticCatalog(modules=modules, module_set=tuple(model["module_set"]),
@@ -403,7 +464,7 @@ def _build(cls, item: dict, context):
         if name not in item:
             continue
         value = item[name]
-        if name not in cls._required_fields and _is_default(name, kind, value):
+        if name not in cls._required_fields and _is_default(name, kind, value, cls):
             continue
         fields[name] = _record_value(cls, name, kind, value, context)
     return cls(context=context, **fields)
@@ -427,7 +488,7 @@ def _record_value(cls, name: str, kind: str, value, context):
                 for key, v in value.items() if not _is_entity_map_default(key, v)}
     if kind == _a.ELEMENTS:
         allowed = _element_types(cls, name)
-        return tuple(_build(_a.Extension if allowed == (_a.Extension,) else _item_type(item, allowed), item, context)
+        return tuple(_build(allowed[0] if len(allowed) == 1 else _item_type(item, allowed), item, context)
                      for item in value)
     return value                            # TEXT, BOOL, INT, VALUE, AST
 
@@ -447,6 +508,10 @@ def from_atoms(catalog) -> dict:
     if "code_entities" in state:
         model["code_entities"] = _read_dictionary(state["code_entities"], (_a.Entity, _a.Relationship),
                                                   "code_entities")
+    if "enumerations" in state:
+        enumerations = _read_dictionary(state["enumerations"], (_a.Enumeration,), "enumerations")
+        if enumerations:
+            model["enumerations"] = enumerations
     if "ext" in state:
         ext = _read_value(_a.SemanticCatalog, "ext", _a.EXT, state["ext"], "ext")
         if ext:
@@ -528,7 +593,7 @@ def _read(record, types: tuple, path: str) -> dict:
         if name not in state:
             continue
         value = _read_value(cls, name, kind, state[name], f"{path}.{name}")
-        if name not in cls._required_fields and _is_default(name, kind, value):
+        if name not in cls._required_fields and _is_default(name, kind, value, cls):
             continue
         out[name] = value
     return out
@@ -585,6 +650,9 @@ def canonical_form(model: dict) -> bytes:
     }
     if "code_entities" in model:
         expanded["code_entities"] = _expanded_entities(model["code_entities"])
+    if model.get("enumerations"):
+        expanded["enumerations"] = {name: _expand(_a.Enumeration, item)
+                                    for name, item in sorted(model["enumerations"].items())}
     if model.get("ext"):
         expanded["ext"] = dict(sorted(model["ext"].items()))
     expanded = dict(sorted(expanded.items()))
@@ -601,7 +669,7 @@ def _expand(cls, item: dict) -> dict:
     for name in sorted(item):
         kind = cls._fields[name]
         value = item[name]
-        if name not in cls._required_fields and _is_default(name, kind, value):
+        if name not in cls._required_fields and _is_default(name, kind, value, cls):
             continue
         out[name] = _expanded_value(cls, name, kind, value)
     return out
@@ -625,6 +693,6 @@ def _expanded_value(cls, name: str, kind: str, value):
                 for key, v in sorted(value.items()) if not _is_entity_map_default(key, v)}
     if kind == _a.ELEMENTS:
         allowed = _element_types(cls, name)
-        return tuple(_expand(_a.Extension if allowed == (_a.Extension,) else _item_type(item, allowed), item)
+        return tuple(_expand(allowed[0] if len(allowed) == 1 else _item_type(item, allowed), item)
                      for item in value)
     return value                            # TEXT, BOOL, INT, VALUE, AST

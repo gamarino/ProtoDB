@@ -258,6 +258,13 @@ A reader passes when, for every entry of `manifest.json`:
     normative module fold; put each data extension's `module` before its statement id in every element's and
     entity's `provenance`; then compose the other statements in commit order. Its canonical form must be the bytes
     of `canonical`, whatever order the statements are listed in.
+22. `uml`: the ER and UML additions (format spec, "Generalization and enumerations"; D84). `model`
+    (`uml_model.json`) holds Module items; compose them in `module_set` order with the normative module fold, plus
+    the additions: `abstract` and `complete` are a type's own, `disjoint_with` is stated at both types in code-point
+    order, a bounded end (`2..5`) and its inverse keep their spellings, and an `Enumeration` composes by name with the
+    declaring modules in `provenance`. Its canonical form must be the bytes of `canonical`. `record` is an
+    `Enumeration` atom (alias 39, feature `semantic_evolution`): decode it to the listed `state` and re-encode it
+    byte for byte; a reader of format 7 refuses its version.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

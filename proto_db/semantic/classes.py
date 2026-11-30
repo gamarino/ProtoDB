@@ -54,6 +54,7 @@ from collections.abc import Mapping
 from .. import registry as _registry
 from .. import resolution
 from ..catalog.atoms import RESERVED_INTENT_NAMES
+from ..core.atom import TYPE_NAME_PATTERN
 from ..core.dbobject import _DEFERRED_DUNDERS, SEMANTIC_DUNDERS, DBObject, deferred_dunder_refusal
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import values_equal
@@ -90,6 +91,16 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
             out[name] = language_map(here, value)
         elif name in ("__synonyms__", "__key__"):
             out[name] = tuple(_names(here, value))
+        elif name in ("__abstract__", "__complete__"):
+            if type(value) is not bool:
+                raise ProtoValidationError(f"{here}: a bool, not {value!r}")
+            out[name] = value
+        elif name == "__disjoint_with__":
+            names = tuple(_names(here, value))
+            for type_name in names:
+                if not TYPE_NAME_PATTERN.match(type_name):
+                    raise ProtoValidationError(f"{here}: {type_name!r} is not a type name")
+            out[name] = names
         elif name == "__constraints__":
             if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
                 raise ProtoValidationError(f"{here}: a list of Invariant, not {value!r}")

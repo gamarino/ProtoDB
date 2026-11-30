@@ -44,7 +44,7 @@ from decimal import Decimal
 import msgpack
 
 from .. import resolution
-from ..catalog.model import ON_DELETE, RULE_LEVELS, SENSITIVITIES, VALUE_KINDS
+from ..catalog.model import CARDINALITY_FORMS, ON_DELETE, RULE_LEVELS, SENSITIVITIES, VALUE_KINDS, cardinality_bounds
 from ..core import codec
 from ..core.atom import TYPE_NAME_PATTERN
 from ..errors import ProtoValidationError
@@ -62,8 +62,38 @@ BINDINGS = frozenset({"identity", "version"})
 #: The relation spellings (spec section 5): the end at the declaring entity, then the end at the target.
 PAIR_CARDINALITIES = types.MappingProxyType({"many-to-one": ("one", "many"), "one-to-many": ("many", "one"),
                                              "one-to-one": ("one", "one"), "many-to-many": ("many", "many")})
-#: The end spellings.
+#: The end spellings of format 6; an end may also be a bound, ``n..m`` or ``n..*`` (D84,
+#: :func:`~proto_db.catalog.model.cardinality_bounds`).
 END_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
+#: The separator of a pair spelling: ``<inverse end>-to-<this end>`` (``many-to-one``, ``many-to-2..5``).
+PAIR_SEPARATOR = "-to-"
+
+
+def end_cardinality(where: str, value) -> str:
+    """``value`` when it is an end spelling (one of :data:`END_CARDINALITIES` or a bound), else
+    ``ProtoValidationError``."""
+    if cardinality_bounds(value) is None:
+        raise _invalid(where, f"{value!r} is not an end cardinality: {CARDINALITY_FORMS}")
+    return value
+
+
+def collection_cardinality(where: str, value) -> str:
+    """``value`` when it is the cardinality of an end that holds a collection (its upper bound is not 1)."""
+    end_cardinality(where, value)
+    if cardinality_bounds(value)[1] == 1:
+        raise _invalid(where, f"{value!r} holds one target; this end holds a collection ('many', '1..*' or a bound)")
+    return value
+
+
+def pair_cardinalities(value):
+    """``(this end, the inverse end)`` of a pair spelling ``<inverse>-to-<this>`` whose two parts are end spellings
+    (``one-to-many`` is ``("many", "one")``, ``many-to-2..5`` is ``("2..5", "many")``), else ``None``."""
+    if not isinstance(value, str) or value.count(PAIR_SEPARATOR) != 1:
+        return None
+    other, this = value.split(PAIR_SEPARATOR)
+    if cardinality_bounds(other) is None or cardinality_bounds(this) is None:
+        return None
+    return this, other
 
 #: The Python types a ``Field`` takes, and the value kind each one is catalogued as (R268).
 VALUE_TYPES = types.MappingProxyType({
@@ -309,18 +339,46 @@ class _Descriptor:
 
 
 class Enum:
-    """``Enum(*values)``: a ``str`` field whose values are the enumeration ``values`` (R268); the MVP
-    catalogues them and does not enforce them."""
+    """``Enum(*values, name=None, enforced=False, meaning=None)``: a ``str`` field whose values are the enumeration
+    ``values`` (R268).  Unnamed, the field catalogues its values and they are not enforced (the MVP's declaration,
+    written as before).  Named (a dotted name, like a type's: ``erp.OrderState``), it declares the named
+    enumeration of spec section 11 (an ``Enumeration`` record, D84) that every field declaring the same name shares:
+    ``enforced=True`` makes it a structural rule (a write of another value is refused), and otherwise it is an
+    operational rule of level ``described``.  An enforced enumeration is named: the rule is stated once, in one
+    place."""
 
-    __slots__ = ("values",)
+    __slots__ = ("values", "name", "enforced", "meaning")
 
-    def __init__(self, *values: str):
+    def __init__(self, *values: str, name: str | None = None, enforced: bool = False, meaning: str | None = None):
         if not values:
             raise ProtoValidationError("Enum needs at least one value")
         self.values = tuple(_names("Enum", list(values)))
+        if type(enforced) is not bool:
+            raise _invalid("Enum, enforced", f"a bool, not {enforced!r}")
+        name = _exact_str(name)
+        if name is not None and (type(name) is not str or not TYPE_NAME_PATTERN.match(name)):
+            raise _invalid("Enum, name", f"a dotted name, like a type's ('erp.OrderState'), not {name!r}")
+        if enforced and name is None:
+            raise _invalid("Enum", "an enforced enumeration is named (name='module.Name'): its rule is stated once, "
+                                   "in one place, for every field that uses it")
+        if meaning is not None and name is None:
+            raise _invalid("Enum, meaning", "the meaning of an enumeration belongs to a named one")
+        self.name, self.enforced = name, enforced
+        self.meaning = None if meaning is None else _text("Enum, meaning", _exact_str(meaning))
+
+    def item(self) -> dict | None:
+        """The ``Enumeration`` item of a named enumeration (``None`` for an unnamed one)."""
+        if self.name is None:
+            return None
+        out = {"name": self.name, "values": list(self.values)}
+        if self.enforced:
+            out["enforced"] = True
+        if self.meaning is not None:
+            out["meaning"] = self.meaning
+        return out
 
     def __repr__(self) -> str:
-        return f"Enum{self.values!r}"
+        return f"Enum{self.values!r}" if self.name is None else f"Enum({self.name!r}, {list(self.values)!r})"
 
 
 def value_kind(where: str, value_type) -> str:
@@ -344,8 +402,10 @@ class Field(_Descriptor):
                  indexed: bool = False, unknown_allowed: bool = False, **semantic):
         super().__init__(semantic)
         where = self._where()
+        self.enumeration = None
         if isinstance(value_type, Enum):
             self.value_type, self.values = "str", list(value_type.values)
+            self.enumeration = value_type.item()        # plain data: composition reads it under the root (P-C)
         else:
             self.value_type, self.values = value_kind(where, value_type), None
         for flag, value in (("required", required), ("indexed", indexed), ("unknown_allowed", unknown_allowed)):
@@ -354,11 +414,17 @@ class Field(_Descriptor):
         self.required, self.indexed, self.unknown_allowed = required, indexed, unknown_allowed
         self.unit = None if unit is None else _text(f"{where}, unit", unit)
         self.default = MISSING if default is MISSING else _canonical(f"{where}, default", default)
+        if self.enumeration is not None and self.enumeration.get("enforced") and self.default is not MISSING \
+                and self.default not in self.values:
+            raise _invalid(f"{where}, default", f"{self.default!r} is not a value of the enforced enumeration "
+                                                f"{self.enumeration['name']!r} {list(self.values)}")
 
     def _fields(self) -> dict:
         out = {"kind": "field", "value_type": self.value_type}
         if self.values:
             out["values"] = list(self.values)
+        if self.enumeration is not None:
+            out["enumeration"] = self.enumeration["name"]
         if self.required:
             out["required"] = True
         if self.default is not MISSING:
@@ -529,7 +595,8 @@ class Relation(_End):
     not stated).  ``cardinality`` is a relation spelling (``many-to-one``, ``one-to-many``,
     ``one-to-one``, ``many-to-many``), stored as its two ends, or an end spelling (``one``, ``many``,
     ``0..1``, ``1..*``) for a relation without an inverse: the inverse end's cardinality would be
-    unknown."""
+    unknown.  An end may be a bound (D84): ``n..m`` or ``n..*`` alone, or in a pair ``<inverse>-to-<this end>``
+    (``many-to-2..5``: this end holds from 2 to 5 targets, each of which may be held by many)."""
 
     participant = False
 
@@ -539,45 +606,58 @@ class Relation(_End):
         self._role(target, inverse, ordered, index_by, binding, on_delete)
         where = f"{self._where()}, cardinality"
         cardinality = _exact_str(cardinality)
-        if cardinality in PAIR_CARDINALITIES:
-            self.cardinality, self.inverse_cardinality = PAIR_CARDINALITIES[cardinality]
-        elif cardinality in END_CARDINALITIES:
+        pair = PAIR_CARDINALITIES.get(cardinality) if isinstance(cardinality, str) else None
+        pair = pair or pair_cardinalities(cardinality)
+        if pair is not None:
+            self.cardinality, self.inverse_cardinality = pair
+        elif cardinality_bounds(cardinality) is not None:
             if self.inverse is not None:
                 raise _invalid(where, f"{cardinality!r} gives one end only; a relation with an inverse is declared "
-                                      f"with a relation spelling {sorted(PAIR_CARDINALITIES)}")
+                                      f"with a relation spelling {sorted(PAIR_CARDINALITIES)} or "
+                                      f"'<inverse end>-to-<this end>'")
             self.cardinality, self.inverse_cardinality = cardinality, None
         else:
-            raise _invalid(where, f"{cardinality!r} is not one of {sorted(PAIR_CARDINALITIES)} or "
-                                  f"{sorted(END_CARDINALITIES)}")
+            raise _invalid(where, f"{cardinality!r} is not one of {sorted(PAIR_CARDINALITIES)}, "
+                                  f"'<inverse end>-to-<this end>' or an end, {CARDINALITY_FORMS}")
 
 
 class Role(_End):
     """A role of a relationship (Chen): ``Role(target, *, inverse=None, ordered=False, index_by=(),
-    binding="identity", on_delete="restrict", **semantic)``.  It is ``one`` at its end; its inverse, when
-    named, is a ``many`` end on the target holding the relationship's atoms."""
+    binding="identity", on_delete="restrict", inverse_cardinality="many", **semantic)``.  It is ``one`` at its end;
+    its inverse, when named, is an end on the target holding the relationship's atoms, ``many`` unless
+    ``inverse_cardinality`` bounds it (``1..*``, ``n..m``, ``n..*``; D84)."""
 
     participant = True
     cardinality = "one"
 
     def __init__(self, target: str, *, inverse: str | None = None, ordered: bool = False, index_by=(),
-                 binding: str = "identity", on_delete: str = "restrict", **semantic):
+                 binding: str = "identity", on_delete: str = "restrict", inverse_cardinality: str = "many",
+                 **semantic):
         super().__init__(semantic)
         self._role(target, inverse, ordered, index_by, binding, on_delete)
-        self.inverse_cardinality = "many" if self.inverse is not None else None
+        inverse_cardinality = collection_cardinality(f"{self._where()}, inverse_cardinality",
+                                                     _exact_str(inverse_cardinality))
+        if self.inverse is None and inverse_cardinality != "many":
+            raise _invalid(f"{self._where()}, inverse_cardinality", "an inverse end is named (inverse=...) to bound it")
+        self.inverse_cardinality = inverse_cardinality if self.inverse is not None else None
 
 
 class RelationTo(_End):
     """The inverse end of the role ``role`` of the relationship ``target`` (a semantic class or its type
-    name), declared on the other entity: ``RelationTo(target, *, role, ordered=False, **semantic)``.  It
-    is a ``many`` end; composition checks that it agrees with the role."""
+    name), declared on the other entity: ``RelationTo(target, *, role, ordered=False, cardinality="many",
+    **semantic)``.  It is a ``many`` end unless ``cardinality`` bounds it (``1..*``, ``n..m``, ``n..*``; D84);
+    composition checks that it agrees with the role."""
 
     participant = False
     cardinality = "many"
     inverse_cardinality = "one"
 
-    def __init__(self, target, *, role: str, ordered: bool = False, **semantic):
+    def __init__(self, target, *, role: str, ordered: bool = False, cardinality: str = "many", **semantic):
         super().__init__(semantic)
         self._role(target, _text(f"{self._where()}, role", role), ordered, (), "identity", "restrict")
+        cardinality = collection_cardinality(f"{self._where()}, cardinality", _exact_str(cardinality))
+        if cardinality != "many":
+            self.cardinality = cardinality
 
 
 # -- constraints ---------------------------------------------------------------------------------------

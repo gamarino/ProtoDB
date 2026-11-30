@@ -1,0 +1,40 @@
+{
+ "about": "The ER and UML additions (spec section 11, decision D84): Module items whose composition (compose_modules, in module_set order) is the vector catalog/uml-canonical.msgpack. Party is abstract and complete; Company names Individual as disjoint and the composition states it at both types; a Team holds from 2 to 5 players; a Ticket's priority names the enforced enumeration conformance.uml.Priority, restated identically by the second module.",
+ "module_set": ["base", "conformance.uml", "conformance.uml_more"],
+ "modules": {
+  "base": {"name": "base", "version": "1"},
+  "conformance.uml": {
+   "name": "conformance.uml",
+   "version": "1",
+   "extensions": [
+    {"module": "conformance.uml", "extends": "conformance.uml.Party", "entity": {"abstract": true, "complete": true},
+     "elements": [{"name": "name", "kind": "field", "value_type": "str", "required": true}]},
+    {"module": "conformance.uml", "extends": "conformance.uml.Company",
+     "entity": {"disjoint_with": ["conformance.uml.Individual"], "supertypes": ["conformance.uml.Party"]}},
+    {"module": "conformance.uml", "extends": "conformance.uml.Individual",
+     "entity": {"supertypes": ["conformance.uml.Party"]}},
+    {"module": "conformance.uml", "extends": "conformance.uml.Team",
+     "elements": [{"name": "members", "target": "conformance.uml.Player", "inverse": "team", "cardinality": "2..5",
+                   "inverse_cardinality": "0..1"}]},
+    {"module": "conformance.uml", "extends": "conformance.uml.Player",
+     "elements": [{"name": "name", "kind": "field", "value_type": "str"}]},
+    {"module": "conformance.uml", "extends": "conformance.uml.Ticket",
+     "elements": [{"name": "priority", "kind": "field", "value_type": "str", "values": ["low", "high"],
+                   "enumeration": "conformance.uml.Priority", "default": "low"}]}
+   ],
+   "enumerations": [{"name": "conformance.uml.Priority", "values": ["low", "high"], "enforced": true,
+                     "meaning": "How soon a ticket is handled"}]
+  },
+  "conformance.uml_more": {
+   "name": "conformance.uml_more",
+   "version": "1",
+   "depends": ["conformance.uml"],
+   "extensions": [
+    {"module": "conformance.uml_more", "extends": "conformance.uml.Ticket",
+     "elements": [{"name": "escalation", "kind": "field", "value_type": "str", "values": ["low", "high"],
+                   "enumeration": "conformance.uml.Priority"}]}
+   ],
+   "enumerations": [{"name": "conformance.uml.Priority", "values": ["low", "high"], "enforced": true}]
+  }
+ }
+}

@@ -1,7 +1,8 @@
 """Verbalization of relations and rules (spec section 8.4; Task 11; D81).
 
 Each role of an entity type, with its cardinality, and each rule (constraint) is rendered as a sentence from fixed
-templates, per language: ``Each Order has exactly one customer: a Customer.`` and ``Rule invariant_9d9f212a
+templates, per language: ``Each Order has exactly one customer: a Customer.``, ``Each Delivery has from 1 to 20
+packages: a Package.`` (a bound, D84) and ``Rule invariant_9d9f212a
 (structural): A customer cannot have open orders above its credit limit.``  The verbalization is **derived on every
 call from the model it is given and never stored**, so it cannot disagree with the catalog: a label a statement
 adds, or a cardinality a module changes, shows in the next sentence.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ..catalog.model import cardinality_bounds
 from ..errors import ProtoValidationError
 from .compose import describe as _describe
 from .rules import effective_level
@@ -31,6 +33,9 @@ TEMPLATES: dict = {
         "role": "Each {owner} has {quantity} {role}: {article} {target}.",
         "rule": "Rule {name} ({level}): {meaning}.",
         "quantity": {"one": "exactly one", "0..1": "at most one", "many": "any number of", "1..*": "at least one"},
+        # A bound (D84): ``n..m`` and ``n..*``.
+        "bounded": "from {lower} to {upper}",
+        "open": "at least {lower}",
         "articles": ("a", "an"),
         # The article follows the letter, except where English is regular: "an" before A, E, I, O (not U: User,
         # Unit), and "a" before Eu and One, whose vowel letter sounds as a consonant.
@@ -55,6 +60,19 @@ def _name(model: Mapping, type_name: str) -> str:
     return label.get("und") or label.get("en") or type_name.rpartition(".")[2]
 
 
+def _quantity(templates: Mapping, cardinality: str):
+    """The quantity of ``cardinality`` in ``templates``: one of the four of format 6, or a bound (D84)."""
+    found = templates["quantity"].get(cardinality)
+    if found is not None:
+        return found
+    bounds = cardinality_bounds(cardinality)
+    if bounds is None or "bounded" not in templates:
+        return None
+    lower, upper = bounds
+    return templates["open"].format(lower=lower) if upper is None else \
+        templates["bounded"].format(lower=lower, upper=upper)
+
+
 def verbalize(model: Mapping, type_name: str, *, language: str = "en") -> list:
     """The sentences that say, in ``language``, what the roles and rules of ``type_name`` in the catalog ``model``
     state, in element order.  ``ProtoValidationError`` for a language without templates, a type the model does not
@@ -64,7 +82,7 @@ def verbalize(model: Mapping, type_name: str, *, language: str = "en") -> list:
     owner = _name(model, type_name)
     sentences = []
     for role in [*(a for a in entity.get("attributes", ()) if "target" in a), *entity.get("roles", ())]:
-        quantity = templates["quantity"].get(role["cardinality"])
+        quantity = _quantity(templates, role["cardinality"])
         if quantity is None:
             raise ProtoValidationError(f"The role {role['name']!r} of {type_name} has a cardinality "
                                        f"({role['cardinality']!r}) that {language!r} has no quantity for")

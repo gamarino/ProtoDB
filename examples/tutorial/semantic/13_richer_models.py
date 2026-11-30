@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""13. Richer models
+
+Generated from docs/tutorial/semantic-model/13-richer-models.md by ``python tests/docs/test_markdown_tutorials.py --write-scripts``:
+the code below is the chapter's code blocks, verbatim and in order. After the blocks of each output the chapter
+shows, ``_expect`` compares what they printed with it, so the script checks every figure the chapter shows,
+exits with status 1 on the first difference, and prints "13_richer_models: OK" at the end. Edit the chapter, not this file.
+
+Run it from anywhere: python examples/tutorial/semantic/13_richer_models.py
+"""
+import os as _os
+import sys as _sys
+
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.normpath(_os.path.join(_HERE, *[_os.pardir] * 3))
+_sys.path[:0] = [_REPO, _os.path.join(_REPO, "examples", "tutorial")]
+
+
+class _Tee:
+    """Standard output that also keeps what was printed since the last check."""
+
+    def __init__(self, stream):
+        self.stream, self.kept = stream, []
+
+    def write(self, text):
+        self.kept.append(text)
+        return self.stream.write(text)
+
+    def flush(self):
+        self.stream.flush()
+
+
+_sys.stdout = _Tee(_sys.stdout)
+
+
+def _expect(shown):
+    """Exit with status 1 unless the code since the last check printed ``shown`` (the chapter's Output)."""
+    printed = "".join(_sys.stdout.kept)
+    _sys.stdout.kept.clear()
+    def normal(text):
+        return "\n".join(line.rstrip() for line in text.strip().splitlines())
+    if normal(printed) != normal(shown):
+        _sys.stderr.write(f"--- the chapter shows ---\n{normal(shown)}\n--- the code printed ---\n{normal(printed)}\n")
+        _sys.exit(1)
+
+
+def _sample():
+    """The chapter shows what the code since the last check printed as a sample of one run: not compared."""
+    _sys.stdout.kept.clear()
+
+
+# -- 13-richer-models.md, line 28 ----------------------------------------
+from decimal import Decimal
+
+from proto_db import MemoryStorage, ObjectSpace, ProtoConstraintError, ProtoValidationError
+from proto_db.semantic import semantic
+
+space = ObjectSpace(MemoryStorage())
+db = space.new_database("erp")
+db.run(lambda tr: tr.install_module("erp_model"))
+db.run(lambda tr: tr.install_module("erp_sales"))
+
+def setup(tr):
+    s = semantic(tr)
+    ann = s.create("erp.User", login="ann", name="Ann Lee")
+    pat = s.create("erp.Person", name="Pat Doe", company="Globex")
+    argentina = s.create("erp.Country", code="AR", name="Argentina")
+    return {"unit": s.create("erp.BusinessUnit", name="Retail", sales_basis="invoices"),
+            "globex": s.create("erp.Company", name="Globex"), "pat": pat,
+            "deal": s.create("erp.Opportunity", number=1, title="Globex supply", amount=Decimal(5000),
+                             owner=ann, contact=pat),
+            "widget": s.create("erp.Product", name="Widget"),
+            "rosario": s.create("erp.Warehouse", name="Rosario", country=argentina)}
+
+erp = db.run(setup)
+
+# -- 13-richer-models.md, line 73 ----------------------------------------
+def order(tr, number, lines):
+    s = semantic(tr)
+    new = s.create("erp.SalesOrder", number=number, customer=erp["globex"], contact=erp["pat"],
+                   opportunity=erp["deal"], business_unit=erp["unit"])
+    for _ in range(lines):
+        s.relate("erp.OrderLine", order=new, product=erp["widget"], quantity=Decimal(1),
+                 agreed_price=Decimal("9.50"))
+    return new
+
+try:
+    db.run(lambda tr: order(tr, 1, 0))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+first = db.run(lambda tr: order(tr, 1, 2))
+print("order 1 has", len(list(semantic(db.new_transaction()).get(first).lines)), "lines")
+_expect("""
+refused: erp.SalesOrder.lines.cardinality
+order 1 has 2 lines
+""")
+
+# -- 13-richer-models.md, line 100 ----------------------------------------
+def delivery(tr, packages):
+    s = semantic(tr)
+    new = s.create("erp.Delivery", order=first, warehouse=erp["rosario"])
+    for number in range(1, packages + 1):
+        s.create("erp.Package", number=number, weight=Decimal("2.5"), delivery=new)
+    return new
+
+try:
+    db.run(lambda tr: delivery(tr, 21))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint, error.values)
+shipped = db.run(lambda tr: delivery(tr, 3))
+print("shipped in", len(list(semantic(db.new_transaction()).get(shipped).packages)), "packages")
+_expect("""
+refused: erp.Delivery.packages.cardinality {'packages': 21}
+shipped in 3 packages
+""")
+
+# -- 13-richer-models.md, line 126 ----------------------------------------
+s = semantic(db.new_transaction())
+print([line for line in s.verbalization("erp.Delivery") if "packages" in line])
+print([line for line in s.verbalization("erp.SalesOrder") if "lines" in line])
+print([(r["name"], r["cardinality"]) for r in s.describe("erp.Delivery")["attributes"] if r["name"] == "packages"])
+_expect("""
+['Each Delivery has from 1 to 20 packages: a Package.']
+['Each Sales order has at least one lines: an OrderLine.']
+[('packages', '1..20')]
+""")
+
+# -- 13-richer-models.md, line 156 ----------------------------------------
+s = semantic(db.new_transaction())
+print(s.describe_enumeration("erp.OrderState"))
+_expect("""
+{'name': 'erp.OrderState', 'values': ['A', 'H', 'X', 'C'], 'enforced': True, 'level': 'structural', 'fields': ['erp.SalesOrder.state']}
+""")
+
+# -- 13-richer-models.md, line 169 ----------------------------------------
+try:
+    db.run(lambda tr: semantic(tr).update(first, state="Z"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint, error.values)
+db.run(lambda tr: semantic(tr).update(first, state="H"))
+print("state:", semantic(db.new_transaction()).get(first).state)
+_expect("""
+refused: erp.SalesOrder.state.enumeration {'state': 'Z'}
+state: H
+""")
+
+# -- 13-richer-models.md, line 201 ----------------------------------------
+s = semantic(db.new_transaction())
+party = s.describe("erp.Party")
+print("Party:", "abstract" if party.get("abstract") else "concrete", "complete" if party.get("complete") else "")
+print("Individual is disjoint with", s.describe("erp.Individual")["disjoint_with"])
+print("Distributor is disjoint with", s.describe("erp.Distributor")["disjoint_with"])
+
+try:
+    db.run(lambda tr: semantic(tr).create("erp.Party", name="Acme"))
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1])
+_expect("""
+Party: abstract complete
+Individual is disjoint with ['erp.Company']
+Distributor is disjoint with ['erp.KeyAccount']
+refused: 'erp.Party' is abstract: no entity is of the type itself; an entity is of one of its subtypes ['erp.Company', 'erp.Distributor', 'erp.Individual', 'erp.KeyAccount'] (D84)
+""")
+
+# -- 13-richer-models.md, line 227 ----------------------------------------
+db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.KeyAccount"))
+try:
+    db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.Distributor"))
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1])
+print("Globex is now", type(semantic(db.new_transaction()).get(erp["globex"]).record).__type_name__)
+_expect("""
+refused: 'erp.KeyAccount' and 'erp.Distributor' are disjoint: no entity of one becomes one of the other (D84)
+Globex is now erp.KeyAccount
+""")
+
+# -- 13-richer-models.md, line 258 ----------------------------------------
+def narrow(bound):
+    def promote(tr):
+        semantic(tr).promote("erp.Delivery.packages", to={"cardinality": bound}, reason="Smaller trucks")
+    return promote
+
+try:
+    db.run(narrow("1..2"), attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1].split(";")[0])
+db.run(narrow("1..10"), attribution={"agent": "carla"})
+s = semantic(db.new_transaction())
+print([line for line in s.verbalization("erp.Delivery") if "packages" in line])
+space.close()
+_expect("""
+refused: at version 7, 1 violator(s) and 0 exception(s) in force
+['Each Delivery has from 1 to 10 packages: a Package.']
+""")
+
+print("13_richer_models: OK")

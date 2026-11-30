@@ -172,10 +172,19 @@ declared, a record that lacks it reads the note's value, converted on read like 
 ER and UML additions
 --------------------
 
-Status: designed (spec section 11); lands in Task 20 of the implementation plan.
+Status: partly implemented (decision D84): multiplicity bounds, named enumerations and generalization are
+implemented; relationship keys and lifecycles are designed and land in Task 21 of the implementation plan.
 
 Multiplicity bounds, named enumerations, abstract types with disjoint and complete generalization, relationship
-keys and lifecycles, each added because the example model uses it.
+keys and lifecycles, each added because the example model uses it. A bound (``n..m``, ``n..*``; a relation states
+its ends as ``<inverse end>-to-<this end>``) is checked at commit for every entity the commit touched. A named
+enumeration (``Enum(*values, name=..., enforced=..., meaning=...)``) is an ``Enumeration`` record (alias 39) that
+every field naming it shares; an enforced one refuses another value on every write
+(``SemanticSession.describe_enumeration``). ``__abstract__``, ``__complete__`` and ``__disjoint_with__`` refuse a
+direct instance, and a reclassification into such a type or between disjoint types. An install never makes a stored
+type stricter: an abstract or complete type and a narrower bound are ``tighten`` promotions
+(``SemanticSession.promote(subject, to=..., reason=...)``), audited over the stored data; a data module declares
+none of them. All of it uses the format-8 feature ``semantic_evolution``.
 
 What is out of scope
 --------------------

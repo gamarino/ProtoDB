@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- ER and UML additions (decision D84; spec section 11; format 8, feature `semantic_evolution`):
+  - Multiplicity bounds: an end's cardinality may be `n..m` or `n..*` (`Relation(..., cardinality="one-to-1..20")`,
+    a pair spelled `<inverse end>-to-<this end>`; `RelationTo(..., cardinality="1..*")`;
+    `Role(..., inverse_cardinality=...)`), checked at commit (`ProtoConstraintError` named `Type.end.cardinality`)
+    and verbalized ("from 1 to 20", "at least 3").
+  - Named enumerations: `Enum(*values, name=..., enforced=..., meaning=...)` declares an `Enumeration` record
+    (alias 39) shared by every field that names it; an enforced one refuses another value on every write
+    (`ProtoConstraintError` named `Type.field.enumeration`). New `SemanticSession.describe_enumeration(name)`. An
+    unnamed `Enum` is written as before.
+  - Generalization: `__abstract__`, `__complete__` and `__disjoint_with__` refuse a direct instance (`create`,
+    `relate`) and a reclassification into such a type or between disjoint types; disjointness composes
+    symmetrically, and a type under two disjoint types is refused.
+  - Stricter rules over stored data: an install that makes a stored type abstract or complete, gives a stored field
+    an enforced enumeration or adds a lower-bounded end to a stored type is refused; the change is a `tighten`
+    promotion, `SemanticSession.promote(subject, reason=..., to={"abstract": True} | {"complete": True} |
+    {"cardinality": "n..m"})`, audited over the stored data. Data modules declare none of the additions; the
+    agent's baseline `describe` leaves them out.
+  - The ERP example (`examples/tutorial/erp_sales.py`) states them: `erp.Party` abstract and complete, disjoint
+    companies and individuals, key accounts and distributors, the enforced `erp.OrderState`, an order's lines `1..*`
+    and a delivery's packages `1..20`. Chapter 13 of the semantic model tutorial runs its samples (but the lifecycle
+    one, Task 21). New conformance vectors `catalog/uml-canonical.msgpack` and `catalog/enumeration-record.msgpack`
+    (README step 22; added files).
 - Notes (decision D82; spec sections 10.2, 7.3 as amended): an entity may carry values under names its type does not
   declare, in a separate namespace. `SemanticSession.note(handle, name, value)` (or `version.note(name, value)`)
   writes one (`None` removes it), `SemanticSession.notes(handle)` (`version.notes()`) reads them, and

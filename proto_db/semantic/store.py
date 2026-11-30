@@ -104,7 +104,10 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     (:func:`~proto_db.semantic.constraints.check_enforceable`, ``ProtoNotSupportedError``); verifying a stored
     catalog for use never refuses it (the invariant is published, not enforced).  A module it adds that declares a
     name a migration made perennial (an alias, a retired element or type of the stored composition) is
-    ``ProtoValidationError`` (E3; :func:`~proto_db.semantic.migrations.reused_names`)."""
+    ``ProtoValidationError`` (E3; :func:`~proto_db.semantic.migrations.reused_names`), and so is one that makes the
+    model stricter on the data a stored type may hold (an abstract or complete type, an enforced enumeration on a
+    stored field, a lower bound on a stored type: an audited ``tighten``, D84;
+    :func:`~proto_db.semantic.migrations.stricter_on_stored`)."""
     names = registry.key
     if stored is None:
         if not has_contributions(registry):
@@ -120,8 +123,10 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
             items[name] = added[name] = module_contributions(registry, name)
     model = compose_modules(items)
     if stored is not None:
-        from .migrations import reused_names
+        from .migrations import reused_enumeration_names, reused_names, stricter_on_stored
         reused_names(stored["entities"], added, model)      # E3: a module never reuses a renamed or retired name
+        reused_enumeration_names(stored["entities"], model)
+        stricter_on_stored(stored, model)                   # D84: stricter on stored data is an audited tighten
     check_enforceable(model["entities"])
     if stored is not None and "ext" in stored:
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted
@@ -184,11 +189,15 @@ def _checked_stored(model: dict, statements) -> None:
     except ProtoValidationError as e:
         raise ProtoCorruptionError(f"The stored semantic catalog's contributions do not compose: {e}") from e
     code = code_model(model)
-    if canonical_form({**code, "entities": recomposed["entities"]}) != canonical_form(code):
+    recomposed_code = {**code, "entities": recomposed["entities"]}
+    recomposed_code.pop("enumerations", None)
+    if "enumerations" in recomposed:
+        recomposed_code["enumerations"] = recomposed["enumerations"]
+    if canonical_form(recomposed_code) != canonical_form(code):
         different = sorted(name for name in set(code["entities"]) | set(recomposed["entities"])
                            if code["entities"].get(name) != recomposed["entities"].get(name))
-        raise ProtoCorruptionError(f"The stored semantic catalog's entities are not the composition of its "
-                                   f"modules (they differ for {different})")
+        raise ProtoCorruptionError(f"The stored semantic catalog's entities or enumerations are not the composition "
+                                   f"of its modules (the entities differ for {different})")
     try:
         composed = compose_statements(code, statements)
     except ProtoValidationError as e:

@@ -4,7 +4,8 @@
 What is checked, and when
     - **Cardinality** is checked at commit for every entity the commit touched (F28): a role of cardinality
       ``one`` holds exactly one target (an end absent, or nil after an unlink, violates it), and a ``1..*``
-      end holds at least one member.  ``0..1`` and ``many`` hold by construction.  The transaction's
+      end holds at least one member.  ``0..1`` and ``many`` hold by construction.  A bound (``n..m``, ``n..*``;
+      spec section 11, D84) holds when the end's members number from ``n`` to ``m`` (an absent end has none).  The transaction's
       commit checks the cells its semantic operations wrote, before it leaves the active state and outside
       the root lock, reading them through the transaction (``Transaction.commit``).
     - **Enforced invariants** are checked on every entity whose operands changed, when the operation (a
@@ -62,6 +63,7 @@ from decimal import Decimal
 from ..collections.lists import List
 from ..collections.sets import Set
 from ..errors import ProtoConstraintError, ProtoDBError, ProtoNotSupportedError, ProtoValidationError
+from ..catalog.model import cardinality_bounds
 from ..indexing.keyspec import _step as _stored_step
 from ..values import MISSING, MutableObject, exact_token, is_atom
 from .expressions import _arithmetic, dependencies, describe_operand, evaluate
@@ -151,7 +153,10 @@ def _check_cardinality(model, type_name: str, entity: Mapping, handle, record, r
         elif cardinality == "1..*":
             holds = isinstance(value, (List, Set)) and value.count > 0
             what = "at least one"
+        elif cardinality in ("0..1", "many"):
+            continue
         else:
+            _check_bound(model, type_name, name, cardinality, handle, record, value, reader)
             continue
         if holds:
             continue
@@ -160,6 +165,23 @@ def _check_cardinality(model, type_name: str, entity: Mapping, handle, record, r
             f"The {_short(type_name)} {key} has no {name} (cardinality {cardinality})",
             constraint=f"{type_name}.{name}.cardinality", meaning=f"Every {type_name} has {what} {name}",
             entity=handle.name, values={name: MISSING})
+
+
+def _check_bound(model, type_name: str, name: str, cardinality: str, handle, record, value, reader) -> None:
+    """The bound ``cardinality`` (``n..m`` or ``n..*``, D84) of the end ``name`` on ``record``: the number of members
+    of its collection (none when absent) from ``n`` to ``m``, else ``ProtoConstraintError`` naming the end and the
+    bounds."""
+    lower, upper = cardinality_bounds(cardinality)
+    count = value.count if isinstance(value, (List, Set)) else 0
+    if lower <= count and (upper is None or count <= upper):
+        return
+    key = _key_text(model, record, handle.name, reader, 0)
+    allowed = f"from {lower} to {upper}" if upper is not None else f"at least {lower}"
+    raise ProtoConstraintError(
+        f"The {_short(type_name)} {key} has {count} {name}; {type_name}.{name} holds {allowed} (cardinality "
+        f"{cardinality})",
+        constraint=f"{type_name}.{name}.cardinality", meaning=f"Every {type_name} has {allowed} {name}",
+        entity=handle.name, values={name: count})
 
 
 def _check_invariants(model, type_name: str, entity: Mapping, handle, record, old, all_changed: bool,

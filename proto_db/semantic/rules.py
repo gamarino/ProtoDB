@@ -266,6 +266,20 @@ def audit_expression(session, label: str, type_name: str, tree) -> dict:
     return report
 
 
+def audit_direct(session, label: str, type_name: str) -> dict:
+    """The audit report (named ``label``) of "the entity is not of ``type_name`` itself" over every entity of the type
+    or a subtype, as :func:`audit_expression` computes one: the audit that making a type abstract or complete needs
+    (D84), whose violators are the entities of the type itself.  Nothing is written."""
+    from .migrations import family_records
+    unrecorded = _unrecorded(session)
+    snapshot = unrecorded._source
+    names, records = family_records(unrecorded._verified(), type_name, snapshot)
+    violators = [cell for cell, record in records if getattr(type(record), "__type_name__", None) == type_name]
+    _read_through(session._transaction(), names)
+    return {"rule": label, "kind": "audit", "version": snapshot.version, "checked": len(records),
+            "conforming": len(records) - len(violators), "exempted": 0, "violators": violators[:REPORT_SAMPLE]}
+
+
 def audit(session, rule: str) -> dict:
     """Audit ``rule`` (``Type.constraint``) over every stored entity of its type and subtypes, in the transaction of
     ``session``: the report (see the module docstring) is written under ``rule`` when the transaction commits, and

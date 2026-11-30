@@ -48,6 +48,20 @@ Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
     only neutral declarations (fields, roles, computed attributes with an expression, other maintained
     aggregates): a Python-only computed there is ``ProtoValidationError``.
+
+Generalization and enumerations (spec section 11, D84)
+    ``abstract``, ``complete`` and ``disjoint_with`` are entity-level fields of a type's own (never inherited) and
+    structural.  ``disjoint_with`` is symmetric after composition: the composed list of a type is, in code-point
+    order, every type it names and every type that names it.  A type is never disjoint with itself, a supertype or
+    a subtype (no entity could be of the subtype), and no type has two disjoint types in its linearization (its
+    entities would be of both): ``ProtoValidationError``.  Every entity has one type, so disjointness is a property
+    of the catalog alone, checked here, and of a reclassification (it never moves an entity between disjoint types).
+
+    A module's ``enumerations`` (the named ``Enum`` of its fields, in name order) compose by name, in load order: the
+    first module defines one, a later one restates it with the same ``values`` and ``enforced`` (structural; its
+    ``meaning`` is free) and joins its ``provenance``.  An enumeration is named like a type and never like one of the
+    model's types (one namespace of perennial names, E3); a field that names it holds its ``values``; a default of a
+    field of an enforced enumeration is one of its values.
 """
 from __future__ import annotations
 
@@ -67,7 +81,7 @@ from .constraints import check_enforceable, unenforced_reason
 from .descriptors import Aggregate, Computed, Field, IntentSpec, Invariant, Relation, RelationTo, Role, _Descriptor
 
 __all__ = ["module_contributions", "compose", "compose_modules", "describe", "subtypes", "is_a", "index_paths",
-           "linearization"]
+           "linearization", "describe_enumeration"]
 
 #: The ``Module.version`` the MVP writes (R263).
 MODULE_VERSION = "1"
@@ -81,7 +95,10 @@ _FREE_CONSTRAINT = frozenset({"level", "meaning", "message", "examples_conformin
 _FREE_ENTITY = frozenset({"meaning", "label", "help", "synonyms", "certification"})
 #: The Extension.entity keys and the Entity fields they give, in the order of the catalog.
 _DUNDER_FIELDS = (("__meaning__", "meaning"), ("__label__", "label"), ("__help__", "help"),
-                  ("__synonyms__", "synonyms"), ("__key__", "key"), ("__certification__", "certification"))
+                  ("__synonyms__", "synonyms"), ("__key__", "key"), ("__certification__", "certification"),
+                  ("__abstract__", "abstract"), ("__disjoint_with__", "disjoint_with"), ("__complete__", "complete"))
+#: The entity-level fields stated only when true or non-empty: their default is "absent" (D84).
+_GENERALIZATION = ("abstract", "disjoint_with", "complete")
 #: The fields omitted at their default (format spec, "Omission"): absent means this value.
 _DEFAULTS = FIELD_DEFAULTS
 #: A field an element does not state and that has no default.
@@ -269,6 +286,8 @@ def _extension_item(registry: Registry, extension, relationships: frozenset) -> 
     for dunder, field in _DUNDER_FIELDS:
         if dunder in semantic:
             value = _plain_copy(f"{extension.registry_name!r}.{dunder}", semantic[dunder])
+            if field in _GENERALIZATION and not value:
+                continue                    # false or empty: the default, never stated (format spec, "Omission")
             entity[field] = list(value) if type(value) is tuple else value
     if semantic.get("supertypes"):
         entity["supertypes"] = list(_plain(f"{extension.registry_name!r} supertypes", semantic["supertypes"]))
@@ -295,21 +314,45 @@ def _extension_item(registry: Registry, extension, relationships: frozenset) -> 
     return item
 
 
+def _module_enumerations(module_name: str, extensions) -> list:
+    """The Enumeration items the registry extensions ``extensions`` of ``module_name`` declare (the named ``Enum`` of
+    their fields), in code-point order of their names; one declared twice in the module must agree.  Engine code:
+    each field's state is read through the engine class's instance dictionary and copied as plain data (P-C)."""
+    found: dict = {}
+    for extension in extensions:
+        for name, (kind, value) in extension.definitions.items():
+            if kind != DESCRIPTOR or _engine_class(value, (Field,)) is None:
+                continue
+            item = _INSTANCE_DICT.__get__(value).get("enumeration")
+            if item is None:
+                continue
+            item = _plain_copy(f"the field {name!r}", item)
+            known = found.setdefault(item["name"], item)
+            if known != item:
+                raise _invalid(f"module {module_name!r} declares the enumeration {item['name']!r} twice, as {known!r} "
+                               f"and as {item!r}")
+    return [found[name] for name in sorted(found)]
+
+
 def module_contributions(registry: Registry, module_name: str) -> dict:
     """The contributions of the registry module ``module_name`` of ``registry``: its Module item
-    (``name``, ``version``, ``depends``, ``extensions``), the extensions being its semantic ones, in
-    declaration order.  A module ``registry`` does not contain is ``ProtoValidationError``."""
+    (``name``, ``version``, ``depends``, ``extensions``, ``enumerations``), the extensions being its semantic ones, in
+    declaration order, and the enumerations the named ``Enum`` of their fields declare (D84), in name order.  A
+    module ``registry`` does not contain is ``ProtoValidationError``."""
     if module_name not in registry.key:
         raise _invalid(f"the registry {list(registry.key)} does not contain the module {module_name!r}")
     relationships = _relationship_names(registry)
-    extensions = [_extension_item(registry, e, relationships) for e in registry.extensions
-                  if e.module == module_name and _semantic_extension(e)]
+    own = [e for e in registry.extensions if e.module == module_name and _semantic_extension(e)]
+    extensions = [_extension_item(registry, e, relationships) for e in own]
+    enumerations = _module_enumerations(module_name, own)
     item = {"name": module_name, "version": MODULE_VERSION}
     depends = list(registry.depends_of(module_name))
     if depends:
         item["depends"] = depends
     if extensions:
         item["extensions"] = extensions
+    if enumerations:
+        item["enumerations"] = enumerations
     return item
 
 
@@ -556,6 +599,9 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
             entity[field] = copy.deepcopy(own.entity[field])
     if key:
         entity["key"] = list(key)
+    for field in ("abstract", "complete"):
+        if own.entity.get(field):
+            entity[field] = True            # the type's own: a subtype of an abstract type is concrete
     attributes, roles, intents = [], [], []
     for element in elements.values():
         kind_of = _element_type(element)
@@ -577,6 +623,72 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         entity["certification"] = own.entity["certification"]
     entity["provenance"] = list(own.provenance)
     return entity
+
+
+def _compose_disjointness(entities: dict, owns: Mapping, lins: Mapping) -> None:
+    """Set each type's ``disjoint_with``, symmetric (see "Generalization and enumerations"), and refuse a type
+    disjoint with itself, a supertype or a subtype, and a type with two disjoint types in its linearization."""
+    pairs: dict = {}
+    for own in owns.values():
+        for other in own.entity.get("disjoint_with", ()):
+            where = f"type {own.type_name!r}, disjoint_with {other!r}"
+            if other not in owns:
+                raise _invalid(f"{where}: no module declares the type {other!r}")
+            if other == own.type_name or other in lins[own.type_name] or own.type_name in lins[other]:
+                raise _invalid(f"{where}: a type is disjoint with neither itself nor a supertype or a subtype (every "
+                               f"entity of the subtype is one of the supertype)")
+            pairs.setdefault(own.type_name, set()).add(other)
+            pairs.setdefault(other, set()).add(own.type_name)
+    for name, others in pairs.items():
+        entities[name]["disjoint_with"] = sorted(others)
+    for name, lin in lins.items():
+        for node in lin:
+            clash = sorted(pairs.get(node, set()) & set(lin))
+            if clash:
+                raise _invalid(f"type {name!r} is a {node!r} and a {clash[0]!r}, which are disjoint: no entity is of "
+                               f"two disjoint types")
+
+
+def _compose_enumerations(modules: Mapping, order: tuple, entities: Mapping) -> dict:
+    """The enumerations of the Module items ``modules`` folded in the load order ``order`` (see "Generalization and
+    enumerations"), checked against the composed ``entities``."""
+    out: dict = {}
+    for module in order:
+        for item in modules[module].get("enumerations", ()):
+            name = item["name"]
+            where = f"module {module!r}, enumeration {name!r}"
+            if name in entities:
+                raise _invalid(f"{where}: the name is a type's; an enumeration is named in the namespace of the types, "
+                               f"and a name in the model is never reused (E3)")
+            found = out.get(name)
+            if found is None:
+                out[name] = {**copy.deepcopy(item), "provenance": [module]}
+                continue
+            for field in ("values", "enforced"):
+                if found.get(field, False) != item.get(field, False):
+                    raise _invalid(f"{where}, field {field!r}: a structural field is refused without a declared "
+                                   f"migration (spec section 5); the composed value is {found.get(field, False)!r} and "
+                                   f"the module states {item.get(field, False)!r}")
+            if "meaning" in item:
+                found["meaning"] = item["meaning"]
+            if module not in found["provenance"]:
+                found["provenance"].append(module)
+    for type_name, entity in entities.items():
+        for element in entity.get("attributes", ()):
+            name = element.get("enumeration")
+            if name is None:
+                continue
+            where = f"type {type_name!r}, field {element['name']!r}"
+            found = out.get(name)
+            if found is None:
+                raise _invalid(f"{where}: it names the enumeration {name!r}, which no module declares")
+            if element.get("values") != found["values"]:
+                raise _invalid(f"{where}: its values {element.get('values')!r} are not those of the enumeration "
+                               f"{name!r} {found['values']!r}")
+            if found.get("enforced") and "default" in element and element["default"] not in found["values"]:
+                raise _invalid(f"{where}: its default {element['default']!r} is not a value of the enforced "
+                               f"enumeration {name!r}")
+    return out
 
 
 def _clean(item: dict) -> dict:
@@ -717,8 +829,12 @@ def compose_modules(modules: Mapping) -> dict:
     entities = {name: _compose_type(name, owns, lins, rank) for name in sorted(owns, key=lambda n: owns[n].first)}
     _check_agreement(entities, owns)
     _check_aggregates(entities)
+    _compose_disjointness(entities, owns, lins)
+    enumerations = _compose_enumerations(modules, order, entities)
     model = {"module_set": list(names), "modules": {name: copy.deepcopy(dict(modules[name])) for name in names},
              "entities": entities}
+    if enumerations:
+        model["enumerations"] = enumerations
     check_model(model)
     return model
 
@@ -794,6 +910,28 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     if found:
         entity["conflicts"] = found
     return entity
+
+
+def describe_enumeration(model: Mapping, name: str) -> dict:
+    """The named enumeration ``name`` of ``model`` as neutral data (spec section 11, D84): ``name``, ``values``,
+    ``enforced``, ``meaning`` when it has one, ``level`` (``structural`` when enforced: a write of another value is
+    refused; else ``described``: an operational rule published, never checked) and ``fields``, the current fields
+    that name it (``Type.field`` where each is declared, in code-point order).  ``ProtoValidationError`` when the
+    model has no enumeration of that name."""
+    found = model.get("enumerations", {}).get(name)
+    if found is None:
+        raise ProtoValidationError(f"The semantic catalog has no enumeration {name!r}; it has "
+                                   f"{sorted(model.get('enumerations', {}))}")
+    enforced = found.get("enforced", False) is True
+    out = {"name": name, "values": list(found["values"]), "enforced": enforced}
+    if "meaning" in found:
+        out["meaning"] = found["meaning"]
+    out["level"] = "structural" if enforced else "described"
+    out["fields"] = sorted(f"{type_name}.{element['name']}" for type_name, entity in model["entities"].items()
+                           if not entity.get("retired") for element in entity.get("attributes", ())
+                           if element.get("enumeration") == name and "inherited_from" not in element
+                           and not element.get("retired"))
+    return out
 
 
 def linearization(model: Mapping, type_name: str) -> list:

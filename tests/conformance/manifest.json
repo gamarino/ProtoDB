@@ -53,7 +53,8 @@
   "proto_db.catalog.Attribution",
   "proto_db.catalog.Statement",
   "proto_db.catalog.ValidationReport",
-  "proto_db.catalog.Migration"
+  "proto_db.catalog.Migration",
+  "proto_db.catalog.Enumeration"
  ],
  "values": [
   {
@@ -36057,6 +36058,59 @@
   "model": "data_extensions_model.json",
   "catalog": "catalog_model.json",
   "canonical": "catalog/data-extensions-canonical.msgpack"
+ },
+ "uml": {
+  "model": "uml_model.json",
+  "canonical": "catalog/uml-canonical.msgpack",
+  "record": {
+   "file": "catalog/enumeration-record.msgpack",
+   "tag": 39,
+   "type": "proto_db.catalog.Enumeration",
+   "oid": "5eed000000004000800000000000d084",
+   "state": [
+    [
+     "name",
+     {
+      "str": "conformance.uml.Priority"
+     }
+    ],
+    [
+     "values",
+     {
+      "tuple": [
+       {
+        "str": "low"
+       },
+       {
+        "str": "high"
+       }
+      ]
+     }
+    ],
+    [
+     "enforced",
+     {
+      "bool": true
+     }
+    ],
+    [
+     "meaning",
+     {
+      "str": "How soon a ticket is handled"
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.uml"
+       }
+      ]
+     }
+    ]
+   ]
+  }
  },
  "rules_database": {
   "dir": "rules/space",

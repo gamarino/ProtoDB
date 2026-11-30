@@ -718,9 +718,9 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
             raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}; list_entities gives "
                                        f"the types it describes")
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
-            return scrubbed("describe", lambda: _without_query_notes(
+            return scrubbed("describe", lambda: _without_query_notes(_without_additions(
                 {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
-                 if k not in ("reports", "migrations")}, _Strictest(_Withholding(model))), log=_LOG)
+                 if k not in ("reports", "migrations")}), _Strictest(_Withholding(model))), log=_LOG)
         return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:
@@ -767,6 +767,23 @@ AGENT_NOTE_KINDS = frozenset({"scope_note", "example", "history_note", "editoria
 #: exists because the entity breaks the rule, which says something about the values the rule reads (as the violators of
 #: its reports, :func:`_screen_reports`).
 _BY_RULE = frozenset({"rule_exception"})
+
+
+#: The fields of the ER and UML additions (spec section 11, D84) that the 2026-11-18 interface did not have: the
+#: baseline description leaves them out (an entity's generalization, a field's enumeration name).
+_ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete")
+_ADDED_ELEMENT_FIELDS = ("enumeration",)
+
+
+def _without_additions(answer: dict) -> dict:
+    """``answer`` (a description) without the fields the ER and UML additions brought (D84), for the baseline."""
+    for field in _ADDED_ENTITY_FIELDS:
+        answer.pop(field, None)
+    for collection in ("attributes", "roles"):
+        for element in answer.get(collection, ()):
+            for field in _ADDED_ELEMENT_FIELDS:
+                element.pop(field, None)
+    return answer
 
 
 def _without_query_notes(answer: dict, policy: "_Strictest | None" = None) -> dict:

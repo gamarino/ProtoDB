@@ -59,9 +59,11 @@ from .atom import _ABSENT, RESERVED_NAMES, Atom, PersistenceContext, _check_cont
 __all__ = ["DBObject", "MutableObject"]
 
 #: The semantic dunders of a class body (spec section 4): entity-level semantic declarations.  The
-#: registry keeps them apart from definitions (``proto_db.registry.Extension.semantic``).
+#: registry keeps them apart from definitions (``proto_db.registry.Extension.semantic``).  ``__abstract__``,
+#: ``__disjoint_with__`` and ``__complete__`` declare the generalization of spec section 11 (D84).
 SEMANTIC_DUNDERS = frozenset({"__meaning__", "__label__", "__help__", "__synonyms__", "__key__",
-                              "__certification__", "__constraints__"})
+                              "__certification__", "__constraints__", "__abstract__", "__disjoint_with__",
+                              "__complete__"})
 #: A semantic dunder the MVP refuses (D72): its presence still makes the class semantic, so the
 #: semantic layer names the refusal.
 _DEFERRED_DUNDERS = frozenset({"__validity__"})

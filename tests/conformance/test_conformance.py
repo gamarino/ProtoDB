@@ -642,6 +642,42 @@ def test_migration_record_vector():
     assert again == data
 
 
+def test_uml_canonical_form_vector():
+    """README step 22 (D84): the composition of the vector's Module items is the vector's bytes: an abstract and
+    complete type, a disjointness stated at both types (in code-point order), a bounded end and its inverse, and a
+    named enforced enumeration whose provenance lists both modules that declare it."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.compose import compose_modules
+    entry = MANIFEST["uml"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    model = compose_modules(data["modules"])
+    assert canonical_form(model) == _bytes(entry["canonical"])
+    entities = model["entities"]
+    assert entities["conformance.uml.Party"]["abstract"] is True and entities["conformance.uml.Party"]["complete"]
+    assert entities["conformance.uml.Individual"]["disjoint_with"] == ["conformance.uml.Company"]
+    assert model["enumerations"]["conformance.uml.Priority"]["provenance"] == ["conformance.uml",
+                                                                              "conformance.uml_more"]
+    decoded = _decode(_bytes(entry["canonical"]))
+    assert list(decoded) == ["entities", "enumerations", "module_set", "modules"]
+
+
+def test_enumeration_record_vector():
+    """README step 22 (D84): an Enumeration (alias 39, feature ``semantic_evolution``) decodes to the listed state and
+    re-encodes byte for byte; a reader of format 7 refuses its version."""
+    entry = MANIFEST["uml"]["record"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 39 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"semantic_evolution"} and fmt.atom_version(
+        payload, {"semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
 def test_rules_database_segments():
     """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
     37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""
@@ -809,6 +845,7 @@ def test_every_persistable_builtin_type_appears():
     seen |= {r["type"] for r in MANIFEST["reports_database"]["segments"][1]["records"]}
     seen.add(MANIFEST["statements"]["record_value"]["type"])
     seen.add(MANIFEST["migrations"]["record"]["type"])
+    seen.add(MANIFEST["uml"]["record"]["type"])
     abstract = {"proto_db.collections.IndexedCollection", "proto_db.collections.sets._HashBuckets",
                 "proto_db.indexing.Index", "proto_db.indexing.keyed.KeyGroupIndex", "proto_db.avl._Node"}
     assert set(BUILTIN_TYPE_ALIASES) - abstract <= seen
