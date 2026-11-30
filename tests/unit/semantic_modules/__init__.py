@@ -36,6 +36,8 @@ MAPPING = {
     "acme_overrides": f"{_PACKAGE}.acme_overrides",
     "acme_rules": f"{_PACKAGE}.acme_rules",
     "acme_examples": f"{_PACKAGE}.acme_examples",
+    "acme_unknown": f"{_PACKAGE}.acme_unknown",
+    "acme_unknown_rules": f"{_PACKAGE}.acme_unknown",
     **{name: f"{_PACKAGE}.acme_constraints" for name in ("acme_informative", "acme_far_invariant",
                                                           "acme_favourites")},
     **{f"r282_{field}": f"{_PACKAGE}.acme_r282" for field in ("value_type", "cardinality", "target", "binding",

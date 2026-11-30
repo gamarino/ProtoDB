@@ -26,7 +26,7 @@ from ..core.atom import _ABSENT, Atom, OpaqueAtom
 from ..core.dbobject import DBObject
 from ..catalog.atoms import CATALOG_RECORD_TYPES
 from ..registry import Catalog, ModuleList
-from ..values import MISSING, FrozenDict, FrozenList, MutableObject
+from ..values import MISSING, NO_VALUE, UNKNOWN, FrozenDict, FrozenList, MutableObject
 
 __all__ = ["describe", "describe_object", "describe_database"]
 
@@ -98,6 +98,10 @@ def _describe_leaf(value):
         return {"uuid": value.hex}
     if value is MISSING:
         return {"missing": True}
+    if value is UNKNOWN:
+        return {"unknown": True}
+    if value is NO_VALUE:
+        return {"novalue": True}
     if t is MutableObject:
         return {"mutable": value.name}
     if isinstance(value, Atom):

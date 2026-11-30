@@ -67,7 +67,7 @@ _EXPORTS = {
     "to_arrow": "interop.arrow", "to_parquet": "interop.arrow", "scan_parquet": "interop.arrow",
     "from_parquet_to_rows": "interop.arrow",
     # value model
-    "MISSING": "values", "canonical": "values", "values_equal": "values", "order_key": "values",
+    "MISSING": "values", "UNKNOWN": "values", "NO_VALUE": "values", "canonical": "values", "values_equal": "values", "order_key": "values",
     "hash_key": "values", "FrozenList": "values", "FrozenDict": "values",
     # errors (D12); the *Exception names are the 0.1 spellings: deprecated aliases, removed in 2.1
     "ProtoDBError": "errors", "ProtoValidationError": "errors", "ProtoUserError": "errors",
@@ -140,4 +140,4 @@ if TYPE_CHECKING:  # pragma: no cover - static analysers only; never executed
     from .storage.memory import MemoryStorage
     from .storage.tiered import TieredStorage
     from .transactions import Database, HistoryEntry, ObjectSpace, Snapshot, Transaction
-    from .values import MISSING, FrozenDict, FrozenList, canonical, hash_key, order_key, values_equal
+    from .values import MISSING, NO_VALUE, UNKNOWN, FrozenDict, FrozenList, canonical, hash_key, order_key, values_equal

@@ -49,7 +49,8 @@ Every description is a JSON object with one key.
 `["fixed", offset_us, name]`, `["instant", key]` (the fields are the UTC instant, fold 0) or
 `["zone", key]` (a time's zone; in a datetime only the format-3 wall-clock form), `{"timedelta": [days, seconds, us]}`, `{"uuid": "<32 hex>"}`,
 `{"list": [...]}`, `{"tuple": [...]}`, `{"map": [[key, value], ...]}` (in order),
-`{"missing": true}`, `{"mutable": "name"}`,
+`{"missing": true}`, `{"unknown": true}` (`UNKNOWN`, format 8), `{"novalue": true}` (`NO_VALUE`, format 8),
+`{"mutable": "name"}`,
 `{"ref": {"segment": "<32 hex>", "offset": n, "type": "type name"}}`.
 
 **Stored objects** (database contents): `{"object": type, "attrs": [[name, ...], ...]}` (a
@@ -216,6 +217,16 @@ A reader passes when, for every entry of `manifest.json`:
     `semantic_evolution`, decided from the presence of any of the keys `level`, `examples_conforming` and
     `examples_violating` in its state), so its record is version `version` (8); decoding it gives `state`, and
     encoding that state gives its bytes.
+
+19. `unknown_database`: as `attribution_database`, for its `segments` (format 4, then format 8). The value kinds
+    `@unknown` (`UNKNOWN`: the value exists and is not known) and `@novalue` (`NO_VALUE`: it is known not to
+    exist), body the integer 0, are valid only as the direct value of a record attribute (D83). The first
+    commit's records hold neither and are format 4, byte for byte; the second commit's record `held` holds both
+    (`tax_id` UNKNOWN, `score` NO_VALUE), so its features are `semantic_evolution` (decided from the top-level
+    values of its state) and it opens the format-8 segment. The root record is version 8: a reader of format 7
+    refuses it (ProtoNotSupportedError), never reading either value as nil or as absent. The `values` vectors
+    `unknown` and `novalue` give the two wire forms; the `invalid` vectors `value-unknown-*` and `value-novalue-*`
+    a body other than 0 and each form inside a list, a tuple or a map key (`corruption`).
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

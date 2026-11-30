@@ -45,7 +45,7 @@ from proto_db.storage import cloud, format as fmt, logfile, tiered
 from proto_db.storage.file import FileStorage
 from proto_db.transactions import ObjectSpace, SpaceRoot, _ClusterStamp
 from proto_db.errors import ProtoValidationError
-from proto_db.values import MAX_VALUE_DEPTH, MISSING, FrozenDict, FrozenList, MutableObject, is_atom
+from proto_db.values import MAX_VALUE_DEPTH, MISSING, NO_VALUE, UNKNOWN, FrozenDict, FrozenList, MutableObject, is_atom
 from tests.conformance import typed
 from tests.conformance.model import Invoice
 from tests.support.persistence import DirectContext
@@ -186,6 +186,10 @@ VALUES = [
                             [_V("nil"), _V("bool", False)]]), "@map with non-str keys"),
     ("map-empty", _V("map", []), "@map"),
     ("missing", _V("missing", True), "@missing"),
+    ("unknown", _V("unknown", True),
+     "@unknown (format 8, D83): UNKNOWN, the direct value of an attribute only; a record holding it is version 8"),
+    ("novalue", _V("novalue", True),
+     "@novalue (format 8, D83): NO_VALUE, the direct value of an attribute only; a record holding it is version 8"),
     ("mutable", _V("mutable", "counter"), "@mut: a MutableObject handle"),
     ("ref-builtin", _V("ref", {"segment": PTR_SEGMENT.hex, "offset": 26, "type": "proto_db.collections.Dictionary"}),
      "@ref to a built-in type: tag 6"),
@@ -382,6 +386,14 @@ def gen_invalid(manifest):
         ("value-ref-short-segment", "value", _pack({"@ref": [seg[:15], 0, 6]}), "@ref segment of 15 bytes"),
         ("value-ref-bad-alias", "value", _pack({"@ref": [seg, 0, 99]}), "@ref alias outside the table"),
         ("value-missing-not-zero", "value", _pack({"@missing": 1}), "@missing body must be 0"),
+        ("value-unknown-not-zero", "value", _pack({"@unknown": 1}), "@unknown body must be 0 (D83)"),
+        ("value-novalue-not-zero", "value", _pack({"@novalue": False}), "@novalue body must be the integer 0 (D83)"),
+        ("value-unknown-in-a-list", "value", _pack([1, {"@unknown": 0}]),
+         "@unknown is valid only as the direct value of an attribute, never inside a container (D83)"),
+        ("value-novalue-in-a-tuple", "value", _pack({"@tup": [{"@novalue": 0}]}),
+         "@novalue is valid only as the direct value of an attribute, never inside a container (D83)"),
+        ("value-unknown-as-a-map-key", "value", _pack({"@map": [[{"@unknown": 0}, 1]]}),
+         "@unknown is never a map key or a map value (D83)"),
         ("value-mut-empty", "value", _pack({"@mut": ""}), "@mut needs a non-empty name"),
         ("value-symbol", "value", _pack({"@sym": "person"}),
          "@sym is reserved (runtime decision of 2026-11-08) and not implemented by this revision"),
@@ -1031,6 +1043,25 @@ def gen_attribution_database(manifest):
     manifest["attribution_database"] = entry
 
 
+def _fill_unknown_first(tx):
+    tx.set_root_object("plain", DBObject(n=1, nothing=None))
+
+
+def _fill_unknown_second(tx):
+    tx.set_root_object("plain", DBObject(n=2, nothing=None))
+    tx.set_root_object("held", DBObject(n=3, tax_id=UNKNOWN, score=NO_VALUE))
+
+
+def gen_unknown_database(manifest):
+    """A space using the value kinds ``@unknown`` and ``@novalue`` (format 8, feature ``semantic_evolution``;
+    D83): a first commit of records without them (a format-4 segment, byte for byte as master writes it), then a
+    commit whose record holding ``UNKNOWN`` and ``NO_VALUE`` opens a format-8 segment; the root is version 8, so
+    a reader of format 7 refuses the space instead of reading either value as anything else."""
+    with _Deterministic(0x8300):
+        entry = _write_space("unknown/space", [_fill_unknown_first, _fill_unknown_second], segments_expected=2)
+    manifest["unknown_database"] = entry
+
+
 #: The statements vector (D74, D76): a list of statements over the catalog vector's model, three in force,
 #: one replaced, one restored by the retraction of its replacement, one on a subtype's copy committed before
 #: its parent's, and one retracted, whose ids do not sort in commit order.
@@ -1236,6 +1267,10 @@ def _expression_cases() -> list:
     handled_customer = DBObject(name="ACME", orders=List.from_iterable([MutableObject(order_cell)]))
     with_handles = {"cells": {product_cell: product, order_cell: handled_order}}
     big = Decimal("12345678901234567890.123456789012345678901")
+    # D83: a record holding UNKNOWN and NO_VALUE, and members whose term is one of them.
+    absences = DBObject(i=7, u=UNKNOWN, n=NO_VALUE)
+    scored = DBObject(lines=List.from_iterable([DBObject(score=3), DBObject(score=UNKNOWN),
+                                                DBObject(score=NO_VALUE), DBObject(score=4)]))
     tens = DBObject(lines=List.from_iterable([DBObject(v=Decimal("1E+1")), DBObject(v=Decimal("2E+1"))]))
     # A record's identity is its oid, which a description does not carry: the vectors repeat handles
     # (identified by their cell name), and the unit tests repeat records.
@@ -1360,6 +1395,26 @@ def _expression_cases() -> list:
         ("cell-outside-a-query-refused", ["count", ["via", ["cell", order_cell], "lines"]], record, {}),
         ("depth-at-the-limit", nested_not(MAX_EXPRESSION_DEPTH), record, {}),
         ("depth-past-the-limit-refused", nested_not(MAX_EXPRESSION_DEPTH + 1), record, {}),
+        ("is-unknown", ["is_unknown", attr("u")], absences, {}),
+        ("is-unknown-of-a-missing-is-false", ["is_unknown", attr("absent")], absences, {}),
+        ("has-no-value", ["has_no_value", attr("n")], absences, {}),
+        ("has-no-value-of-unknown-is-false", ["has_no_value", attr("u")], absences, {}),
+        ("is-missing-of-unknown-is-false", ["is_missing", attr("u")], absences, {}),
+        ("eq-unknown-is-false", ["==", attr("u"), attr("u")], absences, {}),
+        ("ne-unknown-is-false", ["!=", attr("u"), const(1)], absences, {}),
+        ("lt-no-value-is-false", ["<", attr("n"), const(1)], absences, {}),
+        ("not-of-a-comparison-with-unknown-is-true", ["not", [">", attr("u"), const(1)]], absences, {}),
+        ("and-unknown-is-false", ["and", const(True), attr("u")], absences, {}),
+        ("in-unknown-is-in-nothing", ["in", attr("u"), const([1])], absences, {}),
+        ("plus-unknown", ["+", attr("u"), attr("i")], absences, {}),
+        ("plus-no-value", ["+", attr("i"), attr("n")], absences, {}),
+        ("unknown-wins-over-no-value", ["*", attr("n"), attr("u")], absences, {}),
+        ("no-value-wins-over-missing", ["+", attr("n"), attr("absent")], absences, {}),
+        ("division-of-unknown-by-zero", ["/", attr("u"), const(0)], absences, {}),
+        ("plus-unknown-wrong-kind-refused", ["+", attr("u"), const("x")], absences, {}),
+        ("sum-skips-unknown-and-no-value", ["sum", "lines", attr("score")], scored, {}),
+        ("max-skips-unknown-and-no-value", ["max", "lines", attr("score")], scored, {}),
+        ("count-counts-unknown-members", ["count", "lines"], scored, {}),
         ("unknown-operator-refused", ["concat", attr("s"), const("x")], record, {}),
         ("reserved-operator-not-supported", ["exists", attr("s")], record, {}),
     ]
@@ -1711,6 +1766,7 @@ def main():
     gen_registry_database(manifest)
     gen_catalog_database(manifest)
     gen_attribution_database(manifest)
+    gen_unknown_database(manifest)
     gen_statements(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)

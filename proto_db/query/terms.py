@@ -12,7 +12,10 @@ Semantics (D28):
 * ``==``/``in`` compare with :func:`values_equal` (``1 == 1.0``, ``True != 1``);
   ``None`` is an ordinary value (``== None`` matches an explicit None).
 * A MISSING key (absent attribute) matches no comparison at all, ``!=``
-  included; it matches only ``?N``.  ``?N`` (IS_NONE) is true for MISSING and
+  included; it matches only ``?N``.  A key path whose value is ``UNKNOWN`` or
+  ``NO_VALUE`` (D83) gives the key MISSING (:meth:`KeySpec.extract`), and
+  :func:`compare` makes every comparison with either false, so the expression
+  language and the indexes agree; neither is a term operand.  ``?N`` (IS_NONE) is true for MISSING and
   None, ``?!N`` (NOT_NONE) for every other key.
 * ``!=`` matches a present key that is not ``==`` to the value.
 * Range operators (``<``, ``<=``, ``>``, ``>=`` and the ``between`` variants)
@@ -50,7 +53,7 @@ from typing import Any
 
 from ..errors import ProtoNotSupportedError, ProtoValidationError
 from ..indexing.keyspec import KeySpec
-from ..values import MISSING, canonical, fold_hybrid, is_atom, is_orderable, order_key, values_equal
+from ..values import MISSING, NO_VALUE, UNKNOWN, canonical, fold_hybrid, is_atom, is_orderable, order_key, values_equal
 
 __all__ = ["Term", "NearQuery", "is_orderable", "OPERATORS", "NEAR_METRICS", "EQ", "NE", "LT", "LE", "GT", "GE", "IN", "BETWEEN",
            "BETWEEN_EXCL_BOTH", "BETWEEN_EXCL_LOW", "BETWEEN_EXCL_HIGH", "IS_NONE", "NOT_NONE", "NEAR", "CONTAINS",
@@ -138,10 +141,11 @@ def _near_query(value) -> NearQuery:
 
 
 def _operand(value, op: str):
-    """Validate one comparison operand: canonical, orderable, not MISSING."""
+    """Validate one comparison operand: canonical, orderable, not MISSING, UNKNOWN or NO_VALUE (D83)."""
     value = canonical(value)
-    if value is MISSING or not is_orderable(value):
-        raise ProtoValidationError(f"Operator {op!r} needs an orderable value other than MISSING, not {value!r}")
+    if value is MISSING or value is UNKNOWN or value is NO_VALUE or not is_orderable(value):
+        raise ProtoValidationError(f"Operator {op!r} needs an orderable value other than MISSING, UNKNOWN or "
+                                   f"NO_VALUE, not {value!r}")
     return value
 
 
@@ -275,12 +279,14 @@ def compare(left, op: str, right) -> bool:
     element's key, ``right`` the term's operand) and the semantic expression language (spec section 7),
     so an indexed answer and a scanned one cannot diverge.
 
-    ``op`` is one of ``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``.  A MISSING operand makes every
-    comparison false, ``!=`` included.  ``==`` is :func:`values_equal` and ``!=`` its negation between
+    ``op`` is one of ``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``.  A MISSING, UNKNOWN or NO_VALUE operand
+    makes every comparison false, ``!=`` included (D83: neither opt-in value kind is ever equal or ordered,
+    not even to itself).  ``==`` is :func:`values_equal` and ``!=`` its negation between
     present values; an operand that cannot be ordered (a list, a dict, NaN) equals nothing.  The
     ordering operators hold only between orderable operands of one type rank, by :func:`order_key`.
     """
-    if left is MISSING or right is MISSING:
+    if left is MISSING or right is MISSING or left is UNKNOWN or right is UNKNOWN or left is NO_VALUE \
+            or right is NO_VALUE:
         return False
     if not is_orderable(right):
         if not is_orderable(left):

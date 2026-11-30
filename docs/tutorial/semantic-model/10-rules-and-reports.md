@@ -1,10 +1,8 @@
 # 10. Rules and reports
 
-> **Draft.** The samples of this chapter that run (levels, exceptions, commit reports, audits and caveats) are
-> generated into the chapter's script. The last one, marked `python-pending`, shows the API as designed: it is not
-> run yet, and the output under `Output (pending):` is what the design says it prints. It names the task of the
-> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
-> (`# pending: Task N`); the module `erp_unknown` is written by its task. The prose is complete.
+> **Draft.** The prose is complete, and every sample of this chapter runs: they are generated into the chapter's
+> script, `examples/tutorial/semantic/10_rules_and_reports.py`, with their outputs. The modules `erp_rules` and
+> `erp_unknown` are in `examples/tutorial/`.
 
 Chapter 4 made rules the thing a commit can refuse: an `Invariant` that every committed version satisfies.
 That is the right tool for "a probability is between 0 and 1". It is the wrong tool for "a deal above 50000
@@ -254,11 +252,16 @@ touched.
 So the distinction is **opt-in, per attribute**: a field declared with `unknown_allowed=True` may store the
 two values `UNKNOWN` and `NO_VALUE`, and reading it returns exactly what was stored. A field that does not
 declare it behaves as it always did, and a database that never uses it is byte for byte the database of today.
-The expression language gains `is_unknown` and `has_no_value`, arithmetic with `UNKNOWN` is `UNKNOWN`,
-and aggregates skip both and report how many they skipped, as a caveat with the rows.
+The expression language gains `is_unknown` and `has_no_value`, arithmetic with `UNKNOWN` is `UNKNOWN`, and
+every comparison with either value is false, as it is with a missing one: `expected_close == "2026-12-01"` and
+its `!=` are both false for an unknown date, so a question that must tell the unknown deals apart asks
+`is_unknown`. Aggregates skip both and report how many unknown values they skipped, as a caveat with the rows
+(a skipped `NO_VALUE` is exact, so it needs no caveat). A rule compared against an unknown value does not hold:
+nobody can say it is met, so a warned rule reports it, unless the rule itself admits it with `is_unknown`.
+The two values are stored in format 8: a reader that predates them refuses the space rather than reading them
+as `None`.
 
-```python-pending
-# pending: Task 14
+```python
 from proto_db import NO_VALUE, UNKNOWN
 
 db.run(lambda tr: tr.install_module("erp_unknown"))     # adds expected_close = Field(str, unknown_allowed=True)
@@ -275,7 +278,7 @@ tr.abort()
 space.close()
 ```
 
-Output (pending):
+Output:
 
 ```text
 [UNKNOWN, NO_VALUE, None]

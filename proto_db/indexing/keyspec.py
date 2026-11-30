@@ -30,7 +30,7 @@ from ..core.atom import _ABSENT, RESERVED_NAMES, Atom
 from ..core.dbobject import DBObject
 from ..purity import check_not_holding_root, extracting
 from ..errors import ProtoCorruptionError, ProtoValidationError
-from ..values import MISSING, canonical, check_text
+from ..values import MISSING, NO_VALUE, UNKNOWN, canonical, check_text
 
 __all__ = ["KeySpec", "register_extractor", "unregister_extractor", "extractor_generation",
            "PATH", "ELEMENT", "EXTRACTOR"]
@@ -226,20 +226,23 @@ class KeySpec:
     # -- use ------------------------------------------------------------------------------
 
     def extract(self, element):
-        """Return the key of ``element``, or ``MISSING`` when it has none."""
+        """Return the key of ``element``, or ``MISSING`` when it has none.  A key that is ``UNKNOWN`` or
+        ``NO_VALUE`` (D83) is ``MISSING``: an index sees no key where the expression language sees a value that
+        no comparison matches, so an index plan and a scan answer alike."""
         if self.kind == ELEMENT:
             return element
         if self.kind == EXTRACTOR:
             check_not_holding_root(f"The key extractor {self.arg!r}")
             fn = _registered(self.arg)
             with extracting():
-                return canonical(fn(element))
+                value = canonical(fn(element))
+            return MISSING if value is UNKNOWN or value is NO_VALUE else value
         value = element
         for name in self._segments:
             value = _step(value, name)
             if value is MISSING:
                 return MISSING
-        return value
+        return MISSING if value is UNKNOWN or value is NO_VALUE else value
 
     @property
     def term_path(self) -> str | None:

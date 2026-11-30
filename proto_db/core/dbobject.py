@@ -53,7 +53,7 @@ import weakref
 
 from .. import resolution
 from ..errors import ProtoAttributeNameError, ProtoUserError, ProtoValidationError
-from ..values import FrozenDict, MutableObject, canonical, check_text
+from ..values import NO_VALUE, UNKNOWN, FrozenDict, MutableObject, canonical, check_text
 from .atom import _ABSENT, RESERVED_NAMES, Atom, PersistenceContext, _check_context, _forget_atom_class, class_defines
 
 __all__ = ["DBObject", "MutableObject"]
@@ -147,6 +147,10 @@ def _is_semantic(cls) -> bool:
     return False
 
 
+#: The format feature of a record holding ``UNKNOWN`` or ``NO_VALUE`` (D83).
+_SEMANTIC_EVOLUTION_FEATURE = frozenset({"semantic_evolution"})
+
+
 class DBObject(Atom):
     """Immutable record of named canonical values, with optional parents.
 
@@ -238,6 +242,17 @@ class DBObject(Atom):
         ``parents``; ``()`` for none."""
         found = self._probe("_parents")
         return () if found is _ABSENT else found
+
+    def _record_features(self, state: dict | None = None) -> frozenset:
+        """The type's format features, plus ``semantic_evolution`` when one of the record's attribute values is
+        ``UNKNOWN`` or ``NO_VALUE`` (D83): those value kinds are format 8, so a reader of format 7 refuses the
+        record instead of misreading it.  A record without them is written as before, byte for byte."""
+        features = super()._record_features(state)
+        state = self._state() if state is None else state
+        for value in state.values():
+            if value is UNKNOWN or value is NO_VALUE:
+                return features | _SEMANTIC_EVOLUTION_FEATURE
+        return features
 
     def _install(self, attributes: dict) -> None:
         values = {}

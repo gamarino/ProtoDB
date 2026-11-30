@@ -49,7 +49,7 @@ from ..core import codec
 from ..core.atom import TYPE_NAME_PATTERN
 from ..errors import ProtoValidationError
 from ..purity import check_not_holding_root
-from ..values import MISSING, MutableObject, canonical, is_atom
+from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_atom
 from .expressions import Reader, check_ast, dependencies, evaluate, parse, total_rules
 
 __all__ = ["Field", "Enum", "Computed", "Aggregate", "Relation", "RelationTo", "Role", "Invariant", "intent",
@@ -116,6 +116,9 @@ def language_map(where: str, value) -> dict:
 
 
 def _canonical(where: str, value):
+    if value is UNKNOWN or value is NO_VALUE:
+        raise _invalid(where, f"a catalogued value is never {value!r}: a writer stores it in a field that declares "
+                              f"unknown_allowed (D83)")
     try:
         value = canonical(value)
     except ProtoValidationError as e:
@@ -327,22 +330,24 @@ def value_kind(where: str, value_type) -> str:
 
 class Field(_Descriptor):
     """A stored attribute: ``Field(value_type, *, required=False, default=MISSING, unit=None,
-    indexed=False, **semantic)``.  An instance that does not hold it resolves to its ``default``, or,
-    when this declaration states none, to the previous declaration's (``None`` when no declaration
-    states one, R150)."""
+    indexed=False, unknown_allowed=False, **semantic)``.  An instance that does not hold it resolves to its
+    ``default``, or, when this declaration states none, to the previous declaration's (``None`` when no
+    declaration states one, R150).  ``unknown_allowed=True`` (D83) lets a writer store ``UNKNOWN`` and
+    ``NO_VALUE`` in it, read back as themselves; it is structural (a later module cannot change it) and stated
+    only when true."""
 
     def __init__(self, value_type, *, required: bool = False, default=MISSING, unit: str | None = None,
-                 indexed: bool = False, **semantic):
+                 indexed: bool = False, unknown_allowed: bool = False, **semantic):
         super().__init__(semantic)
         where = self._where()
         if isinstance(value_type, Enum):
             self.value_type, self.values = "str", list(value_type.values)
         else:
             self.value_type, self.values = value_kind(where, value_type), None
-        for flag, value in (("required", required), ("indexed", indexed)):
+        for flag, value in (("required", required), ("indexed", indexed), ("unknown_allowed", unknown_allowed)):
             if type(value) is not bool:
                 raise _invalid(f"{where}, {flag}", f"a bool, not {value!r}")
-        self.required, self.indexed = required, indexed
+        self.required, self.indexed, self.unknown_allowed = required, indexed, unknown_allowed
         self.unit = None if unit is None else _text(f"{where}, unit", unit)
         self.default = MISSING if default is MISSING else _canonical(f"{where}, default", default)
 
@@ -358,6 +363,8 @@ class Field(_Descriptor):
             out["unit"] = self.unit
         if self.indexed:
             out["indexed"] = True
+        if self.unknown_allowed:
+            out["unknown_allowed"] = True
         return out
 
     def value(self, receiver):

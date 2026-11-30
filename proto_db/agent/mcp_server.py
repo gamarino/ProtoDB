@@ -49,7 +49,9 @@ _BASELINE_INSTRUCTIONS = (
     "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
     "a root or a cell that does not exist in the version read.  Agents never write.")
 
-_QUERY_HELP = (
+#: The description of the query tool of the interface the experiment's baseline serves (spec section 9): the
+#: value kinds of D83 are not in it, so the baseline's text stays as it was before them.
+_BASELINE_QUERY_HELP = (
     "Run a query tree (spec section 11): {\"from\": [\"via\", [\"cell\", <cell name>], <role>, ...] or "
     "[\"root\", <name>], \"of_type\": <type name>? (subtypes included), \"where\": <expression>?, "
     "\"select\": [<attribute path>, ...]?, \"aggregate\": [\"count\"] | [\"sum\" | \"min\" | \"max\" | \"avg\", <expression>]?, "
@@ -67,6 +69,14 @@ _QUERY_HELP = (
     "with its own 'sensitivity' (public, internal, personal or secret); one whose values were kept from you adds "
     "\"withheld\": true and 'withheld_because': {\"reads\": {type_name, name, sensitivity}} or "
     "{\"python_only\": true}.")
+
+#: The description of the query tool: the baseline's, with the value kinds of D83.
+_QUERY_HELP = _BASELINE_QUERY_HELP.replace(
+    "[\"and\", ...], [\"or\", ...], [\"not\", a].  ",
+    "[\"is_unknown\", a], [\"has_no_value\", a], [\"and\", ...], [\"or\", ...], [\"not\", a].  "
+    "A field that opts in may hold {\"unknown\": true} (exists, not known) or {\"no_value\": true} (known not to "
+    "exist): every comparison with either is false, and an aggregate skips both and reports the unknown ones it "
+    "skipped as a caveat {\"kind\": \"skipped_unknown\", \"skipped\": n, \"path\"}.  ")
 
 
 def _dump(value) -> str:
@@ -162,7 +172,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     def check_answerable(terms: list[str]) -> str:
         return _dump(operations.check_answerable(db, terms, raw=raw))
 
-    @server.tool(name="query", description=_QUERY_HELP)
+    @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
     @recorded
     def query(tree: dict) -> str:
         return _dump(operations.query(db, operations.from_json(tree), raw=raw, checked=checked))

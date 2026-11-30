@@ -20,6 +20,20 @@ stored own attribute, then the catalogued default, else ``MISSING``; never a lan
 (preflight F15).  A predicate on a field with a catalogued default is never given to the planner,
 because an index sees ``MISSING`` where evaluation sees the default (preflight F16).
 
+Absent, unknown and no value (spec section 12, D83)
+    ``MISSING`` is absent: nothing is stored (``is_missing``).  ``UNKNOWN`` (exists, not known) and ``NO_VALUE``
+    (known not to exist) are opt-in values a writer stores in a field that declares ``unknown_allowed``; they are
+    read as themselves (``is_unknown``, ``has_no_value``).  The language stays two-valued at the boolean level,
+    as it is for ``MISSING``: every comparison with either is false (``!=`` included, and between two of them),
+    ``in`` holds for neither, and a logic operand that is either counts as false, so ``not`` of such a comparison
+    is true; a tree that must tell them apart says so with ``is_unknown`` and ``has_no_value``.  Arithmetic
+    propagates them: an operand ``UNKNOWN`` gives ``UNKNOWN``; otherwise an operand ``NO_VALUE`` gives
+    ``NO_VALUE`` (both win over ``MISSING``; an operand of a wrong kind is refused whatever the other is).
+    ``sum``, ``min``, ``max`` and ``avg`` skip both, as they skip ``MISSING``; ``count`` counts members.  Every
+    ``UNKNOWN`` term an aggregate skips is counted (:func:`counting_skipped`), so a query answer says how many
+    unknown values its figure does not cover; a skipped ``NO_VALUE`` is not counted, since the figure over the
+    values that exist is exact.
+
 An evaluation error names an operand by its type only, never by its value (:func:`describe_operand`):
 a scalar may be a personal value, and a record, a collection or a handle may hold one.  Such an error
 also carries that description as its ``semantic_operand``, so a report that withholds the message (the
@@ -42,9 +56,11 @@ from ..errors import ProtoNotSupportedError, ProtoUserError, ProtoValidationErro
 from ..indexing.keyspec import _step as _stored_step
 from ..query.expressions import And, Expression, Not, Or
 from ..query.terms import MIRRORED, Term, compare
-from ..values import MISSING, MutableObject, canonical, is_atom, is_orderable, order_key, values_equal
+from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_atom, is_orderable, order_key, \
+    values_equal
 
 __all__ = ["Reader", "checking", "checking_reached", "reached", "agent_rules", "total_rules", "refusing",
+           "counting_skipped", "PREDICATES",
            "check_kinds", "check_ast", "evaluate", "to_planner", "dependencies", "parse", "unwrap_entry", "describe_operand",
            "ARITHMETIC", "COMPARISONS", "AGGREGATES", "RESERVED", "DIVISION_PRECISION", "MAX_EXPRESSION_DEPTH"]
 
@@ -56,6 +72,8 @@ DIVISION_PRECISION = 28
 AGGREGATES = frozenset({"sum", "count", "min", "max", "avg"})
 #: The comparison operators (D28 semantics).
 COMPARISONS = frozenset({"==", "!=", "<", "<=", ">", ">="})
+#: The one-operand predicates on what a value is: absent (``MISSING``), ``UNKNOWN`` or ``NO_VALUE`` (D83).
+PREDICATES = frozenset({"is_missing", "is_unknown", "has_no_value"})
 #: Operators the format reserves and this revision does not specify: a reader that meets one raises
 #: ``ProtoNotSupportedError``.
 RESERVED = frozenset({"exists", "all", "reach", "valid_at"})
@@ -164,7 +182,8 @@ _AGENT: contextvars.ContextVar = contextvars.ContextVar("proto_db_semantic_agent
 
 #: The name of each D28 type rank, as a refusal names an operand's kind (by its rank, never its value).
 _RANK_NAMES = ("missing", "nil", "boolean", "number", "text", "bytes", "date", "time", "time with a time zone",
-               "datetime", "datetime with a time zone", "duration", "uuid", "tuple", "record", "identity handle")
+               "datetime", "datetime with a time zone", "duration", "uuid", "tuple", "record", "identity handle",
+               "unknown value", "value known not to exist")
 
 
 @contextlib.contextmanager
@@ -208,8 +227,10 @@ def check_kinds(op: str, left, right) -> None:
     agent would read a plausible empty answer.  The message names the operator and the two kinds only, and is
     marked ``semantic_plain`` so the agent boundary (:func:`proto_db.semantic.entities.scrubbed`) reports it as
     it is.  A MISSING or nil operand, an operand no rank orders (a list, a map, NaN, a version-bound reference)
-    and every comparison outside the rules keep D28's semantics."""
-    if not _AGENT.get() or left is MISSING or right is MISSING or left is None or right is None:
+    and every comparison outside the rules keep D28's semantics; an ``UNKNOWN`` or ``NO_VALUE`` operand makes the
+    comparison false (D83), never a refusal."""
+    if not _AGENT.get() or left is MISSING or right is MISSING or left is None or right is None \
+            or left is UNKNOWN or right is UNKNOWN or left is NO_VALUE or right is NO_VALUE:
         return
     if not (is_orderable(left) and is_orderable(right)):
         return
@@ -286,7 +307,7 @@ def _children(node, in_query: bool) -> list:
     if op in ARITHMETIC or op in COMPARISONS or op == "in":
         _arity(op, args, 2, 2)
         return args
-    if op == "is_missing":
+    if op in PREDICATES:
         _arity(op, args, 1, 1)
         return args
     if op in ("and", "or"):
@@ -385,13 +406,17 @@ def _eval(node, element, reader: Reader, depth: int):
         return any(_truth(op, _eval(operand, element, reader, below)) for operand in operands)
     if op == "not":
         return not _truth(op, _eval(operands[0], element, reader, below))
-    if op == "is_missing":
-        return _eval(operands[0], element, reader, below) is MISSING
+    if op in PREDICATES:
+        return _eval(operands[0], element, reader, below) is _PREDICATE_VALUES[op]
     if op == "in":
         return _contains(_eval(operands[0], element, reader, below), _eval(operands[1], element, reader, below))
     if op in ("via", "root"):
         return _members_of(node, element, reader)
     return _aggregate(op, node[1:], element, reader, depth)
+
+
+#: The value each predicate tests for.
+_PREDICATE_VALUES = {"is_missing": MISSING, "is_unknown": UNKNOWN, "has_no_value": NO_VALUE}
 
 
 def _read_path(element, steps, reader: Reader):
@@ -413,10 +438,14 @@ def _read_path(element, steps, reader: Reader):
 def describe_operand(value) -> str:
     """How an error message names ``value``: by its type, never by its value or its contents (a scalar may
     be a personal value, and a record's ``repr`` shows every field): ``a missing value``, ``None``, ``an
-    identity handle``, ``a version-bound reference``, ``a record of type T`` (its type name), ``a collection
+    identity handle``, ``a version-bound reference``, ``an unknown value``, ``a value known not to exist``, ``a record of type T`` (its type name), ``a collection
     (T)`` (its Python type), else the article and the Python type (``a str``, ``an int``, ``a Decimal``)."""
     if value is MISSING:
         return "a missing value"
+    if value is UNKNOWN:
+        return "an unknown value"
+    if value is NO_VALUE:
+        return "a value known not to exist"
     if value is None:
         return "None"
     if isinstance(value, MutableObject):
@@ -442,7 +471,8 @@ def _operand_error(message: str, value) -> ProtoValidationError:
 
 
 def _number(op: str, value):
-    if value is MISSING or (type(value) is not bool and isinstance(value, int)):
+    if value is MISSING or value is UNKNOWN or value is NO_VALUE \
+            or (type(value) is not bool and isinstance(value, int)):
         return value
     if isinstance(value, Decimal):
         if not value.is_finite():
@@ -464,9 +494,14 @@ def _divide(left, right):
 
 def _arithmetic(op: str, left, right):
     """``+``, ``-``, ``*`` or ``/`` (R264): ``+``, ``-`` and ``*`` are exact over int and decimal, ``/`` is the
-    decimal quotient of :func:`_divide`; MISSING in gives MISSING.  An operand of any other kind raises even
-    when the other is MISSING, so a wrong kind is never masked."""
+    decimal quotient of :func:`_divide`; an ``UNKNOWN`` operand gives ``UNKNOWN``, else a ``NO_VALUE`` one gives
+    ``NO_VALUE`` (D83), else MISSING in gives MISSING.  An operand of any other kind raises even when the other is
+    MISSING, UNKNOWN or NO_VALUE, so a wrong kind is never masked."""
     left, right = _number(op, left), _number(op, right)
+    if left is UNKNOWN or right is UNKNOWN:
+        return UNKNOWN
+    if left is NO_VALUE or right is NO_VALUE:
+        return NO_VALUE
     if left is MISSING or right is MISSING:
         return MISSING
     if op == "/":
@@ -482,18 +517,20 @@ def _arithmetic(op: str, left, right):
 
 def _contains(value, collection) -> bool:
     """``["in", a, b]``: whether some item of the list or tuple ``b`` equals ``a`` (:func:`values_equal`); a
-    MISSING ``a`` is in nothing.  Any other ``b`` (MISSING included) raises."""
+    MISSING, UNKNOWN or NO_VALUE ``a`` is in nothing (D83).  Any other ``b`` (MISSING included) raises."""
     if not isinstance(collection, (list, tuple)):
         raise _operand_error(f"Operator 'in' needs a list or a tuple as its second operand, not "
                              f"{describe_operand(collection)}", collection)
-    return value is not MISSING and any(values_equal(value, item) for item in collection)
+    if value is MISSING or value is UNKNOWN or value is NO_VALUE:
+        return False
+    return any(values_equal(value, item) for item in collection)
 
 
 def _truth(op: str, value, what: str = "an operand") -> bool:
-    """A logic operand of ``op``: a boolean, or MISSING, which counts as false."""
+    """A logic operand of ``op``: a boolean, or MISSING, UNKNOWN or NO_VALUE, each of which counts as false (D83)."""
     if value is True or value is False:
         return value
-    if value is MISSING:
+    if value is MISSING or value is UNKNOWN or value is NO_VALUE:
         return False
     raise _operand_error(f"Operator {op!r} needs a boolean as {what}, not {describe_operand(value)}", value)
 
@@ -568,8 +605,8 @@ def _aggregate(op: str, args, element, reader: Reader, depth: int):
     """``["sum", over, term, where?]``, ``["count", over, where?]`` and ``["min" | "max" | "avg", over, term,
     where?]``: a sum is a left fold of ``+`` from the int 0 over the contributing terms (so the int 0 over
     none); a member whose term is MISSING contributes nothing; a member for which ``where`` is not true is not
-    a member.  ``min`` and ``max`` give the least or greatest contributing term by :func:`order_key` (the first
-    of equal ones; under :func:`agent_rules` a comparison across type ranks is refused, :func:`check_kinds`),
+    a member; a term that is UNKNOWN or NO_VALUE contributes nothing either (D83).  ``min`` and ``max`` give the
+    least or greatest contributing term by :func:`order_key` (the first of equal ones; under :func:`agent_rules` a comparison across type ranks is refused, :func:`check_kinds`),
     ``avg`` the :func:`_divide` quotient of the sum by the number of contributing terms; with none, each is
     MISSING."""
     over, below = args[0], depth + 1
@@ -588,17 +625,21 @@ def _aggregate(op: str, args, element, reader: Reader, depth: int):
             if where is not None and not _truth(op, _eval(where, member, reader, below), "its where"):
                 continue
             yield 1 if term is None else _eval(term, member, reader, below)
-    return fold_terms(op, terms())
+    return fold_terms(op, terms(), term)
 
 
-def fold_terms(op: str, values):
+def fold_terms(op: str, values, term=None):
     """The aggregate ``op`` (``sum``, ``count``, ``min``, ``max`` or ``avg``) of the terms ``values`` (an iterable,
     each a term's value or ``MISSING``), as :func:`_aggregate` folds them; ``count`` counts every value it is
-    given.  The query engine folds the terms of a group with it."""
-    total, count, best = 0, 0, MISSING
+    given.  A value that is ``UNKNOWN`` or ``NO_VALUE`` is skipped (D83); the ``UNKNOWN`` ones skipped are
+    counted under the node ``term`` (the aggregate's term in its tree) while :func:`counting_skipped` holds a
+    count.  The query engine folds the terms of a group with it."""
+    total, count, best, skipped = 0, 0, MISSING, 0
     for value in values:
         if op == "count":
             count += 1
+        elif value is UNKNOWN or value is NO_VALUE:
+            skipped += value is UNKNOWN
         elif op in ("min", "max"):
             if value is not MISSING:
                 _orderable(op, value)
@@ -608,11 +649,38 @@ def fold_terms(op: str, values):
             if value is not MISSING:
                 count += 1
                 total = _arithmetic("+", total, value)
+    if skipped:
+        _note_skipped(term, skipped)
     if op == "count":
         return count
     if op == "avg":
         return MISSING if count == 0 else _divide(total, count)
     return best if op in ("min", "max") else total
+
+
+#: The counts of skipped UNKNOWN terms, by the identity of the term node, while :func:`counting_skipped` holds one.
+_SKIPPED: contextvars.ContextVar = contextvars.ContextVar("proto_db_semantic_skipped", default=None)
+
+
+@contextlib.contextmanager
+def counting_skipped():
+    """While the block runs in this context, count the ``UNKNOWN`` terms every aggregate skips (D83): the block
+    receives a dict from ``id(term node)`` to the number skipped, summed over every member and every evaluation of
+    that node.  The query engine maps the nodes of its tree to their slash paths to report them as caveats; a node
+    that is not in the tree (a catalog-declared expression evaluated meanwhile) is not reported.  A node object
+    used twice in one tree is counted once, under one of its places."""
+    counts: dict = {}
+    token = _SKIPPED.set(counts)
+    try:
+        yield counts
+    finally:
+        _SKIPPED.reset(token)
+
+
+def _note_skipped(term, skipped: int) -> None:
+    counts = _SKIPPED.get()
+    if counts is not None and term is not None:
+        counts[id(term)] = counts.get(id(term), 0) + skipped
 
 
 def _orderable(op: str, value) -> None:

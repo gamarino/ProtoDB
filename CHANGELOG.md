@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Unknown and no value (decision D83, **format addition**): `proto_db.UNKNOWN` (the value exists and is not known)
+  and `proto_db.NO_VALUE` (it is known not to exist), opt-in per field with `Field(..., unknown_allowed=True)`; a
+  semantic write of either to another field is refused. An absent attribute still reads `None` (R150): nothing
+  changes for code that does not use them. They are stored as the tags `@unknown` and `@novalue`, valid only as the
+  direct value of a record attribute; a record holding one, and an `Attribute` that carries `unknown_allowed`, use
+  the format-8 feature `semantic_evolution`, so an older reader refuses them as not supported; data without them is
+  unchanged. Expressions: `is_unknown` and `has_no_value`; every comparison with either value is false (`!=`
+  included), a logic operand that is one counts as false, arithmetic propagates them, and `sum`, `min`, `max` and
+  `avg` skip both. Queries: `order_by` sorts them last, `group_by` keeps each in its own group, and the answer adds
+  the caveat `{"kind": "skipped_unknown", "skipped", "path"}` for the unknown values an aggregate skipped; the
+  agent interface spells them `{"unknown": true}` and `{"no_value": true}`. Index keys read either as missing. A
+  rule compared against `UNKNOWN` does not hold unless it admits it with `is_unknown`. Conformance: new
+  `vectors/unknown/space/`, `values/unknown.msgpack`, `values/novalue.msgpack`, five `invalid/value-unknown-*` /
+  `value-novalue-*` vectors and twenty expression cases.
 - Rule levels, exceptions and commit reports (decision D77, **format addition**): an operational rule
   (`Invariant(..., enforced=False, level=...)`) is `described`, `warned` or `audited` and never refuses a commit;
   `proto_db.semantic.rules` (`LEVELS`, `effective_level`, `exempted`, `REPORT_SAMPLE`). A commit evaluates its

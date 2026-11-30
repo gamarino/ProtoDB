@@ -12,7 +12,8 @@ The evolving semantic model's types follow from alias 35 (format 8, feature ``se
 :class:`ValidationReport` (alias 37), what a rule check found on one version (decision D77).  Their records are
 version 8 and carry no parents.  A :class:`Constraint` that carries ``level`` (an operational rule's level, D77)
 also uses the feature ``semantic_evolution`` beside ``catalog``, so it is version 8 too: a reader of format 6 or
-7 refuses it instead of reading the rule without its level.
+7 refuses it instead of reading the rule without its level.  An :class:`Attribute` that carries ``unknown_allowed``
+(the opt-in to the value kinds ``UNKNOWN`` and ``NO_VALUE``, decision D83) does the same.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
@@ -43,7 +44,7 @@ __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Modul
            "Relationship", "Attribute", "Role", "Intent", "Constraint", "Expression", "IntentRecord",
            "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "Statement", "STATEMENTS_ROOT",
            "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value",
-           "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports", "LEVELLED_CONSTRAINT_FIELDS", "MAPS",
+           "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports", "LEVELLED_CONSTRAINT_FIELDS", "UNKNOWN_ATTRIBUTE_FIELDS", "MAPS",
            "validation_report_problem", "commit_report_root", "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES"]
@@ -70,6 +71,8 @@ _CATALOG_FEATURE = frozenset({"catalog"})
 _LEVELLED_FEATURES = frozenset({"catalog", "semantic_evolution"})
 #: The fields of a Constraint that put its record in the feature ``semantic_evolution`` (D77).
 LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violating")
+#: The fields of an Attribute that put its record in the feature ``semantic_evolution`` (D83).
+UNKNOWN_ATTRIBUTE_FIELDS = ("unknown_allowed",)
 
 # -- value kinds of the fields (format-spec, "Field encodings") ------------------------------------
 #: A ``str``.
@@ -113,7 +116,8 @@ VALUE_OR_RECORD = "value_or_record"
 #: The kinds whose empty value is the default (omitted unless the field is required).
 COLLECTION_KINDS = frozenset({NAMES, ELEMENTS, LANGUAGE_MAP, VALUES, PARAMETERS, ENTITY_MAP, EXT, MAP, MAPS})
 #: The fields that have a default other than "absent" or "empty" ("Omission").
-FIELD_DEFAULTS = {"required": False, "indexed": False, "ordered": False, "deprecated": False, "enforced": True,
+FIELD_DEFAULTS = {"required": False, "indexed": False, "unknown_allowed": False, "ordered": False,
+                  "deprecated": False, "enforced": True,
                   "participant": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
 #: The kind of the type an Extension contributes to, ``Extension.entity["kind"]``, and its default.
 ENTITY_KINDS = frozenset({"entity", "relationship"})
@@ -124,10 +128,10 @@ _ENTITY_FIELDS = (("type_name", TEXT), ("supertypes", NAMES), ("meaning", TEXT),
 _ENTITY_TAIL = (("intents", ELEMENTS), ("constraints", ELEMENTS), ("certification", TEXT),
                 ("provenance", NAMES), ("ext", EXT))
 #: The Attribute fields a Role does not carry: a role is stored and holds entities, not a value of a kind.
-_NOT_ROLE_FIELDS = frozenset({"kind", "value_type", "values", "default", "unit", "expression"})
+_NOT_ROLE_FIELDS = frozenset({"kind", "value_type", "values", "default", "unit", "expression", "unknown_allowed"})
 _ATTRIBUTE_FIELDS = (("name", TEXT), ("inherited_from", TEXT), ("kind", TEXT), ("value_type", TEXT),
                      ("values", NAMES), ("required", BOOL), ("default", VALUE), ("unit", TEXT),
-                     ("indexed", BOOL), ("expression", EXPRESSION), ("languages", NAMES), ("meaning", TEXT),
+                     ("indexed", BOOL), ("unknown_allowed", BOOL), ("expression", EXPRESSION), ("languages", NAMES), ("meaning", TEXT),
                      ("label", LANGUAGE_MAP), ("help", LANGUAGE_MAP), ("group", TEXT), ("order", INT),
                      ("synonyms", NAMES), ("examples", VALUES), ("caveats", TEXT), ("sensitivity", TEXT),
                      ("certification", TEXT), ("deprecated", BOOL), ("provenance", NAMES), ("ext", EXT))
@@ -217,11 +221,18 @@ class Relationship(_CatalogRecord, _Immutable, Atom):
 
 
 class Attribute(_CatalogRecord, _Immutable, Atom):
-    """An attribute: a stored field, a computed value or a maintained (stored) computed value."""
+    """An attribute: a stored field, a computed value or a maintained (stored) computed value.  ``unknown_allowed``
+    (decision D83; a field only, omitted when false) lets the field hold ``UNKNOWN`` and ``NO_VALUE``; a record that
+    carries it uses the feature ``semantic_evolution`` beside ``catalog`` (version 8); one without it is written as
+    before."""
 
     __type_name__ = "proto_db.catalog.Attribute"
     _fields = dict(_ATTRIBUTE_FIELDS)
     _required_fields = ("name", "kind")
+
+    def _record_features(self, state: dict | None = None) -> frozenset:
+        state = self._state() if state is None else state
+        return _LEVELLED_FEATURES if any(name in state for name in UNKNOWN_ATTRIBUTE_FIELDS) else _CATALOG_FEATURE
 
 
 class Role(_CatalogRecord, _Immutable, Atom):

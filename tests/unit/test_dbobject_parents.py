@@ -544,3 +544,17 @@ def test_with_does_not_load_saved_parents():
     assert newer.parents[0] is stub and newer.n == 3
     newer2 = newer.with_parents(*newer.parents)     # user-supplied: validated, may load
     assert newer2.parents[1] == "x.Y"
+
+
+# -- UNKNOWN and NO_VALUE (D83): a record holding one declares the feature semantic_evolution -------------------
+
+@pytest.mark.parametrize("parents", [(), ("acme.Base",)], ids=["plain", "with-parents"])
+def test_a_record_holding_unknown_declares_semantic_evolution(parents):
+    from proto_db.values import NO_VALUE, UNKNOWN
+    obj = DBObject(parents=parents, a=UNKNOWN, b=NO_VALUE, c=1)
+    storage, _, ptr = _save_direct(obj)
+    (_, payload, features), = storage.pushed
+    expected = {"semantic_evolution"} | ({"parents"} if parents else set())
+    assert features == frozenset(expected)
+    assert payload["s"]["a"] == {"@unknown": 0} and payload["s"]["b"] == {"@novalue": 0}
+    assert storage._segment_versions[ptr.segment] == 8

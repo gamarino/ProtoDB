@@ -533,3 +533,31 @@ def test_an_older_reader_refuses_a_log_holding_a_v5_entry(tmp_path, monkeypatch)
     monkeypatch.setattr(logfile, "READABLE_LOG_VERSIONS", frozenset({2}))
     with pytest.raises(ProtoNotSupportedError):
         read_log(path, b"ROOT")
+
+
+# -- UNKNOWN and NO_VALUE (D83): a record holding one uses the feature semantic_evolution ------------------------
+
+@pytest.mark.parametrize("tag", ["@unknown", "@novalue"])
+def test_a_record_holding_an_unknown_kind_uses_semantic_evolution(tag):
+    payload = {"t": "app.Customer", "oid": bytes(16), "s": {"name": "Ann", "score": {tag: 0}}}
+    assert fmt.payload_features(payload) == frozenset({"semantic_evolution"})
+    assert fmt.atom_version(payload, {"semantic_evolution"}) == 8
+    with pytest.raises(ProtoValidationError, match="semantic_evolution"):
+        fmt.atom_version(payload)
+    with_parents = {**payload, "p": {"@tup": []}}
+    assert fmt.payload_features(with_parents) == frozenset({"semantic_evolution", "parents"})
+
+
+def test_only_a_top_level_attribute_value_counts_and_other_records_keep_their_version():
+    plain = {"t": "app.Customer", "oid": bytes(16), "s": {"name": "Ann", "score": {"@missing": 0},
+                                                         "tags": [{"@unknown": 0}]}}
+    assert fmt.payload_features(plain) == frozenset()          # a nested tag is corruption, read by the codec
+    assert fmt.atom_version(plain) == 4
+
+
+def test_an_attribute_record_that_opts_in_is_version_8():
+    attribute = {"t": 29, "oid": bytes(16), "s": {"name": "tax_id", "kind": "field", "value_type": "str",
+                                                  "unknown_allowed": True}}
+    assert fmt.payload_features(attribute) == frozenset({"catalog", "semantic_evolution"})
+    del attribute["s"]["unknown_allowed"]
+    assert fmt.payload_features(attribute) == frozenset({"catalog"})

@@ -72,8 +72,10 @@ __all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced
 _ORDERING = frozenset({"<", "<=", ">", ">="})
 #: How deep a key part that is a role is followed to its target's key.
 _KEY_DEPTH = 4
-#: The operators an enforced invariant combines its operands with.
-_COMBINING = frozenset({"+", "-", "*", "==", "!=", "<", "<=", ">", ">=", "and", "or", "not"})
+#: The operators an enforced invariant combines its operands with: arithmetic, comparisons, logic and the
+#: predicates on what a value is (``is_missing``, ``is_unknown``, ``has_no_value``; D83), which read nothing else.
+_COMBINING = frozenset({"+", "-", "*", "==", "!=", "<", "<=", ">", ">=", "and", "or", "not",
+                        "is_missing", "is_unknown", "has_no_value"})
 
 
 # -- checking -------------------------------------------------------------------------------------------------

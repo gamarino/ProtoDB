@@ -436,6 +436,15 @@ The proposal's "unknown" and "no value" are adopted only per attribute, by decla
 
 Whether this is worth its cost is decided by phase 0 (section 15, Q6).
 
+*Amendment (2026-11-30, Task 14, controller ruling; D83):* the two value kinds use the format-8 feature
+`semantic_evolution`, **not** `catalog`: a record holding one is version 8, so a reader of format 6 or 7 refuses
+it as not supported instead of misreading it; data that does not use them is byte for byte as before. The
+expression language stays two-valued at the boolean level, as for MISSING: every comparison with either value is
+false, a logic operand that is one counts as false, arithmetic propagates them (`UNKNOWN` over `NO_VALUE` over
+MISSING), `sum`, `min`, `max` and `avg` skip both and report how many `UNKNOWN` values they skipped (a skipped
+`NO_VALUE` is exact, not a caveat), `order_by` sorts both last and `group_by` keeps each in its own group. A rule
+compared against `UNKNOWN` does not hold; a rule that admits it says so with `is_unknown`.
+
 ## 13. Decisions to record (proposed)
 
 | D | Content | Phase |
@@ -449,7 +458,7 @@ Whether this is worth its cost is decided by phase 0 (section 15, Q6).
 | D80 | `check_query` and diagnostics | 2 |
 | D81 | Agents write only `propose`; acceptance policy hook | 3 |
 | D82 | Notes as a separate namespace; promotion as a migration | 6 |
-| D83 | Opt-in `UNKNOWN` and `NO_VALUE` | 4 |
+| D83 | Opt-in `UNKNOWN` and `NO_VALUE` *(amended 2026-11-30, Task 14: feature `semantic_evolution`, format 8, instead of `catalog`)* | 4 |
 | D84 | ER/UML additions of section 11, and what is deferred | 7 |
 
 ## 14. Out of scope

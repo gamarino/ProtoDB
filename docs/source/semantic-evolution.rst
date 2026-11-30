@@ -94,6 +94,21 @@ carries the rule, its level and its latest report as a caveat of its answer. Pro
 operational rule to structural is a migration, accepted only when an audit in the accepting transaction finds no
 violation.
 
+Unknown and no value
+--------------------
+
+Status: implemented (decision D83): ``proto_db.UNKNOWN`` and ``proto_db.NO_VALUE``, opt-in per field with
+``Field(..., unknown_allowed=True)``, stored as ``@unknown`` and ``@novalue`` under the format-8 feature
+``semantic_evolution``; the expression operators ``is_unknown`` and ``has_no_value``; the query caveat
+``skipped_unknown``.
+
+An absent attribute still reads ``None`` (R150). A field that opts in may also hold ``UNKNOWN`` (the value exists
+and is not known) or ``NO_VALUE`` (it is known not to exist). Every comparison with either is false, as with a
+missing value; aggregates skip both and report the unknown values they skipped; ``order_by`` sorts them last and
+``group_by`` keeps each in its own group. A rule compared against an unknown value does not hold unless it admits
+one with ``is_unknown``. A record holding either is format 8, so an older reader refuses it instead of misreading
+it.
+
 Migrations
 ----------
 

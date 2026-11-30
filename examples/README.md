@@ -40,7 +40,7 @@ python examples/tutorial/05_concurrency.py
 
 The other files in `examples/tutorial/` are the modules the chapters import: `erp_app.py` (the plain ERP model
 and its seed data), `erp_model.py` (the same ERP as a semantic model), the registry modules that extend it
-(`erp_labels.py`, `erp_crm.py`, `erp_forecast.py`, `erp_regions.py`, `erp_rules.py`) and `memory_store.py` (the in-process
+(`erp_labels.py`, `erp_crm.py`, `erp_forecast.py`, `erp_regions.py`, `erp_rules.py`, `erp_unknown.py`) and `memory_store.py` (the in-process
 object store of the cluster chapter). `09_vector_search.py` and `queries/05_range_vector_and_custom_indexes.py`
 need numpy.
 

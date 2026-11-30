@@ -56,7 +56,8 @@ SEGMENT_MAGIC = b"PDB2SEG\0"
 #: writer without the model (which would let the last writer win) refuses the space.  Segments
 #: keep the lowest version sufficient for their records.
 #: 8: the feature ``semantic_evolution``, records of the evolving semantic model's built-in types
-#: (:data:`SEMANTIC_EVOLUTION_TYPES`; D75).  Data that does not use it keeps its version, byte for byte;
+#: (:data:`SEMANTIC_EVOLUTION_TYPES`; D75), and records whose state holds the value kinds ``@unknown`` or
+#: ``@novalue`` (D83).  Data that does not use it keeps its version, byte for byte;
 #: a reader of version 7 refuses a segment or root that does (``ProtoNotSupportedError``).
 FORMAT_VERSION = 8
 #: The version written in every segment header and root record: the lowest version sufficient
@@ -72,7 +73,9 @@ WRITE_FORMAT_VERSION = 4
 #: ``preconditions``: a root record published under the precondition concurrency model (R63); a
 #: feature of root records only, never of an atom's payload.
 #: ``semantic_evolution``: a record of one of the evolving semantic model's built-in types
-#: (:data:`SEMANTIC_EVOLUTION_TYPES`, D75), or a ``Constraint`` record that carries ``level`` (D77).
+#: (:data:`SEMANTIC_EVOLUTION_TYPES`, D75), a ``Constraint`` record that carries ``level`` (D77), an
+#: ``Attribute`` record that carries ``unknown_allowed`` (D83), or a record of any type one of whose attribute
+#: values is ``@unknown`` or ``@novalue`` (D83).
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
 #: a root is never lower than the root it replaces (:func:`next_root_version`).
@@ -105,6 +108,15 @@ _CONSTRAINT_TAGS = frozenset({"proto_db.catalog.Constraint", 32})
 #: The Constraint fields that put its record in the feature ``semantic_evolution`` (the same list as
 #: ``proto_db.catalog.atoms.LEVELLED_CONSTRAINT_FIELDS``; a test keeps them in step).
 _LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violating")
+#: The catalog fields that put a record of a ``catalog`` type in the feature ``semantic_evolution`` beside
+#: ``catalog``, by type tag (alias and name): a Constraint's fields of D77 and an Attribute's ``unknown_allowed``
+#: (D83, the same list as ``proto_db.catalog.atoms.UNKNOWN_ATTRIBUTE_FIELDS``).
+_EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS for tag in _CONSTRAINT_TAGS},
+                   **{tag: ("unknown_allowed",) for tag in ("proto_db.catalog.Attribute", 29)}}
+#: The wire forms of the value kinds ``UNKNOWN`` and ``NO_VALUE`` (D83): a record one of whose attribute values is
+#: one of them uses the feature ``semantic_evolution``.  They are valid only as the direct value of an attribute,
+#: so the state's top-level values are all that is read (O(attributes)).
+_ABSENCE_TAGS = ("@unknown", "@novalue")
 
 
 def write_version(features=()) -> int:
@@ -118,13 +130,20 @@ def payload_features(payload: dict) -> frozenset:
     Every feature is detectable from the bytes of the records that use it: a node that rebuilds a
     segment header from replicated records derives the version from the segment's first record
     (:func:`framed_version`), so the version of a record never depends on anything but its bytes.  A
-    ``proto_db.catalog.Constraint`` whose state has the key ``level`` uses ``semantic_evolution`` beside
-    ``catalog`` (D77)."""
+    ``proto_db.catalog.Constraint`` whose state has the key ``level`` (D77), and a ``proto_db.catalog.Attribute``
+    whose state has ``unknown_allowed`` (D83), use ``semantic_evolution`` beside ``catalog``; a record of any type
+    one of whose attribute values is ``{"@unknown": 0}`` or ``{"@novalue": 0}`` uses ``semantic_evolution`` (D83)."""
     tag = payload.get("t")
-    used = _TAG_FEATURES.get(tag, _NONE) if type(tag) in (int, str) else _NONE
-    if type(tag) in (int, str) and tag in _CONSTRAINT_TAGS and isinstance(payload.get("s"), dict) \
-            and any(name in payload["s"] for name in _LEVELLED_CONSTRAINT_FIELDS):
-        used = used | _SEMANTIC_EVOLUTION
+    keyed = type(tag) in (int, str)
+    used = _TAG_FEATURES.get(tag, _NONE) if keyed else _NONE
+    state = payload.get("s")
+    if isinstance(state, dict):
+        evolved = _EVOLVED_FIELDS.get(tag) if keyed else None
+        if evolved is not None and any(name in state for name in evolved):
+            used = used | _SEMANTIC_EVOLUTION
+        elif any(type(value) is dict and len(value) == 1 and next(iter(value)) in _ABSENCE_TAGS
+                 for value in state.values()):
+            used = used | _SEMANTIC_EVOLUTION
     return used | _PARENTS if "p" in payload else used
 
 

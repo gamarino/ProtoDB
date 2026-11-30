@@ -9,6 +9,13 @@ Two kinds of rule (E2)
     by an audit run).  :func:`effective_level` is the one place a rule's level is read.  ``enforced`` is structural:
     it changes only through a ``tighten`` or ``relax`` migration, never as a free field (spec section 6.1 as amended).
 
+A rule on an unknown value (D83)
+    A rule is an expression, and every comparison with ``UNKNOWN`` or ``NO_VALUE`` is false (as with MISSING), so a
+    rule that compares an attribute holding one does not hold: an operational rule records the entity as a violator,
+    a structural rule refuses the write.  The value's state is unknown, so the rule cannot be said to hold.  A rule
+    that admits an unknown value says so in its tree, ``["or", ["is_unknown", a], ...]``; :func:`evaluate_rule`
+    and :func:`reported_level` need nothing else.
+
 Statements (spec section 4.2)
     ``rule_level`` (subject ``Type.constraint``, value a level) composes into the rule's ``level``: the most
     specific element wins whatever the commit order, as for a ``definition``.  ``rule_exception`` (subject the rule

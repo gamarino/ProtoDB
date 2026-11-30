@@ -562,3 +562,28 @@ def test_min_max_refuse_a_term_without_an_order_whatever_the_member_count():
             for op in ("min", "max"):
                 with pytest.raises(ProtoValidationError, match=repr(op)):
                     evaluate([op, "lines", attr("price")], order)
+
+
+# -- UNKNOWN and NO_VALUE (phase 4, D83) -----------------------------------------------------------------------
+
+def test_is_unknown_and_has_no_value_take_one_operand_and_read_its_names():
+    for op in ("is_unknown", "has_no_value"):
+        with pytest.raises(ProtoValidationError, match=repr(op)):
+            check_ast([op])
+        with pytest.raises(ProtoValidationError, match=repr(op)):
+            check_ast([op, attr("a"), attr("b")])
+        assert dependencies([op, attr("a")]) == frozenset({"a"})
+
+
+def test_a_comparison_with_an_unknown_constant_is_never_given_to_the_planner():
+    from proto_db.values import NO_VALUE, UNKNOWN
+    for value in (UNKNOWN, NO_VALUE):
+        assert to_planner(["==", attr("score"), const(value)]) is None
+        with pytest.raises(ProtoValidationError):
+            Term("score", "==", value)
+
+
+def test_under_the_agent_rules_an_unknown_operand_is_not_a_kind_mismatch():
+    from proto_db.values import UNKNOWN
+    with agent_rules():
+        assert evaluate(["<", const(UNKNOWN), const("a")], {}) is False

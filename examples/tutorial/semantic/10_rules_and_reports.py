@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 10-rules-and-reports.md, line 31 ----------------------------------------
+# -- 10-rules-and-reports.md, line 29 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -69,7 +69,7 @@ def load(tr):
 
 deals = db.run(load, attribution={"agent": "loader", "activity": "crm-import"})
 
-# -- 10-rules-and-reports.md, line 91 ----------------------------------------
+# -- 10-rules-and-reports.md, line 89 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(deals[3], amount=Decimal("60000")), attribution={"agent": "ann"})
 
 tr = db.new_transaction()
@@ -83,7 +83,7 @@ _expect("""
 erp.Opportunity.amount_cap commit 1 0 1
 """)
 
-# -- 10-rules-and-reports.md, line 125 ----------------------------------------
+# -- 10-rules-and-reports.md, line 123 ----------------------------------------
 def accepted(kind, subject, value):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value), attribution={"agent": "ann"})
     return db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
@@ -102,7 +102,7 @@ _expect("""
 [(True, 'approved by the board, 2026-11-20')]
 """)
 
-# -- 10-rules-and-reports.md, line 164 ----------------------------------------
+# -- 10-rules-and-reports.md, line 162 ----------------------------------------
 def audit(tr):
     return semantic(tr).audit("erp.Opportunity.positive_amount")
 
@@ -113,7 +113,7 @@ _expect("""
 erp.Opportunity.positive_amount at version 7 | 4 checked, 2 conform, 2 violate
 """)
 
-# -- 10-rules-and-reports.md, line 190 ----------------------------------------
+# -- 10-rules-and-reports.md, line 188 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 latest = s.describe("erp.Opportunity")["reports"]["positive_amount"]
@@ -123,7 +123,7 @@ _expect("""
 describe shows the report of version 7 | the same one: True
 """)
 
-# -- 10-rules-and-reports.md, line 216 ----------------------------------------
+# -- 10-rules-and-reports.md, line 214 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
                              "aggregate": ["sum", ["attr", "amount"]]})
@@ -136,6 +136,26 @@ _expect("""
 [{'sum': Decimal('72000')}]
 erp.Opportunity.amount_cap warned ['/aggregate/1'] violators: no audit yet
 erp.Opportunity.positive_amount audited ['/aggregate/1'] violators: 2
+""")
+
+# -- 10-rules-and-reports.md, line 264 ----------------------------------------
+from proto_db import NO_VALUE, UNKNOWN
+
+db.run(lambda tr: tr.install_module("erp_unknown"))     # adds expected_close = Field(str, unknown_allowed=True)
+db.run(lambda tr: semantic(tr).update(deals[0], expected_close=UNKNOWN))
+db.run(lambda tr: semantic(tr).update(deals[1], expected_close=NO_VALUE))
+
+tr = db.new_transaction()
+s = semantic(tr)
+print([s.get(deal).expected_close for deal in deals[:3]])
+answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
+                  "aggregate": ["count"], "where": ["is_unknown", ["attr", "expected_close"]]})
+print(answer["rows"])
+tr.abort()
+space.close()
+_expect("""
+[UNKNOWN, NO_VALUE, None]
+[{'count': 1}]
 """)
 
 print("10_rules_and_reports: OK")

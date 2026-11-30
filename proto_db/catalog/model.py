@@ -35,6 +35,7 @@ from ..collections.dictionaries import Dictionary
 from ..core import codec
 from ..core.atom import TYPE_NAME_PATTERN
 from ..errors import ProtoCorruptionError, ProtoValidationError
+from ..values import NO_VALUE, UNKNOWN
 from . import atoms as _a
 
 __all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "VALUE_KINDS", "RULE_LEVELS"]
@@ -206,6 +207,9 @@ def _check_record(cls, item, path: str) -> None:
     for name, kind in cls._fields.items():
         if name in item:
             _check_field(cls, name, kind, item[name], f"{path}.{name}")
+    if cls is _a.Attribute and "unknown_allowed" in item and item.get("kind") != "field":
+        raise _invalid(f"{path}.unknown_allowed", "only a stored field (kind field) may hold UNKNOWN or NO_VALUE "
+                                                  "(D83)")
     if cls is _a.Constraint and "level" in item and item.get("enforced", True) is not False:
         raise _invalid(f"{path}.level", "a level is the level of an operational rule: a Constraint states it only "
                                         "with enforced false (D77)")
@@ -233,6 +237,9 @@ def _check_text_map(path: str, value) -> None:
 
 
 def _check_value(path: str, value) -> None:
+    if value is UNKNOWN or value is NO_VALUE:
+        raise _invalid(path, f"not a catalog value: {value!r} is written by a writer to a field that declares "
+                             f"unknown_allowed, never stated by the model (D83)")
     try:
         codec.encode_value(value, _refuse_atom)
     except ProtoValidationError as e:

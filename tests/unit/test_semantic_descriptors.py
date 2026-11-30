@@ -251,3 +251,17 @@ def test_an_invariant_keeps_its_examples_as_canonical_maps():
 def test_an_invariant_refuses_examples_that_are_not_maps_from_an_attribute_name(bad):
     with pytest.raises(ProtoValidationError, match="examples_violating"):
         Invariant("list_price > 0", meaning="Positive", examples_violating=bad)
+
+
+def test_unknown_allowed_is_stated_only_when_true():
+    """D83: the opt-in to UNKNOWN and NO_VALUE is per field, omitted at its default (false); a default of either is
+    refused (they are written by a writer, never defaulted), and the flag is a bool."""
+    from proto_db.values import NO_VALUE, UNKNOWN
+    assert named(Field(int, unknown_allowed=True)) == {"name": "x", "kind": "field", "value_type": "int",
+                                                     "unknown_allowed": True}
+    assert named(Field(int, unknown_allowed=False)) == {"name": "x", "kind": "field", "value_type": "int"}
+    with pytest.raises(ProtoValidationError, match="unknown_allowed"):
+        Field(int, unknown_allowed=1)
+    for value in (UNKNOWN, NO_VALUE):
+        with pytest.raises(ProtoValidationError, match="default"):
+            Field(int, unknown_allowed=True, default=value)

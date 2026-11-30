@@ -152,7 +152,7 @@ from ..semantic.diagnostics import diagnose
 from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
 from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
-from ..values import MutableObject, check_text, is_atom
+from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
 __all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
            "to_json", "from_json"]
@@ -207,9 +207,15 @@ def to_json(value):
     identity handle as ``{"cell": name}``, bytes as ``{"bytes": base64}``, a map as an object with string
     keys, a list, tuple, ``List`` or ``Set`` as an array.  Anything else is ``ProtoValidationError``, a record
     included: a record is reached with ``from`` and summarized in a row (:func:`_flat`), never written out
-    whole, so no path can write a value the withholding policy has not seen (fail closed)."""
+    whole, so no path can write a value the withholding policy has not seen (fail closed).  ``UNKNOWN`` is
+    ``{"unknown": true}`` and ``NO_VALUE`` ``{"no_value": true}`` (D83): JSON's ``null`` is nil, and an absent value
+    is left out of a row."""
     if value is None or isinstance(value, (bool, int, str)):
         return value
+    if value is UNKNOWN:
+        return {"unknown": True}
+    if value is NO_VALUE:
+        return {"no_value": True}
     if isinstance(value, float):
         if value != value or value in (float("inf"), float("-inf")):
             raise ProtoValidationError("A float that is not finite has no JSON form")
@@ -1251,5 +1257,7 @@ def _caveats(found, policy: "_Strictest") -> list:
     """The rule caveats of an answer an agent may read: one whose rule reads a withheld attribute is left out, as
     its report (the violators, the counts) would say something about the value of an attribute the agent may not
     read.  The rule's name and level say nothing of a value, but a caveat the agent could not have been given for
-    the attributes it may read is no caveat of its."""
-    return [to_json(caveat) for caveat in found if not policy.rule_withheld(caveat["rule"])]
+    the attributes it may read is no caveat of its.  A ``skipped_unknown`` caveat (D83) names a term of the agent's
+    own tree, which the screening already allowed, and a count: it is kept."""
+    return [to_json(caveat) for caveat in found
+            if caveat.get("kind") != "rule" or not policy.rule_withheld(caveat["rule"])]

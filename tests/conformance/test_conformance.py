@@ -7,6 +7,7 @@ no longer refused.  The vectors are the contract of other implementations (proto
 test checks the committed files and never regenerates them (``generate.py`` does, on purpose).
 """
 import json
+from unittest import mock
 from decimal import Decimal
 import shutil
 import uuid
@@ -438,6 +439,43 @@ def test_attribution_database_contents_through_the_public_api(tmp_path):
         attributed = db["attribution"]
         assert {e.version: e.attribution for e in space.open_database("db").history()} == {
             v: (attributed["fields"] if v == attributed["version"] else None) for v in range(3)}
+    finally:
+        space.close()
+
+
+def test_unknown_database_segments():
+    """README step 19 (D83): a format-4 segment of records without UNKNOWN or NO_VALUE (byte for byte what master
+    writes), then the format-8 segment the record holding them opened (feature ``semantic_evolution``); the root is
+    version 8, so a reader of format 7 refuses the space instead of misreading either value."""
+    db = MANIFEST["unknown_database"]
+    assert [s["format"] for s in db["segments"]] == [4, 8]
+    for segment in db["segments"]:
+        _check_segment(f"{db['dir']}/{segment['segment']}", segment["records"])
+        assert int.from_bytes(_bytes(f"{db['dir']}/{segment['segment']}")[8:10], "little") == segment["format"]
+        assert all(r["canonical"] for r in segment["records"])
+    held = db["segments"][1]["records"][0]
+    assert held["type"] == "proto_db.core.dbobject.DBObject"
+    assert dict((k, v) for k, v in held["state"] if k in ("score", "tax_id")) == {
+        "score": {"novalue": True}, "tax_id": {"unknown": True}}
+    root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+    assert root.version == 8 == db["root"]["version"]
+    with mock.patch.object(fmt, "READABLE_FORMAT_VERSIONS", frozenset({2, 3, 4, 5, 6, 7})):
+        with pytest.raises(ProtoNotSupportedError) as raised:
+            fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+        assert not isinstance(raised.value, ProtoCorruptionError)
+
+
+def test_unknown_database_contents_through_the_public_api(tmp_path):
+    db = MANIFEST["unknown_database"]
+    work = tmp_path / "db"
+    shutil.copytree(HERE / "vectors" / db["dir"], work)
+    space = ObjectSpace(FileStorage(str(work)))
+    try:
+        database = space.open_database("db")
+        assert database.run(describe_database) == db["contents"]
+        held = database.new_transaction().get_root_object("held")
+        from proto_db.values import NO_VALUE, UNKNOWN
+        assert held.tax_id is UNKNOWN and held.score is NO_VALUE
     finally:
         space.close()
 

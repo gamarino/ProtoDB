@@ -145,14 +145,15 @@ from ..indexing.range import RangeIndex
 from ..query.expressions import And
 from ..query.linq import from_collection
 from ..query.terms import Term
-from ..values import MISSING, MutableObject, canonical, is_atom, is_orderable, order_key, values_equal
+from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_atom, is_orderable, order_key, \
+    values_equal
 from . import compose as _compose
 from . import constraints as _constraints
 from . import rules as _rules
 from .classes import IntentContext
 from .descriptors import RegistryReader
 from .statements import is_defined_concept
-from .expressions import (AGGREGATES, Reader, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
+from .expressions import (AGGREGATES, Reader, counting_skipped, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
@@ -959,8 +960,9 @@ class Operations:
         return collection
 
     def _key(self, info: _EndIndex, member):
-        """The maintained key of ``member`` (a record) in the end ``info``: ``role.attribute`` evaluated."""
-        return self._evaluate(["attr", info.key.role, info.key.attribute], member)
+        """The maintained key of ``member`` (a record) in the end ``info``: ``role.attribute`` evaluated; an
+        ``UNKNOWN`` or ``NO_VALUE`` one is no key (``MISSING``), as an index sees it (D83)."""
+        return _as_key(self._evaluate(["attr", info.key.role, info.key.attribute], member))
 
     def _entry(self, raw, key):
         return DBObject(member=raw) if key is MISSING else DBObject(member=raw, key=key)
@@ -1069,6 +1071,7 @@ class Operations:
             if kind == "role":
                 linked[name] = (element, value)
             elif kind == "field":
+                _check_absence(element, value, type_name, where)
                 fields[name] = value
             elif kind == "computed_stored":
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is a maintained aggregate; it is never written")
@@ -1145,6 +1148,7 @@ class Operations:
             if kind != "field":
                 what = "a maintained aggregate" if kind == "computed_stored" else "computed"
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is {what}; it is never written")
+            _check_absence(element, changes[name], type_name, where)
         if not changes:
             return
         new = old.with_(**changes)
@@ -1154,7 +1158,8 @@ class Operations:
                 back = self.schema.element(info.member_type, info.key.role)["inverse"]
                 members = _stored_step(old, back)
                 back_info = self.schema.end_index(type_name, back)
-                old_key, new_key = self._evaluate(["attr", name], old), self._evaluate(["attr", name], new)
+                old_key, new_key = _as_key(self._evaluate(["attr", name], old)), \
+                    _as_key(self._evaluate(["attr", name], new))
                 for element in ([] if _unset(members) else members.elements()):
                     raw = element.member if back_info.entries else element
                     member = raw if is_atom(raw) else self.record(raw, where)[0]
@@ -1371,7 +1376,7 @@ class Operations:
     def _aggregated(self, op: str, members, node):
         """The aggregate ``op`` of the term ``node`` over ``members``; ``MISSING`` where ``min``, ``max`` or ``avg``
         has no contributing term."""
-        return fold_terms(op, (evaluate(node, member, reader=self.reader) for _, member in members))
+        return fold_terms(op, (evaluate(node, member, reader=self.reader) for _, member in members), node)
 
     def _grouped(self, members, group_by, aggregate) -> list:
         """The rows ``{"group": [values], op: value}`` of ``members`` grouped by the terms ``group_by``, in the
@@ -1391,7 +1396,7 @@ class Operations:
         rows = []
         for values, terms in groups.values():
             row = {"group": values}
-            result = _tagged(_AGGREGATE, fold_terms, op, terms)
+            result = _tagged(_AGGREGATE, fold_terms, op, terms, node)
             if result is not MISSING:
                 row[op] = result
             rows.append(row)
@@ -1407,7 +1412,7 @@ class Operations:
         """``items`` sorted by ``order_by`` (``[term, "asc" | "desc"]`` items): ``keys_of(item)`` gives the item's
         values, one per item of ``order_by``.  Stable, so ties keep their scan order; a value no order ranks raises,
         and under the agent rules two kinds of different ranks are refused as a comparison of them is.  A MISSING
-        value sorts last, ``asc`` or ``desc``."""
+        value sorts last, ``asc`` or ``desc``, after the UNKNOWN and then the NO_VALUE ones (D83)."""
         keyed = [(item, keys_of(item)) for item in items]
         for index, (_, direction) in reversed(list(enumerate(order_by))):
             for _, values in keyed:
@@ -1415,7 +1420,7 @@ class Operations:
             descending = direction == "desc"
             # a MISSING value sorts last in both directions (as min and max skip it); ties keep their order
             keyed.sort(key=lambda pair: _sort_key(pair[1][index], descending), reverse=descending)
-            present = [pair[1][index] for pair in keyed if pair[1][index] is not MISSING]
+            present = [pair[1][index] for pair in keyed if not any(pair[1][index] is last for last in _LAST)]
             for left, right in zip(present, present[1:]):
                 _tagged(part, check_kinds, "order_by", left, right)
         return [item for item, _ in keyed]
@@ -1442,7 +1447,7 @@ class Operations:
             self.reader = session_reader
 
     def _query(self, tree, version, origin, where, select, aggregate, of_type, with_members, selection) -> dict:
-        with self.reading():
+        with self.reading(), counting_skipped() as skipped:
             members, explain, member_type, used = self._members(origin, where)
             if of_type is not None:
                 allowed = self.schema.subtypes(of_type) if self.schema is not None else frozenset({of_type})
@@ -1484,6 +1489,7 @@ class Operations:
                   "terms": terms}
         caveats = [] if self.schema is None or self.session is None else \
             _rules.query_caveats(self.schema.model, types, tree, self.session.reports)
+        caveats += _skipped_caveats(tree, skipped)
         if caveats:
             answer["caveats"] = caveats
         if with_members and aggregate is None:
@@ -1757,6 +1763,11 @@ def _check_planned_kinds(elements, kinds) -> None:
                 check_kinds(op, stored, value) if attr_left else check_kinds(op, value, stored)
 
 
+def _as_key(value):
+    """A maintained key as an entry stores it: ``UNKNOWN`` and ``NO_VALUE`` are no key (``MISSING``; D83)."""
+    return MISSING if value is UNKNOWN or value is NO_VALUE else value
+
+
 def _same_key(old, new) -> bool:
     if old is MISSING or new is MISSING:
         return old is new
@@ -1784,12 +1795,63 @@ class _AnyName:
 _ANY_NAME = _AnyName()
 
 
+#: The values an ``order_by`` puts after every present value, in either direction, in this order (D79, D83).
+_LAST = (UNKNOWN, NO_VALUE, MISSING)
+
+
 def _sort_key(value, descending: bool) -> tuple:
-    """The sort key of ``value`` for one pass of an ``order_by`` (the sort is reversed when ``descending``): a
-    MISSING value ends up last in either direction."""
-    if value is MISSING:
-        return (0 if descending else 1, (0, 0))
+    """The sort key of ``value`` for one pass of an ``order_by`` (the sort is reversed when ``descending``): an
+    UNKNOWN, a NO_VALUE and a MISSING value end up last in either direction, in that order (D83)."""
+    for index, last in enumerate(_LAST):
+        if value is last:
+            return (0, -index) if descending else (1, index)
     return (1 if descending else 0, order_key(value))
+
+
+def _skipped_caveats(tree: Mapping, counts: dict) -> list:
+    """The caveats ``{"kind": "skipped_unknown", "skipped": n, "path"}`` of the query ``tree`` (D83): one per
+    aggregate term of the tree that skipped ``n > 0`` UNKNOWN values (``counts``, from
+    :func:`~proto_db.semantic.expressions.counting_skipped`), ``path`` being the slash path of the term (as the rule
+    caveats and the diagnostics name terms): ``/aggregate/1`` for the query's aggregate, ``<path of the
+    aggregate node>/2`` for an aggregate inside a ``where``, ``group_by`` or ``order_by`` term.  In the order of
+    the tree: ``where``, ``aggregate``, ``group_by``, ``order_by``, each depth first."""
+    if not counts:
+        return []
+    parts = [("/where", tree.get("where"))]
+    aggregate = tree.get("aggregate")
+    if aggregate and len(aggregate) > 1:
+        parts.append(("/aggregate/1", aggregate[1]))
+    parts += [(f"/group_by/{i}", term) for i, term in enumerate(tree.get("group_by") or ())]
+    parts += [(f"/order_by/{i}/0", term) for i, (term, _) in enumerate(tree.get("order_by") or ())
+              if term != "aggregate"]
+    remaining, found = dict(counts), []
+
+    def note(node, path: str) -> None:
+        skipped = remaining.pop(id(node), 0)
+        if skipped:
+            found.append({"kind": "skipped_unknown", "skipped": skipped, "path": path})
+    for path, term in parts:
+        if term is None:
+            continue
+        if path == "/aggregate/1":
+            note(term, path)
+        stack = [(term, path)]
+        while stack:
+            node, here = stack.pop()
+            if not isinstance(node, list) or not node or not isinstance(node[0], str) or node[0] == "const":
+                continue
+            if node[0] in AGGREGATES and node[0] != "count" and len(node) > 2:
+                note(node[2], f"{here}/2")
+            stack.extend(reversed([(child, f"{here}/{i}") for i, child in enumerate(node[1:], start=1)]))
+    return found
+
+
+def _check_absence(element: Mapping, value, type_name: str, where: str) -> None:
+    """Refuse ``UNKNOWN`` or ``NO_VALUE`` as the value of a field that does not declare ``unknown_allowed`` (D83):
+    the distinction is opt-in per attribute, so every other field keeps reading ``None`` for absent (E5)."""
+    if (value is UNKNOWN or value is NO_VALUE) and not element.get("unknown_allowed"):
+        raise _invalid(f"{where}: {element['name']!r} of {type_name!r} does not declare unknown_allowed, so it "
+                       f"cannot hold {value!r} (D83)")
 
 
 def _checked_order(clause: str, value) -> None:

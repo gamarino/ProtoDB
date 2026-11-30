@@ -123,7 +123,8 @@ runtime registry's built-in types, aliases 22 and 23, `Registry roots`_); ``cata
 one of the semantic catalog's built-in types, aliases 24 to 34, `Semantic catalog (format 6)`_) is
 version 6; ``preconditions`` (the commit validation of the precondition concurrency model) is
 version 7 and marks root records only (below); ``semantic_evolution`` (a record of one of the evolving
-semantic model's built-in types, alias 35 and later, `Evolving semantic model (format 8)`_) is version 8.
+semantic model's built-in types, alias 35 and later, `Evolving semantic model (format 8)`_, and a record
+one of whose attribute values is ``@unknown`` or ``@novalue``, `Canonical values`_) is version 8.
 
 **The version-7 root mark (feature ``preconditions``).** Every writer that validates commits by
 the precondition model (each commit's read and write preconditions checked against the root it
@@ -165,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``d026c292876d2187c96483bc2bdd5f4854cc91ba779f1d81baddc4d0e5098507``. ``test_conformance.py`` checks that the committed files
+of that list file is ``3791c5a2666913345541d3d5fafdb998dbe9869b35661f710f9873ac3d991a98``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -826,6 +827,16 @@ first column is the value's kind in the conformance manifest's value notation.
    * - missing
      - ``{"@missing": 0}``
      - the MISSING sentinel: an absent value, distinct from nil; the body MUST be the integer 0
+   * - unknown
+     - ``{"@unknown": 0}``
+     - ``UNKNOWN`` (format 8, D83): the value exists and is not known; the body MUST be the integer 0.
+       Valid only as the direct value of a record attribute (an entry of a state map ``s``), never
+       inside a list, tuple or map; a record holding one uses the feature ``semantic_evolution``
+       (`Unknown and no value (format 8)`_)
+   * - novalue
+     - ``{"@novalue": 0}``
+     - ``NO_VALUE`` (format 8, D83): the value is known not to exist; the body MUST be the integer 0;
+       the same placement rule and feature as ``@unknown``
    * - mutable
      - ``{"@mut": name}``
      - a ``MutableObject`` handle: the name (non-empty string) of a cell of the database's
@@ -912,8 +923,10 @@ Every tagged form is a msgpack map with **exactly one** key. A reader refuses wi
 - a body of the wrong shape or type: an ``@int`` or ``@dec`` text that is not canonical, a
   ``@td`` that is not normalized, a date or time field out of range, an ``["instant", key]`` with
   ``fold`` 1, a ``@ref`` segment that is not 16 bytes or a string of 32 hexadecimal digits, an
-  alias outside the table, a ``@missing`` body other than 0, an empty ``@mut`` name, an unknown
-  time zone key;
+  alias outside the table, a ``@missing``, ``@unknown`` or ``@novalue`` body other than the integer 0,
+  an empty ``@mut`` name, an unknown time zone key;
+- an ``@unknown`` or ``@novalue`` inside a list, a tuple or a map (as a key or a value): no conforming
+  writer produces one (`Unknown and no value (format 8)`_);
 - a ``@map`` that breaks `Map keys`_;
 - a msgpack ``ext`` value (the timestamp extension included) where a value is expected.
 
@@ -945,7 +958,7 @@ envelope and the state map are not counted; in a record they add two. Each kind 
      - 2, plus the depth of its deepest item
    * - map (``{"@map": [[key, value], ...]}``)
      - 3 (the map, its array, a pair), plus the depth of its deepest key or value; 2 when empty
-   * - ``@int``, ``@dec``, ``@uuid``, ``@missing``, ``@mut``
+   * - ``@int``, ``@dec``, ``@uuid``, ``@missing``, ``@unknown``, ``@novalue``, ``@mut``
      - 1
    * - ``@date``, ``@td``, ``@ref``; ``@time`` and ``@dt`` whose ``tz`` is nil
      - 2
@@ -1230,6 +1243,12 @@ Two values are **equal keys** exactly when their order keys are equal: ``1``, ``
 instant in different zones are one key. NaN (float or decimal), lists, maps and tuples holding
 one are not orderable; using one as a key is ``ProtoValidationError``. The vectors list values
 in ascending order (``order.ascending``), groups of equal keys and unorderable values.
+
+``UNKNOWN`` and ``NO_VALUE`` (``@unknown``, ``@novalue``) are never keys of a stored structure: they
+are attribute values only, and an index reads a key path that gives one as MISSING
+(`Unknown and no value (format 8)`_). ``proto_db`` gives them ranks 16 and 17 in memory (each equal only
+to itself, for grouping and for comparing stored fields); no stored byte depends on those ranks, and
+another implementation need not follow them.
 
 Hash keys
 ~~~~~~~~~
@@ -1731,6 +1750,8 @@ parents (no ``p``).
    * - ``proto_db.catalog.Attribute``
      - ``name``; ``inherited_from``; ``kind`` (``field``, ``computed`` or ``computed_stored``);
        ``value_type``; ``values``; ``required``; ``default``; ``unit``; ``indexed``;
+       ``unknown_allowed`` (kind ``field`` only; D83: like ``level`` it puts the record in the feature
+       ``semantic_evolution``, version 8, `Unknown and no value (format 8)`_);
        ``expression`` (a ref to an Expression); ``languages``; ``meaning``; ``label``; ``help``;
        ``group``; ``order``; ``synonyms``; ``examples``; ``caveats``; ``sensitivity``;
        ``certification``; ``deprecated``; ``provenance``.
@@ -1814,7 +1835,7 @@ refs):
   name (a parameter that takes an entity, carried as its cell name), or nil for a parameter whose type is not
   declared (an explicit "unknown", never guessed). The first writer writes no ``effects``.
 
-- ``required``, ``indexed``, ``ordered``, ``participant``, ``enforced`` and ``deprecated`` are ``bool``.
+- ``required``, ``indexed``, ``unknown_allowed``, ``ordered``, ``participant``, ``enforced`` and ``deprecated`` are ``bool``.
   ``participant`` is true for a role of a relationship (Chen: a participant of the link) and false for
   the end of a plain relation; a Relationship lists its participant roles in ``roles``, never in
   ``attributes``, and an Entity has none.
@@ -1855,7 +1876,7 @@ refs):
   ``expression``: a role is stored and holds entities, not a value of a kind.
 
 - **Omission.** Defaults are omitted, in the records and in the canonical form: absent text, an empty ``@tup``
-  or ``@map``, ``required`` false, ``indexed`` false, ``enforced`` true, ``sensitivity`` ``internal``, ``binding``
+  or ``@map``, ``required`` false, ``indexed`` false, ``unknown_allowed`` false, ``enforced`` true, ``sensitivity`` ``internal``, ``binding``
   ``identity``, ``on_delete`` ``restrict``, ``ordered`` false, ``participant`` false, ``deprecated`` false and,
   in ``Extension.entity``, ``kind`` ``entity``. A field whose value is a map of such fields (``Extension.entity``) is at its default
   when they all are. A writer writes no field at its default; a reader
@@ -1940,8 +1961,9 @@ Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``, ``["/", a, b]``
     zero result has the sign that arithmetic gives with round-half-even (``0.10 - 0.10`` is
     ``0.00``, ``1E+1 + 2`` is ``12``, ``1E+1 * 1E+1`` is ``1E+2``). Both operands are checked first:
     a ``bool``, a ``float``, a string, nil, a non-finite decimal (NaN, an infinity) or any other kind
-    raises ``ProtoValidationError``, even when the other operand is MISSING. Then MISSING in gives
-    MISSING. ``/`` gives a ``decimal`` always (``int`` divided by ``int`` too): the quotient of the
+    raises ``ProtoValidationError``, even when the other operand is MISSING, ``UNKNOWN`` or ``NO_VALUE``.
+    Then an ``UNKNOWN`` operand gives ``UNKNOWN``; otherwise a ``NO_VALUE`` operand gives ``NO_VALUE``;
+    otherwise MISSING in gives MISSING (D83; no division is done, so ``UNKNOWN / 0`` is ``UNKNOWN``). ``/`` gives a ``decimal`` always (``int`` divided by ``int`` too): the quotient of the
     General Decimal Arithmetic ``divide`` at a precision of 28 significant digits, rounded half-even
     (``29 / 3`` is ``9.666666666666666666666666667``, ``6 / 3`` is ``2``, ``1 / 8`` is ``0.125``), with the exponent that operation gives (the ideal exponent, the dividend's exponent minus the divisor's, when the quotient is exact); an
     inexact quotient is not an error. A divisor equal to zero (``0``, ``0.00``, ``-0``), the other
@@ -1951,19 +1973,24 @@ Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``, ``["/", a, b]``
 Membership ``["in", a, b]``
     ``b`` evaluates to a list or a tuple; the result is true when some item of ``b`` equals ``a`` by
     the equality of `Order, equality and hashing`_ (``1`` is in ``[1.0 as a decimal, 2]``), else false. A
-    MISSING ``a`` is in nothing (false). A ``b`` of any other kind, MISSING included, raises
-    ``ProtoValidationError``.
+    MISSING, ``UNKNOWN`` or ``NO_VALUE`` ``a`` is in nothing (false). A ``b`` of any other kind, MISSING
+    included, raises ``ProtoValidationError``.
 
-Absence ``["is_missing", a]``
-    True exactly when ``a`` evaluates to MISSING; a stored nil is a value, so it is not missing.
+Absence ``["is_missing", a]``, ``["is_unknown", a]``, ``["has_no_value", a]``
+    True exactly when ``a`` evaluates to MISSING, to ``UNKNOWN`` or to ``NO_VALUE`` respectively (D83); a
+    stored nil is a value, so it is none of them, and each of the three is none of the others.
 
 Comparison ``["==", a, b]`` and ``"!="``, ``"<"``, ``"<="``, ``">"``, ``">="``
     The semantics of `Order, equality and hashing`_ (equality, type ranks, order keys). A
-    comparison that involves MISSING is false.
+    comparison that involves MISSING, ``UNKNOWN`` or ``NO_VALUE`` is false, ``!=`` included, also between
+    two of them (``UNKNOWN == UNKNOWN`` is false): an unknown value is never equal or ordered (D83). In an
+    agent query such a comparison is false, never a refusal across type ranks.
 
 Logic ``["and", a, ...]``, ``["or", a, ...]``, ``["not", a]``
     ``and`` and ``or`` take one operand or more, ``not`` exactly one. Operands are booleans, evaluated left to right, ``and`` stopping at the first false and ``or`` at the first
-    true. A MISSING operand counts as false (as in a comparison), so ``not`` of MISSING is true. Any other
+    true. A MISSING, ``UNKNOWN`` or ``NO_VALUE`` operand counts as false (as in a comparison), so ``not`` of
+    one is true: the language stays two-valued, and ``not`` of a comparison with ``UNKNOWN`` is true (a tree
+    that must tell an unknown value apart tests it with ``is_unknown``; D83). Any other
     non-boolean operand that is reached raises ``ProtoValidationError``.
 
 Aggregates ``["sum", over, term, where?]``, ``["min" | "max" | "avg", over, term, where?]`` and ``["count", over, where?]``
@@ -1977,7 +2004,9 @@ Aggregates ``["sum", over, term, where?]``, ``["min" | "max" | "avg", over, term
     members is the int 0, and decimal terms give the exponent ``+`` gives from 0 (``1E+1`` and
     ``2E+1`` sum to ``30``). ``min``, ``max`` and ``avg`` take their members and ``where`` as ``sum``
     does, and a member whose ``term`` is MISSING contributes nothing; when no member contributes, the
-    result is MISSING. ``min`` and ``max`` give the least and the greatest term by the order keys of
+    result is MISSING. In all four, a member whose ``term`` is ``UNKNOWN`` or ``NO_VALUE`` contributes nothing
+    either (D83); ``count`` counts it. A query answer reports the ``UNKNOWN`` terms its aggregates skipped
+    (the ``skipped_unknown`` caveat of the agent interface). ``min`` and ``max`` give the least and the greatest term by the order keys of
     `Order, equality and hashing`_ (of terms that compare equal, the first in the members' order); a
     term that has no order key (a list, a map, NaN) raises ``ProtoValidationError``, and in an agent
     query a comparison between terms of different type ranks is refused as any comparison is. ``avg`` is
@@ -2378,6 +2407,37 @@ The vector space ``rules/space`` (manifest key ``rules_database``) holds a forma
 format-8 segment opened by the first ValidationReport of the commit report of version 2; version 3, written by a
 commit without a report, holds no ``__commitReport``. ``catalog/constraint-level.msgpack`` is the envelope of a
 Constraint that carries ``level``: its features are ``catalog`` and ``semantic_evolution`` (version 8).
+
+Unknown and no value (format 8)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two value kinds (D83, spec section 12) let a writer say *why* a value is empty, per attribute and only where
+the model opts in: ``UNKNOWN`` (``{"@unknown": 0}``: the value exists and is not known) and ``NO_VALUE``
+(``{"@novalue": 0}``: the value is known not to exist). Neither is MISSING (nothing is stored) nor nil.
+
+- **Placement.** Each is valid only as the direct value of a record attribute, an entry of a state map ``s``.
+  A writer refuses one inside a list, a tuple or a map, and as a root, a mutable cell or a collection's element,
+  key or value (``ProtoValidationError``); a reader refuses such bytes (``ProtoCorruptionError``).
+- **Feature.** A record one of whose attribute values is ``@unknown`` or ``@novalue`` uses the feature
+  ``semantic_evolution`` (version 8), whatever its type, decided from its bytes: the top-level values of its
+  state, O(attributes). So it lands in a segment of version 8 or later and makes every later root of the space
+  version 8, and a reader of format 6 or 7 refuses the segment or root with ``ProtoNotSupportedError``: it never
+  reads either value as nil, as absent or as corruption. A record without them keeps its version, byte for byte.
+- **The opt-in.** A catalog ``Attribute`` (alias 29) of kind ``field`` may carry ``unknown_allowed`` (``bool``,
+  omitted when false; any other kind refuses it). A semantic write of either value to an attribute that does not
+  carry it is refused. ``unknown_allowed`` is structural (a module changes it only through a migration), and an
+  Attribute record that carries it uses ``semantic_evolution`` beside ``catalog`` (version 8), as a Constraint with
+  ``level`` does. A catalogued value (a ``default``, an example, ``ext``) is never ``UNKNOWN`` or ``NO_VALUE``.
+- **Keys.** Neither is ever a key of a stored structure. An index reads a key path that gives one as MISSING, so
+  an index plan and a scan agree (`The expression language`_: every comparison with either is false).
+- **Expression language.** ``["is_unknown", a]`` and ``["has_no_value", a]`` are true exactly when ``a``
+  evaluates to ``UNKNOWN`` or to ``NO_VALUE``; ``is_missing`` of either is false. The rest of their semantics is
+  in `The expression language`_.
+
+The vector space ``unknown/space`` (manifest key ``unknown_database``) holds a format-4 segment of records
+without them, then the format-8 segment opened by a record holding both; the root is version 8. The values
+vectors ``unknown`` and ``novalue`` give the two wire forms, and the invalid vectors ``value-unknown-*`` and
+``value-novalue-*`` a body other than 0 and each form inside a container.
 
 
 Framed log files
@@ -2935,6 +2995,9 @@ JSON description of what every file means, in a language-neutral notation), the 
 - an ``attribution`` space using the format-8 feature ``semantic_evolution``: a format-4 segment
   holding a commit without attribution, then the format-8 segment opened by the ``Attribution`` record
   of an attributed commit (every field), whose DatabaseRoot refers to it; its root record is version 8;
+- an ``unknown`` space (manifest key ``unknown_database``) using ``@unknown`` and ``@novalue`` (feature
+  ``semantic_evolution``, D83): a format-4 segment of records without them, then the format-8 segment opened by
+  a record holding both; its root record is version 8 (`Unknown and no value (format 8)`_);
 - statements (manifest key ``statements``): the canonical form of the catalog vector's model composed
   with ``tests/conformance/statements_model.json`` (three statements in force, one replaced, one
   restored by the retraction of its replacement, one on a subtype's copy over its parent's, one
@@ -2946,7 +3009,9 @@ JSON description of what every file means, in a language-neutral notation), the 
   comparison and logic, the exponents of decimal results, absent values and catalogued defaults,
   ``sum`` (a left fold from 0), ``count`` (of no members, with a ``where``, a MISSING ``where``), ``min``,
   ``max`` and ``avg`` (of no members, with a ``where``), division (exact, rounded at 28 digits, by zero),
-  ``in`` and ``is_missing``,
+  ``in`` and ``is_missing``, ``UNKNOWN`` and ``NO_VALUE`` (D83) through ``is_unknown``, ``has_no_value``,
+  comparison (``!=`` included), logic, ``in``, arithmetic (which of the two wins, beside MISSING, divided by
+  zero, beside a wrong kind) and aggregates (skipped by ``sum`` and ``max``, counted by ``count``),
   ``via`` over several hops, through identity handles (repeated, absent) and version-bound
   references, a tree at ``MAX_EXPRESSION_DEPTH``, and the refusals (a float, a bool, a string, nil
   or a non-finite decimal in arithmetic, also beside MISSING, a sum term or a ``where`` of the wrong
