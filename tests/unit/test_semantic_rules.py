@@ -56,9 +56,9 @@ def cells(db):
     return _load(db)
 
 
-def install_variant(db, module: str, type_name: str, constraint: str, **fields) -> dict:
+def install_variant(db, module: str, type_name: str, constraint: str, *, omit: tuple = (), **fields) -> dict:
     """Compose the catalog of ``db`` with a module ``<module>_variant`` (depending on ``module``) that redeclares the
-    constraint ``constraint`` of ``type_name`` with ``fields`` changed: the fold an install of such a module runs
+    constraint ``constraint`` of ``type_name`` with ``fields`` changed and the fields ``omit`` left out: the fold an install of such a module runs
     (:func:`~proto_db.semantic.compose.compose_modules`).  Return the composed model."""
     tr = db.new_transaction()
     try:
@@ -69,6 +69,8 @@ def install_variant(db, module: str, type_name: str, constraint: str, **fields) 
                     for element in item["elements"] if element["name"] == constraint)
     redeclared = {**copy.deepcopy(declared), **fields}
     redeclared.pop("provenance", None)
+    for name in omit:
+        redeclared.pop(name, None)
     variant = {"name": f"{module}_variant", "version": "1", "depends": [module],
                "extensions": [{"module": f"{module}_variant", "extends": type_name, "elements": [redeclared]}]}
     return compose_modules({**model["modules"], variant["name"]: variant})
@@ -188,6 +190,63 @@ def test_a_warned_rule_over_another_entity_is_refused_at_composition():
         check_enforceable(model["entities"])
     model["entities"]["t.T"]["constraints"][0]["level"] = "described"
     check_enforceable(model["entities"])
+
+
+def test_a_redefinition_that_omits_enforced_of_an_operational_rule_is_refused(db):
+    """An omitted ``enforced`` is the default, ``True`` (an Invariant always declares its enforcement): a later
+    module that redefines an operational rule (here its meaning) without restating ``enforced=False`` would make it
+    structural, and is refused (D77)."""
+    with pytest.raises(ProtoValidationError, match="enforced"):
+        install_variant(db, "acme_rules", CUSTOMER, "limit_cap", omit=("enforced",), meaning="Reworded")
+    model = install_variant(db, "acme_rules", CUSTOMER, "limit_cap", meaning="Reworded")
+    [rule] = [c for c in model["entities"][CUSTOMER]["constraints"] if c["name"] == "limit_cap"]
+    assert rule["meaning"] == "Reworded" and rule["enforced"] is False
+
+
+def _far_model(level: str) -> dict:
+    """A model whose operational rule ``t.T.far`` reads another entity (``other.n``), at ``level``."""
+    return {"modules": {}, "module_set": [], "entities": {"t.T": {
+        "type_name": "t.T", "attributes": [{"name": "other", "target": "t.T", "cardinality": "0..1"}],
+        "constraints": [{"name": "far", "scope": "entity", "meaning": "The other one is positive",
+                         "expression": {"ast": [">", ["attr", "other", "n"], ["const", 0]]},
+                         "enforced": False, "level": level}]}}}
+
+
+@pytest.mark.parametrize("level", ["warned", "audited"])
+def test_a_rule_level_statement_cannot_raise_an_uncheckable_rule_to_a_checked_level(level):
+    """Review I1 (a): a ``rule_level`` of a checked level on a rule that reads another entity is refused when it is
+    proposed or accepted, as a module stating it is (``check_enforceable``): no commit could check the rule."""
+    from proto_db.semantic.statements import check_statement
+    model = _far_model("described")
+    for status in ("proposed", "accepted"):
+        with pytest.raises(ProtoValidationError, match="its entity's own attributes"):
+            check_statement(model, {"kind": "rule_level", "subject": "t.T.far", "value": level, "status": status})
+    check_statement(model, {"kind": "rule_level", "subject": "t.T.far", "value": "described", "status": "proposed"})
+    check_statement(model, {"kind": "rule_level", "subject": "t.T.far", "value": level, "status": "retracted",
+                            "reason": "a retraction needs the rule only"})
+
+
+def test_a_rule_level_statement_on_a_checkable_rule_is_accepted(db, cells):
+    sid = accepted(db, "rule_level", LIMIT_CAP, "audited")
+    assert sid
+
+
+def test_a_stored_uncheckable_rule_reads_as_described_and_not_checked():
+    """Review I1 (b): a catalog another writer stored may hold a warned rule that reads another entity.  No commit
+    checks it (``commit_reports`` skips it), so ``describe`` marks it ``not_checked`` and its effective level, and so
+    its verbalization, is ``described``: it is never presented as checked."""
+    from proto_db.semantic.compose import describe
+    from proto_db.semantic.verbalize import verbalize
+    model = _far_model("warned")
+    [rule] = describe(model, "t.T")["constraints"]
+    assert "its entity's own attributes" in rule["not_checked"]
+    assert rules.effective_level(rule) == "described"
+    assert any(s.startswith("Rule far (described)") for s in verbalize(model, "t.T"))
+    assert not any("(warned)" in s for s in verbalize(model, "t.T"))
+    record = type("Version", (), {"__type_name__": "t.T", "other": None})()
+    assert rules.commit_reports(model, {"t.T#1": record}, [], None) == []
+    [plain] = describe(_far_model("described"), "t.T")["constraints"]
+    assert "not_checked" not in plain
 
 
 # -- exceptions and their checks ----------------------------------------------------------------------------------

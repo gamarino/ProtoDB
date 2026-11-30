@@ -746,7 +746,10 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     values): its fields, attributes, roles, intents, constraints, provenance and certification, plus
     ``kind`` (``entity`` or ``relationship``).  An invariant declared enforced that this revision does not
     enforce (a stored catalog written by another writer may hold one) carries ``not_enforced``, the reason
-    (:func:`~proto_db.semantic.constraints.unenforced_reason`).
+    (:func:`~proto_db.semantic.constraints.unenforced_reason`).  An operational rule at a level a commit checks
+    that no commit can check (it reads another entity; only a stored catalog of another writer holds one, D77)
+    carries ``not_checked``, the reason (:func:`~proto_db.semantic.rules.unchecked_reason`), and its effective
+    level is ``described``.
 
     With ``notes`` (``{subject: {kind: value}}``, the statements in force that do not compose, spec section 4.2),
     the entity gains ``notes``, when there are any (absent means none, so a type without notes is described as
@@ -755,6 +758,7 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     a defined concept, too).  With ``conflicts``
     (``[{"subject", "kind", "statements"}]``, spec section 4.6), it gains ``conflicts``, the ones about the same
     subjects, when there are any."""
+    from .rules import unchecked_reason
     composed = _entity(model, type_name)
     entity = _neutral(composed)
     entity["kind"] = "relationship" if "roles" in entity else "entity"
@@ -762,6 +766,9 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
         reason = unenforced_reason(composed, constraint)
         if reason is not None:
             described["not_enforced"] = reason
+        unchecked = unchecked_reason(composed, constraint)
+        if unchecked is not None:
+            described["not_checked"] = unchecked
     if notes is None and not conflicts:
         return entity
     lin = linearization(model, type_name)

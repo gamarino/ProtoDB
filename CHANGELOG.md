@@ -16,7 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `proto_db.catalog.ValidationReport`, alias 37, removed by the next commit that has none). The statements
   `rule_level` and `rule_exception` apply to operational rules only. **Behaviour change:** a constraint's `enforced`
   is now structural: a later module that redefines it with another value is refused (it changes only through a
-  migration). A `Constraint` that carries `level` is a version-8 record (feature `semantic_evolution`); data without
+  migration), and so is a later module that redefines an `enforced=False` invariant (to change its `meaning`, say)
+  without restating `enforced=False`, since an omitted `enforced` means `true`: restate it. A `warned` or `audited`
+  rule that reads another entity cannot be checked at commit: a module or a `rule_level` statement giving it that
+  level is refused, and `describe` marks one held by another writer's catalog `not_checked`, at level `described`. A `Constraint` that carries `level` is a version-8 record (feature `semantic_evolution`); data without
   levels or reports is unchanged. Conformance: new `vectors/rules/space/` and `vectors/catalog/constraint-level.msgpack`.
 - Agents write only proposals (decision D81): the MCP tool `propose` (`operations.propose`) writes a statement
   `proposed` under the attribution the server was started with (`python -m proto_db.agent --agent-name

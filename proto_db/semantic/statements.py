@@ -219,6 +219,19 @@ def _check_rule_subject(entities: Mapping, kind: str, subject: str, resolved: tu
                        f"not {subject!r}")
 
 
+def _check_rule_level_checkable(entities: Mapping, subject: str, level: str) -> None:
+    """A ``rule_level`` that a commit checks (``warned`` or ``audited``) is refused on a rule the commit cannot check,
+    one that reads beyond its entity's own attributes (:func:`proto_db.semantic.rules.unchecked_reason`): a rule
+    would be presented as checked while every commit skips it.  The refusal a module meets for the same level
+    (:func:`proto_db.semantic.constraints.check_enforceable`), here attributed to the statement (D77)."""
+    from .rules import unchecked_reason
+    type_name, _, name = _resolve(entities, subject)
+    constraint = next(c for c in entities[type_name]["constraints"] if c["name"] == name)
+    reason = unchecked_reason(entities[type_name], {**constraint, "level": level})
+    if reason is not None:
+        raise _invalid(f"{subject!r} cannot be raised to the level {level!r}: {reason}; it stays 'described'")
+
+
 def _check_free(model: Mapping, subject: str, stating: bool) -> None:
     """A ``defined_concept`` names ``Type.name``: a type of the model and, when it states a value, a name that no
     element of the type or of its subtypes holds, but a defined concept (one of the same name is replaced)."""
@@ -328,6 +341,8 @@ def check_statement(model: Mapping, item: Mapping) -> None:
     _check_subject(model, kind, item.get("subject"), status in ("proposed", "accepted"))
     if status in ("proposed", "accepted"):
         _VALUE_CHECKS[kind](model, kind, item.get("value"))
+        if kind == "rule_level":
+            _check_rule_level_checkable(model["entities"], item["subject"], item["value"])
     qualifiers = item.get("qualifiers")
     if qualifiers is not None and (not isinstance(qualifiers, Mapping)
                                    or any(type(key) is not str or not key for key in qualifiers)):

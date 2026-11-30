@@ -36,19 +36,22 @@ Why a report computed before the lock is the report of the version the commit pr
     the data commit, which retries and evaluates again; a proposal changes neither input and conflicts nothing.  A
     rule checked at commit reads only its entity's own attributes (the restriction of enforced invariants, so its
     operands are in the record of (1)): a ``warned`` or ``audited`` rule that reads another entity is refused when a
-    writer composes it (:func:`unchecked_reason`), and one in a stored catalog written by another writer is not
-    checked at commit.  The evaluation records no precondition: the report never widens the conflict surface of
+    writer composes it (:func:`unchecked_reason`) and as the value of a ``rule_level`` statement; one in a stored
+    catalog written by another writer is not checked at commit, and ``describe`` marks it ``not_checked`` (it reads
+    as ``described``), so it is never presented as checked.  The evaluation records no precondition: the report never widens the conflict surface of
     its commit beyond what the structural check reads.
 
 An evaluation that does not give ``True`` (``False``, ``MISSING``, another value, or a refusal of the expression
-language) is a violation: an operational rule never raises into the commit.
+language or of the reader) is a violation: an operational rule never raises into the commit.  Only a failure of the
+store itself (a closed store, a dangling reference) propagates.
 """
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
 from ..catalog.model import RULE_LEVELS
-from ..errors import ProtoValidationError
+from ..errors import (ProtoClosedError, ProtoNotSupportedError, ProtoReferenceError, ProtoUserError,
+                      ProtoValidationError)
 from ..purity import check_not_holding_root
 from .expressions import evaluate
 
@@ -66,9 +69,13 @@ REPORT_SAMPLE = 20
 def effective_level(constraint: Mapping) -> str:
     """The level of the rule ``constraint`` (a Constraint item, composed or described): ``"structural"`` when it is
     enforced (``enforced`` absent or true, and no ``not_enforced``, which ``describe`` adds to an invariant declared
-    enforced that this revision cannot enforce), else its ``level``, ``"described"`` when it states none."""
+    enforced that this revision cannot enforce), else its ``level``, ``"described"`` when it states none or when
+    ``describe`` marked it ``not_checked`` (a rule at a checked level that a commit cannot check, held by a catalog
+    another writer stored: no commit evaluates it, so it is never presented as checked)."""
     if constraint.get("enforced", True) is not False and "not_enforced" not in constraint:
         return "structural"
+    if "not_checked" in constraint:
+        return "described"
     return constraint.get("level", "described")
 
 
@@ -103,14 +110,18 @@ def unchecked_reason(entity: Mapping, constraint: Mapping) -> str | None:
 
 def evaluate_rule(constraint: Mapping, record, reader) -> bool:
     """Whether the rule ``constraint`` holds on ``record`` (its tree evaluated with ``reader``, which the caller set
-    up): only ``True`` holds; anything else, a refusal of the expression language included, is a violation.  The one
+    up): only ``True`` holds; anything else, a refusal of the expression language or of the reader included, is a
+    violation.  A closed store or a dangling reference (``ProtoClosedError``, ``ProtoReferenceError``) is a failure
+    of the store, not of the rule, and propagates.  The one
     entry point that evaluates an operational rule: refused with ``ProtoUnexpectedError`` when the thread holds the
     space root (P-C)."""
     check_not_holding_root("An operational rule")
     try:
         return evaluate(constraint["expression"]["ast"], record, reader=reader) is True
-    except ProtoValidationError:
-        return False
+    except (ProtoClosedError, ProtoReferenceError):
+        raise                   # the store failed, not the rule: never recorded as a violation
+    except (ProtoValidationError, ProtoNotSupportedError, ProtoUserError):
+        return False            # a refusal of the expression language or of the reader: a violation
 
 
 def commit_reports(model: Mapping, touched: Mapping, items: Iterable[Mapping], reader) -> list:

@@ -41,7 +41,8 @@ byte ("Composition and the canonical form"; bytes in `tests/conformance/vectors/
   it has `roles`). An expression appears as `{"ast": [...]}`, the tree as nested arrays; a language map as an
   object; values take the forms below. A constraint declared enforced that this revision does not enforce (a
   catalog written by another writer may hold one) carries `"not_enforced"`, the reason as text; it is absent
-  otherwise.
+  otherwise. Likewise a `warned` or `audited` rule that reads another entity, which no commit can check, carries
+  `"not_checked"`, the reason as text, and reads as `described` (D77).
 - **The step-6 queries** (`widget`, `sold_in_june`, `customer_limits` in `queries.py`) through accessors
   generated from the catalog: starting cells found through the catalog (`list_entities` lists, per type, its
   cells, paged by `limit` and the `next` token), never hard-coded. Each answer has `query`, `rows` and
