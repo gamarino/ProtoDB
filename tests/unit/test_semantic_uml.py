@@ -301,7 +301,7 @@ def test_the_enumeration_record_is_alias_39_under_semantic_evolution():
 
 
 @pytest.mark.parametrize("tag, state", [
-    (24, {"enumerations": 1}), (25, {"enumerations": ()}), (27, {"abstract": True}), (28, {"complete": True}),
+    (24, {"enumerations": 1}), (24, {"code_enumerations": 1}), (25, {"enumerations": ()}), (27, {"abstract": True}), (28, {"complete": True}),
     (27, {"disjoint_with": ("x.Y",)}), (29, {"enumeration": "x.E"}), (30, {"cardinality": "2..5"}),
     (30, {"inverse_cardinality": "1..20"}), (26, {"entity": {"@map": [["abstract", True]]}})])
 def test_a_record_that_carries_an_addition_is_version_8(tag, state):
@@ -421,9 +421,115 @@ def test_a_bound_tighten_is_refused_while_a_stored_entity_violates_it(uml):
         promote(uml, "acme.uml.Team.members", {"cardinality": "3..5"})
 
 
-def test_an_enumeration_is_not_tightened_by_a_migration(uml):
-    with pytest.raises((ProtoValidationError, ProtoNotSupportedError)):
+# -- the acceptance of a declared tighten runs the audit promote runs (fix round 1, C1) -------------------------------
+
+def declare_and_accept(db, subject, to):
+    """A ``tighten`` declared in one commit and accepted in a later one: the path that does not go through promote."""
+    proposal = db.run(lambda tr: semantic(tr).declare_migration("tighten", subject, to=to), attribution=ann)
+    return db.run(lambda tr: semantic(tr).accept(proposal, reason="audited"), attribution=ann)
+
+
+def two_players(db):
+    def team(tr):
+        s = semantic(tr)
+        t = s.create("acme.uml.Team", name="t")
+        for i in range(2):
+            s.create("acme.uml.Player", name=f"p{i}", team=t)
+        return t
+    return db.run(team)
+
+
+def test_accepting_a_declared_bound_tighten_audits_the_bound(uml):
+    team = two_players(uml)
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        declare_and_accept(uml, "acme.uml.Team.members", {"cardinality": "3..5"})
+    assert element(uml, "acme.uml.Team", "members")["cardinality"] == "2..5"
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Player", name="p2", team=team))
+    declare_and_accept(uml, "acme.uml.Team.members", {"cardinality": "3..5"})
+    assert element(uml, "acme.uml.Team", "members")["cardinality"] == "3..5"
+
+
+def test_accepting_a_declared_required_tighten_audits_the_field(uml):
+    ticket = uml.run(lambda tr: semantic(tr).create("acme.uml.Ticket"))
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        declare_and_accept(uml, "acme.uml.Ticket.note", {"required": True})
+    uml.run(lambda tr: semantic(tr).update(ticket, note="seen"))
+    declare_and_accept(uml, "acme.uml.Ticket.note", {"required": True})
+    assert element(uml, "acme.uml.Ticket", "note")["required"] is True
+
+
+@pytest.mark.parametrize("key", ["abstract", "complete"])
+def test_accepting_a_declared_type_tighten_audits_the_direct_instances(uml, key):
+    vehicle = uml.run(lambda tr: semantic(tr).create("acme.uml.Vehicle", name="v"))
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        declare_and_accept(uml, "acme.uml.Vehicle", {key: True})
+    uml.run(lambda tr: semantic(tr).reclassify(vehicle, "acme.uml.Truck"))
+    declare_and_accept(uml, "acme.uml.Vehicle", {key: True})
+    assert catalog(uml)["entities"]["acme.uml.Vehicle"][key] is True
+
+
+def test_accepting_a_declared_enumeration_tighten_audits_the_values(uml):
+    ticket = uml.run(lambda tr: semantic(tr).create("acme.uml.Ticket", tag="green"))
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        declare_and_accept(uml, "acme.uml.Ticket.tag", {"enforced": True})
+    uml.run(lambda tr: semantic(tr).update(ticket, tag="blue"))
+    declare_and_accept(uml, "acme.uml.Ticket.tag", {"enforced": True})
+    assert catalog(uml)["enumerations"]["acme.uml.Tag"]["enforced"] is True
+
+
+# -- a described enumeration becomes structural through an audited tighten (fix round 1, I1; spec section 6.4) -----
+
+def test_a_described_enumeration_is_promoted_over_conforming_data(uml):
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Ticket", tag="red"))
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Ticket", tag=None))
+    assert semantic(uml.new_transaction()).describe_enumeration("acme.uml.Tag")["level"] == "described"
+    promote(uml, "acme.uml.Ticket.tag", {"enforced": True})
+    found = semantic(uml.new_transaction()).describe_enumeration("acme.uml.Tag")
+    assert found["enforced"] is True and found["level"] == "structural"
+    model = catalog(uml)
+    assert model["code_enumerations"]["acme.uml.Tag"].get("enforced", False) is False   # the code layer is kept
+    with pytest.raises(ProtoConstraintError) as refused:
+        uml.run(lambda tr: semantic(tr).create("acme.uml.Ticket", tag="green"))
+    assert refused.value.constraint == "acme.uml.Ticket.tag.enumeration"
+
+
+def test_a_described_enumeration_is_not_promoted_over_a_violating_value(uml):
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Ticket", tag="green"))
+    with pytest.raises(ProtoValidationError, match="1 violator"):
         promote(uml, "acme.uml.Ticket.tag", {"enforced": True})
+    assert catalog(uml)["enumerations"]["acme.uml.Tag"].get("enforced", False) is False
+
+
+def test_an_enforced_enumeration_is_not_tightened_again(uml):
+    with pytest.raises(ProtoValidationError, match="enforced already"):
+        promote(uml, "acme.uml.Ticket.priority", {"enforced": True})
+
+
+def test_a_concurrent_violating_value_conflicts_the_enumeration_promotion(uml):
+    promoting = uml.new_transaction(attribution=ann)
+    semantic(promoting).promote("acme.uml.Ticket.tag", reason="audited", to={"enforced": True})
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Ticket", tag="green"))
+    with pytest.raises(ProtoConflictError):
+        promoting.commit()
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        promote(uml, "acme.uml.Ticket.tag", {"enforced": True})
+
+
+def test_a_violating_value_written_in_the_promoting_transaction_is_refused_at_commit(uml):
+    def both(tr):
+        s = semantic(tr)
+        s.create("acme.uml.Ticket", tag="green")
+        s.promote("acme.uml.Ticket.tag", reason="audited", to={"enforced": True})
+    with pytest.raises(ProtoConstraintError, match="acme.uml.Tag"):
+        uml.run(both, attribution=ann)
+
+
+def test_a_write_that_read_the_catalog_before_the_enumeration_promotion_conflicts(uml):
+    writing = uml.new_transaction()
+    semantic(writing).create("acme.uml.Ticket", tag="green")
+    promote(uml, "acme.uml.Ticket.tag", {"enforced": True})
+    with pytest.raises(ProtoConflictError):
+        writing.commit()
 
 
 def test_a_data_module_cannot_add_the_additions(uml):

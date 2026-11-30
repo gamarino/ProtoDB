@@ -1136,8 +1136,14 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
         elif op == "tighten":
             if "target" in to:
                 target["cardinality"] = to["cardinality"]   # a narrower bound of the end (D84)
-            elif "required" in to:
+            elif to.get("required") and not value["from"].get("required"):
                 target["required"] = True
+            elif collection == "attributes" and "enumeration" in target:
+                found = precedence.enumerations.get(target["enumeration"])
+                if found is None:
+                    raise ProtoValidationError(f"The statement {statement['id']} enforces the enumeration "
+                                               f"{target['enumeration']!r}, which the model does not declare")
+                found["enforced"] = True                    # a described enumeration becomes structural (D84)
             else:
                 target.pop("enforced", None)        # absent: enforced (the canonical form of a structural rule)
                 target.pop("level", None)
@@ -1196,11 +1202,14 @@ _COMPOSERS: dict = {"definition": _compose_definition, "pref_label": _compose_pr
 
 def _composed(code_model: Mapping, statements: list) -> dict:
     """The catalog model of ``code_model`` with ``statements`` (applicable, in composition order) folded in."""
-    model = {key: copy.deepcopy(value) for key, value in code_model.items() if key != "code_entities"}
+    model = {key: copy.deepcopy(value) for key, value in code_model.items()
+             if key not in ("code_entities", "code_enumerations")}
     code_entities = model["entities"]
+    code_enumerations = model.get("enumerations")
     extensions = [statement for statement in statements if statement["kind"] == "data_extension"]
     entities = _data_layer(model, extensions) if extensions else copy.deepcopy(code_entities)
     precedence = _Precedence(model, entities, statements)
+    precedence.enumerations = copy.deepcopy(code_enumerations) if code_enumerations else {}
     for statement in statements:
         composer = _COMPOSERS.get(statement["kind"])
         if composer is not None:
@@ -1208,6 +1217,9 @@ def _composed(code_model: Mapping, statements: list) -> dict:
     if entities != code_entities:
         model["entities"] = entities
         model["code_entities"] = code_entities
+    if code_enumerations and precedence.enumerations != code_enumerations:
+        model["enumerations"] = precedence.enumerations     # a described enumeration a tighten enforces (D84)
+        model["code_enumerations"] = code_enumerations
     return model
 
 

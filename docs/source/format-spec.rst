@@ -2486,7 +2486,9 @@ version 6.
 
 **Enumerations.** A ``SemanticCatalog`` carries ``enumerations`` (a dictionary from name to Enumeration record) and a
 ``Module`` record ``enumerations`` (Enumeration records in code-point order of their names, without
-``provenance``). They compose by name in load order: the first module defines one, a later one states the same
+``provenance``). A ``SemanticCatalog`` also carries ``code_enumerations`` (the same encoding: the modules'
+enumerations alone) when the statements in force make ``enumerations`` differ from them, as ``code_entities``. They
+compose by name in load order: the first module defines one, a later one states the same
 ``values`` and ``enforced`` (structural) and joins ``provenance``; its ``meaning`` is free. An ``Attribute`` that
 names one carries ``enumeration`` (the name) and the enumeration's ``values``. An enumeration's name is never the
 name of a type (one namespace of perennial names, E3). An enforced enumeration refuses a write of another value
@@ -2497,7 +2499,9 @@ enforced is published only. A record that carries ``enumerations`` or ``enumerat
 enforced enumeration, or adds a bounded end with a lower bound of at least one to a stored type: each is a
 ``tighten`` migration (`Migrations`_) whose ``to`` states ``abstract`` or ``complete`` true (its subject a type) or a
 narrower ``cardinality`` (its subject an end), accepted after an audit of the stored data. Its composition sets the
-field on the type, or the bound on the end, its subtype copies and the inverse end's ``inverse_cardinality``.
+field on the type, or the bound on the end, its subtype copies and the inverse end's ``inverse_cardinality``. A
+``tighten`` of a field that names a described enumeration, whose ``to`` is its ``from`` (the field does not change),
+sets ``enforced`` true on the Enumeration of ``enumerations`` (never of ``code_enumerations``).
 
 The vector ``catalog/uml-canonical.msgpack`` is the canonical form of the composition of the Module items of
 ``uml_model.json``; ``catalog/enumeration-record.msgpack`` is an Enumeration record.

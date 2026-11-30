@@ -101,7 +101,7 @@ import copy
 from collections.abc import Callable, Mapping, Sequence
 
 from ..catalog.atoms import LEGACY_CARDINALITIES, MIGRATION_OPS, MIGRATION_STATES
-from ..catalog.model import VALUE_KINDS
+from ..catalog.model import VALUE_KINDS, cardinality_bounds
 from ..errors import ProtoNotSupportedError, ProtoValidationError
 from ..purity import check_not_holding_root
 from ..values import MISSING, MutableObject, canonical
@@ -585,7 +585,6 @@ def stricter_on_stored(stored: Mapping, model: Mapping) -> None:
     stored type.  Each needs an audit of the stored data, which an install does not run (it composes under the root
     lock, P-C): it is a ``tighten`` promotion (:func:`promote`), audited over the version it reads.  Catalog-only:
     no record is read."""
-    from ..catalog.model import cardinality_bounds
     hint = ("it is stricter on the data the stored type may hold, so it is a 'tighten' promotion "
             "(SemanticSession.promote(subject, reason=..., to=...)), audited over the stored data, never an install")
     enumerations = model.get("enumerations", {})
@@ -610,12 +609,11 @@ def stricter_on_stored(stored: Mapping, model: Mapping) -> None:
                         raise _invalid(f"the install gives the stored field {type_name}.{name} the enforced "
                                        f"enumeration {enumeration!r}: {hint}")
                 if was is None and "target" in element:
-                    for key in ("cardinality",):
-                        value = element.get(key)
-                        bounds = cardinality_bounds(value) if value not in LEGACY_CARDINALITIES else None
-                        if bounds is not None and bounds[0] >= 1:
-                            raise _invalid(f"the install adds to the stored type {type_name!r} the end {name!r} "
-                                           f"with the lower bound {value!r}: {hint}")
+                    value = element.get("cardinality")
+                    bounds = cardinality_bounds(value) if value not in LEGACY_CARDINALITIES else None
+                    if bounds is not None and bounds[0] >= 1:
+                        raise _invalid(f"the install adds to the stored type {type_name!r} the end {name!r} "
+                                       f"with the lower bound {value!r}: {hint}")
 
 
 # -- declaring --------------------------------------------------------------------------------------------------
@@ -875,7 +873,7 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
         if op == "relax":
             _check_relax(subject, collection, element, change)
         else:
-            _check_tighten(subject, collection, element, change, entities[type_name])
+            _check_tighten(subject, collection, element, change, entities[type_name], model)
         if "conversion" in item:
             raise _invalid(f"a {op} converts nothing; it states no conversion")
     elif op == "attribute_to_role":
@@ -912,15 +910,16 @@ def _check_relax(subject: str, collection: str, element: Mapping, change: Mappin
             raise _invalid(f"{looser}: 'enforced' false with a level, one of {list(_LEVELS)}, not {change!r}")
 
 
-def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapping, entity: Mapping) -> None:
+def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapping, entity: Mapping,
+                   model: Mapping) -> None:
     """A ``tighten`` only tightens, and only what the engine can then enforce: ``enforced`` true of an operational
     rule whose expression reads its entity's own attributes (the restriction of enforced invariants,
     :func:`proto_db.semantic.constraints.unenforced_reason`), or ``required`` true of a stored field that is not
     required, ``abstract`` or ``complete`` true of a type that is not, or a narrower bound of an end that holds a
-    collection (its lower bound no lower, its upper bound no higher; D84).  An enumeration is enforced by its
-    declaration, never by a migration (``ProtoNotSupportedError``).  Whether the stored entities already satisfy it is
-    the acceptance's audit (:func:`check_promotable`)."""
-    from ..catalog.model import cardinality_bounds
+    collection (its lower bound no lower, its upper bound no higher; D84), or ``enforced`` true of a field that names a
+    described enumeration (an operational rule, spec section 6.4: the enumeration becomes structural for every field
+    that names it; each one's default is one of its values).  Whether the stored entities already satisfy it is the
+    acceptance's audit (:func:`check_promotable`)."""
     from .constraints import unenforced_reason
     tighter = "a tighten states a tighter element"
     if collection is None:
@@ -941,9 +940,17 @@ def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapp
                            f"{change['cardinality']!r}")
         return
     if "enforced" in change and collection == "attributes" and "enumeration" in element:
-        raise ProtoNotSupportedError(f"{subject!r} names the enumeration {element['enumeration']!r}: an enumeration is "
-                                     f"enforced by its declaration (Enum(..., enforced=True)); a migration that "
-                                     f"enforces a stored one is not built by this revision (D84)")
+        name = element["enumeration"]
+        found = model.get("enumerations", {}).get(name)
+        if change != {"enforced": True} or found is None or found.get("enforced"):
+            raise _invalid(f"{tighter}: 'enforced' true of a field that names a described enumeration; {subject!r} "
+                           f"names {name!r}, which is enforced already, or {change!r} is not that")
+        for owner, field in enumeration_fields(model, name):
+            default = field.get("default")
+            if "default" in field and default not in found["values"]:
+                raise _invalid(f"{owner}.{field['name']} names {name!r} with the default {default!r}, which is not "
+                               f"one of its values {found['values']}: the enumeration cannot become structural")
+        return
     if "required" in change:
         if change["required"] is not True or collection != "attributes" or "target" in element \
                 or element.get("kind", "field") != "field" or element.get("required"):
@@ -1348,9 +1355,24 @@ def _required_tree(name: str) -> list:
     return ["!=", ["attr", name], ["const", None]]
 
 
+def enumeration_fields(model: Mapping, name: str) -> list:
+    """``(type name, field item)`` of every current field that declares (not inherits) the enumeration ``name``, in
+    code-point order of the type name; an audit of a type covers its subtypes, which hold the inherited copies."""
+    return [(type_name, element) for type_name, entity in sorted(model["entities"].items())
+            if not is_retired(entity) for element in entity.get("attributes", ())
+            if element.get("enumeration") == name and "inherited_from" not in element and not is_retired(element)]
+
+
+def member_tree(name: str, values) -> list:
+    """The predicate "the field ``name`` holds one of ``values``, or nothing, nil, ``UNKNOWN`` or ``NO_VALUE``": what
+    an enforced enumeration accepts (D83, D84)."""
+    attr = ["attr", name]
+    return ["or", ["is_missing", attr], ["==", attr, ["const", None]], ["is_unknown", attr], ["has_no_value", attr],
+            ["in", attr, ["const", list(values)]]]
+
+
 def _bound_tree(name: str, cardinality: str) -> list:
     """The predicate "the end ``name`` holds a number of members within the bound ``cardinality``" (D84)."""
-    from ..catalog.model import cardinality_bounds
     lower, upper = cardinality_bounds(cardinality)
     tree = [">=", ["count", name], ["const", lower]]
     return tree if upper is None else ["and", tree, ["<=", ["count", name], ["const", upper]]]
@@ -1380,6 +1402,20 @@ def check_promotable(session, subject: str, to: Mapping | None = None) -> dict:
         report = rules.audit_expression(session, subject, type_name, _bound_tree(element["name"], to["cardinality"]))
         exceptions = 0
         what = "end"
+    elif collection == "attributes" and to == {"enforced": True} and "enumeration" in element:
+        name = element["enumeration"]
+        values = model["enumerations"][name]["values"]
+        report = None
+        for owner, field in enumeration_fields(model, name):
+            part = rules.audit_expression(session, f"{owner}.{field['name']}.enumeration", owner,
+                                          member_tree(field["name"], values))
+            report = part if report is None else {
+                **report, "checked": report["checked"] + part["checked"],
+                "conforming": report["conforming"] + part["conforming"],
+                "violators": (report["violators"] + part["violators"])[:rules.REPORT_SAMPLE]}
+        report["rule"] = subject
+        exceptions = 0      # an enumeration is not a constraint: no rule_exception statement names it
+        what = "enumeration of the field"
     elif collection == "constraints":
         report = rules.audit(session, subject)
         stored, own = session._statement_items()
@@ -1424,9 +1460,42 @@ def promote(session, subject: str, *, reason: str, to: Mapping | None = None) ->
         raise _invalid(f"to is the tighter element, a map, not {to!r}")
     to = dict(to)
     value = declared(model, "tighten", subject, to=to)
-    check_promotable(session, subject, to)
+    audit_tighten(session, subject, value)
     proposal = session._propose_migration(subject, value, reason=reason)
     return session._accept(proposal, reason=reason, audited=True)
+
+
+def audit_tighten(session, subject: str, value: Mapping) -> dict:
+    """The audit a ``tighten`` (the Migration item ``value`` about ``subject``) needs before it is accepted: the one
+    function :func:`promote` and an acceptance (:meth:`~proto_db.semantic.session.SemanticSession.accept` of a
+    declared ``tighten``) both run, so the two paths audit the same change the same way (:func:`check_promotable` of
+    the change the item states, :func:`_change_of`)."""
+    return check_promotable(session, subject, _change_of("tighten", value))
+
+
+def _enforced_enumeration(model: Mapping, item: Mapping):
+    """The name of the enumeration the accepted ``tighten`` ``item`` enforces, else ``None``."""
+    found = _element(model["entities"], item["subject"])
+    if found is None or found[1] != "attributes" or "enumeration" not in found[2]:
+        return None
+    return found[2]["enumeration"] if _change_of("tighten", item["value"]) == {"enforced": True} else None
+
+
+def _check_members(model: Mapping, name: str, subject: str, touched: Mapping, reader) -> None:
+    """Every record of ``touched`` holds a value of the enumeration ``name`` (or none) in each field that names it."""
+    from ..errors import ProtoConstraintError
+    values = model["enumerations"][name]["values"]
+    for handle, record in touched.items():
+        entity = model["entities"].get(getattr(type(record), "__type_name__", None))
+        for field in () if entity is None else entity.get("attributes", ()):
+            if field.get("enumeration") != name or evaluate(member_tree(field["name"], values), record,
+                                                                reader=reader) is True:
+                continue
+            owner = type(record).__type_name__
+            raise ProtoConstraintError(
+                f"The {owner} {handle.name} holds a {field['name']} that is not a value of {name!r} {values}, which "
+                f"this transaction enforces", constraint=f"{owner}.{field['name']}.enumeration",
+                meaning=f"A value of {name}", entity=handle.name, values={field["name"]: getattr(record, field["name"], None)})
 
 
 def check_tightened(session, touched: Mapping) -> None:
@@ -1453,6 +1522,10 @@ def check_tightened(session, touched: Mapping) -> None:
                 type_name, name = item["subject"], None
             else:
                 type_name, _, name = item["subject"].rpartition(".")
+            enumeration = _enforced_enumeration(model, item)
+            if enumeration is not None:
+                _check_members(model, enumeration, item["subject"], touched, operations.reader)
+                continue
             kinds = subtypes(model, type_name) | {type_name}
             for handle, record in touched.items():
                 record_type = getattr(type(record), "__type_name__", None)
@@ -1474,7 +1547,7 @@ def check_tightened(session, touched: Mapping) -> None:
                             f"{change['cardinality']} this transaction states",
                             constraint=f"{type_name}.{name}.cardinality",
                             meaning=f"Every {type_name} has {change['cardinality']} {name}", entity=handle.name,
-                            values={name: MISSING})
+                            values={name: evaluate(["count", name], record, reader=operations.reader)})
                 elif "required" in change:
                     held = evaluate(_required_tree(name), record, reader=operations.reader)
                     if held is not True:

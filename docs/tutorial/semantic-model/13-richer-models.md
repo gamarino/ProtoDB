@@ -134,7 +134,7 @@ Output:
 
 ```text
 ['Each Delivery has from 1 to 20 packages: a Package.']
-['Each Sales order has at least one lines: an OrderLine.']
+['Each Sales order has one or more lines: an OrderLine.']
 [('packages', '1..20')]
 ```
 
@@ -182,8 +182,29 @@ refused: erp.SalesOrder.state.enumeration {'state': 'Z'}
 state: H
 ```
 
-An unnamed `Enum`, like the business unit's `sales_basis`, stays what it was: its values are catalogued with the
-field and not enforced. An enumeration is named like a type (`erp.OrderState`) because it lives among the types'
+Not every list is ready to be a rule on the day it is written down. A delivery's `carrier` is one of `truck`, `rail`
+and `air`, as far as anyone knows, but deliveries were entered by hand for years. The ERP declares it as a
+*described* enumeration, `Enum("truck", "rail", "air", name="erp.Carrier", meaning="How a delivery travels")`: it is
+in the model, with its values and its meaning, so `describe`, the planner and an agent all know the list, and it is
+not enforced, so a value outside it is still written. The model says honestly which kind of rule it is (`level`):
+
+```python
+db.run(lambda tr: semantic(tr).update(shipped, carrier="ship"))
+s = semantic(db.new_transaction())
+print(s.describe_enumeration("erp.Carrier"))
+print("carrier:", s.get(shipped).carrier)
+```
+
+Output:
+
+```text
+{'name': 'erp.Carrier', 'values': ['truck', 'rail', 'air'], 'enforced': False, 'meaning': 'How a delivery travels', 'level': 'described', 'fields': ['erp.Delivery.carrier']}
+carrier: ship
+```
+
+A described enumeration becomes structural later, through an audited `tighten` (below), once the stored data is
+known to keep it. An unnamed `Enum`, like the business unit's `sales_basis`, stays what it was: its values are
+catalogued with the field and not enforced. An enumeration is named like a type (`erp.OrderState`) because it lives among the types'
 names: no enumeration is named like a type, and a name, once in the model, is never reused (chapter 11).
 
 ## Abstract types and generalization
@@ -252,7 +273,8 @@ So an install never makes a type the stored catalog already holds stricter, whet
 (the install composes the catalog and reads no data, so it cannot tell): it is refused, and the change is a
 `tighten` promotion (chapter 10), which audits the stored data over the version the transaction read and is refused while any entity violates
 it. The audit runs outside every lock, and a write that lands meanwhile conflicts the promotion, so the stricter rule
-never holds over data nobody checked. Narrowing the delivery's bound to 1..2 packages finds the delivery of 3; 1..10
+never holds over data nobody checked. A promotion and a migration declared and accepted later (chapter 11) run the
+same audit: there is no way around it. Narrowing the delivery's bound to 1..2 packages finds the delivery of 3; 1..10
 finds none:
 
 ```python
@@ -268,14 +290,44 @@ except ProtoValidationError as error:
 db.run(narrow("1..10"), attribution={"agent": "carla"})
 s = semantic(db.new_transaction())
 print([line for line in s.verbalization("erp.Delivery") if "packages" in line])
+```
+
+Output:
+
+```text
+refused: at version 8, 1 violator(s) and 0 exception(s) in force
+['Each Delivery has from 1 to 10 packages: a Package.']
+```
+
+The described carrier list is promoted the same way. The audit reads every stored delivery's `carrier` and finds the
+one that left by ship; nil, and a value recorded as unknown, never count against an enumeration. The data is fixed
+first, by whoever knows the truth (the shipment went by air), and then the promotion finds no violator and the list
+becomes a structural rule that every later write meets:
+
+```python
+def enforce_carrier(tr):
+    semantic(tr).promote("erp.Delivery.carrier", to={"enforced": True}, reason="Carriers are audited")
+
+try:
+    db.run(enforce_carrier, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1].split(";")[0])
+db.run(lambda tr: semantic(tr).update(shipped, carrier="air"))
+db.run(enforce_carrier, attribution={"agent": "carla"})
+print(semantic(db.new_transaction()).describe_enumeration("erp.Carrier")["level"])
+try:
+    db.run(lambda tr: semantic(tr).update(shipped, carrier="ship"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint, error.values)
 space.close()
 ```
 
 Output:
 
 ```text
-refused: at version 7, 1 violator(s) and 0 exception(s) in force
-['Each Delivery has from 1 to 10 packages: a Package.']
+refused: at version 9, 1 violator(s) and 0 exception(s) in force
+structural
+refused: erp.Delivery.carrier.enumeration {'carrier': 'ship'}
 ```
 
 ## Relationship keys

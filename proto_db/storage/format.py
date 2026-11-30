@@ -127,8 +127,8 @@ _EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS for tag in _CONSTRAINT_TA
                    **{tag: ("aliases", "retired", "storage") for tag in ("proto_db.catalog.Role", 30)},
                    **{tag: ("retired",) + _GENERALIZATION_FIELDS
                       for tag in ("proto_db.catalog.Entity", 27, "proto_db.catalog.Relationship", 28)},
-                   **{tag: ("enumerations",) for tag in ("proto_db.catalog.SemanticCatalog", 24,
-                                                         "proto_db.catalog.Module", 25)}}
+                   **{tag: ("enumerations", "code_enumerations") for tag in ("proto_db.catalog.SemanticCatalog", 24)},
+                   **{tag: ("enumerations",) for tag in ("proto_db.catalog.Module", 25)}}
 #: The type tags of ``proto_db.catalog.Extension``: one whose ``entity`` map states a generalization field uses the
 #: feature ``semantic_evolution`` (D84).
 _EXTENSION_TAGS = frozenset({"proto_db.catalog.Extension", 26})

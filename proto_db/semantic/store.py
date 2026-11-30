@@ -88,8 +88,10 @@ def read_statements(root) -> tuple:
 def code_model(model: dict) -> dict:
     """The code layer of the catalog model ``model``: its modules with the entities they compose
     (``code_entities``, or ``entities`` when it has none).  Shares the items of ``model``."""
-    out = {key: value for key, value in model.items() if key != "code_entities"}
+    out = {key: value for key, value in model.items() if key not in ("code_entities", "code_enumerations")}
     out["entities"] = model.get("code_entities", model["entities"])
+    if "enumerations" in model:
+        out["enumerations"] = model.get("code_enumerations", model["enumerations"])
     return out
 
 

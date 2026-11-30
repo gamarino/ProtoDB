@@ -32,8 +32,9 @@ TEMPLATES: dict = {
     "en": {
         "role": "Each {owner} has {quantity} {role}: {article} {target}.",
         "rule": "Rule {name} ({level}): {meaning}.",
-        "quantity": {"one": "exactly one", "0..1": "at most one", "many": "any number of", "1..*": "at least one"},
-        # A bound (D84): ``n..m`` and ``n..*``.
+        "quantity": {"one": "exactly one", "0..1": "at most one", "many": "any number of", "1..*": "one or more"},
+        # A bound (D84): ``n..m`` and ``n..*``.  A quantity that may be more than one reads with the plural name of a
+        # collection end ("one or more lines", never "at least one lines").
         "bounded": "from {lower} to {upper}",
         "open": "at least {lower}",
         "articles": ("a", "an"),

@@ -68,7 +68,7 @@ _ENUMERATIONS = {
 _ENTITY_MAP_FIELDS = {"kind": _a.TEXT, **{name: _a.Entity._fields[name] for name in (
     "meaning", "label", "help", "synonyms", "key", "supertypes", "certification") + _a.GENERALIZATION_FIELDS}}
 _TOP_FIELDS = ("module_set", "modules", "entities")
-_TOP_OPTIONAL = ("code_entities", "enumerations", "ext")
+_TOP_OPTIONAL = ("code_entities", "enumerations", "code_enumerations", "ext")
 #: The spellings of a cardinality (D84): the four of format 6 (:data:`~proto_db.catalog.atoms.LEGACY_CARDINALITIES`),
 #: and the bounds ``n..m`` (integers, ``0 <= n <= m``, ``m >= 2``) and ``n..*`` (``n >= 2``), written without leading
 #: zeros.  ``0..1``, ``1..1`` (``one``) and ``1..*`` keep their format-6 spelling, so one bound has one spelling.
@@ -202,8 +202,11 @@ def check_model(model) -> None:
     for top in ("entities", "code_entities"):
         if top in model:
             _check_entities(top, model[top])
-    if "enumerations" in model:
-        _check_dictionary("enumerations", model["enumerations"], _a.Enumeration, "name")
+    for top in ("enumerations", "code_enumerations"):
+        if top in model:
+            _check_dictionary(top, model[top], _a.Enumeration, "name")
+    if "code_enumerations" in model and sorted(model["code_enumerations"]) != sorted(model.get("enumerations", {})):
+        raise _invalid("code_enumerations", "the code layer names the enumerations of the full composition")
     _check_relationship_extensions(model["modules"], model["entities"])
 
 
@@ -438,11 +441,12 @@ def to_atoms(model: dict, context) -> _a.SemanticCatalog:
     extra = {}
     if "code_entities" in model:
         extra["code_entities"] = _entity_dictionary(model["code_entities"], context)
-    if model.get("enumerations"):
-        enumerations = Dictionary(context=context)
-        for name in sorted(model["enumerations"]):
-            enumerations = enumerations.set_at(name, _build(_a.Enumeration, model["enumerations"][name], context))
-        extra["enumerations"] = enumerations
+    for top in ("enumerations", "code_enumerations"):
+        if model.get(top):
+            enumerations = Dictionary(context=context)
+            for name in sorted(model[top]):
+                enumerations = enumerations.set_at(name, _build(_a.Enumeration, model[top][name], context))
+            extra[top] = enumerations
     if model.get("ext"):
         extra["ext"] = dict(model["ext"])
     return _a.SemanticCatalog(modules=modules, module_set=tuple(model["module_set"]),
@@ -508,10 +512,11 @@ def from_atoms(catalog) -> dict:
     if "code_entities" in state:
         model["code_entities"] = _read_dictionary(state["code_entities"], (_a.Entity, _a.Relationship),
                                                   "code_entities")
-    if "enumerations" in state:
-        enumerations = _read_dictionary(state["enumerations"], (_a.Enumeration,), "enumerations")
-        if enumerations:
-            model["enumerations"] = enumerations
+    for top in ("enumerations", "code_enumerations"):
+        if top in state:
+            enumerations = _read_dictionary(state[top], (_a.Enumeration,), top)
+            if enumerations:
+                model[top] = enumerations
     if "ext" in state:
         ext = _read_value(_a.SemanticCatalog, "ext", _a.EXT, state["ext"], "ext")
         if ext:
@@ -650,9 +655,9 @@ def canonical_form(model: dict) -> bytes:
     }
     if "code_entities" in model:
         expanded["code_entities"] = _expanded_entities(model["code_entities"])
-    if model.get("enumerations"):
-        expanded["enumerations"] = {name: _expand(_a.Enumeration, item)
-                                    for name, item in sorted(model["enumerations"].items())}
+    for top in ("enumerations", "code_enumerations"):
+        if model.get(top):
+            expanded[top] = {name: _expand(_a.Enumeration, item) for name, item in sorted(model[top].items())}
     if model.get("ext"):
         expanded["ext"] = dict(sorted(model["ext"].items()))
     expanded = dict(sorted(expanded.items()))

@@ -18,8 +18,9 @@ The experiment asks questions whose answer depends on what a name means, which t
 The model also states what the ER and UML diagrams of the sales side draw (spec section 11, decision D84; chapter 13
 of the semantic model tutorial): a ``Party`` is abstract and complete (every party is a company or an individual,
 and nothing is created as a bare party), a company is never an individual and a key account never a distributor
-(disjoint), an order's ``state`` is one of the codes of the enforced enumeration ``erp.OrderState``, an order has at
-least one line and a delivery from 1 to 20 packages.
+(disjoint), an order's ``state`` is one of the codes of the enforced enumeration ``erp.OrderState``, a delivery's
+``carrier`` one of the described enumeration ``erp.Carrier``, an order has one or more lines and a delivery from 1 to
+20 packages.
 
 The registry module name is the import path, ``erp_sales``: put ``examples/tutorial`` on ``sys.path``.
 """
@@ -224,6 +225,9 @@ class Delivery(DBObject):
     __meaning__ = "A shipment of an order, in packages"
     __label__ = "Delivery"
     date = Field(date, label="Date")
+    # A described enumeration (D84): published with its values and not enforced, until a tighten audits the stored
+    # deliveries and makes it structural (chapter 13 of the semantic model tutorial).
+    carrier = Field(Enum("truck", "rail", "air", name="erp.Carrier", meaning="How a delivery travels"))
     order = Relation("erp.SalesOrder", cardinality="many-to-one", inverse="deliveries")
     warehouse = Relation("erp.Warehouse", cardinality="many-to-one", inverse="deliveries")
     packages = Relation("erp.Package", cardinality="one-to-1..20", inverse="delivery")

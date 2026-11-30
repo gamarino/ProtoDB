@@ -182,7 +182,8 @@ enumeration (``Enum(*values, name=..., enforced=..., meaning=...)``) is an ``Enu
 every field naming it shares; an enforced one refuses another value on every write
 (``SemanticSession.describe_enumeration``). ``__abstract__``, ``__complete__`` and ``__disjoint_with__`` refuse a
 direct instance, and a reclassification into such a type or between disjoint types. An install never makes a stored
-type stricter: an abstract or complete type and a narrower bound are ``tighten`` promotions
+type stricter: an abstract or complete type, a narrower bound and the enforcement of a described enumeration are
+``tighten`` promotions
 (``SemanticSession.promote(subject, to=..., reason=...)``), audited over the stored data; a data module declares
 none of them. All of it uses the format-8 feature ``semantic_evolution``.
 

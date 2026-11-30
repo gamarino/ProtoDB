@@ -226,7 +226,9 @@ def evolved_fields(type_name: str) -> tuple:
         out = LEVELLED_CONSTRAINT_FIELDS
     elif type_name in ("proto_db.catalog.Entity", "proto_db.catalog.Relationship"):
         out = out + GENERALIZATION_FIELDS
-    elif type_name in ("proto_db.catalog.SemanticCatalog", "proto_db.catalog.Module"):
+    elif type_name == "proto_db.catalog.SemanticCatalog":
+        out = ("enumerations", "code_enumerations")
+    elif type_name == "proto_db.catalog.Module":
         out = ("enumerations",)
     return out
 
@@ -264,11 +266,14 @@ class SemanticCatalog(_Migrated, _CatalogRecord, _Immutable, Atom):
     same encoding, is the composition of the modules alone (the code layer the loading rule verifies,
     spec section 4.4); it is written only when it differs from ``entities``, so a catalog without
     statements in force is written as before them.  ``enumerations`` (D84), a Dictionary from name to
-    :class:`Enumeration`, is the composition of the modules' enumerations, written only when one exists."""
+    :class:`Enumeration`, is the full composition of the enumerations: the modules' then the ``tighten``
+    migrations in force that enforce a described one; ``code_enumerations``, of the same encoding, is the modules'
+    alone, written only when it differs from ``enumerations`` (as ``code_entities``)."""
 
     __type_name__ = "proto_db.catalog.SemanticCatalog"
     _fields = dict((("modules", DICTIONARY), ("module_set", NAMES), ("entities", DICTIONARY),
-                    ("code_entities", DICTIONARY), ("enumerations", DICTIONARY), ("ext", EXT)))
+                    ("code_entities", DICTIONARY), ("enumerations", DICTIONARY),
+                    ("code_enumerations", DICTIONARY), ("ext", EXT)))
     _required_fields = ("modules", "module_set", "entities")
 
 

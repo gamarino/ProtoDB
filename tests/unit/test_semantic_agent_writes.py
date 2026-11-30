@@ -157,7 +157,7 @@ def test_every_cardinality_has_its_quantity(db):
     model = semantic(db.new_transaction()).catalog()
     link = {"name": "link", "target": CUSTOMER}
     for cardinality, quantity in (("one", "exactly one"), ("0..1", "at most one"), ("many", "any number of"),
-                                  ("1..*", "at least one")):
+                                  ("1..*", "one or more")):
         model["entities"][ORDER]["attributes"] = [dict(link, cardinality=cardinality)]
         assert verbalize.verbalize(model, ORDER) == [f"Each Order has {quantity} link: a Customer."]
     with pytest.raises(ProtoValidationError):

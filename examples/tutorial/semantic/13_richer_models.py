@@ -121,7 +121,7 @@ print([line for line in s.verbalization("erp.SalesOrder") if "lines" in line])
 print([(r["name"], r["cardinality"]) for r in s.describe("erp.Delivery")["attributes"] if r["name"] == "packages"])
 _expect("""
 ['Each Delivery has from 1 to 20 packages: a Package.']
-['Each Sales order has at least one lines: an OrderLine.']
+['Each Sales order has one or more lines: an OrderLine.']
 [('packages', '1..20')]
 """)
 
@@ -144,7 +144,17 @@ refused: erp.SalesOrder.state.enumeration {'state': 'Z'}
 state: H
 """)
 
-# -- 13-richer-models.md, line 201 ----------------------------------------
+# -- 13-richer-models.md, line 191 ----------------------------------------
+db.run(lambda tr: semantic(tr).update(shipped, carrier="ship"))
+s = semantic(db.new_transaction())
+print(s.describe_enumeration("erp.Carrier"))
+print("carrier:", s.get(shipped).carrier)
+_expect("""
+{'name': 'erp.Carrier', 'values': ['truck', 'rail', 'air'], 'enforced': False, 'meaning': 'How a delivery travels', 'level': 'described', 'fields': ['erp.Delivery.carrier']}
+carrier: ship
+""")
+
+# -- 13-richer-models.md, line 222 ----------------------------------------
 s = semantic(db.new_transaction())
 party = s.describe("erp.Party")
 print("Party:", "abstract" if party.get("abstract") else "concrete", "complete" if party.get("complete") else "")
@@ -162,7 +172,7 @@ Distributor is disjoint with ['erp.KeyAccount']
 refused: 'erp.Party' is abstract: no entity is of the type itself; an entity is of one of its subtypes ['erp.Company', 'erp.Distributor', 'erp.Individual', 'erp.KeyAccount'] (D84)
 """)
 
-# -- 13-richer-models.md, line 227 ----------------------------------------
+# -- 13-richer-models.md, line 248 ----------------------------------------
 db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.KeyAccount"))
 try:
     db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.Distributor"))
@@ -174,7 +184,7 @@ refused: 'erp.KeyAccount' and 'erp.Distributor' are disjoint: no entity of one b
 Globex is now erp.KeyAccount
 """)
 
-# -- 13-richer-models.md, line 258 ----------------------------------------
+# -- 13-richer-models.md, line 280 ----------------------------------------
 def narrow(bound):
     def promote(tr):
         semantic(tr).promote("erp.Delivery.packages", to={"cardinality": bound}, reason="Smaller trucks")
@@ -187,10 +197,31 @@ except ProtoValidationError as error:
 db.run(narrow("1..10"), attribution={"agent": "carla"})
 s = semantic(db.new_transaction())
 print([line for line in s.verbalization("erp.Delivery") if "packages" in line])
+_expect("""
+refused: at version 8, 1 violator(s) and 0 exception(s) in force
+['Each Delivery has from 1 to 10 packages: a Package.']
+""")
+
+# -- 13-richer-models.md, line 307 ----------------------------------------
+def enforce_carrier(tr):
+    semantic(tr).promote("erp.Delivery.carrier", to={"enforced": True}, reason="Carriers are audited")
+
+try:
+    db.run(enforce_carrier, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1].split(";")[0])
+db.run(lambda tr: semantic(tr).update(shipped, carrier="air"))
+db.run(enforce_carrier, attribution={"agent": "carla"})
+print(semantic(db.new_transaction()).describe_enumeration("erp.Carrier")["level"])
+try:
+    db.run(lambda tr: semantic(tr).update(shipped, carrier="ship"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint, error.values)
 space.close()
 _expect("""
-refused: at version 7, 1 violator(s) and 0 exception(s) in force
-['Each Delivery has from 1 to 10 packages: a Package.']
+refused: at version 9, 1 violator(s) and 0 exception(s) in force
+structural
+refused: erp.Delivery.carrier.enumeration {'carrier': 'ship'}
 """)
 
 print("13_richer_models: OK")

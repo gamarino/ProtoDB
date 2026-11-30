@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Stricter rules over stored data: an install that makes a stored type abstract or complete, gives a stored field
     an enforced enumeration or adds a lower-bounded end to a stored type is refused; the change is a `tighten`
     promotion, `SemanticSession.promote(subject, reason=..., to={"abstract": True} | {"complete": True} |
-    {"cardinality": "n..m"})`, audited over the stored data. Data modules declare none of the additions; the
+    {"cardinality": "n..m"} | {"enforced": True})`, audited over the stored data; `{"enforced": True}` on a field
+    that names a described enumeration makes it structural once every stored value is a member. Accepting a declared
+    `tighten` runs the same audit as `promote`. `1..*` is verbalized "one or more". Data modules declare none of the additions; the
     agent's baseline `describe` leaves them out.
   - The ERP example (`examples/tutorial/erp_sales.py`) states them: `erp.Party` abstract and complete, disjoint
     companies and individuals, key accounts and distributors, the enforced `erp.OrderState`, an order's lines `1..*`

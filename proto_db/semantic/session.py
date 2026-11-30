@@ -717,7 +717,7 @@ class SemanticSession:
             tr = self._transaction()        # the policy first: a refused acceptance needs no audit (a family scan)
             _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
             if not audited:
-                _migrations.check_promotable(self, target["subject"])
+                _migrations.audit_tighten(self, target["subject"], target["value"])
         return self._write_statement(item, changes=True)
 
     def promote(self, rule: str, *, reason: str, to: Mapping | None = None) -> str:

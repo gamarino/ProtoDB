@@ -2183,7 +2183,10 @@ def _check_enumeration(model: Mapping, element: Mapping, value, type_name: str, 
     if name is None or value is None or value is UNKNOWN or value is NO_VALUE:
         return
     found = model.get("enumerations", {}).get(name)
-    if found is None or not found.get("enforced"):
+    if found is None:       # composition makes it impossible; a catalog that says so is not trusted (fail closed)
+        raise ProtoCorruptionError(f"{where}: {type_name}.{element['name']} names the enumeration {name!r}, which the "
+                                   f"semantic catalog does not declare")
+    if not found.get("enforced"):
         return
     if type(value) is str and value in found["values"]:
         return
