@@ -119,7 +119,7 @@ revision (``proto_db.storage.format.WRITE_FORMAT_VERSION``) for data that uses n
 ``FEATURE_VERSIONS`` lists the version of every feature added later: ``parents`` (an atom whose
 envelope has the key ``"p"``) is version 5, and so is ``registry`` (a record of one of the
 runtime registry's built-in types, aliases 22 and 23, `Registry roots`_); ``catalog`` (a record of
-one of the semantic catalog's built-in types, aliases 24 to 34, `Semantic catalog (format 6)`_) is
+one of the semantic catalog's built-in types, aliases 24 to 35, `Semantic catalog (format 6)`_) is
 version 6; ``preconditions`` (the commit validation of the precondition concurrency model) is
 version 7 and marks root records only (below).
 
@@ -163,7 +163,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``c55c200cb66edeef561672c35bb335a2e9eeb27c1656257132c00df5e91bde2e``. ``test_conformance.py`` checks that the committed files
+of that list file is ``3b5098689a7ea850fa2bd8d93acbcc5165cb8a23032e5d2c44ca8eaf94ef3a08``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -734,6 +734,9 @@ its alias; readers also accept its name (format 2 wrote names).
    * - 34
      - ``proto_db.catalog.IntentRecord``
      - yes (added in format 6, feature ``catalog``)
+   * - 35
+     - ``proto_db.catalog.Attribution``
+     - yes (added in format 6, feature ``catalog``; D75)
 
 Lazy loading (implementation-specific, portable)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1575,7 +1578,16 @@ Space and database roots
     - ``previous``: a ref to the previous version's DatabaseRoot, nil for version 0;
     - ``origin``: 16 bytes drawn when the database is created and carried unchanged by every
       later version, the database's identity across processes (D56). **Optional: absent means
-      nil**, for databases created before it existed; such a database never gets one.
+      nil**, for databases created before it existed; such a database never gets one;
+    - ``attribution``: a ref to the ``proto_db.catalog.Attribution`` record of the commit that made
+      this version (`Semantic catalog (format 6)`_; D75): who made it, as its writer declared it.
+      **Optional: absent means unknown**: a commit that declares no attribution writes no key (its
+      DatabaseRoot has exactly the fields above, byte for byte as before D75), and every version
+      written before D75 reads as unknown. Never carried from one version to the next. A value
+      that is not an Attribution is ``ProtoCorruptionError`` when read. A reader whose alias table
+      ends at 34 (``proto_db`` 2.0.0rc5 and earlier) cannot decode the ref of an attributed version,
+      whose tag is 35, and reports a malformed tag (``ProtoCorruptionError``) instead of refusing it
+      as a later format; a database none of whose reachable versions is attributed stays readable by it.
 
 Registry roots
 ~~~~~~~~~~~~~~
@@ -1641,7 +1653,7 @@ of ``previous`` links; every version stays readable (nothing is ever deleted).
 
 To commit a new version a writer appends the new atoms (children before the atoms that refer
 to them), then a new DatabaseRoot (``version`` + 1, ``previous`` the version it was built on,
-``origin`` carried, ``committed_at`` now in UTC), a new ``databases`` Dictionary and a new
+``origin`` carried, ``committed_at`` now in UTC, ``attribution`` when the transaction declares one), a new ``databases`` Dictionary and a new
 SpaceRoot, and publishes the SpaceRoot's pointer as the new root (`Storage layouts`_). Conflict
 detection between concurrent writers (preconditions and the reapplication of intentions) is the
 library's job and leaves no trace in the format, except the epoch check of the publish and the
@@ -1673,8 +1685,8 @@ lowest-sufficient-version rule of `Format stability`_ applies. The types are app
 alias table in this order, from alias 24 (the table is append-only): 24
 ``proto_db.catalog.SemanticCatalog``, 25 ``Module``, 26 ``Extension``, 27 ``Entity``, 28
 ``Relationship``, 29 ``Attribute``, 30 ``Role``, 31 ``Intent``, 32 ``Constraint``, 33
-``Expression`` and 34 ``IntentRecord`` (each in the package ``proto_db.catalog``). None carries
-parents (no ``p``).
+``Expression``, 34 ``IntentRecord`` and 35 ``Attribution`` (each in the package
+``proto_db.catalog``; alias 35 was appended by D75). None carries parents (no ``p``).
 
 .. list-table::
    :header-rows: 1
@@ -1729,6 +1741,13 @@ parents (no ``p``).
    * - ``proto_db.catalog.IntentRecord``
      - ``intent``, the pair ``(type name, intent name)``; ``target``, a handle; ``arguments``, a
        map; ``transaction``, the version number of the database version the commit produced.
+   * - ``proto_db.catalog.Attribution``
+     - The value of ``DatabaseRoot.attribution`` (`Space and database roots`_; D75), after the W3C
+       PROV vocabulary: ``agent``, who made the commit (a user name, a service name or an AI agent
+       name); ``on_behalf_of``, the agent responsible when ``agent`` acts for someone else;
+       ``activity``, what produced the commit (an intent name, a load name, a migration id);
+       ``source``, where the data came from (a source system and its reference). Declared by the
+       writer and **not authenticated**: a reader **MUST NOT** treat it as proof of who wrote.
 
 Field rules:
 
@@ -1761,7 +1780,9 @@ refs):
 
 - Text fields (``meaning``, ``message``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
   ``sensitivity``, ``scope``, ``kind``, ``binding``, ``value_type``, ``type_name``, ``name``, ``module``, ``extends``,
-  ``version``, ``inverse``, ``inherited_from``, ``target``) are ``str``.
+  ``version``, ``inverse``, ``inherited_from``, ``target``) are ``str``. The four fields of an
+  ``Attribution`` (``agent``, ``on_behalf_of``, ``activity``, ``source``) are non-empty ``str``; a stored
+  Attribution without ``agent``, or with an empty or non-``str`` field, is malformed (``ProtoCorruptionError``).
 
 - Lists of names are a ``@tup`` of ``str``, in declaration order: ``supertypes`` (the direct supertypes, in the
   language's base order), ``key`` (attribute names), ``synonyms``, ``depends``, ``commutes_with`` (intent names),
@@ -1820,6 +1841,7 @@ refs):
   ``Extension``: ``module``, ``extends``. ``Entity`` and ``Relationship``: ``type_name`` (and ``roles`` for a
   Relationship). ``Attribute``: ``name``, ``kind``. ``Role``: ``name``, ``target``, ``cardinality``. ``Intent``: ``name``.
   ``Constraint``: ``name``, ``scope``, ``expression``. ``Expression``: ``ast``. ``IntentRecord``: all four.
+  ``Attribution``: ``agent``.
 
 - A Role carries the Attribute fields except ``kind``, ``value_type``, ``values``, ``default``, ``unit`` and
   ``expression``: a role is stored and holds entities, not a value of a kind.
@@ -2574,8 +2596,9 @@ Every change since format 1 and how a reader of this revision treats data writte
        ``proto_db`` never wrote one. A format-3 reader refuses format-4 data
        (``ProtoNotSupportedError``)
    * - Format 5 to 6 (D63 to D72; development branch, no release yet)
-     - The feature ``catalog``: eleven built-in types, aliases 24 to 34, for the roots
-       ``__semanticCatalog`` and ``__intentLog`` (`Semantic catalog (format 6)`_). A record of
+     - The feature ``catalog``: twelve built-in types, aliases 24 to 35, for the roots
+       ``__semanticCatalog`` and ``__intentLog`` and for the optional ``DatabaseRoot.attribution``
+       (alias 35, ``Attribution``, appended by D75) (`Semantic catalog (format 6)`_). A record of
        one of them is version 6; data that uses none of them keeps version 4 or 5, byte for byte.
        The cluster ``PROTOCOL_VERSION`` rises to 15 in the same change
      - Format 2 to 5 segments and roots are read as before. A reader of format 5 refuses a

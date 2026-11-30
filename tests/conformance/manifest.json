@@ -48,7 +48,8 @@
   "proto_db.catalog.Intent",
   "proto_db.catalog.Constraint",
   "proto_db.catalog.Expression",
-  "proto_db.catalog.IntentRecord"
+  "proto_db.catalog.IntentRecord",
+  "proto_db.catalog.Attribution"
  ],
  "values": [
   {
@@ -29911,7 +29912,43 @@
      {
       "offset": 19258,
       "kind": 1,
-      "size": 231,
+      "size": 135,
+      "tag": 35,
+      "type": "proto_db.catalog.Attribution",
+      "oid": "5eed0000000040008000000000007080",
+      "state": [
+       [
+        "agent",
+        {
+         "str": "conformance-bot"
+        }
+       ],
+       [
+        "on_behalf_of",
+        {
+         "str": "ann"
+        }
+       ],
+       [
+        "activity",
+        {
+         "str": "intent:add_line"
+        }
+       ],
+       [
+        "source",
+        {
+         "str": "conformance:order/1"
+        }
+       ]
+      ],
+      "canonical": true,
+      "rewritable": true
+     },
+     {
+      "offset": 19393,
+      "kind": 1,
+      "size": 272,
       "tag": 18,
       "type": "proto_db.transactions.DatabaseRoot",
       "oid": "5eed000000004000800000000000707f",
@@ -29969,6 +30006,16 @@
         }
        ],
        [
+        "attribution",
+        {
+         "ref": {
+          "segment": "5eed000000004000800000000000701c",
+          "offset": 19258,
+          "type": "proto_db.catalog.Attribution"
+         }
+        }
+       ],
+       [
         "previous",
         {
          "ref": {
@@ -29983,12 +30030,12 @@
       "rewritable": true
      },
      {
-      "offset": 19489,
+      "offset": 19665,
       "kind": 1,
       "size": 114,
       "tag": 0,
       "type": "proto_db.avl.KeyNode",
-      "oid": "5eed0000000040008000000000007080",
+      "oid": "5eed0000000040008000000000007081",
       "state": [
        [
         "key",
@@ -30001,7 +30048,7 @@
         {
          "ref": {
           "segment": "5eed000000004000800000000000701c",
-          "offset": 19258,
+          "offset": 19393,
           "type": "proto_db.transactions.DatabaseRoot"
          }
         }
@@ -30035,19 +30082,19 @@
       "rewritable": true
      },
      {
-      "offset": 19603,
+      "offset": 19779,
       "kind": 1,
       "size": 122,
       "tag": 6,
       "type": "proto_db.collections.Dictionary",
-      "oid": "5eed0000000040008000000000007081",
+      "oid": "5eed0000000040008000000000007082",
       "state": [
        [
         "root",
         {
          "ref": {
           "segment": "5eed000000004000800000000000701c",
-          "offset": 19489,
+          "offset": 19665,
           "type": "proto_db.avl.KeyNode"
          }
         }
@@ -30073,19 +30120,19 @@
       "rewritable": true
      },
      {
-      "offset": 19725,
+      "offset": 19901,
       "kind": 1,
       "size": 83,
       "tag": 17,
       "type": "proto_db.transactions.SpaceRoot",
-      "oid": "5eed0000000040008000000000007082",
+      "oid": "5eed0000000040008000000000007083",
       "state": [
        [
         "databases",
         {
          "ref": {
           "segment": "5eed000000004000800000000000701c",
-          "offset": 19603,
+          "offset": 19779,
           "type": "proto_db.collections.Dictionary"
          }
         }
@@ -30100,7 +30147,7 @@
   "root": {
    "version": 7,
    "segment": "5eed000000004000800000000000701c",
-   "offset": 19725,
+   "offset": 19901,
    "epoch": 4
   },
   "contents": {
@@ -33814,7 +33861,16 @@
   },
   "model": "catalog_model.json",
   "canonical": "catalog/canonical.msgpack",
-  "intent_log_version": 3
+  "intent_log_version": 3,
+  "attribution": {
+   "version": 3,
+   "fields": {
+    "agent": "conformance-bot",
+    "on_behalf_of": "ann",
+    "activity": "intent:add_line",
+    "source": "conformance:order/1"
+   }
+  }
  },
  "expressions": [
   {

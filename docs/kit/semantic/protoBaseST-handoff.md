@@ -23,7 +23,7 @@ byte ("Composition and the canonical form"; bytes in `tests/conformance/vectors/
 
 ## What to read
 
-1. `docs/source/format-spec.rst`, "Semantic catalog (format 6)" (the catalog's records, aliases 24 to 34,
+1. `docs/source/format-spec.rst`, "Semantic catalog (format 6)" (the catalog's records, aliases 24 to 35,
    the feature `catalog`, composition, the canonical form), "Entity data" (cells, fields, `one` and `many`
    ends, bound references, entry records, maintained aggregates) and "Constraints".
 2. `tests/conformance/README.md`, steps 13 (`catalog_database`) and 14 (`expressions`), and their vectors
@@ -74,6 +74,15 @@ byte ("Composition and the canonical form"; bytes in `tests/conformance/vectors/
 - **Intents** (replaying or recording them; `proto_db` itself removed the intents mode before release, D73),
   the intent log, enforcing constraints, and anything the
   specification marks as not specified by this revision.
+
+## Evolving semantic model: format additions
+
+The evolving semantic model (design `docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md`) adds
+to the format. Each addition is listed here as it lands; `format-spec.rst` is normative for each.
+
+| Alias | Type | Where | What a reader does | Decision |
+|---|---|---|---|---|
+| 35 | `proto_db.catalog.Attribution` | the optional `DatabaseRoot.attribution`, a ref ("Space and database roots") | Decode the alias (feature `catalog`, version 6, no parents): fields `agent` (required), `on_behalf_of`, `activity`, `source`, each a non-empty string, and `ext`. A `DatabaseRoot` without the key has unknown attribution. Step 6 compares no attribution, but a reader whose alias table ends at 34 cannot decode the ref of an attributed version, so the current version of a database written with attribution is unreadable to it. | D75 |
 
 ## The output file and acceptance
 

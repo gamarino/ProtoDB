@@ -193,7 +193,7 @@ from _weakref import _remove_dead_weakref
 from collections.abc import Mapping
 from typing import Any, Callable, Iterator, Optional
 
-from .catalog.atoms import INTENT_LOG_ROOT, SEMANTIC_CATALOG_ROOT
+from .catalog.atoms import INTENT_LOG_ROOT, SEMANTIC_CATALOG_ROOT, Attribution, attribution_problem
 from .collections import diff as _diff
 from .collections.base import IntentionConflict, _Immutable
 from .collections.linking import (NOT_A_UNIT, Link, engine_reads, fine_grained, link_of, linked_copy, lookup_key,
@@ -527,6 +527,10 @@ class DatabaseRoot(_Immutable, Atom):
     (``None`` for version 0) and ``origin``: 16 random bytes drawn when the database is
     created and carried by every later version, the database's identity across processes
     (D56, R99 I2).  A database created before ``origin`` existed has none (``None``).
+    ``attribution`` is the :class:`~proto_db.catalog.Attribution` of the commit that made the
+    version, as its writer declared it (D75); a version committed without one, and every version
+    written before it existed, has none (``None``: unknown) and its record holds exactly the fields
+    above.
 
     ``previous`` (and ``SpaceRoot.cluster_previous``) is a history link (Task 8.3l, D53): held
     as a pointer and loaded on each read through the root's context, so a root never keeps
@@ -538,7 +542,7 @@ class DatabaseRoot(_Immutable, Atom):
 
     def __init__(self, *, objects: Dictionary, mutables: Dictionary, previous: Optional["DatabaseRoot"],
                  version: int, committed_at: datetime.datetime, origin: bytes | None = None,
-                 context: PersistenceContext | None = None):
+                 attribution: Attribution | None = None, context: PersistenceContext | None = None):
         """Create a database version."""
         super().__init__(context=context)
         osa = object.__setattr__
@@ -549,9 +553,11 @@ class DatabaseRoot(_Immutable, Atom):
         osa(self, "committed_at", committed_at)
         if origin is not None:
             osa(self, "origin", origin)
+        if attribution is not None:
+            osa(self, "attribution", attribution)
 
     def _absent_attribute(self, name: str):
-        if name == "origin":
+        if name in ("origin", "attribution"):
             return None
         if name == "mutables":
             # Written before the mutable table existed (D35); no migration is provided.
@@ -559,6 +565,30 @@ class DatabaseRoot(_Immutable, Atom):
                 f"DatabaseRoot at {self.atom_pointer} has no mutable table: the database was written "
                 f"by a proto_db build older than decision D35 and cannot be opened")
         return super()._absent_attribute(name)
+
+
+def _attribution_of(root: DatabaseRoot) -> Optional[dict]:
+    """The fields of the attribution of the version ``root`` (``None``: unknown, D75).  A value that is
+    not an :class:`~proto_db.catalog.Attribution`, or a malformed one, is ``ProtoCorruptionError``."""
+    record = root.attribution
+    if record is None:
+        return None
+    if not isinstance(record, Attribution):
+        raise ProtoCorruptionError(f"DatabaseRoot at {root.atom_pointer}: its attribution is a "
+                                   f"{type(record).__name__}, not a {Attribution.__type_name__}")
+    return record.as_dict()
+
+
+def _checked_attribution(attribution) -> Optional[dict]:
+    """A copy of the attribution a caller gives a transaction (``None``: none), checked: a mapping from
+    ``agent``, ``on_behalf_of``, ``activity`` and ``source`` to non-empty ``str``, with ``agent``
+    (``ProtoValidationError`` otherwise)."""
+    if attribution is None:
+        return None
+    problem = attribution_problem(attribution)
+    if problem is not None:
+        raise ProtoValidationError(f"Invalid attribution: {problem}")
+    return dict(attribution)
 
 
 class HistoryEntry:
@@ -595,6 +625,13 @@ class HistoryEntry:
     def iter_mutable_names(self, *, after: str | None = None) -> Iterator[str]:
         """The names of the mutable cells of this version, as :meth:`iter_root_names` gives the roots'."""
         return _names_after(self._root.mutables, after)
+
+    @property
+    def attribution(self) -> Optional[dict]:
+        """Who made this version, as its commit declared it (D75): the fields ``agent``,
+        ``on_behalf_of``, ``activity`` and ``source`` it holds, or ``None`` (unknown: committed
+        without one, or before attribution existed).  Declared by the writer, not authenticated."""
+        return _attribution_of(self._root)
 
     def get_mutable(self, name: str):
         """Value of the mutable cell ``name`` in this version (``None`` if absent).  A value read
@@ -700,6 +737,11 @@ class Snapshot:
     def committed_at(self) -> datetime.datetime:
         """When this version was committed (aware UTC)."""
         return self._root.committed_at
+
+    @property
+    def attribution(self) -> Optional[dict]:
+        """Who made this version, as :attr:`HistoryEntry.attribution` gives it (``None``: unknown)."""
+        return _attribution_of(self._root)
 
     @property
     def ref(self) -> bytes:
@@ -2684,10 +2726,16 @@ class Database:
             raise ProtoValidationError(f"Database {self._name!r} does not exist")
         return root
 
-    def new_transaction(self) -> "Transaction":
-        """Start a transaction on the current snapshot."""
+    def new_transaction(self, *, attribution: Optional[Mapping[str, str]] = None) -> "Transaction":
+        """Start a transaction on the current snapshot.
+
+        ``attribution`` (D75) declares who makes the commit: a mapping with ``agent`` (who does it)
+        and optionally ``on_behalf_of``, ``activity`` and ``source``, each a non-empty ``str``
+        (``ProtoValidationError`` otherwise, here).  The version the commit produces carries it
+        (:attr:`HistoryEntry.attribution`); it is declared, not authenticated.  Without it the
+        version's attribution is unknown and its root is written as it was before D75."""
         self._space._check_open()
-        return Transaction(self)
+        return Transaction(self, attribution=attribution)
 
     def history(self) -> list:
         """The committed versions of this database, newest first, as :class:`HistoryEntry` objects.
@@ -2789,7 +2837,7 @@ class Database:
         return check_resumed(pager, fields)
 
     def run(self, fn: Callable[["Transaction"], Any], retries: int = 10,
-            backoff: tuple = (0.001, 0.2)) -> Any:
+            backoff: tuple = (0.001, 0.2), *, attribution: Optional[Mapping[str, str]] = None) -> Any:
         """Run ``fn(tr)`` in a fresh transaction, commit it and return ``fn``'s result.
 
         On ``ProtoConflictError`` (from the commit, from a merge, or raised by ``fn``)
@@ -2803,7 +2851,11 @@ class Database:
         transaction and propagates unchanged; notably ``ProtoOutcomeUnknownError`` is never
         retried, because the commit may have been applied.  If ``fn`` ends the transaction itself
         (commit or abort), ``run`` returns its result without committing.
+
+        ``attribution`` is given to every attempt's transaction (:meth:`new_transaction`); it is
+        checked before the first one.
         """
+        attribution = _checked_attribution(attribution)
         if isinstance(retries, bool) or not isinstance(retries, int) or retries < 0:
             raise ProtoValidationError("retries must be a non-negative int")
         try:
@@ -2820,7 +2872,7 @@ class Database:
         _RUN.kept_group = None
         try:
             for attempt in range(retries + 1):
-                tr = self.new_transaction()
+                tr = self.new_transaction(attribution=attribution)
                 _RUN.retry_left = attempt < retries
                 held = False
                 try:
@@ -2895,8 +2947,10 @@ class Transaction:
 
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database, *, attribution: Optional[Mapping[str, str]] = None):
         """Start a transaction on ``database``'s current snapshot (use :meth:`Database.new_transaction`)."""
+        # Checked and copied first: the commit builds the Attribution record from it, under the root lock.
+        self._attribution = _checked_attribution(attribution)
         self._database = database
         self.storage = database.space.storage
         atoms = database.space._atoms
@@ -3035,6 +3089,11 @@ class Transaction:
     def is_active(self) -> bool:
         """True until the transaction is committed or aborted."""
         return self._state == _ACTIVE
+
+    @property
+    def attribution(self) -> Optional[dict]:
+        """A copy of the attribution this transaction's commit declares (D75), or ``None``."""
+        return None if self._attribution is None else dict(self._attribution)
 
     @property
     def committed_version(self) -> Optional[int]:
@@ -4325,10 +4384,13 @@ class Transaction:
             # commit's rebind binds to it (review I1).
             self._database.space._registries.committing(self._database.name, self._committed_modules)
             self._recorded.append(self._committed_modules)
+        # Engine code only under the lock (P-C): the record is built from the mapping checked when the
+        # transaction started; a commit without attribution builds none, and its root has master's fields.
+        attribution = None if self._attribution is None else Attribution(context=self, **self._attribution)
         new_root = DatabaseRoot(objects=objects, mutables=mutables, previous=db_root,
                                 version=self._committed_version,
                                 committed_at=max(_utc_now(), db_root.committed_at), origin=db_root.origin,
-                                context=self)
+                                attribution=attribution, context=self)
         new_space = _new_space_root(space.databases.set_at(self._database.name, new_root), self, stamp, space)
         ptr = self.save(new_space)
         if stamp is not None:

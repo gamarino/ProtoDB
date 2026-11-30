@@ -53,7 +53,7 @@ Every description is a JSON object with one key.
 record, attributes sorted by name), `{"opaque": type, "attrs": [...]}` (a record of a type the
 reader has no class for), `{"registry": type, "attrs": [...]}` (a record of one of the runtime
 registry's types: `proto_db.registry.ModuleList`, `proto_db.registry.Catalog`), `{"catalog": type, "attrs": [...]}` (a
-record of one of the semantic catalog's types, `proto_db.catalog.SemanticCatalog` to `proto_db.catalog.IntentRecord`,
+record of one of the semantic catalog's types, `proto_db.catalog.SemanticCatalog` to `proto_db.catalog.Attribution`,
 attributes sorted by name), `{"collection": type, "elements": [...]}` (List, Set) or
 `{"collection": type, "items": [[key or element, value or count], ...]}` (the dictionaries,
 CountedSet), in the collection's iteration order. A record with parents also has `"parents": [...]`, its parents in
@@ -144,14 +144,16 @@ A reader passes when, for every entry of `manifest.json`:
     many languages allows by default.
 
 13. `catalog_database`: as `registry_database`, for its `segments` (format 4, then format 6). The
-    records of the semantic catalog's types (aliases 24 to 34, `proto_db.catalog.SemanticCatalog`
-    to `proto_db.catalog.IntentRecord`) use the feature `catalog` and so are in the format-6 segment,
+    records of the semantic catalog's types (aliases 24 to 35, `proto_db.catalog.SemanticCatalog`
+    to `proto_db.catalog.Attribution`) use the feature `catalog` and so are in the format-6 segment,
     whose first record is one of them; none has parents. The root record is version 6. The contents
     describe them as `catalog`, with their fields as `attrs`: the root `__semanticCatalog` holds the
     catalog of `model` (`catalog_model.json`, the neutral model: reading the records back into it must
     give that file's content, with no field at its default), and the root `__intentLog` a List of two
     IntentRecords whose `transaction` is `intent_log_version`, the version of the database that holds
-    them. The file `canonical` is the catalog's canonical form (format spec, "Composition and the
+    them. That version's DatabaseRoot carries `attribution`, a ref to an Attribution record whose fields
+    are those of the entry's `attribution` (`fields`, for the database version `version`); every other
+    version's DatabaseRoot has no `attribution` key (unknown). The file `canonical` is the catalog's canonical form (format spec, "Composition and the
     canonical form"): computing it from the model, and from the stored records, must give its bytes.
 
 14. `expressions`: the evaluation vectors of the expression language (format spec, "The expression

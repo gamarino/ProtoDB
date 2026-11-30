@@ -364,7 +364,7 @@ def test_registry_database_contents_through_the_public_api(tmp_path):
 
 def test_catalog_database_segments():
     """A format-4 segment, then the format-6 segment the catalog's first record opened (R151): every
-    record of the catalog's types (feature ``catalog``, aliases 24 to 34) is there, none with parents."""
+    record of the catalog's types (feature ``catalog``, aliases 24 to 35) is there, none with parents."""
     db = MANIFEST["catalog_database"]
     assert [s["format"] for s in db["segments"]] == [4, 6]
     for segment in db["segments"]:
@@ -401,6 +401,10 @@ def test_catalog_database_contents_through_the_public_api(tmp_path):
                                                    ("conformance.sales.Order", "confirm")]
             assert {r.transaction for r in records} == {db["intent_log_version"]} == {tx._db_root.version}
         space.open_database("db").run(check)
+        # D75: the version the attributed commit made carries its Attribution; every other reads as unknown.
+        attributed = db["attribution"]
+        assert {e.version: e.attribution for e in space.open_database("db").history()} == {
+            v: (attributed["fields"] if v == attributed["version"] else None) for v in range(4)}
     finally:
         space.close()
 

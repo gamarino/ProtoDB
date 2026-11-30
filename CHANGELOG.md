@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`examples/tutorial/erp_sales.py`, `docs/kit/semantic/erp_experiment.py`, `benchmarks/semantic/questions-erp.json`).
 - Agent experiment: `--schema`, `--repetitions` (default 5), `--combine`, and `python -m proto_db.agent --usage-log`
   (tool calls and context bytes counted on the server side).
+- Attribution on the commit (decision D75, **format addition**): `db.run(fn, attribution={"agent": ..., "on_behalf_of":
+  ..., "activity": ..., "source": ...})` and `db.new_transaction(attribution=...)` declare who makes a commit (`agent`
+  required, each value a non-empty `str`, `ProtoValidationError` otherwise); `HistoryEntry.attribution`,
+  `Snapshot.attribution` and `Transaction.attribution` read it back, `None` when unknown. It is stored as the new
+  built-in record `proto_db.catalog.Attribution` (alias 35, feature `catalog`, format 6) referenced by the optional
+  field `DatabaseRoot.attribution`. A commit without attribution writes the database root exactly as before, and older
+  versions read as unknown. Declared by the writer, not authenticated. Readers whose alias table ends at 34
+  (2.0.0rc5 and earlier) cannot decode an attributed version. Conformance: the catalog vector's third commit is
+  attributed (`vectors/catalog/space/`, `manifest.json` and the pinned digest change).
 
 ## [2.0.0rc5] - 2026-11-26
 

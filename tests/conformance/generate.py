@@ -686,7 +686,8 @@ def gen_database(manifest):
 
 def _write_space(directory: str, fills: list, segments_expected: int = 1, **space_kw) -> dict:
     """A file-storage space under ``vectors/<directory>`` holding the database ``db`` written by
-    ``fills`` (one transaction each), and its manifest entry.  A space of one segment is listed
+    ``fills`` (one transaction each; a ``(fill, attribution)`` pair commits with that attribution, D75),
+    and its manifest entry.  A space of one segment is listed
     by ``segment``, ``format`` and ``records``; a space of several by ``segments``, a list of
     those three, in the order they were written (by format version, then name)."""
     target = VECTORS / directory
@@ -694,7 +695,8 @@ def _write_space(directory: str, fills: list, segments_expected: int = 1, **spac
     space = ObjectSpace(FileStorage(str(target)), **space_kw)
     db = space.new_database("db")
     for fill in fills:
-        db.run(fill)
+        fill, attribution = fill if isinstance(fill, tuple) else (fill, None)
+        db.run(fill, attribution=attribution)
     space.close()
     for name in os.listdir(target):
         if not (name == "space.root" or name.endswith(".seg")):
@@ -961,6 +963,9 @@ CATALOG_MODEL = HERE / "catalog_model.json"
 #: The cell names the intent log of the catalog vector names (an order and a product, R260).
 CATALOG_ORDER_CELL = "conformance.sales.Order#" + "0123456789abcdef" * 2
 CATALOG_PRODUCT_CELL = "conformance.sales.Product#" + "fedcba9876543210" * 2
+#: The attribution of the catalog vector's third commit (D75): every field of an Attribution record.
+CATALOG_ATTRIBUTION = {"agent": "conformance-bot", "on_behalf_of": "ann", "activity": "intent:add_line",
+                       "source": "conformance:order/1"}
 
 
 def _fill_catalog_first(tx):
@@ -992,15 +997,18 @@ def _fill_catalog_third(tx):
 def gen_catalog_database(manifest):
     """A space using the format-6 feature ``catalog``: a format-4 segment, then the format-6 segment the
     catalog's first record opened (R151), holding the records of :data:`CATALOG_MODEL` as
-    ``__semanticCatalog``; a later commit adds an ``__intentLog``.  ``vectors/catalog/canonical.msgpack``
+    ``__semanticCatalog``; a later commit, attributed with :data:`CATALOG_ATTRIBUTION` (an Attribution
+    record, D75), adds an ``__intentLog``.  The first two commits carry no attribution.  ``vectors/catalog/canonical.msgpack``
     is the model's canonical form (ruling R258)."""
     from proto_db.catalog.model import canonical_form
     with _Deterministic(0x7000):
-        entry = _write_space("catalog/space", [_fill_catalog_first, _fill_catalog_second, _fill_catalog_third],
+        entry = _write_space("catalog/space", [_fill_catalog_first, _fill_catalog_second,
+                                               (_fill_catalog_third, CATALOG_ATTRIBUTION)],
                              segments_expected=2)
     entry["model"] = CATALOG_MODEL.name
     entry["canonical"] = _write("catalog/canonical.msgpack", canonical_form(json.loads(CATALOG_MODEL.read_text())))
     entry["intent_log_version"] = 3
+    entry["attribution"] = {"version": 3, "fields": CATALOG_ATTRIBUTION}
     manifest["catalog_database"] = entry
 
 

@@ -85,6 +85,7 @@ CATALOG_TYPES = {
     "proto_db.catalog.Entity": 27, "proto_db.catalog.Relationship": 28, "proto_db.catalog.Attribute": 29,
     "proto_db.catalog.Role": 30, "proto_db.catalog.Intent": 31, "proto_db.catalog.Constraint": 32,
     "proto_db.catalog.Expression": 33, "proto_db.catalog.IntentRecord": 34,
+    "proto_db.catalog.Attribution": 35,
 }
 
 

@@ -1,10 +1,11 @@
 """The semantic catalog's built-in atom types (format 6, feature ``catalog``).
 
-The eleven types of ``docs/source/format-spec.rst``, "Semantic catalog (format 6)", aliases 24 to 34 in
+The twelve types of ``docs/source/format-spec.rst``, "Semantic catalog (format 6)", aliases 24 to 35 in
 this order: :class:`SemanticCatalog`, :class:`Module`, :class:`Extension`, :class:`Entity`,
 :class:`Relationship`, :class:`Attribute`, :class:`Role`, :class:`Intent`, :class:`Constraint`,
-:class:`Expression` and :class:`IntentRecord`.  Every record of them uses the format feature
-``catalog`` and is version 6; none carries parents.
+:class:`Expression`, :class:`IntentRecord` and :class:`Attribution` (the attribution of a commit,
+``DatabaseRoot.attribution``, decision D75).  Every record of them uses the format feature ``catalog`` and
+is version 6; none carries parents.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
@@ -29,8 +30,9 @@ from ..errors import ProtoCorruptionError, ProtoValidationError
 
 __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Module", "Extension", "Entity",
            "Relationship", "Attribute", "Role", "Intent", "Constraint", "Expression", "IntentRecord",
-           "CATALOG_RECORD_TYPES", "semantic_catalog_root", "semantic_catalog_value", "intent_log_root",
-           "intent_records", "RESERVED_INTENT_NAMES"]
+           "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "CATALOG_RECORD_TYPES",
+           "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
+           "RESERVED_INTENT_NAMES"]
 
 #: The root holding the semantic catalog (a :class:`SemanticCatalog`).
 SEMANTIC_CATALOG_ROOT = "__semanticCatalog"
@@ -245,9 +247,53 @@ class IntentRecord(_CatalogRecord, _Immutable, Atom):
             raise ProtoValidationError(f"Invalid intent record: {problem}")
 
 
-#: The catalog's built-in types, in alias order (24 to 34).
+#: The fields of an attribution, after the W3C PROV vocabulary, in the order they are written.
+ATTRIBUTION_FIELDS = ("agent", "on_behalf_of", "activity", "source")
+
+
+class Attribution(_CatalogRecord, _Immutable, Atom):
+    """Who made a commit, as its writer declares it (not authenticated): ``agent`` (who did it: a user, a
+    service or an AI agent), ``on_behalf_of`` (the agent responsible, when ``agent`` acts for someone else),
+    ``activity`` (what produced the commit: an intent, a load, a migration) and ``source`` (where the data
+    came from: a source system and its reference), each a ``str``.  The value of the optional
+    ``DatabaseRoot.attribution`` (decision D75); a commit made without one carries none."""
+
+    __type_name__ = "proto_db.catalog.Attribution"
+    _fields = dict(tuple((name, TEXT) for name in ATTRIBUTION_FIELDS) + (("ext", EXT),))
+    _required_fields = ("agent",)
+
+    def as_dict(self) -> dict:
+        """The fields of :data:`ATTRIBUTION_FIELDS` this record holds, by name (``ext`` is kept, never
+        returned).  A stored record without ``agent``, or with a field that is not a non-empty ``str``, is
+        ``ProtoCorruptionError``."""
+        state = self._state()
+        out = {name: state[name] for name in ATTRIBUTION_FIELDS if name in state}
+        problem = attribution_problem(out)
+        if problem is not None:
+            raise ProtoCorruptionError(f"{self.__type_name__} at {self.atom_pointer}: {problem}")
+        return out
+
+
+def attribution_problem(fields) -> str | None:
+    """What is wrong with ``fields`` as the fields of an :class:`Attribution`, or ``None``: it must be a
+    mapping from names of :data:`ATTRIBUTION_FIELDS`, ``agent`` among them, to non-empty ``str``."""
+    if not isinstance(fields, Mapping):
+        return f"an attribution is a mapping of {list(ATTRIBUTION_FIELDS)}, not a {type(fields).__name__}"
+    unknown = sorted(repr(name) for name in fields if name not in ATTRIBUTION_FIELDS)
+    if unknown:
+        return f"an attribution has no fields {', '.join(unknown)}; its fields are {list(ATTRIBUTION_FIELDS)}"
+    if "agent" not in fields:
+        return "an attribution names its agent"
+    bad = [name for name in ATTRIBUTION_FIELDS if name in fields and (type(fields[name]) is not str
+                                                                       or not fields[name])]
+    if bad:
+        return f"the attribution fields {bad} are not non-empty text"
+    return None
+
+
+#: The catalog's built-in types, in alias order (24 to 35).
 CATALOG_RECORD_TYPES = (SemanticCatalog, Module, Extension, Entity, Relationship, Attribute, Role, Intent,
-                        Constraint, Expression, IntentRecord)
+                        Constraint, Expression, IntentRecord, Attribution)
 
 
 def _intent_record_problem(record: IntentRecord) -> str | None:

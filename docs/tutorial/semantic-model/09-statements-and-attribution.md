@@ -1,9 +1,10 @@
 # 9. Statements and attribution
 
-> **Draft.** The samples of this chapter are marked `python-pending`: they show the API as designed, they are
-> not run yet, and the outputs under `Output (pending):` are what the design says they print. Each sample names
-> the task of the [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that
-> makes it run (`# pending: Task N`). The prose is complete.
+> **Draft.** The samples of this chapter that run (attribution on the commit) are generated into the chapter's
+> script. The others, marked `python-pending`, show the API as designed: they are not run yet, and the outputs
+> under `Output (pending):` are what the design says they print. Each names the task of the
+> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
+> (`# pending: Task N`). The prose is complete.
 
 A model that describes itself is read by people who were not there when it was written. Chapter 6 showed how
 the *structure* of a model changes: a module installed into a database that already holds data. Most of what
@@ -15,8 +16,7 @@ changes, and about the question every one of them eventually raises: *who said s
 The design is the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
 sections 4 and 5.
 
-```python-pending
-# pending: Task 8
+```python
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -55,8 +55,7 @@ the data: a small record of four fields, `agent`, `on_behalf_of`, `activity` and
 vocabulary, attached to the version the commit produces. The origin of any value is then found from the version
 history, with no per-field storage and no way for a field to disagree with its commit.
 
-```python-pending
-# pending: Task 8
+```python
 db.run(lambda tr: semantic(tr).update(licences, stage="proposal"),
        attribution={"agent": "ann", "activity": "intent:move_to"})
 db.run(lambda tr: semantic(tr).update(licences, amount=Decimal("12500")))        # no attribution given
@@ -65,7 +64,7 @@ for entry in db.history()[:3]:
     print(entry.version, entry.attribution)
 ```
 
-Output (pending):
+Output:
 
 ```text
 4 None

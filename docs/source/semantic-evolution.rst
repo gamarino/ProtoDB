@@ -53,12 +53,15 @@ clock order. Agents may only propose; who may accept is a policy hook.
 Attribution
 -----------
 
-Status: designed (spec section 5); lands in Task 8 of the implementation plan.
+Status: implemented (decision D75).
 
 Every commit may carry a small record of who acted, on whose behalf, in which activity and from which source,
 after the W3C PROV vocabulary. Attribution is on the commit, not on the data, so no field can disagree with its
 commit, and databases written before it read as unknown. It is declared, not authenticated: an audit trail for
-mistakes, not evidence against an adversary.
+mistakes, not evidence against an adversary. ``db.run(fn, attribution={"agent": ..., ...})`` and
+``db.new_transaction(attribution=...)`` declare it; ``HistoryEntry.attribution`` and ``Snapshot.attribution`` read
+it back (``None`` when unknown). It is stored as an ``Attribution`` record (alias 35) referenced by the optional
+``DatabaseRoot.attribution``; a commit without it writes the database root exactly as before.
 
 Rules
 -----
