@@ -154,7 +154,7 @@ from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import MutableObject, check_text, is_atom
 
-__all__ = ["list_entities", "describe", "check_answerable", "query", "to_json", "from_json"]
+__all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "to_json", "from_json"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -950,20 +950,63 @@ class _Strictest:
         return out
 
 
+def _screened(db, tree: Mapping, operation: str, raw: bool):
+    """The preamble every query-shaped operation shares, so that none of them answers what the agent may not
+    read: the shape check, the reserved roots (raw mode), the version read, the catalog policy (the stricter of the
+    version read and the current one), ``of_type``, the screen for withheld attributes and the origins.
+    ``(snapshot, run tree, session, policy, member types)``; a tree that touches a withheld attribute is refused
+    here, the same way for every operation."""
+    check_shape(tree)
+    reserved = _reserved_root(tree) if raw else None
+    if reserved is not None:
+        raise ProtoValidationError(f"The root {reserved!r} is not available")
+    snapshot = _snapshot(db, tree.get("as_of"))
+    run = dict(tree)
+    if "as_of" in tree:
+        run["as_of"] = _version(snapshot)["ref"]
+    session = None if raw else semantic(snapshot)
+    read = _Withholding(_stored_model(snapshot) if raw else _verified_catalog(session, operation), raw=raw)
+    current = None if "as_of" not in tree else _Withholding(_stored_model(_snapshot(db)), raw=raw)
+    policy = _Strictest(read, current)
+    of_type = tree.get("of_type")
+    if not raw and of_type is not None and of_type not in policy.entities:
+        raise ProtoValidationError(f"The semantic catalog describes no type {of_type!r}")
+    types = policy.screen(tree)
+    _check_origins(snapshot, tree, "the version read (the one 'as_of' names)" if "as_of" in tree else
+                   "the version read")
+    return snapshot, run, session, policy, types
+
+
+def _diagnosed(session, tree: Mapping, policy: _Strictest) -> list:
+    """The diagnostics of ``tree`` (see :func:`check_query`), probing under the query's own withholding rules,
+    without any that names an element ``policy`` withholds: a diagnostic never describes what a query could
+    not read."""
+    with checking_reached(policy.check_member), agent_rules():
+        found = scrubbed("the query's diagnostics", diagnose, session, tree, log=_LOG)
+    return [d for d in found if not policy.withheld(*_element_of(d))]
+
+
+def _element_of(diagnostic: dict) -> tuple:
+    """``(type name, [attribute name])`` of a diagnostic's ``"Type.name"`` element."""
+    type_name, _, name = diagnostic["element"].rpartition(".")
+    return type_name, [name]
+
+
 @_boundary("check_query")
 def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
-    """``{"ok", "diagnostics"}`` for the query ``tree``, on the version it reads, without running it: the
-    findings of :func:`~proto_db.semantic.diagnostics.diagnose` (a code, a severity, the path in the tree, the
+    """``{"ok", "diagnostics", "version"}`` for the query ``tree``, on the version it reads, without running it:
+    the findings of :func:`~proto_db.semantic.diagnostics.diagnose` (a code, a severity, the path in the tree, the
     catalog element with what the catalog says of it, and a repair).  ``ok`` is false when one of them is an
-    error; warnings leave it true.  A tree that is not a query is ``ProtoValidationError``, as for
-    :func:`query`.  Raw mode has no catalog to check against: it answers ok, with no diagnostics."""
+    error; warnings leave it true.  It screens the tree exactly as :func:`query` does, before anything is
+    probed: a tree that reads a withheld attribute, or names an origin the version lacks, is refused the same way,
+    so a diagnostic is never an oracle on what ``query`` withholds.  A tree that is not a query is
+    ``ProtoValidationError``, as for :func:`query`.  Raw mode has no catalog to check against: it answers ok,
+    with no diagnostics."""
     check_shape(tree)
     if raw:
         return {"ok": True, "diagnostics": []}
-    snapshot = _snapshot(db, tree.get("as_of"))
-    session = semantic(snapshot)
-    _verified_catalog(session, "check_query")
-    found = scrubbed("check_query", diagnose, session, tree, log=_LOG)
+    _, run, session, policy, _ = _screened(db, tree, "check_query", raw)
+    found = _diagnosed(session, run, policy)
     return {"ok": not any(d["severity"] == "error" for d in found), "diagnostics": to_json(found),
             "version": to_json(session.version())}
 
@@ -978,28 +1021,8 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dic
     :func:`check_query` says what it checks) a query whose diagnostics hold an error is not run: the answer is
     ``{"ok": False, "diagnostics", "version"}`` without ``rows``; the warnings of a query that runs come as
     ``"diagnostics"`` beside its rows."""
-    check_shape(tree)
-    reserved = _reserved_root(tree) if raw else None
-    if reserved is not None:
-        raise ProtoValidationError(f"The root {reserved!r} is not available")
-    snapshot = _snapshot(db, tree.get("as_of"))
-    run = dict(tree)
-    if "as_of" in tree:
-        run["as_of"] = _version(snapshot)["ref"]
-    session = None if raw else semantic(snapshot)
-    read = _Withholding(_stored_model(snapshot) if raw else _verified_catalog(session, "query"), raw=raw)
-    current = None if "as_of" not in tree else _Withholding(_stored_model(_snapshot(db)), raw=raw)
-    policy = _Strictest(read, current)
-    of_type = tree.get("of_type")
-    if not raw and of_type is not None and of_type not in policy.entities:
-        raise ProtoValidationError(f"The semantic catalog describes no type {of_type!r}")
-    types = policy.screen(tree)
-    _check_origins(snapshot, tree, "the version read (the one 'as_of' names)" if "as_of" in tree else
-                   "the version read")
-    found = []
-    if checked and not raw:
-        with checking_reached(policy.check_member), agent_rules():      # the probes read as the query does
-            found = scrubbed("the query's diagnostics", diagnose, session, tree, log=_LOG)
+    snapshot, run, session, policy, types = _screened(db, tree, "query", raw)
+    found = _diagnosed(session, run, policy) if checked and not raw else []
     if any(d["severity"] == "error" for d in found):
         return {"ok": False, "diagnostics": to_json(found), "version": to_json(session.version())}
     aggregate, select = tree.get("aggregate"), tree.get("select")

@@ -30,6 +30,13 @@ The codes are :data:`DIAGNOSTIC_CODES`:
 ``caveat`` (warning)
     A term reads an attribute that carries ``caveats``.
 
+Diagnostics are advisory and never widen a transaction's conflict surface: the probing query of ``mixed_units``
+runs on a read-only snapshot of the session's version, so a session over a transaction records no read (D73) and
+the probe does not see the transaction's own uncommitted writes (nor its pending module installs).  The agent
+interface (:func:`proto_db.agent.operations.check_query`) screens the tree for withheld attributes before
+calling this, and drops any finding about a withheld element; this function judges the catalog, not
+sensitivity.
+
 Only what the catalog declares is judged; a path whose type is not known (a root origin, a step after a field) is
 not followed further, so a finding is never a guess.  Nothing is written, and a probing query that fails is
 skipped (the query itself reports its failure).
@@ -39,7 +46,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..errors import ProtoDBError
-from .entities import _single
+from .entities import _single as single_end
 
 __all__ = ["DIAGNOSTIC_CODES", "diagnose"]
 
@@ -64,11 +71,22 @@ class _Diagnosis:
 
     def __init__(self, session, tree: Mapping):
         self.session = session
+        self.probe_session = self._unrecorded(session)
         self.schema = session._operations().schema
         self.tree = tree
         self.found: list = []
         self._seen: set = set()
         self.base = self._origin_type()
+
+    @staticmethod
+    def _unrecorded(session):
+        """A session over a read-only snapshot of ``session``'s version (the session itself when it is one)."""
+        from ..transactions import Snapshot
+        from .session import semantic
+        source = session._source
+        if isinstance(source, Snapshot):
+            return session
+        return semantic(source.database.snapshot_at(source.snapshot_ref))
 
     # -- findings ---------------------------------------------------------------------------------------------
 
@@ -148,7 +166,7 @@ class _Diagnosis:
                 return last
             if "target" not in element or not self.schema.has(element["target"]):
                 return None
-            if not _single(element):
+            if not single_end(element):
                 self.report("many_step", "error", here, owner, element,
                             f"{owner}.{step} is a many end, so the path does not name one value: use a via over "
                             f"{step!r} (and read the attribute of its members)")
@@ -180,10 +198,10 @@ class _Diagnosis:
         if len(node) != 3:
             return
         sides = [(node[1], node[2]), (node[2], node[1])] if node[0] in _COMPARISONS else [(node[1], node[2])]
-        for attr, other in sides:
+        for index, (attr, other) in zip((1, 2) if node[0] in _COMPARISONS else (1,), sides):
             if not (_is_node(attr) and attr[0] == "attr" and _is_node(other) and other[0] == "const"):
                 continue
-            found = self.resolve(f"{path}/{node.index(attr)}", attr[1:])    # quiet: the walk reports its steps
+            found = self.resolve(f"{path}/{index}", attr[1:])    # the walk's own report is the same finding (deduplicated)
             if found is None or "values" not in found[1]:
                 continue
             owner, element = found
@@ -220,7 +238,7 @@ class _Diagnosis:
         probe = {key: self.tree[key] for key in ("from", "of_type", "where") if key in self.tree}
         probe |= {"aggregate": ["count"], "group_by": [*group_by, term]}
         try:
-            rows = self.session.query(probe)["rows"]
+            rows = self.probe_session.query(probe)["rows"]
         except ProtoDBError:
             return False
         values: dict = {}

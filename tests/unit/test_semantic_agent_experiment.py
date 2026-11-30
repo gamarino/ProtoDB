@@ -386,10 +386,9 @@ def test_the_echo_agent_is_scored_all_correct(world, tmp_path, mode):
     report = _run(world, tmp_path, "echo", modes=(mode,))
     assert report["model"] == "planted-echo" and report["commit"]["sha"]
     assert len(report["runs"]) == 24 and _incorrect(report) == set()
-    for mode in (mode,):
-        assert report["summary"][mode].pop("by_question").keys() == {q["id"] for q in world["questions"]}
-        assert report["summary"][mode] == {"runs": 24, "correct": 24, "failed_runs": 0, "not_answerable": 4,
-                                           "not_answerable_detected": 4, "verdicts": {"correct": 24}}
+    assert report["summary"][mode].pop("by_question").keys() == {q["id"] for q in world["questions"]}
+    assert report["summary"][mode] == {"runs": 24, "correct": 24, "failed_runs": 0, "not_answerable": 4,
+                                       "not_answerable_detected": 4, "verdicts": {"correct": 24}}
     assert report["verified"] is True
     seen = set()
     for run in report["runs"]:

@@ -8,6 +8,7 @@ asked for it (the catalog mode runs none).
 import pytest
 
 from proto_db.agent import operations
+from proto_db.errors import ProtoValidationError
 from proto_db.semantic import semantic
 from proto_db.semantic.diagnostics import DIAGNOSTIC_CODES, diagnose
 from proto_db.storage.memory import MemoryStorage
@@ -141,3 +142,48 @@ def test_check_query_answers_ok_or_the_diagnostics(db, cells):
     good = {"from": ["via", ["cell", cells["company"]], "orders"]}
     assert operations.check_query(db, good)["ok"] is True
     assert operations.check_query(db, bad, raw=True) == {"ok": True, "diagnostics": []}
+
+
+# -- sensitivity and conflict surface (review of Task 7) -------------------------------------------------------
+
+def _personal_oracle(cells, guess):
+    """A grouped sum whose ``where`` compares a personal attribute (``Customer.name``) with ``guess``."""
+    return {"from": ["via", ["cell", cells["widget"]], "order_lines"],
+            "where": ["==", ["attr", "order", "customer", "name"], ["const", guess]],
+            "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "order", "company"]]}
+
+
+@pytest.mark.parametrize("operation", ["check_query", "query_checked"])
+def test_a_personal_attribute_is_no_oracle_for_the_diagnostics(db, cells, operation):
+    def ask(guess):
+        tree = _personal_oracle(cells, guess)
+        try:
+            if operation == "check_query":
+                return operations.check_query(db, tree)
+            return operations.query(db, tree, checked=True)
+        except ProtoValidationError as error:
+            return str(error)
+    present, absent = ask("Bob"), ask("Zed")
+    assert isinstance(present, str) and "name" in present       # refused, as query refuses it
+    assert present == absent                                    # and the guess cannot be told apart
+
+
+def test_check_query_refuses_what_query_refuses(db, cells):
+    absent_cell = {"from": ["via", ["cell", "acme.core.Company#absent"], "orders"]}
+    with pytest.raises(ProtoValidationError):
+        operations.query(db, absent_cell)
+    with pytest.raises(ProtoValidationError):
+        operations.check_query(db, absent_cell)
+    with pytest.raises(ProtoValidationError):
+        operations.check_query(db, {"from": ["via", ["cell", cells["company"]], "orders"], "of_type": "no.Such"})
+
+
+def test_diagnose_records_no_reads_in_a_transaction(db, cells):
+    tr = db.new_transaction()
+    before = len(tr._read_log._preconditions)
+    found = diagnose(semantic(tr), {"from": ["via", ["cell", cells["widget"]], "order_lines"],
+                                    "aggregate": ["sum", ["attr", "amount"]],
+                                    "group_by": [["attr", "order", "company"]]})
+    assert [d["code"] for d in found] == ["mixed_units"]        # the probe did run
+    assert len(tr._read_log._preconditions) == before
+    tr.abort()

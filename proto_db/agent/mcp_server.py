@@ -5,7 +5,7 @@ names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStora
 answers the operation's JSON as text; an error answers the tool error with the operation's message.  With
 ``checked=True`` the server also serves ``check_query`` and ``query`` diagnoses before it runs (mode C of the agent
 experiment; the catalog mode only).  With ``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
-server's name, instructions and tool descriptions are the same in both modes.
+server's name, instructions and tool descriptions are the same in every mode.
 
 The MCP SDK is the optional extra ``agent`` (``pip install proto_db[agent]``); it is imported when the
 server is built, never when :mod:`proto_db.agent` is imported.
@@ -97,7 +97,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
 
     recorded = _usage_recorder(usage_log)
 
-    # The same name, instructions and tool descriptions in both modes: the agent experiment's control arm is
+    # The same name, instructions and tool descriptions in every mode: the agent experiment's control arm is
     # told nothing about its arm (Task 12A ruling).
     server = FastMCP("proto_db", instructions=_INSTRUCTIONS, log_level="WARNING")
 
