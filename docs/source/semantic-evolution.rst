@@ -116,8 +116,11 @@ Status: partly implemented (decision D78): the ``Migration`` record (alias 38), 
 (``SemanticSession.declare_migration``), the operations ``rename``, ``change_type`` and ``retire``, aliases and
 retired elements in the catalog, storage keys, read-time conversion by the storage key the stored record holds
 (:mod:`proto_db.semantic.migrations`), aliases that resolve in expressions, index paths, inverses and Python
-attribute access, and ``describe``'s ``migrations``. Backfill, dry runs, ``relax`` and
-reclassification land in Task 16, promotion (``tighten``) in Task 17.
+attribute access, and ``describe``'s ``migrations``; the structural operations ``relax``, ``attribute_to_role``
+and ``relation_to_relationship`` (whose old members read as transient relationship atoms), resumable batched
+backfill (``migrations.backfill``), the check that a migration is ``complete`` only when no record of the current
+version still needs converting, dry runs (``migrations.dry_run``) and reclassification
+(``SemanticSession.reclassify``). Promotion (``tighten``) lands in Task 17, ``promote_note`` in Task 19.
 
 A migration is declared, not performed. Old entity versions are converted when read, by a pure function of the
 stored record, the entity's stored notes and the migration records, so every process computes the same result. A backfill

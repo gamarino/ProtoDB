@@ -34,6 +34,32 @@ Names that keep resolving
     untouched: a name no migration moved is absent as before).  Python code that reads a record it did not get
     from the session (a raw ``get_mutable``) reads it unconverted.
 
+Structural operations (Task 16)
+    ``relax`` loosens a structural field of an attribute, a role or a constraint (``required`` false, a wider
+    cardinality of the same storage, ``enforced`` false with a ``level``); it converts no record.
+    ``attribute_to_role`` turns a text field that holds cell names into an optional ``0..1`` role (no inverse) of a target type:
+    the field is retired (its name stays perennial, E3) and a record that holds it converts by its conversion, whose
+    result is a cell name (or a handle) of the target type or a subtype, else ``ProtoValidationError``.
+    ``relation_to_relationship`` turns a ``many`` end of handles (no inverse) into the end of a relationship whose
+    holder role gets the end as its inverse: a record whose end holds handles (the ``from`` shape; after the migration
+    an end holds atoms only) reads each member as a **transient** relationship atom (the holder role is the entity's
+    handle, the member role the old member, the fields the constants of the conversion), stored by the first write
+    of the entity or by a backfill.
+
+Backfill, dry run and completion (spec sections 7.4 and 7.5)
+    :func:`backfill` rewrites the converted records as ordinary commits in batches (:func:`backfill_batch`): a batch
+    picks, in cell-name order, the records of the migration's type still in its ``from`` shape (:func:`pending`) from
+    an unrecorded snapshot of the transaction's base, then reads each through the transaction (a CELL precondition,
+    D73) and writes its conversion; a concurrent change of a rewritten entity conflicts the batch, which retries
+    against the new value.  The batch's state change (to ``backfilling``, or to ``complete`` when it converted the
+    last ones) is a replacement of an accepted statement, so the acceptance policy evaluates it.  A migration is moved
+    to ``complete`` only by a transaction that read every cell of its type family (the cell names too) and found no
+    record still to convert (:meth:`~proto_db.semantic.session.SemanticSession.replace` refuses it otherwise).
+    "Nothing left" is a claim about the current version only: history is never rewritten (P1), an earlier version
+    keeps its old records and converts them on read whatever the migration's state, because conversion is by shape.
+    :func:`dry_run` evaluates a migration (proposed or in force) over a snapshot: it writes nothing and records no
+    precondition.
+
 What a migration may change (:func:`check_declarable`)
     The element is named by its current name on the type that declares it and is not retired.  A ``rename`` takes a
     stored field or a role that is not a relationship's participant, to a name free on the type, its supertypes and
@@ -41,8 +67,10 @@ What a migration may change (:func:`check_declarable`)
     field without a default or an enumeration that no persisted index files records by, to another value kind, and
     requires a conversion, which reads the attribute it converts and constants only.  A ``retire`` takes an attribute, a role or a type that the catalog's
     own declarations do not read (an expression, a key, an index path, an inverse, a role target or a supertype
-    naming it would read a retired name).  The other operations are designed and built by later phases
-    (``ProtoNotSupportedError``).
+    naming it would read a retired name).  ``relax``, ``attribute_to_role`` and ``relation_to_relationship`` are
+    checked as their section above says.  ``tighten`` and ``promote_note`` are built by later phases, and a
+    reclassification is a data write of one entity (:meth:`~proto_db.semantic.session.SemanticSession.reclassify`),
+    not a statement (``ProtoNotSupportedError``).
 
 The conversion is user-level code in the expression language: it never runs with the space root held
 (``ProtoUnexpectedError``, P-C).
@@ -50,23 +78,32 @@ The conversion is user-level code in the expression language: it never runs with
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from ..catalog.atoms import MIGRATION_OPS, MIGRATION_STATES
 from ..catalog.model import VALUE_KINDS
 from ..errors import ProtoNotSupportedError, ProtoValidationError
 from ..purity import check_not_holding_root
-from ..values import MISSING
+from ..values import MISSING, MutableObject, canonical
 from .descriptors import VALUE_TYPES
 from .expressions import AGGREGATES, Reader, check_ast, evaluate, total_rules
 
 __all__ = ["MIGRATION_OPS", "MIGRATION_STATES", "BUILT_OPS", "ConversionReader", "applies", "convert",
            "aliases_of", "value_kind", "storage_key", "declared", "check_declarable", "check_free_name", "names_read",
-           "filed_names", "is_retired", "reused_names", "subject_type", "type_migrations"]
+           "filed_names", "is_retired", "reused_names", "subject_type", "type_migrations", "pending",
+           "in_force_migration", "family_cells", "left_to_convert", "backfill", "backfill_batch", "dry_run"]
 
 #: The operations this revision declares and composes; the others are designed (spec section 7.1) and built by
 #: later phases.
-BUILT_OPS = ("rename", "change_type", "retire")
+BUILT_OPS = ("rename", "change_type", "retire", "relax", "attribute_to_role", "relation_to_relationship")
+#: The cardinalities a ``relax`` may widen to, from each: the same storage (a handle or a collection), fewer
+#: requirements.
+_WIDER = {"one": ("0..1",), "1..*": ("many",)}
+#: The levels of an operational rule (D77) a ``relax`` of an enforced constraint names.
+_LEVELS = ("described", "warned", "audited")
+#: The pseudo-operator of a ``relation_to_relationship`` conversion: ``["atom", [name, tree], ...]``, the
+#: relationship atom's roles and fields, each a constant or (the member role) ``["self"]``, the old member.
+ATOM = "atom"
 #: The operations that move no storage key, so convert no record.
 _NO_CONVERSION = frozenset({"relax", "tighten", "reclassify"})
 #: The fields of a composed element that describe its composition, not the element: a migration's ``from`` and
@@ -104,15 +141,23 @@ class ConversionReader(Reader):
     """What a conversion reads beyond the stored record: nothing.  No cell, no root (``ProtoUserError``) and no
     catalogued default (an absent attribute is ``MISSING``): the result depends on the stored record alone.  While a
     conversion runs, the attribute it converts is read under its ``from`` key (:func:`convert` binds it).  The
-    phase of notes (spec section 10.2) extends it with the entity's stored notes at the record's version."""
+    phase of notes (spec section 10.2) extends it with the entity's stored notes at the record's version.
 
-    def __init__(self, moved: tuple | None = None):
+    ``entity`` is the identity of the record being converted (its cell's handle), where the reader knows it: a
+    ``relation_to_relationship`` gives it to the holder role of each transient atom (the record's location, not its
+    content).  ``model`` is the composed catalog, where known: an ``attribute_to_role`` accepts a target cell of a
+    subtype of the role's target by it (without it, of the target itself)."""
+
+    def __init__(self, moved: tuple | None = None, *, entity: MutableObject | None = None,
+                 model: Mapping | None = None):
         self._moved = moved             # (name, key) of the attribute being converted, or None
+        self.entity = entity
+        self.model = model
 
     def moving(self, name: str, key: str) -> "ConversionReader":
         """This reader while the attribute ``name``, stored under ``key``, is converted (a new reader: one may be
         shared by threads)."""
-        return type(self)((name, key))
+        return type(self)((name, key), entity=self.entity, model=self.model)
 
     def _held(self, element, name: str):
         moved = self._moved
@@ -145,14 +190,20 @@ def _own(record, name: str):
 def applies(migration: Mapping, record, reader: Reader) -> bool:
     """Whether the migration ``migration`` (the item of a Migration record) applies to the stored record
     ``record``: whether the record holds the migration's ``from`` storage key and the migration moves it (see the
-    module docstring).  ``reader`` reads at the stored record's version (notes, for ``promote_note``; a later
-    phase); the other operations read the record alone."""
+    module docstring); for a ``relation_to_relationship``, whether the end holds handles (after the migration it
+    holds relationship atoms only).  ``reader`` reads at the stored record's version (notes, for ``promote_note``; a
+    later phase); the other operations read the record alone."""
     op = migration["op"]
     if op in _NO_CONVERSION:
         return False
     if op not in BUILT_OPS:
         raise ProtoNotSupportedError(f"The conversion of a {op!r} migration is built by a later phase")
     old, new = storage_key(migration["from"]), storage_key(migration["to"])
+    if op == "relation_to_relationship":
+        held = _own(record, old)
+        if held is MISSING or held is None or not hasattr(held, "elements"):
+            return False
+        return any(isinstance(member, MutableObject) for member in held.elements())
     return old is not None and old != new and record.has_defined_attr(old)
 
 
@@ -175,19 +226,25 @@ def _converted(migration: Mapping, record, reader: Reader):
     """The record ``record`` (holding ``migration``'s ``from`` key) after ``migration``: a new, unsaved version of the
     same class with the same parents."""
     name, old, new = migration["from"]["name"], storage_key(migration["from"]), storage_key(migration["to"])
+    op = migration["op"]
     value = _own(record, old)
     conversion = migration.get("conversion")
-    if conversion is not None:
+    if op == "relation_to_relationship":
+        value = _as_atoms(migration, value, record, reader)
+    elif conversion is not None:
         if isinstance(reader, ConversionReader) and old != name:
             reader = reader.moving(name, old)
         with total_rules():
             value = evaluate(conversion["ast"], record, reader=reader)
-        kind = migration["to"].get("value_type")
-        if value is MISSING or (value is not None and value_kind(value) != kind):
-            raise ProtoValidationError(
-                f"The conversion of the {migration['op']!r} migration of {name!r} gives "
-                f"{'no value' if value is MISSING else 'a value of the kind ' + repr(value_kind(value))}, not a "
-                f"{kind!r}, for a {type(record).__type_name__!r} record: a converted value is of the new kind")
+        if op == "attribute_to_role":
+            value = _role_target(migration, value, record, reader)
+        else:
+            kind = migration["to"].get("value_type")
+            if value is MISSING or (value is not None and value_kind(value) != kind):
+                raise ProtoValidationError(
+                    f"The conversion of the {op!r} migration of {name!r} gives "
+                    f"{'no value' if value is MISSING else 'a value of the kind ' + repr(value_kind(value))}, not "
+                    f"a {kind!r}, for a {type(record).__type_name__!r} record: a converted value is of the new kind")
     state = record._state()
     legacy = record._take_legacy(state)
     del state[old]
@@ -197,6 +254,62 @@ def _converted(migration: Mapping, record, reader: Reader):
     if parents:
         object.__setattr__(converted, "_parents", parents)
     return converted
+
+
+def _role_target(migration: Mapping, value, record, reader: Reader):
+    """The value an ``attribute_to_role`` stores for the conversion's result ``value``: nil stays nil, a cell name
+    or a handle of the role's target type (or a subtype, when ``reader`` knows the catalog) becomes the handle;
+    anything else is ``ProtoValidationError`` (never stored or returned).  The cell's type is its name's prefix
+    (R260): nothing is read."""
+    if value is None:
+        return None
+    target = migration["to"]["target"]
+    cell = value.name if isinstance(value, MutableObject) else value
+    prefix = cell.rpartition("#")[0] if type(cell) is str else None
+    allowed = {target}
+    model = getattr(reader, "model", None)
+    if model is not None and target in model["entities"]:
+        from .compose import subtypes
+        allowed |= set(subtypes(model, target))
+    if prefix not in allowed:
+        raise ProtoValidationError(
+            f"The conversion of the 'attribute_to_role' migration of {migration['from']['name']!r} gives "
+            f"{value!r} for a {type(record).__type_name__!r} record, which is not a cell of {target} or one of "
+            f"its subtypes: the role {migration['to']['name']!r} links an entity of that type")
+    return MutableObject(cell)
+
+
+def _relationship_class(type_name: str):
+    from ..core.atom import Atom
+    from ..errors import ProtoCorruptionError
+    try:
+        cls = Atom._class_for(type_name)
+    except ProtoCorruptionError:
+        cls = None
+    if cls is None or getattr(cls, "_implicit_parent", None) != type_name:
+        raise ProtoNotSupportedError(f"{type_name!r} has no Python class in this process; the atoms a "
+                                     f"'relation_to_relationship' migration reads are records of its semantic class")
+    return cls
+
+
+def _as_atoms(migration: Mapping, collection, record, reader: Reader):
+    """The end ``collection`` (members: handles) as the ``relation_to_relationship`` ``migration`` reads it: a new
+    collection of the same kind whose members are transient relationship atoms (identity-less, unsaved), each with
+    the holder role (the entity's handle, when ``reader`` knows it), the member role (the old member) and the fields
+    of the conversion (constants).  A member already an atom is kept."""
+    cls = _relationship_class(migration["to"]["target"])
+    holder = migration["to"]["inverse"]
+    parts = [(name, tree) for name, tree in migration["conversion"]["ast"][1:]]
+    entity = getattr(reader, "entity", None)
+    out = type(collection)(context=collection.context)
+    for member in collection.elements():
+        if isinstance(member, MutableObject):
+            state = {} if entity is None else {holder: entity}
+            for name, tree in parts:
+                state[name] = member if list(tree) == ["self"] else canonical(tree[1])
+            member = cls._from_state(state, record.context)
+        out = out.append_last(member) if hasattr(out, "append_last") else out.add(member)
+    return out
 
 
 # -- the model --------------------------------------------------------------------------------------------------
@@ -372,16 +485,17 @@ def reused_names(stored_entities: Mapping, modules: Mapping, model: Mapping) -> 
 
 # -- declaring --------------------------------------------------------------------------------------------------
 
-def _element(entities: Mapping, subject: str):
-    """``(type name, collection, element)`` of the subject ``Type.name`` by its current name (an attribute or a role),
-    ``(type name, None, entity)`` for a type; ``None`` when the model has no such element."""
+def _element(entities: Mapping, subject: str, *, constraints: bool = False):
+    """``(type name, collection, element)`` of the subject ``Type.name`` by its current name (an attribute or a role,
+    and with ``constraints`` a constraint), ``(type name, None, entity)`` for a type; ``None`` when the model has no
+    such element."""
     if subject in entities:
         return subject, None, entities[subject]
     type_name, dot, name = subject.rpartition(".")
     entity = entities.get(type_name) if dot else None
     if entity is None:
         return None
-    for field in ("attributes", "roles"):
+    for field in ("attributes", "roles", "constraints") if constraints else ("attributes", "roles"):
         for element in entity.get(field, ()):
             if element["name"] == name:
                 return type_name, field, element
@@ -394,11 +508,21 @@ def _item(element: Mapping) -> dict:
     return {key: copy.deepcopy(value) for key, value in element.items() if key not in _COMPOSITION_FIELDS}
 
 
+#: The change (``to`` as :func:`declared` takes it) each operation states.
+_CHANGE_KEYS = {"rename": ({"name"},), "change_type": ({"value_type"},), "retire": (set(),),
+                "relax": ({"required"}, {"cardinality"}, {"enforced", "level"}),
+                "attribute_to_role": ({"name", "target"},),
+                "relation_to_relationship": ({"relationship", "role", "member"},)}
+
+
 def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> dict:
     """The element after ``op`` with the change ``to`` (as :func:`declared` takes it) over ``before``, with its
     storage key (see the module docstring): a rename moves the element to its new name unless it already has a
     storage key or a persisted index files records by its key (:func:`filed_names`), which then stays; a change of
-    type moves it to a fresh key; a retirement to ``name~retired``.  A type's retirement moves nothing."""
+    type moves it to a fresh key; a retirement to ``name~retired``.  A type's retirement moves nothing.  A
+    ``relax`` states the looser element; an ``attribute_to_role`` the new role (stored under its name); a
+    ``relation_to_relationship`` the end as the relationship's (its target the relationship, its inverse the holder
+    role)."""
     if "name" not in before:
         return {**before, "retired": True}
     if op == "rename":
@@ -408,7 +532,44 @@ def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> d
         return after
     if op == "change_type":
         return {**before, "value_type": to["value_type"], "storage": _next_key(before)}
+    if op == "relax":
+        after = dict(before)
+        if "required" in to:
+            after.pop("required", None)
+        else:
+            after.update(to)
+        return after
+    if op == "attribute_to_role":
+        return {"name": to["name"], "target": to["target"], "cardinality": "0..1", "inverse_cardinality": "many"}
+    if op == "relation_to_relationship":
+        return {**before, "target": to["relationship"], "inverse": to["role"], "inverse_cardinality": "one"}
     return {**before, "retired": True, "storage": before["name"] + KEY_SEPARATOR + "retired"}
+
+
+def _change_of(op: str, item: Mapping) -> dict | None:
+    """The change (``to`` as :func:`declared` takes it) the Migration item ``item`` states, read back from its
+    ``from``, ``to`` and ``conversion``; ``None`` when they state none of the operation's."""
+    before, after = item.get("from"), item.get("to")
+    if not isinstance(before, Mapping) or not isinstance(after, Mapping):
+        return None
+    if op == "rename":
+        return {"name": after.get("name")}
+    if op == "change_type":
+        return {"value_type": after.get("value_type")}
+    if op == "retire":
+        return None
+    if op == "relax":
+        if before.get("required") and "required" not in after:
+            return {"required": False}
+        if after.get("cardinality") != before.get("cardinality"):
+            return {"cardinality": after.get("cardinality")}
+        return {"enforced": after.get("enforced"), "level": after.get("level")}
+    if op == "attribute_to_role":
+        return {"name": after.get("name"), "target": after.get("target")}
+    tree = (item.get("conversion") or {}).get("ast")
+    member = next((part[0] for part in (tree or ())[1:] if isinstance(part, (list, tuple)) and len(part) == 2
+                   and list(part[1]) == ["self"]), None)
+    return {"relationship": after.get("target"), "role": after.get("inverse"), "member": member}
 
 
 def _check_conversion(conversion, name: str) -> None:
@@ -433,27 +594,44 @@ def _check_conversion(conversion, name: str) -> None:
         stack.extend(node[1:])
 
 
+def _atom_conversion(fields: Mapping, member: str):
+    """The conversion item of a ``relation_to_relationship`` stating ``fields`` (field name -> expression tree of
+    the relationship atom) and the member role ``member``: ``{"ast": ["atom", [member, ["self"]], [field, tree],
+    ...]}``, fields in name order."""
+    from .statements import plain
+    if not isinstance(fields, Mapping) or any(type(name) is not str for name in fields):
+        raise _invalid(f"the conversion of a relation_to_relationship is a map from a field of the relationship to "
+                       f"an expression, not {fields!r}")
+    parts = [[member, ["self"]]] + [[name, plain(fields[name])] for name in sorted(fields)]
+    return {"ast": [ATOM, *parts]}
+
+
 def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None, conversion=None) -> dict:
     """The value of a ``migration`` statement that declares ``op`` on ``subject`` in the composed catalog ``model``:
     the item of a Migration record ``{"op", "from", "to", "conversion"?, "state": "declared"}``.  ``to`` states the
     change: ``{"name": new name}`` for a ``rename``, ``{"value_type": kind}`` for a ``change_type``, nothing for a
-    ``retire``; ``conversion`` is an expression tree (or its text form).  Checked (:func:`check_declarable`)."""
+    ``retire``; for a ``relax`` ``{"required": False}``, ``{"cardinality": wider}`` or ``{"enforced": False,
+    "level": level}``; for an ``attribute_to_role`` ``{"name": role, "target": type}``; for a
+    ``relation_to_relationship`` ``{"relationship": type, "role": holder role, "member": member role}``.
+    ``conversion`` is an expression tree (or its text form); for a ``relation_to_relationship`` a map from each
+    field of the relationship to a constant expression.  Checked (:func:`check_declarable`)."""
     if op not in MIGRATION_OPS:
         raise _invalid(f"op is {op!r}, not one of {list(MIGRATION_OPS)}")
-    if op not in BUILT_OPS:
-        raise ProtoNotSupportedError(f"A {op!r} migration is designed (spec section 7.1) and built by a later phase; "
-                                     f"this revision declares {list(BUILT_OPS)}")
-    found = _element(model["entities"], subject) if isinstance(subject, str) else None
+    _check_built(op)
+    found = _element(model["entities"], subject, constraints=op == "relax") if isinstance(subject, str) else None
     if found is None:
         raise _invalid(f"the subject {subject!r} is not a type or an attribute or a role of the model, by its current "
                        f"name")
     type_name, collection, element = found
     before = {"type_name": type_name} if collection is None else _item(element)
-    expected = {"name"} if op == "rename" else {"value_type"} if op == "change_type" else set()
-    if (to is None and expected) or (to is not None and (not isinstance(to, Mapping) or set(to) != expected)):
-        raise _invalid(f"a {op!r} migration states {sorted(expected) or 'no change'} in 'to', not {to!r}")
+    if (to is None and _CHANGE_KEYS[op] != (set(),)) or (to is not None and (
+            not isinstance(to, Mapping) or set(to) not in _CHANGE_KEYS[op])):
+        raise _invalid(f"a {op!r} migration states {' or '.join(str(sorted(k)) for k in _CHANGE_KEYS[op])} in "
+                       f"'to', not {to!r}")
     item = {"op": op, "from": before, "to": _expected_to(model, op, before, to), "state": "declared"}
-    if conversion is not None:
+    if op == "relation_to_relationship":
+        item["conversion"] = _atom_conversion({} if conversion is None else conversion, to["member"])
+    elif conversion is not None:
         if isinstance(conversion, str):
             from .expressions import parse
             conversion = parse(conversion)
@@ -463,17 +641,24 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
     return item
 
 
+def _check_built(op: str) -> None:
+    if op == "reclassify":
+        raise ProtoNotSupportedError("A reclassification changes the type of one entity, a data write: "
+                                     "SemanticSession.reclassify(handle, type_name) (spec section 7.6, D78)")
+    if op not in BUILT_OPS:
+        raise ProtoNotSupportedError(f"A {op!r} migration is designed (spec section 7.1) and built by a later phase; "
+                                     f"this revision declares {list(BUILT_OPS)}")
+
+
 def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
     """Check the migration ``item`` (a Migration item in state ``declared``) about ``subject`` against the composed
     catalog ``model``: what a migration may change (see the module docstring), and that ``from`` is the element as
     the model holds it now and ``to`` the change ``op`` makes.  ``ProtoValidationError`` names the first problem;
     an operation a later phase builds is ``ProtoNotSupportedError``."""
     op = item["op"]
-    if op not in BUILT_OPS:
-        raise ProtoNotSupportedError(f"A {op!r} migration is designed (spec section 7.1) and built by a later phase; "
-                                     f"this revision declares {list(BUILT_OPS)}")
+    _check_built(op)
     entities = model["entities"]
-    found = _element(entities, subject)
+    found = _element(entities, subject, constraints=op == "relax")
     if found is None:
         raise _invalid(f"the subject {subject!r} is not a type or an attribute or a role of the model, by its current "
                        f"name (an alias or a retired name names no element a migration can change)")
@@ -488,34 +673,34 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
         raise _invalid(f"its 'from' is not {subject!r} as the model holds it now; the element changed since the "
                        f"migration was declared, so it is declared again")
     name = type_name if collection is None else element["name"]
-    if op == "retire":
+    if collection is None and op != "retire":
+        raise _invalid(f"a {op!r} migration changes an attribute, a role or a constraint, not the type {subject!r}")
+    change = _change_of(op, item)
+    if op in ("retire", "attribute_to_role", "relation_to_relationship"):
         names, types = names_read(model)
         if (collection is None and name in types) or (collection is not None and name in names):
             raise _invalid(f"{subject!r} is read by the catalog's own declarations (an expression, a key, an index "
-                           f"path, an inverse, a role target or a supertype names {name!r}): a retired name is never "
-                           f"read, so they would read nothing")
-    elif op == "change_type" and name in filed_names(model, keys=True):
+                           f"path, an inverse, a role target or a supertype names {name!r}): after the {op!r} the "
+                           f"name holds no value of its kind, so they would read nothing")
+    if op == "change_type" and name in filed_names(model, keys=True):
         raise _invalid(f"{subject!r} files records in a persisted index (an index path or a maintained key reads "
                        f"it): its stored entries hold values of the old kind, and re-filing them is not built by "
                        f"this revision")
     if op in ("rename", "change_type"):
-        if collection is None:
-            raise _invalid(f"a {op!r} migration changes an attribute or a role, not the type {subject!r}")
         stored = element.get("kind", "field") == "field" if collection == "attributes" else \
             "target" in element and not element.get("participant")
         if op == "change_type" and "target" in element:
             stored = False
-        if not stored:
+        if collection == "constraints" or not stored:
             what = "a stored field" if op == "change_type" else "a stored field or a role that is not a participant"
             raise _invalid(f"a {op!r} migration changes {what}; {subject!r} is not one")
-    to = item.get("to")
     if op == "rename":
-        new = to.get("name") if isinstance(to, Mapping) else None
+        new = change.get("name")
         if type(new) is not str or not new.isidentifier() or new.startswith("_"):
             raise _invalid(f"a rename names the new name, an identifier, not {new!r}")
         check_free_name(model, type_name, new)
     elif op == "change_type":
-        value_type = to.get("value_type") if isinstance(to, Mapping) else None
+        value_type = change.get("value_type")
         if value_type not in VALUE_KINDS or value_type == element.get("value_type"):
             raise _invalid(f"a change of type names another value kind, one of {sorted(VALUE_KINDS)}, not "
                            f"{value_type!r}")
@@ -524,11 +709,375 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
                            f"a field without them")
         if "conversion" not in item:
             raise _invalid("a change of type states its conversion: how an old value becomes a new one")
-    elif "conversion" in item:
-        raise _invalid("a retirement converts nothing; it states no conversion")
-    if item.get("to") != _expected_to(model, op, before, to if op != "retire" else None):
+    elif op == "retire":
+        if collection == "constraints":
+            raise _invalid(f"a retirement takes an attribute, a role or a type, not the constraint {subject!r}")
+        if "conversion" in item:
+            raise _invalid("a retirement converts nothing; it states no conversion")
+    elif op == "relax":
+        _check_relax(subject, collection, element, change)
+        if "conversion" in item:
+            raise _invalid("a relax converts nothing; it states no conversion")
+    elif op == "attribute_to_role":
+        _check_attribute_to_role(model, subject, type_name, collection, element, change, item)
+    else:
+        _check_relation_to_relationship(model, subject, type_name, collection, element, change, item)
+    if item.get("to") != _expected_to(model, op, before, change):
         raise _invalid(f"its 'to' is not {subject!r} after the {op!r}")
-    if "conversion" in item:
+    if "conversion" in item and op in ("change_type", "attribute_to_role"):
         _check_conversion(item["conversion"], element["name"])
     if item.get("state") != "declared":
         raise _invalid(f"a migration is declared in the state 'declared', not {item.get('state')!r}")
+
+
+def _check_relax(subject: str, collection: str, element: Mapping, change: Mapping) -> None:
+    """A ``relax`` only loosens: ``required`` of a required field or role to false, the cardinality of an end to a
+    wider one of the same storage, or an enforced constraint to an operational one at a level."""
+    looser = "a relax states a looser element"
+    if "required" in change:
+        if change["required"] is not False or not element.get("required") or collection == "constraints":
+            raise _invalid(f"{looser}: 'required' false of a required attribute or role; {subject!r} is not "
+                           f"required, or {change['required']!r} is not false")
+    elif "cardinality" in change:
+        if "target" not in element or change["cardinality"] not in _WIDER.get(element.get("cardinality"), ()):
+            raise _invalid(f"{looser}: a wider cardinality of an end with the same storage "
+                           f"({', '.join(f'{a} -> {b[0]}' for a, b in _WIDER.items())}), not "
+                           f"{element.get('cardinality')!r} -> {change['cardinality']!r}")
+    else:
+        if collection != "constraints" or element.get("enforced", True) is False:
+            raise _invalid(f"{looser}: 'enforced' false of an enforced constraint; {subject!r} is not one")
+        if change.get("enforced") is not False or change.get("level") not in _LEVELS:
+            raise _invalid(f"{looser}: 'enforced' false with a level, one of {list(_LEVELS)}, not {change!r}")
+
+
+def _check_attribute_to_role(model: Mapping, subject: str, type_name: str, collection: str, element: Mapping,
+                             change: Mapping, item: Mapping) -> None:
+    """An ``attribute_to_role`` takes a stored text field without a default, that no persisted index files records
+    by, to an optional ``0..1`` role named by a free identifier whose target is an entity type (not a relationship) of the
+    model; its conversion reads the field and constants only and gives a cell name."""
+    entities = model["entities"]
+    if collection != "attributes" or element.get("kind", "field") != "field" or "target" in element \
+            or element.get("value_type") != "str" or "default" in element or element.get("values"):
+        raise _invalid(f"an 'attribute_to_role' migration takes a stored text field (holding cell names) without a "
+                       f"default or an enumeration; {subject!r} is not one")
+    if element["name"] in filed_names(model, keys=True):
+        raise _invalid(f"{subject!r} files records in a persisted index; re-filing them is not built")
+    new, target = change.get("name"), change.get("target")
+    if type(new) is not str or not new.isidentifier() or new.startswith("_"):
+        raise _invalid(f"an 'attribute_to_role' names the role, an identifier, not {new!r}")
+    check_free_name(model, type_name, new)
+    found = entities.get(target) if type(target) is str else None
+    if found is None or "roles" in found or is_retired(found):
+        raise _invalid(f"the target of the role is a current entity type of the model (not a relationship), not "
+                       f"{target!r}")
+    if "conversion" not in item:
+        raise _invalid("an 'attribute_to_role' states its conversion: how the stored text becomes a cell name of the "
+                       "target")
+
+
+def _check_relation_to_relationship(model: Mapping, subject: str, type_name: str, collection: str,
+                                    element: Mapping, change: Mapping, item: Mapping) -> None:
+    """A ``relation_to_relationship`` takes a ``many`` end of handles bound by identity, without an inverse or an
+    index, to a current relationship of two roles: ``role`` (the holder: no inverse yet, its target the subject's
+    type or a supertype) and ``member`` (its target the end's target or a supertype), both bound by identity and
+    unindexed.  The relationship maintains no aggregate.  The conversion states each field of the relationship as a
+    constant of the field's kind (every required one), and nothing else: an atom read on a stored record depends on
+    that record alone."""
+    from .compose import subtypes
+    entities = model["entities"]
+    if collection != "attributes" or "target" not in element or element.get("cardinality") not in ("many", "1..*") \
+            or element.get("inverse") or element.get("index_by") or element.get("binding", "identity") != "identity":
+        raise _invalid(f"a 'relation_to_relationship' migration takes a many end of entities without an inverse or "
+                       f"an index; {subject!r} is not one")
+    relationship = entities.get(change.get("relationship")) if type(change.get("relationship")) is str else None
+    if relationship is None or "roles" not in relationship or is_retired(relationship):
+        raise _invalid(f"the relationship is a current relationship type of the model, not "
+                       f"{change.get('relationship')!r}")
+    roles = {role["name"]: role for role in relationship["roles"]}
+    holder, member = roles.get(change.get("role")), roles.get(change.get("member"))
+    if len(roles) != 2 or holder is None or member is None or holder is member:
+        raise _invalid(f"the relationship {change['relationship']!r} has two roles, and 'role' and 'member' name them "
+                       f"({sorted(roles)}), not {change.get('role')!r} and {change.get('member')!r}")
+    if holder.get("inverse") or type_name not in subtypes(model, holder["target"]):
+        raise _invalid(f"the holder role {holder['name']!r} has no inverse yet and its target is {type_name!r} or a "
+                       f"supertype of it")
+    if element["target"] not in subtypes(model, member["target"]):
+        raise _invalid(f"the member role {member['name']!r} targets {element['target']!r} or a supertype of it")
+    for role in (holder, member):
+        if role.get("index_by") or role.get("binding", "identity") != "identity":
+            raise _invalid(f"the role {role['name']!r} is indexed or bound by version; the atoms a migration reads "
+                           f"are bound by identity and filed by no index")
+    fields = {a["name"]: a for a in relationship.get("attributes", ())}
+    if any(a.get("kind") == "computed_stored" for a in fields.values()):
+        raise _invalid(f"the relationship {change['relationship']!r} maintains an aggregate; its atoms never change")
+    tree = (item.get("conversion") or {}).get("ast")
+    if not isinstance(tree, (list, tuple)) or not tree or tree[0] != ATOM:
+        raise _invalid("the conversion of a relation_to_relationship is a map from field to expression")
+    stated = {}
+    for part in tree[1:]:
+        name, expression = part
+        if name == member["name"]:
+            continue
+        element_of = fields.get(name)
+        if element_of is None or element_of.get("kind", "field") != "field":
+            raise _invalid(f"the conversion states {name!r}, which is not a stored field of "
+                           f"{change['relationship']!r}")
+        if not isinstance(expression, (list, tuple)) or len(expression) != 2 or expression[0] != "const":
+            raise _invalid(f"the conversion of {name!r} reads constants only, not {list(expression)!r}: an atom "
+                           f"read on a stored record depends on that record alone")
+        value = expression[1]
+        if value is not None and value_kind(value) != element_of.get("value_type"):
+            raise _invalid(f"the conversion of {name!r} gives a value of the kind {value_kind(value)!r}, not a "
+                           f"{element_of.get('value_type')!r}")
+        stated[name] = value
+    missing = [n for n, a in fields.items() if a.get("required") and a.get("kind", "field") == "field"
+               and n not in stated]
+    if missing:
+        raise _invalid(f"the conversion states every required field of {change['relationship']!r}; {missing} are "
+                       f"missing")
+
+
+# -- backfill, completion and dry run (spec sections 7.4 and 7.5) ---------------------------------------------------
+
+def _same_migration(one: Mapping, other: Mapping) -> bool:
+    """Whether the Migration items ``one`` and ``other`` are one migration in two states."""
+    return {k: v for k, v in one.items() if k != "state"} == {k: v for k, v in other.items() if k != "state"}
+
+
+def pending(record, found: Sequence[Mapping], target: Mapping, reader: Reader) -> bool:
+    """Whether the migration ``target`` still converts the stored record ``record``: whether it applies at its turn
+    when ``found`` (the migrations of the record's type in composition order, ``target`` among them) convert the
+    record.  Pure, as :func:`convert`; a conversion that fails on the way raises."""
+    current = record
+    for migration in found:
+        if _same_migration(migration, target):
+            return applies(migration, current, reader)
+        if applies(migration, current, reader):
+            current = _converted(migration, current, reader)
+    return False
+
+
+def in_force_migration(items: Sequence[Mapping], statement_id: str, *, proposed: bool = False) -> dict:
+    """The ``migration`` statement item at the end of the chain that starts at ``statement_id`` among ``items``
+    (stored statement items): the statement in force that the replacements of the migration lead to, or with
+    ``proposed`` an open proposal.  ``ProtoValidationError`` when there is none."""
+    successor = {item["supersedes"]: item for item in items if item.get("supersedes")}
+    found = next((item for item in items if item["id"] == statement_id), None)
+    if found is None or found["kind"] != "migration":
+        raise _invalid(f"there is no migration statement {statement_id!r}")
+    while found["id"] in successor and successor[found["id"]]["status"] == "accepted":
+        found = successor[found["id"]]
+    if found["id"] in successor or found["status"] not in (("accepted", "proposed") if proposed else ("accepted",)):
+        state = "closed" if found["id"] in successor else found["status"]
+        raise _invalid(f"the migration {statement_id!r} is not in force{' nor proposed' if proposed else ''} (it is "
+                       f"{state})")
+    return found
+
+
+def _family(model: Mapping, type_name: str) -> tuple:
+    """``(cell prefixes, record types)`` of the migration's type ``type_name``: a record of the type or a subtype
+    lives in a cell named for its type, a supertype or a subtype of it (R260, reclassification)."""
+    from .compose import linearization, subtypes
+    kinds = frozenset(subtypes(model, type_name)) | {type_name}
+    return tuple(sorted(set(linearization(model, type_name)) | kinds)), kinds
+
+
+def family_cells(names, prefixes: Sequence[str]):
+    """The cell names of ``names`` (sorted) whose type prefix is one of ``prefixes``, in name order."""
+    wanted = frozenset(prefixes)
+    for name in names:
+        if name.rpartition("#")[0] in wanted:
+            yield name
+
+
+def _snapshot_names(snapshot, prefixes: Sequence[str]) -> list:
+    """The cells of ``snapshot`` of the type prefixes ``prefixes``, in name order, read without a precondition."""
+    out = []
+    for prefix in prefixes:
+        for name in snapshot.iter_mutable_names(after=prefix + "#"):
+            if not name.startswith(prefix + "#"):
+                break
+            out.append(name)
+    return sorted(out)
+
+
+def left_to_convert(session, item: Mapping, names, read, *, limit: int | None = None) -> list:
+    """The cells among ``names`` whose record (``read(name)``) the migration statement ``item`` still converts
+    (:func:`pending`), through ``session``'s catalog and migrations; at most ``limit`` of them."""
+    model = session._verified()
+    type_name = subject_type(model["entities"], item["subject"])
+    if type_name is None:
+        return []
+    prefixes, kinds = _family(model, type_name)
+    target = item["value"]
+    out = []
+    for name in family_cells(names, prefixes):
+        record = read(name)
+        record_type = getattr(type(record), "__type_name__", None)
+        if record is None or record_type not in kinds:
+            continue
+        found = session._migrations(record_type, model)
+        if not any(_same_migration(m, target) for m in found):
+            found = [*found, target]
+        if pending(record, found, target, session._conversion_reader(MutableObject(name))):
+            out.append(name)
+            if limit is not None and len(out) >= limit:
+                break
+    return out
+
+
+def check_nothing_left(session, item: Mapping) -> None:
+    """Refuse (``ProtoValidationError``) moving the migration statement ``item`` to ``complete`` while a record of
+    the transaction's view still holds its ``from`` shape.  It reads every cell of the type family through the
+    transaction (the cell names and each cell record a precondition, D73), so a concurrent creation or change makes
+    the completion conflict and retry.  Only the current version counts: earlier versions keep their old records
+    and convert them on read (P1)."""
+    tr = session._transaction()
+    left = left_to_convert(session, item, tr.mutable_names(), tr.get_mutable)
+    if left:
+        raise _invalid(f"the migration {item['id']} is not complete: {len(left)} record(s) still hold its 'from' "
+                       f"shape (first: {left[0]!r}); backfill them first (migrations.backfill)")
+
+
+def _snapshot_of(db, as_of=None):
+    """A read-only snapshot of ``db``: of the version ``as_of`` names, or of the current one."""
+    if as_of is not None:
+        return db.snapshot_at(as_of)
+    tr = db.new_transaction()
+    try:
+        ref = tr.snapshot_ref
+    finally:
+        tr.abort()
+    return db.snapshot_at(ref)
+
+
+def backfill_batch(tr, statement_id: str, *, batch: int = 100) -> tuple:
+    """One batch of :func:`backfill` in the transaction ``tr``: rewrite up to ``batch`` records still in the ``from``
+    shape of the migration whose chain starts at ``statement_id``, in cell-name order, each read through ``tr`` (a
+    CELL precondition) and written converted; then advance the migration's state by a replacement (``backfilling``,
+    or ``complete`` when no record is left).  Returns ``(converted, state)``.  A migration already ``complete`` is
+    left as it is: ``(0, "complete")``."""
+    from .session import semantic
+    s = semantic(tr)
+    stored, own = s._statement_items()
+    item = in_force_migration(stored + own, statement_id)
+    state = item["value"]["state"]
+    if state == "complete":
+        return 0, "complete"
+    snapshot = tr._database.snapshot_at(tr.snapshot_ref)       # the transaction's base, read unrecorded
+    model = s._verified()
+    type_name = subject_type(model["entities"], item["subject"])
+    names = [] if type_name is None else _snapshot_names(snapshot, _family(model, type_name)[0])
+    chosen = left_to_convert(s, item, names, snapshot.get_mutable, limit=batch + 1)
+    operations = s._operations()
+    for name in chosen[:batch]:
+        operations.rewrite(MutableObject(name))
+    new = "complete" if len(chosen) <= batch else "backfilling"
+    if new != state:
+        s.replace(item["id"], {**item["value"], "state": new},
+                  reason="backfill: every record is converted" if new == "complete" else "backfill started")
+    return min(len(chosen), batch), new
+
+
+def backfill(db, statement_id: str, *, attribution: Mapping[str, str], batch: int = 100,
+             on_batch: Callable[[int], None] | None = None, _before_commit: Callable[[], None] | None = None) -> dict:
+    """Rewrite the records the migration whose chain starts at ``statement_id`` still converts, as ordinary commits
+    of up to ``batch`` records each (:func:`backfill_batch`, one ``db.run`` each, attributed with ``attribution``:
+    the state changes are replacements of an accepted statement, which the acceptance policy evaluates), until none
+    is left and the migration is ``complete``.  ``on_batch(converted)`` is called after each committed batch that
+    converted any; ``_before_commit`` (tests only) inside each batch's transaction just before it commits.
+    Resumable from any point (it recomputes what remains) and idempotent (a converted record converts to itself; a
+    ``complete`` migration writes nothing).  Returns ``{"converted": this call's count, "remaining": 0, "state":
+    "complete"}``."""
+    if type(batch) is not int or batch < 1:
+        raise _invalid(f"a backfill batch is a positive int, not {batch!r}")
+    from .session import semantic
+    current = semantic(_snapshot_of(db))
+    if in_force_migration(current._statement_items()[0], statement_id)["value"]["state"] == "complete":
+        return {"converted": 0, "remaining": 0, "state": "complete"}
+
+    def run(tr):
+        result = backfill_batch(tr, statement_id, batch=batch)
+        if _before_commit is not None:
+            _before_commit()
+        return result
+
+    total = 0
+    while True:
+        converted, state = db.run(run, attribution=attribution)
+        total += converted
+        if converted and on_batch is not None:
+            on_batch(converted)
+        if state == "complete":
+            return {"converted": total, "remaining": 0, "state": state}
+
+
+def _shown(value):
+    """``value`` as a dry run's sample shows it: a handle by its cell name, a collection by its members, a record by
+    its fields; a plain value as it is."""
+    from ..core.dbobject import DBObject
+    if isinstance(value, MutableObject):
+        return value.name
+    if isinstance(value, DBObject):
+        return {"type": getattr(type(value), "__type_name__", type(value).__name__),
+                **{k: _shown(v) for k, v in value._state().items()}}
+    if hasattr(value, "elements") and callable(value.elements):
+        return [_shown(member) for member in value.elements()]
+    return value
+
+
+def _difference(before, after) -> dict:
+    """``{"before", "after"}``: the stored keys whose values the conversion changed, before and after it."""
+    from ..values import values_equal
+    old, new = before._state(), after._state()
+    changed = lambda one, other: {k: _shown(v) for k, v in one.items()       # noqa: E731
+                                  if k not in other or not (v is other[k] or _equal(values_equal, v, other[k]))}
+    return {"before": changed(old, new), "after": changed(new, old)}
+
+
+def _equal(values_equal, one, other) -> bool:
+    try:
+        return values_equal(one, other)
+    except (TypeError, ValueError, ProtoValidationError):      # kinds that do not compare: different
+        return False
+
+
+def dry_run(db, statement_id: str, *, as_of=None, sample: int = 20) -> dict:
+    """Evaluate the migration whose chain starts at ``statement_id`` (proposed or in force; the statement as the
+    current version holds it) over a snapshot of the version ``as_of`` names (the current one by default):
+    ``{"version", "converted", "failures": [{"cell", "error"}], "sample": [{"cell", "before", "after"}]}``, the
+    records it would convert, those whose conversion fails and up to ``sample`` conversions (the stored keys that
+    change, before and after).  It writes nothing and records no precondition (a snapshot, as a diagnostic does).
+    Not part of the agent interface: the sample shows stored values unscreened."""
+    from .session import semantic
+    item = in_force_migration(semantic(_snapshot_of(db))._statement_items()[0], statement_id, proposed=True)
+    snapshot = _snapshot_of(db, as_of)
+    s = semantic(snapshot)
+    model = s._verified()
+    type_name = subject_type(model["entities"], item["subject"])
+    if type_name is None:
+        raise _invalid(f"the subject {item['subject']!r} of {statement_id!r} is not in the model of the version "
+                       f"dry-run")
+    prefixes, kinds = _family(model, type_name)
+    target = item["value"]
+    converted, failures, shown = 0, [], []
+    for name in _snapshot_names(snapshot, prefixes):
+        record = snapshot.get_mutable(name)
+        record_type = getattr(type(record), "__type_name__", None)
+        if record is None or record_type not in kinds:
+            continue
+        found = s._migrations(record_type, model)
+        if not any(_same_migration(m, target) for m in found):
+            found = [*found, target]
+        reader = s._conversion_reader(MutableObject(name))
+        try:
+            if not pending(record, found, target, reader):
+                continue
+            after = convert(record, found, reader)
+        except (ProtoValidationError, ProtoNotSupportedError) as error:
+            failures.append({"cell": name, "error": str(error)})
+            continue
+        converted += 1
+        if len(shown) < sample:
+            shown.append({"cell": name, **_difference(record, after)})
+    return {"version": snapshot.version, "converted": converted, "failures": failures, "sample": shown}

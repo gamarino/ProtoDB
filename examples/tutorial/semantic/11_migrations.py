@@ -128,4 +128,60 @@ title before: True
 refused: 'title' of 'erp.Opportunity' is retired (the 'retire' migration of erp.Opportunity.title)
 """)
 
+# -- 11-migrations.md, line 215 ----------------------------------------
+from proto_db.semantic.migrations import backfill
+
+batches = []
+print(backfill(db, migration, batch=2, attribution={"agent": "carla"}, on_batch=batches.append))
+print("batches:", batches)
+print(backfill(db, migration, batch=2, attribution={"agent": "carla"}))
+
+tr = db.new_transaction()
+print("stored as amount:", tr.get_mutable(deals[0].name).has_defined_attr("amount"))
+print([m["state"] for m in semantic(tr).describe("erp.Opportunity")["migrations"]])
+tr.abort()
+_expect("""
+{'converted': 3, 'remaining': 0, 'state': 'complete'}
+batches: [2, 1]
+{'converted': 0, 'remaining': 0, 'state': 'complete'}
+stored as amount: False
+['complete', 'declared']
+""")
+
+# -- 11-migrations.md, line 261 ----------------------------------------
+from proto_db.semantic.migrations import dry_run
+
+def retype(tr):
+    return semantic(tr).declare_migration("change_type", "erp.Opportunity.contract_value",
+                                          to={"value_type": "int"}, conversion=["attr", "contract_value"])
+
+proposal = db.run(retype, attribution={"agent": "claude", "on_behalf_of": "carla"})
+version = db.history()[0].version
+report = dry_run(db, proposal)
+print(report["converted"], len(report["failures"]), report["version"] == version == db.history()[0].version)
+print(report["failures"][0]["error"].split(" gives ", 1)[1].split(", for")[0])
+_expect("""
+0 3 True
+a value of the kind 'decimal', not a 'int'
+""")
+
+# -- 11-migrations.md, line 302 ----------------------------------------
+db.run(lambda tr: tr.install_module("erp_sales"))
+globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
+db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})
+db.run(lambda tr: semantic(tr).update(globex, account_manager="Rosa Vega"))
+
+tr = db.new_transaction()
+account = semantic(tr).get(globex)
+print(type(account.record).__type_name__, account.entity == globex, account.account_manager)
+tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).reclassify(globex, "erp.Party"))
+except ProtoValidationError as error:
+    print("refused:", str(error).split("): ", 1)[1])
+_expect("""
+erp.KeyAccount True Rosa Vega
+refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
+""")
+
 print("11_migrations: OK")

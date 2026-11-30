@@ -747,10 +747,14 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
     """A ``migration`` composes the change it states (D78) into its subject and the copies of it its subtypes inherit:
     a ``rename`` renames the element, appends the old name to its ``aliases`` and renames the inverses that name it, a
     ``change_type`` sets its ``value_type``, a ``retire`` sets ``retired`` (on the type, or on the element), and the
-    element takes the storage key the migration's ``to`` states (``storage``).  The statement id joins the
-    element's ``provenance``."""
+    element takes the storage key the migration's ``to`` states (``storage``).  A ``relax`` makes the element the
+    looser ``to``; an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the type (and an
+    inherited copy to each subtype); a ``relation_to_relationship`` makes the end the relationship's (its ``target``
+    and ``inverse``) and the relationship's holder role the end's inverse.  The statement id joins the element's
+    ``provenance``."""
     value = statement.get("value")
-    if type(value) is not dict or value.get("op") not in ("rename", "change_type", "retire"):
+    composed = ("rename", "change_type", "retire", "relax", "attribute_to_role", "relation_to_relationship")
+    if type(value) is not dict or value.get("op") not in composed:
         raise ProtoValidationError(f"The statement {statement['id']} states a migration this revision does not "
                                    f"compose: {value!r}")
     resolved = _resolve(entities, statement["subject"])
@@ -774,11 +778,38 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
                 _renamed_inverses(entities, type_name, name, new)
         elif op == "change_type":
             target["value_type"] = to["value_type"]
+        elif op == "relax":
+            for key in ("required", "cardinality", "enforced", "level"):
+                if key in to:
+                    target[key] = copy.deepcopy(to[key])
+                else:
+                    target.pop(key, None)
+        elif op == "relation_to_relationship":
+            for key in ("target", "inverse", "inverse_cardinality"):
+                target[key] = to[key]
         else:
             target["retired"] = True
-        if isinstance(to, dict) and "storage" in to:
+        if isinstance(to, dict) and "storage" in to and op != "attribute_to_role":
             target["storage"] = to["storage"]
         _joined(target, statement["id"])
+    if op == "attribute_to_role":
+        _added_role(entities, type_name, to, statement["id"])
+    elif op == "relation_to_relationship":
+        for role in entities[to["target"]]["roles"]:
+            if role["name"] == to["inverse"]:
+                role["inverse"], role["inverse_cardinality"] = name, "many"
+                _joined(role, statement["id"])
+
+
+def _added_role(entities: dict, type_name: str, role: Mapping, statement_id: str) -> None:
+    """Add the role ``role`` (an ``attribute_to_role``'s ``to``) to ``type_name``'s ends and an inherited copy of it
+    to each of its subtypes."""
+    from .compose import subtypes
+    for owner in sorted(subtypes({"entities": entities}, type_name)):
+        element = {**copy.deepcopy(dict(role)), "provenance": [statement_id]}
+        if owner != type_name:
+            element["inherited_from"] = type_name
+        entities[owner].setdefault("attributes", []).append(element)
 
 
 def _renamed_inverses(entities: dict, type_name: str, old: str, new: str) -> None:

@@ -789,7 +789,7 @@ class _ConceptReader(_SessionReader):
 
     def cell(self, name: str):
         found = super().cell(name)
-        return found if found is None or self._convert is None else self._convert(found)
+        return found if found is None or self._convert is None else self._convert(found, MutableObject(name))
 
     def follow(self, value):
         found = super().follow(value)
@@ -895,9 +895,10 @@ class Operations:
             reader = _SessionReader(source) if schema is None else _ConceptReader(source, schema, self._convert)
         self.reader = reader
 
-    def _convert(self, record):
-        """``record`` as the migrations of its type describe it (the session's conversion, decision D78)."""
-        return record if self.session is None else self.session._converted(record, self.schema.model)
+    def _convert(self, record, entity: MutableObject | None = None):
+        """``record`` as the migrations of its type describe it (the session's conversion, decision D78); ``entity``
+        is its identity, when known."""
+        return record if self.session is None else self.session._converted(record, self.schema.model, entity)
 
     @contextlib.contextmanager
     def reading(self):
@@ -935,7 +936,7 @@ class Operations:
         if not self.schema.has(type_name) or not is_atom(record):
             raise _invalid(f"{where}: the cell {handle.name!r} holds no entity of the semantic catalog "
                            f"({type(record).__name__})")
-        return self._convert(record), type_name
+        return self._convert(record, handle), type_name
 
     @_consistent
     def version_of(self, raw):
@@ -947,9 +948,9 @@ class Operations:
             return None
         if isinstance(raw, MutableObject):
             record = self.source.get_mutable(raw.name)
-            return None if record is None else Version(self.session, self._convert(record), raw)
+            return None if record is None else Version(self.session, self._convert(record, raw), raw)
         if isinstance(raw, dict) and isinstance(raw.get("entity"), MutableObject):
-            return Version(self.session, self._convert(raw["version"]), raw["entity"], bound=True)
+            return Version(self.session, self._convert(raw["version"], raw["entity"]), raw["entity"], bound=True)
         if is_atom(raw):
             return Version(self.session, self._convert(raw), None)
         raise _operand_error(f"A role holds records, identity handles or version-bound references, not "
@@ -1425,6 +1426,56 @@ class Operations:
             record, target_type = self.record(handle, where)
             self._write(handle, record, self._with_member(record, target_type, inverse, atom, atom, True, fresh=True))
         return Version(self.session, atom, None)
+
+    @_atomic
+    def rewrite(self, handle: MutableObject) -> bool:
+        """Write the entity ``handle``'s record converted (a backfill, spec section 7.4): read through the source (a
+        CELL precondition), written when a migration converted it.  Whether it wrote."""
+        stored = self.source.get_mutable(handle.name)
+        record, _ = self.record(handle, "backfill")
+        if record is stored:
+            return False
+        self.session._store().set_mutable(handle.name, record)
+        return True
+
+    @_atomic
+    def reclassify(self, handle, type_name: str) -> None:
+        handle = self.handle(handle, "reclassify")
+        where = f"reclassify({handle.name!r}, {type_name!r})"
+        record, current = self.record(handle, where)
+        entity = self.schema.entity(type_name)
+        if "roles" in entity:
+            raise _invalid(f"{where}: {type_name!r} is a relationship; an entity is reclassified as an entity type")
+        cell_type = handle.name.rpartition("#")[0]
+        if not self.schema.is_a(type_name, cell_type):
+            raise _invalid(f"{where}: the cell is named for {cell_type!r}, and holds an entity of that type or one of "
+                           f"its subtypes (R260); {type_name!r} is not one")
+        if type_name == current:
+            return
+        cls = self._semantic_class(type_name)
+        elements = self.schema.elements(type_name)
+        declared = {self.schema.key(type_name, name) for name in elements}
+        state = record._state()
+        legacy = record._take_legacy(state)
+        stray = sorted(key for key in state if key not in declared)
+        if stray:
+            raise _invalid(f"{where}: the record holds {stray}, which {type_name!r} does not declare; a "
+                           f"reclassification keeps every stored value")
+        missing = sorted(name for name, element in elements.items() if _kind(element) == "field"
+                         and element.get("required") and _unset(_stored_step(record, self.schema.key(type_name, name))))
+        if missing:
+            raise _invalid(f"{where}: {type_name!r} requires {missing}, which the record does not hold")
+        for name, element in self.schema.elements(current).items():
+            inverse = element.get("inverse") if "target" in element else None
+            back = None if inverse is None else self.schema.element(element["target"], inverse)
+            if back is not None and not self.schema.is_a(type_name, back["target"]):
+                raise _invalid(f"{where}: the end {name!r} is the inverse of {element['target']}.{inverse}, which "
+                               f"links a {back['target']!r}; {type_name!r} is not one")
+        new = cls._from_state(state, record.context)._carry(legacy)
+        parents = record._persisted_parents()
+        if parents:
+            object.__setattr__(new, "_parents", parents)
+        self.session._store().set_mutable(handle.name, new)
 
     # -- intents (spec sections 4 and 9; R278) -----------------------------------------------------------
 

@@ -210,16 +210,18 @@ class SemanticSession:
                          for item in self._migration_items()
                          if item["value"]["op"] == "rename" and item["value"]["state"] == "complete")
 
-    def _conversion_reader(self) -> "_migrations.ConversionReader":
+    def _conversion_reader(self, entity=None, model: Mapping | None = None) -> "_migrations.ConversionReader":
         """What a conversion reads beyond the stored record (:class:`~proto_db.semantic.migrations.ConversionReader`):
-        nothing in this revision."""
-        return _migrations.ConversionReader()
+        nothing but the record's identity ``entity`` (its cell's handle, when known) and the catalog (the subtypes of
+        a role's target)."""
+        return _migrations.ConversionReader(entity=entity, model=self._verified() if model is None else model)
 
-    def _converted(self, record, model: Mapping | None = None):
+    def _converted(self, record, model: Mapping | None = None, entity=None):
         """The stored record ``record`` as the migrations of its type describe it
         (:func:`~proto_db.semantic.migrations.convert`); ``record`` itself when none applies.  A saved record converts
         to the same object on every read of the session (its identity and oid are stable); refused with the space
-        root held (P-C)."""
+        root held (P-C).  ``entity`` is the record's identity (its cell's handle) when the caller knows it: a
+        ``relation_to_relationship`` gives it to the holder role of the atoms it reads."""
         type_name = getattr(type(record), "__type_name__", None)
         if type_name is None:
             return record
@@ -227,12 +229,12 @@ class SemanticSession:
         if not found:
             return record
         pointer = getattr(record, "atom_pointer", None)
-        key = None if pointer is None else (pointer, id(found))
+        key = None if pointer is None else (pointer, id(found), None if entity is None else entity.name)
         if key is not None:
             memo = self._conversions.get(key)
             if memo is not None and memo[0] is found:
                 return memo[1]
-        converted = _migrations.convert(record, found, self._conversion_reader())
+        converted = _migrations.convert(record, found, self._conversion_reader(entity, model))
         if key is not None:
             self._conversions[key] = (found, converted)
         return converted
@@ -444,6 +446,16 @@ class SemanticSession:
         self._writing()
         self._operations().update(handle, changes)
 
+    def reclassify(self, handle, type_name: str) -> None:
+        """Change the type of the entity ``handle`` to ``type_name`` (spec section 7.6; D78): its record is written as
+        a record of ``type_name`` with the same fields, in the same cell, so its identity, its history and every link
+        to it are kept (in the prototype model, a change of parent).  ``type_name`` is the type the cell is named for
+        or one of its subtypes (R260; ``ProtoValidationError`` naming R260 otherwise); a stored value ``type_name``
+        does not declare, or a required field it lacks, is ``ProtoValidationError``, and so is an inverse end whose
+        other side does not accept ``type_name``.  The invariants of the new type are checked as for any write."""
+        self._writing()
+        self._operations().reclassify(handle, type_name)
+
     def link(self, source, role: str, target) -> None:
         """Link ``target`` to the role ``role`` of ``source``: both ends and every maintained aggregate along
         the inverses are updated.  A ``one`` end already linked is refused (unlink it first)."""
@@ -581,12 +593,16 @@ class SemanticSession:
         """Replace the statement in force ``statement_id`` with one ``accepted`` stating ``value`` that supersedes
         it, for ``reason`` (required); return its id.  The acceptance policy is evaluated as for :meth:`accept`.  A
         migration is replaced only to move it to a later state (``backfilling``, ``complete``): ``value`` is the
-        migration with its ``state`` changed, nothing else (:func:`_state_change`)."""
+        migration with its ``state`` changed, nothing else (:func:`_state_change`); to ``complete`` only when no record
+        of the transaction's view still holds its ``from`` shape (:func:`~proto_db.semantic.migrations.check_nothing_left`,
+        which reads every cell of the type family as a precondition; ``migrations.backfill`` gets there)."""
         self._writing()
         reason = self._reason(reason, "A replacement")
         target = self._target(statement_id, "in force")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         value = _state_change(target, value) if target["kind"] == "migration" else canonical(value)
+        if target["kind"] == "migration" and value["state"] == "complete":
+            _migrations.check_nothing_left(self, target)
         item.update({"id": _statements.new_statement_id(), "value": value, "status": "accepted",
                      "supersedes": statement_id, "reason": reason})
         return self._write_statement(item, changes=True)

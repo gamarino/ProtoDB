@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Declared migrations, second part (decision D78 continued; no format change): `proto_db.semantic.migrations.backfill(db,
+  statement_id, *, attribution, batch=100, on_batch=None)` rewrites the records a migration still converts as
+  ordinary commits of up to `batch` records, in cell-name order; each batch reads every record it rewrites through
+  its transaction (a precondition), so a concurrent change conflicts the batch, which retries; its state changes
+  (`backfilling`, then `complete`) are replacements the acceptance policy evaluates. It is resumable and idempotent
+  and returns `{"converted", "remaining", "state"}`. A migration is moved to `complete` (by a backfill or by
+  `replace`) only by a transaction that reads every cell of its type family and finds no record still in its `from`
+  shape; history is never rewritten, and an earlier version keeps converting on read. `migrations.dry_run(db,
+  statement_id, *, as_of=None, sample=20)` evaluates a proposed or accepted migration over a snapshot and reports
+  `{"version", "converted", "failures", "sample"}`; it writes nothing. New operations: `relax` (`required` false, a
+  wider cardinality of the same storage, or an enforced constraint made operational at a level), `attribute_to_role`
+  (a text field of cell names becomes an optional role; the field is retired) and `relation_to_relationship` (a
+  `many` end of entities becomes the end of a relationship; its old members read as transient relationship atoms
+  until a write or a backfill stores them). `SemanticSession.reclassify(handle, type_name)` changes an entity's type
+  in its cell, keeping its identity, history and links, to the cell's type or a subtype of it (R260). Declaring a
+  `reclassify` migration is refused: a reclassification is a data write of one entity.
 - Declared migrations, first part (decision D78, **format addition**): `SemanticSession.declare_migration(op,
   subject, *, to=None, conversion=None)` proposes a statement of the new kind `migration`, whose value is the new
   record `proto_db.catalog.Migration` (alias 38: `op`, `from`, `to`, `conversion`, `state`); accepting it changes

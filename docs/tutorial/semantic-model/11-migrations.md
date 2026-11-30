@@ -1,6 +1,6 @@
 # 11. Migrations
 
-> **Draft.** The prose is complete. The samples up to "Names are perennial" run: they are generated into the
+> **Draft.** The prose is complete. The samples before "Promoting a rule" run: they are generated into the
 > chapter's script, `examples/tutorial/semantic/11_migrations.py`, with their outputs. The later samples are
 > marked `python-pending`: they show the API as designed, they are not run yet, and the outputs under
 > `Output (pending):` are what the design says they print. Each names the task of the
@@ -212,21 +212,41 @@ preconditions, as every commit does (D73), so a user who changed an entity betwe
 conflicts the batch, which retries against the new value. When none is left, one statement moves the migration
 to `complete`; until it does, the migration is in `declared` or `backfilling` and reads still convert.
 
-```python-pending
-# pending: Task 16
+```python
 from proto_db.semantic.migrations import backfill
 
-progress = backfill(db, "erp.Opportunity.amount", batch=2, attribution={"agent": "backfill"})
-print(progress)
-print(backfill(db, "erp.Opportunity.amount", batch=2, attribution={"agent": "backfill"}))
+batches = []
+print(backfill(db, migration, batch=2, attribution={"agent": "carla"}, on_batch=batches.append))
+print("batches:", batches)
+print(backfill(db, migration, batch=2, attribution={"agent": "carla"}))
+
+tr = db.new_transaction()
+print("stored as amount:", tr.get_mutable(deals[0].name).has_defined_attr("amount"))
+print([m["state"] for m in semantic(tr).describe("erp.Opportunity")["migrations"]])
+tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
-{'converted': 2, 'remaining': 1, 'state': 'backfilling'}
-{'converted': 1, 'remaining': 0, 'state': 'complete'}
+{'converted': 3, 'remaining': 0, 'state': 'complete'}
+batches: [2, 1]
+{'converted': 0, 'remaining': 0, 'state': 'complete'}
+stored as amount: False
+['complete', 'declared']
 ```
+
+The first batch rewrote two deals and moved the migration to `backfilling`; the second rewrote the last one and,
+having found nothing left, moved it to `complete` in the same commit. Each record was rewritten as the current
+model reads it, so the retirement of `title` was applied to it too, though that migration stays `declared`: a
+record converts by every migration it is in the shape of. The second call finds the migration complete and writes
+nothing.
+
+`complete` is a claim, so it is checked like one. The statement that moves a migration to `complete` is refused
+unless its own transaction reads every cell of the type and finds no record still in the old shape; those reads are
+preconditions, so a record written in the old shape while the check runs conflicts the commit. The claim is about
+the current version only. History is never rewritten: a snapshot of a version before the backfill still holds the
+records that say `amount`, and they are still converted when that snapshot is read, whatever the migration's state.
 
 ## Dry run
 
@@ -234,23 +254,34 @@ A migration that cannot be undone by hand should be seen before it is made. A mi
 accepted (chapter 9: agents propose, people accept) can be **dry-run**: the conversion is evaluated over a
 snapshot of a chosen version, and the result is a report of the entities converted, the failures and a sample.
 A dry run writes nothing, not even to a scratch area, so it is safe to run on production and as often as
-wanted. A retyping from `Decimal` to `int` that would fail on the fourth entity says so *before* the third
-has been rewritten.
+wanted. A retyping that would fail says so *before* anything has been rewritten. The expression language has no
+cast from a decimal to an integer, so an agent's proposal to make `contract_value` an `int` by keeping the value
+gives a decimal, which is not of the new kind, on every deal:
 
-```python-pending
-# pending: Task 16
-from proto_db.semantic.migrations import Retype, dry_run
+```python
+from proto_db.semantic.migrations import dry_run
 
-proposal = db.run(lambda tr: semantic(tr).propose_migration(Retype("erp.Opportunity.amount", "int")),
-                  attribution={"agent": "claude", "on_behalf_of": "carla"})
-print(dry_run(db, proposal))
+def retype(tr):
+    return semantic(tr).declare_migration("change_type", "erp.Opportunity.contract_value",
+                                          to={"value_type": "int"}, conversion=["attr", "contract_value"])
+
+proposal = db.run(retype, attribution={"agent": "claude", "on_behalf_of": "carla"})
+version = db.history()[0].version
+report = dry_run(db, proposal)
+print(report["converted"], len(report["failures"]), report["version"] == version == db.history()[0].version)
+print(report["failures"][0]["error"].split(" gives ", 1)[1].split(", for")[0])
 ```
 
-Output (pending):
+Output:
 
 ```text
-{'checked': 3, 'converted': 3, 'failed': 0, 'sample': [(1, 1000), (2, 2000), (3, 3000)]}
+0 3 True
+a value of the kind 'decimal', not a 'int'
 ```
+
+Nothing was converted, all three deals failed, and the database is at the version it was before. A dry run of a
+migration that converts cleanly reports the conversions instead, with a sample of the stored keys before and
+after each.
 
 ## Reclassification
 
@@ -264,22 +295,38 @@ the object stays the object: its identity, its history and every link that point
 `reclassify` migration is exactly that change of parent. ER and UML have no equivalent: a row is in a table,
 and moving it is a new row. The design says so as a strength of the model, not an implementation accident.
 
-```python-pending
-# pending: Task 16
-from proto_db.semantic.migrations import Reclassify
+The sales module of chapter 1 has the hierarchy for it: a `Party` is a `Company` or an `Individual`, and a
+`KeyAccount` is a `Company` with an account manager. A company that becomes a key account is reclassified, and its
+cell, its history and its links stay:
 
-db.run(lambda tr: semantic(tr).declare_migration(Reclassify(deals[2], "erp.Project")),
-       attribution={"agent": "carla"})
+```python
+db.run(lambda tr: tr.install_module("erp_sales"))
+globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
+db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})
+db.run(lambda tr: semantic(tr).update(globex, account_manager="Rosa Vega"))
+
 tr = db.new_transaction()
-print(semantic(tr).get(deals[2]).type_name, tr.read(deals[2]) is not None)
+account = semantic(tr).get(globex)
+print(type(account.record).__type_name__, account.entity == globex, account.account_manager)
 tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).reclassify(globex, "erp.Party"))
+except ProtoValidationError as error:
+    print("refused:", str(error).split("): ", 1)[1])
 ```
 
-Output (pending):
+Output:
 
 ```text
-erp.Project True
+erp.KeyAccount True Rosa Vega
+refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
 ```
+
+The one limit is the cell's name. A cell is named for the type it was created as (`erp.Company#...`), and a reader
+that sees the name must be able to trust it: the entity in it is of that type or one of its subtypes. So an entity
+moves down from the type of its cell and back, never above it. A reclassification is also a data write of one
+entity, not a statement about the model: it is attributed, conflicts like any write, and the invariants of the new
+type are checked when it commits.
 
 ## Promoting a rule
 

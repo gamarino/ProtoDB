@@ -94,13 +94,10 @@ def retired(db, subject: str) -> str:
     return _declared(db, "retire", subject)
 
 
-def complete(db, statement_id: str) -> str:
-    """Move the migration ``statement_id`` (in force) to ``complete``: a replacement that changes its state only."""
-    def run(tr):
-        s = semantic(tr)
-        value = next(item for item in s.statements() if item["id"] == statement_id)["value"]
-        return s.replace(statement_id, {**value, "state": "complete"}, reason="every entity is converted")
-    return db.run(run, attribution=ann)
+def complete(db, statement_id: str) -> dict:
+    """Move the migration ``statement_id`` (in force) to ``complete``: a backfill rewrites what is left, then a
+    replacement changes its state (a migration is complete only when nothing is left to convert; Task 16)."""
+    return migrations.backfill(db, statement_id, attribution=ann)
 
 
 def names(described: dict) -> list:
@@ -223,8 +220,9 @@ def test_a_new_subtype_or_a_supertype_extension_cannot_reuse_a_perennial_name(db
 
 def test_an_operation_a_later_task_builds_is_not_supported(db, items):
     with pytest.raises(ProtoNotSupportedError):
-        db.run(lambda tr: semantic(tr).declare_migration("attribute_to_role", "acme.inv.Item.label",
-                                                         to={"name": "labelled"}), attribution=ann)
+        db.run(lambda tr: semantic(tr).declare_migration("tighten", "acme.inv.Item.label"), attribution=ann)
+    with pytest.raises(ProtoNotSupportedError, match="reclassify"):       # a data write, not a statement (D78)
+        db.run(lambda tr: semantic(tr).declare_migration("reclassify", "acme.inv.Item"), attribution=ann)
 
 
 def test_a_migration_is_never_retracted(db, items):
