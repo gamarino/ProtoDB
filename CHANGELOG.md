@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   experiments is now one tree: `POST` and `ERP_POST` and the `post` key of `ground_truth` are removed (decision D79).
 - Expressions: `/` (exact decimal, division by zero is an error), `in`, `is_missing`, and the aggregates `min`, `max`, `avg`
   (conformance case `reserved-operator-not-supported` now uses `exists`; `division-refused` became `division-int-by-int`).
+- Agents: `check_query(tree)` (`proto_db.semantic.diagnostics.diagnose`, `proto_db.agent.operations.check_query`) says
+  before a query runs what the catalog says about it: `mixed_units`, `undeclared_value`, `wrong_direction`,
+  `many_step` and `caveat`, each with the path in the tree, the element, the catalog's statement and a repair.
+  `python -m proto_db.agent --checked` serves the tool and lets `query` answer the diagnostics instead of rows when
+  one is an error; the agent experiment gains mode C, `checked` (decision D80).
 - Agent experiment: an ERP schema of 26 types and questions that depend on meaning (spec section 9)
   (`examples/tutorial/erp_sales.py`, `docs/kit/semantic/erp_experiment.py`, `benchmarks/semantic/questions-erp.json`).
 - Agent experiment: `--schema`, `--repetitions` (default 5), `--combine`, and `python -m proto_db.agent --usage-log`

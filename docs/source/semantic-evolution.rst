@@ -84,10 +84,12 @@ keeps its identity.
 Agents
 ------
 
-Status: designed (spec section 8); phase 1 is partly implemented: expressions with exact division, ``in``,
+Status: designed (spec section 8); phase 1 is partly implemented, and phase 2's query validation is implemented: expressions with exact division, ``in``,
 ``is_missing`` and the aggregates ``min``, ``max`` and ``avg`` (Task 5), and the query keys ``group_by``,
-``order_by`` and ``limit``, so that every question of the kit is one tree (Task 6, decision D79). Query validation,
-proposals, verified queries and verbalization land in later tasks of the implementation plan. In an ``order_by`` a
+``order_by`` and ``limit``, so that every question of the kit is one tree (Task 6, decision D79). Query validation
+is ``check_query`` (Task 7, decision D80): ``python -m proto_db.agent --checked`` serves it, ``query`` then answers the
+diagnostics instead of rows when one is an error, and the agent experiment has it as mode C (``checked``; not
+measured yet). Proposals, verified queries and verbalization land in later tasks of the implementation plan. In an ``order_by`` a
 member whose term is missing sorts last, ascending or descending; in a ``group_by`` the members that lack the term
 form one group whose value is ``None`` (``null`` in the agent's JSON).
 

@@ -1,4 +1,4 @@
-"""``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw] [--log FILE] [--usage-log FILE]``:
+"""``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw] [--checked] [--log FILE] [--usage-log FILE]``:
 the MCP server of the agent interface over stdio (:func:`proto_db.agent.mcp_server.serve`).
 
 The operator's log (what the agent is not told) is discarded unless ``--log FILE`` names a file to append it
@@ -29,6 +29,8 @@ def main(argv=None) -> int:
     parser.add_argument("--mapping", action="append", metavar="MODULE=IMPORT.PATH",
                         help="where the code of a registry module is imported from (repeatable)")
     parser.add_argument("--raw", action="store_true", help="expose only the stored structure (no catalog)")
+    parser.add_argument("--checked", action="store_true",
+                        help="serve check_query, and let query answer diagnostics instead of rows when it finds an error")
     parser.add_argument("--log", metavar="FILE", help="append the operator's log to FILE (default: discarded; "
                                                       "never the server's stderr, which the MCP client collects)")
     parser.add_argument("--usage-log", metavar="FILE", help="append one JSON line per tool call to FILE: "
@@ -41,7 +43,7 @@ def main(argv=None) -> int:
     except ImportError:
         raise SystemExit("The MCP server needs the optional extra 'agent': pip install proto_db[agent]") from None
     from .mcp_server import serve
-    serve(args.path, args.database, mapping=parse_mapping(args.mapping), raw=args.raw, log=args.log,
+    serve(args.path, args.database, mapping=parse_mapping(args.mapping), raw=args.raw, checked=args.checked, log=args.log,
           usage_log=args.usage_log)
     return 0
 

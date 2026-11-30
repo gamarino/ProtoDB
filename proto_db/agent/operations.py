@@ -148,7 +148,8 @@ from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, semantic_catalog_value
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..semantic import semantic
 from ..semantic import compose as _compose
-from ..semantic.entities import check_query, is_evaluation_failure, query_stored, scrubbed
+from ..semantic.diagnostics import diagnose
+from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
 from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import MutableObject, check_text, is_atom
@@ -949,14 +950,35 @@ class _Strictest:
         return out
 
 
+@_boundary("check_query")
+def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
+    """``{"ok", "diagnostics"}`` for the query ``tree``, on the version it reads, without running it: the
+    findings of :func:`~proto_db.semantic.diagnostics.diagnose` (a code, a severity, the path in the tree, the
+    catalog element with what the catalog says of it, and a repair).  ``ok`` is false when one of them is an
+    error; warnings leave it true.  A tree that is not a query is ``ProtoValidationError``, as for
+    :func:`query`.  Raw mode has no catalog to check against: it answers ok, with no diagnostics."""
+    check_shape(tree)
+    if raw:
+        return {"ok": True, "diagnostics": []}
+    snapshot = _snapshot(db, tree.get("as_of"))
+    session = semantic(snapshot)
+    _verified_catalog(session, "check_query")
+    found = scrubbed("check_query", diagnose, session, tree, log=_LOG)
+    return {"ok": not any(d["severity"] == "error" for d in found), "diagnostics": to_json(found),
+            "version": to_json(session.version())}
+
+
 @_boundary("query")
-def query(db, tree: Mapping, *, raw: bool = False) -> dict:
+def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dict:
     """Run the query ``tree`` (spec section 11) and answer ``{"rows", "explain", "version", "query",
     "terms"}`` as JSON-ready data (see the module docstring: rows, sensitivity, raw mode).  ``tree["as_of"]``
     is the ``ref`` of a version an earlier answer gave; without it the current version is read.  What is
     withheld is decided by the current catalog as well as by the catalog of the version read (the stricter
-    wins), so a later tightening of a sensitivity binds every version."""
-    check_query(tree)
+    wins), so a later tightening of a sensitivity binds every version.  With ``checked`` (catalog mode only;
+    :func:`check_query` says what it checks) a query whose diagnostics hold an error is not run: the answer is
+    ``{"ok": False, "diagnostics", "version"}`` without ``rows``; the warnings of a query that runs come as
+    ``"diagnostics"`` beside its rows."""
+    check_shape(tree)
     reserved = _reserved_root(tree) if raw else None
     if reserved is not None:
         raise ProtoValidationError(f"The root {reserved!r} is not available")
@@ -974,6 +996,12 @@ def query(db, tree: Mapping, *, raw: bool = False) -> dict:
     types = policy.screen(tree)
     _check_origins(snapshot, tree, "the version read (the one 'as_of' names)" if "as_of" in tree else
                    "the version read")
+    found = []
+    if checked and not raw:
+        with checking_reached(policy.check_member), agent_rules():      # the probes read as the query does
+            found = scrubbed("the query's diagnostics", diagnose, session, tree, log=_LOG)
+    if any(d["severity"] == "error" for d in found):
+        return {"ok": False, "diagnostics": to_json(found), "version": to_json(session.version())}
     aggregate, select = tree.get("aggregate"), tree.get("select")
     default = select is None and aggregate is None
     chosen: dict = {}
@@ -997,7 +1025,8 @@ def query(db, tree: Mapping, *, raw: bool = False) -> dict:
             session.query(run, members=True, selection=use)
         return _answer(answer, tree, policy, raw)
     with checking_reached(policy.check_member), agent_rules():
-        return scrubbed("the query", answered, log=_LOG)
+        answer = scrubbed("the query", answered, log=_LOG)
+    return {**answer, "diagnostics": to_json(found)} if found else answer
 
 
 def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:

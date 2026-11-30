@@ -4,7 +4,7 @@ sections 3 and 15; Task 12; preflight F19, F33, F36).
 ::
 
     python -m benchmarks.semantic.agent_experiment --agent-cmd "<template>" --out FILE --model NAME
-        [--workdir DIR] [--modes catalog,raw] [--questions q01,q02,...] [--timeout SECONDS]
+        [--workdir DIR] [--modes catalog,raw,checked] [--questions q01,q02,...] [--timeout SECONDS]
         [--schema acme|erp] [--repetitions N]
     python -m benchmarks.semantic.agent_experiment --verify FILE
     python -m benchmarks.semantic.agent_experiment --combine OUT FILE FILE...
@@ -17,7 +17,10 @@ of spec section 9; :func:`run_experiment`'s is 1) in each mode of the MCP server
 - ``catalog``: the agent interface as the demo shows it (the catalog: meanings, provenance, sensitivity);
 - ``raw``: the control group (``--raw``): the stored structure only.  The control agent still sees the stored
   type names and attribute names (``acme.sales.Customer``, ``credit_limit``), but none of their meaning, labels,
-  synonyms, units or computed attributes (spec section 11).
+  synonyms, units or computed attributes (spec section 11);
+- ``checked`` (mode C, ``--checked``): the catalog mode plus ``check_query``: the server serves the tool, and ``query``
+  answers the diagnostics of :mod:`proto_db.semantic.diagnostics` instead of rows when one is an error (spec section
+  8.2; D80).  Diagnostics run in this mode only, so ``catalog`` stays the baseline of the 2026-11-18 run.
 
 The database is built by the demo (:func:`docs.kit.semantic.semantic_demo.build_database`, steps 3 and 4) in
 ``--workdir`` (default ``FILE`` without its extension, plus ``.work``), or reused when it is already there.  The
@@ -31,7 +34,7 @@ prompt: the question and the answer format).  The template is split as a shell w
 each placeholder is replaced inside its word, so the question is always one argument and never reaches a shell.
 Each agent run starts in a fresh empty directory outside the results and the work directory (``--agent-dir``),
 with a timeout; the configuration's path names no arm.  The agent should be restricted to the server's
-four tools.  The harness never sees the model: ``--model`` names it in the results.
+four tools (five in ``checked`` mode).  The harness never sees the model: ``--model`` names it in the results.
 
 Scoring never judges by similarity.  The answer is the last stdout line that starts with ``ANSWER:``:
 
@@ -87,7 +90,7 @@ SCHEMAS = ("acme", "erp")
 TUTORIAL = os.path.join(REPO, "examples", "tutorial")
 #: The repetitions per question of the experiment's protocol (spec section 9), and the models it needs.
 PROTOCOL_REPETITIONS, PROTOCOL_MODELS = 5, 2
-MODES = ("catalog", "raw")
+MODES = ("catalog", "raw", "checked")
 ANSWER_KINDS = ("number", "date", "cell")
 NOT_ANSWERABLE = "not_answerable"
 #: What the agent answers when the database does not hold what a question needs (case does not matter).
@@ -303,7 +306,7 @@ def database_version(space_path: str, schema: str = "acme") -> int:
 # -- one run of the agent ----------------------------------------------------------------------------------------
 
 def prompt(question: str) -> str:
-    """What the agent is asked: the question, the rule on sources and the answer format (the same in both modes)."""
+    """What the agent is asked: the question, the rule on sources and the answer format (the same in every mode)."""
     return (f"You are answering one question about a company's business database.  Use only the tools of the MCP "
             f"server '{SERVER}'; do not use files, the web or any other source.\n"
             f"Question: {question}\n"
@@ -332,7 +335,7 @@ def _server_command() -> list:
 def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str = "acme",
                      usage_log: str | None = None) -> str:
     """Write the MCP client configuration of ``mode`` in ``directory`` and return its path: one server,
-    ``proto_db``, which is ``python -m proto_db.agent`` over the schema's database (``--raw`` in raw mode), with
+    ``proto_db``, which is ``python -m proto_db.agent`` over the schema's database (``--raw`` in raw mode, ``--checked`` in checked mode), with
     this repository first on its ``PYTHONPATH`` (and ``examples/tutorial`` for ``erp``, where its modules
     are).
     ``usage_log`` is the file the server appends one line per tool call to (``None``: not measured).  The path names no mode (``<directory>/server-<n>/mcp.json``,
@@ -343,8 +346,8 @@ def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str 
     command, *flags = _server_command()
     mapping = [arg for name, target in _mapping(schema).items() for arg in ("--mapping", f"{name}={target}")]
     args = [*flags, "-m", "proto_db.agent", "--path", space_path, "--database", _database_name(schema), *mapping]
-    if mode == "raw":
-        args.append("--raw")
+    if mode in ("raw", "checked"):
+        args.append(f"--{mode}")
     if usage_log is not None:
         args += ["--usage-log", usage_log]
     paths = [REPO, *([TUTORIAL] if schema == "erp" else []), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep))]
@@ -722,7 +725,7 @@ def main(argv=None) -> int:
     parser.add_argument("--out", help="the results file (JSON)")
     parser.add_argument("--model", help="the model the agent runs (named in the results)")
     parser.add_argument("--workdir", help="where the demo's database is built or reused")
-    parser.add_argument("--modes", default=",".join(MODES), help="catalog, raw or both (default)")
+    parser.add_argument("--modes", default=",".join(MODES), help="catalog, raw and checked (default: all three)")
     parser.add_argument("--questions", help="comma-separated question ids (default: all)")
     parser.add_argument("--timeout", type=float, default=600, help="seconds per agent run (default 600)")
     parser.add_argument("--truth-out", help="write the ground truth here first: for the planted agents only")

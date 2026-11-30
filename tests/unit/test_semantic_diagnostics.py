@@ -1,0 +1,143 @@
+"""Diagnostics of a query tree against the catalog (spec section 8.2; D80).
+
+Catches: a sum across currencies that is not reported (or one grouped by the currency that is); a constant
+outside an enumeration that runs as an empty answer; a role followed from the wrong end, or through a ``many``
+end, that reads as missing; a caveat that is not told; a diagnostic that blocks a query only in the mode that
+asked for it (the catalog mode runs none).
+"""
+import pytest
+
+from proto_db.agent import operations
+from proto_db.semantic import semantic
+from proto_db.semantic.diagnostics import DIAGNOSTIC_CODES, diagnose
+from proto_db.storage.memory import MemoryStorage
+from proto_db.transactions import ObjectSpace
+from proto_db.values import MutableObject
+from tests.unit.semantic_modules import MAPPING
+from tests.unit.test_agent_operations import _load
+
+pytestmark = [pytest.mark.timeout(120)]
+
+
+@pytest.fixture
+def space():
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        yield space
+    finally:
+        space.close()
+
+
+@pytest.fixture
+def db(space):
+    database = space.new_database("db")
+    database.run(lambda tr: tr.install_module("acme_sales"))
+    return database
+
+
+@pytest.fixture
+def caveat_db(space):
+    database = space.new_database("caveats")
+    for name in ("acme_sales", "acme_caveats"):
+        database.run(lambda tr, name=name: tr.install_module(name))
+    return database
+
+
+@pytest.fixture
+def cells(request):
+    """The cell names of the entities of ``_load``, in the database of the test (``caveat_db`` when it asks for it)."""
+    world = _load(request.getfixturevalue("caveat_db" if "caveat_db" in request.fixturenames else "db"))
+    return {key: value.name for key, value in world.items() if isinstance(value, MutableObject)}
+
+
+def test_the_codes_are_the_five_of_the_spec():
+    assert DIAGNOSTIC_CODES == ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat")
+
+
+def test_a_sum_across_currencies_is_mixed_units(erp_db, erp_cells):
+    found = diagnose(semantic(erp_db.new_transaction()),
+                     {"from": ["via", ["cell", erp_cells["company"]], "payments"], "aggregate": ["sum", ["attr", "amount"]]})
+    assert [(d["code"], d["severity"], d["element"]) for d in found] == [("mixed_units", "error", "erp.Payment.amount")]
+    assert found[0]["path"] == "/aggregate/1" and found[0]["catalog"]["unit"] == "currency:currency"
+    assert diagnose(semantic(erp_db.new_transaction()),
+                    {"from": ["via", ["cell", erp_cells["company"]], "payments"], "aggregate": ["sum", ["attr", "amount"]],
+                     "group_by": [["attr", "currency"]]}) == []
+
+
+def test_a_unit_that_reaches_an_entity_warns_only_when_grouped_across_entities(db, cells):
+    order_lines = ["via", ["cell", cells["widget"]], "order_lines"]
+    assert diagnose(semantic(db.new_transaction()), {"from": order_lines, "aggregate": ["sum", ["attr", "amount"]]}) == []
+    grouped = {"from": order_lines, "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "order", "company"]]}
+    [d] = diagnose(semantic(db.new_transaction()), grouped)
+    assert (d["code"], d["severity"], d["element"]) == ("mixed_units", "warning", "acme.sales.OrderLine.amount")
+    assert "depends on order" in d["repair"]
+
+
+def test_an_undeclared_enumeration_value(db, cells):
+    [d] = diagnose(semantic(db.new_transaction()), {"from": ["via", ["cell", cells["company"]], "orders"],
+                                                    "where": ["==", ["attr", "state"], ["const", "closed"]]})
+    assert d["code"] == "undeclared_value" and d["catalog"]["values"] == ["open", "confirmed", "cancelled"]
+    assert d["path"] == "/where" and "open" in d["repair"]
+
+
+def test_a_declared_value_and_an_in_list(db, cells):
+    origin = ["via", ["cell", cells["company"]], "orders"]
+    assert diagnose(semantic(db.new_transaction()),
+                    {"from": origin, "where": ["==", ["attr", "state"], ["const", "open"]]}) == []
+    [d] = diagnose(semantic(db.new_transaction()),
+                   {"from": origin, "where": ["in", ["attr", "state"], ["const", ["open", "closed"]]]})
+    assert d["code"] == "undeclared_value" and "'closed'" in d["repair"] and "'open' is" not in d["repair"]
+
+
+def test_a_role_followed_in_the_wrong_direction(db, cells):
+    [d] = diagnose(semantic(db.new_transaction()), {"from": ["via", ["cell", cells["bob"]], "customer"]})
+    assert d["code"] == "wrong_direction" and "orders" in d["repair"] and d["path"] == "/from/2"
+    assert d["element"] == "acme.sales.Order.customer"
+
+
+def test_an_attribute_path_in_the_wrong_direction(db, cells):
+    [d] = diagnose(semantic(db.new_transaction()), {"from": ["via", ["cell", cells["company"]], "customers"],
+                                                    "where": ["==", ["attr", "customer", "number"], ["const", 1]]})
+    assert (d["code"], d["path"]) == ("wrong_direction", "/where/1/1") and "orders" in d["repair"]
+
+
+def test_a_path_across_a_many_end(db, cells):
+    [d] = diagnose(semantic(db.new_transaction()), {"from": ["via", ["cell", cells["company"]], "orders"],
+                                                    "where": [">", ["attr", "lines", "quantity"], ["const", 1]]})
+    assert d["code"] == "many_step" and d["element"] == "acme.sales.Order.lines"
+    assert "via" in d["repair"] and d["catalog"]["cardinality"] == "many"
+
+
+def test_a_caveat_warns_and_rows_still_come(caveat_db, cells):
+    answer = operations.query(caveat_db, {"from": ["via", ["cell", cells["widget"]], "order_lines"],
+                                          "aggregate": ["sum", ["attr", "amount"]]}, checked=True)
+    assert answer["rows"] == [{"sum": "135"}]
+    assert [d["code"] for d in answer["diagnostics"]] == ["caveat"]
+    assert answer["diagnostics"][0]["catalog"]["caveats"] == "Excludes taxes and discounts"
+
+
+def test_a_checked_query_answers_diagnostics_instead_of_rows(db, cells):
+    answer = operations.query(db, {"from": ["via", ["cell", cells["company"]], "orders"],
+                                   "where": ["==", ["attr", "state"], ["const", "closed"]]}, checked=True)
+    assert answer["ok"] is False and "rows" not in answer and set(answer) == {"ok", "diagnostics", "version"}
+
+
+def test_catalog_mode_runs_no_diagnostics(db, cells):
+    answer = operations.query(db, {"from": ["via", ["cell", cells["company"]], "orders"],
+                                   "where": ["==", ["attr", "state"], ["const", "closed"]]})
+    assert answer["rows"] == [] and "diagnostics" not in answer
+
+
+def test_a_clean_checked_query_answers_as_before(db, cells):
+    tree = {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["count"]}
+    assert operations.query(db, tree, checked=True) == operations.query(db, tree)
+
+
+def test_check_query_answers_ok_or_the_diagnostics(db, cells):
+    bad = {"from": ["via", ["cell", cells["company"]], "orders"],
+           "where": ["==", ["attr", "state"], ["const", "closed"]]}
+    answer = operations.check_query(db, bad)
+    assert answer["ok"] is False and [d["code"] for d in answer["diagnostics"]] == ["undeclared_value"]
+    good = {"from": ["via", ["cell", cells["company"]], "orders"]}
+    assert operations.check_query(db, good)["ok"] is True
+    assert operations.check_query(db, bad, raw=True) == {"ok": True, "diagnostics": []}

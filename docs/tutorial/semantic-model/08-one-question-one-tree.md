@@ -1,10 +1,7 @@
 # 8. One question, one tree
 
-> **Draft.** The samples of this chapter that run (query keys, division, what the reads record) are generated
-> into the chapter's script. The last one, marked `python-pending`, shows an API as designed: it is not run yet,
-> and the output under `Output (pending):` is what the design says it prints. It names the task of the
-> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
-> (`# pending: Task N`). The prose is complete.
+> **Draft.** The samples of this chapter are generated into the chapter's script and run: query keys, division,
+> what the reads record and `check_query`'s diagnostics. The prose is complete.
 
 Chapter 2 ended with the query tree: a path of relations, a condition, a projection or one aggregate. That is
 enough to ask "what is this user's opportunity worth?". It is not enough to ask "which owner has the largest
@@ -155,7 +152,6 @@ try:
 except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[-1])
 tr.abort()
-space.close()
 ```
 
 Output:
@@ -211,26 +207,26 @@ cardinality, unit or rule level) and a suggested repair:
 | `many_step` | error | an `attr` path that goes through a `many` end before its last step (`quotes.amount`) | a `via` over the relation, which yields the members |
 | `caveat` | warning | a term that reads an attribute whose catalog carries `caveats` | none: the caveat itself |
 
-```python-pending
-# pending: Task 7
+```python
 from proto_db.semantic.diagnostics import diagnose
 
 tr = db.new_transaction()
 s = semantic(tr)
 for tree in ({"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "maybe"]]},
              {"from": PIPELINE, "aggregate": ["sum", ["attr", "quotes", "amount"]]},
-             {"from": PIPELINE, "select": [["attr", "opportunity"]]}):
+             {"from": PIPELINE, "select": ["opportunity"]}):
     for diagnostic in diagnose(s, tree):
         print(diagnostic["code"], diagnostic["path"], "|", diagnostic["repair"])
 tr.abort()
+space.close()
 ```
 
-Output (pending):
+Output:
 
 ```text
-undeclared_value /where/2 | stage declares: lead, qualified, proposal, won, lost
-many_step /aggregate/1 | quotes is a many end: use a via over quotes
-wrong_direction /select/0 | erp.Opportunity has no 'opportunity'; its relation to erp.Quote is 'quotes'
+undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them
+many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path does not name one value: use a via over 'quotes' (and read the attribute of its members)
+wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
 ```
 
 **Why errors and warnings differ.** An error means the answer cannot mean what the question meant: summing
@@ -241,8 +237,15 @@ into a refusal would make every question over such an attribute unanswerable, wh
 with the qualification; turning an error into a warning would deliver the meaningless number that the check
 exists to stop. The line is whether a correct reading of the answer *exists*.
 
-**What the check does not claim.** It reads the tree and the catalog, never the data. It cannot know that the
-agent meant the other currency, only that the tree sums two. Its job is to remove the questions that no one
-could have meant, and the experiment has a third mode (checked) to measure whether that is worth a tool call.
+**What the check does not claim.** It reads the tree and the catalog, and the data only where a unit says it must:
+a unit `currency:currency` is a statement that the amount's currency is the member's `currency`, and the only
+way to know whether a group mixes two is one probing query on the same version. It never reads a value out
+loud: the diagnostic says that a group mixes units, not which ones. It cannot know that the agent meant the
+other currency, only that the tree sums two. A unit whose source is an entity (`currency:order`) names a
+dependency the catalog does not state; the check warns about it only in a grouped query, where the members of
+one group reach more than one such entity, because an ungrouped total over many orders is the ordinary case and
+a warning on every sum would teach the agent to ignore warnings. Its job is to remove the questions that no one
+could have meant, and the experiment has a third mode (`checked`: the catalog plus this tool) to measure whether
+that is worth a tool call; that measurement is not made yet.
 
 Next: [9. Statements and attribution](09-statements-and-attribution.md)

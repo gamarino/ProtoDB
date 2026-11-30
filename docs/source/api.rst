@@ -279,6 +279,12 @@ proto_db.semantic.entities
 .. automodule:: proto_db.semantic.entities
    :members: Version, Members
 
+proto_db.semantic.diagnostics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.diagnostics
+   :members: diagnose, DIAGNOSTIC_CODES
+
 proto_db.agent
 --------------
 

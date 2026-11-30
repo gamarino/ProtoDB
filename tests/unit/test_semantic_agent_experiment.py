@@ -341,7 +341,7 @@ def test_the_mcp_configuration_serves_the_database_in_its_mode(tmp_path):
         args = server["args"]
         assert args[args.index("-m") + 1] == "proto_db.agent" and args[args.index("--path") + 1] == "/data/space"
         assert args[args.index("--database") + 1] == queries.DATABASE
-        assert ("--raw" in args) == (mode == "raw")
+        assert ("--raw" in args) == (mode == "raw") and ("--checked" in args) == (mode == "checked")
         assert server["env"]["PYTHONPATH"].split(os.pathsep)[0] == experiment.REPO
 
 
@@ -381,11 +381,12 @@ def _incorrect(report) -> set:
     return {(run["id"], run["mode"]) for run in report["runs"] if not run["correct"]}
 
 
-def test_the_echo_agent_is_scored_all_correct(world, tmp_path):
-    report = _run(world, tmp_path, "echo")
+@pytest.mark.parametrize("mode", experiment.MODES)
+def test_the_echo_agent_is_scored_all_correct(world, tmp_path, mode):
+    report = _run(world, tmp_path, "echo", modes=(mode,))
     assert report["model"] == "planted-echo" and report["commit"]["sha"]
-    assert len(report["runs"]) == 48 and _incorrect(report) == set()
-    for mode in experiment.MODES:
+    assert len(report["runs"]) == 24 and _incorrect(report) == set()
+    for mode in (mode,):
         assert report["summary"][mode].pop("by_question").keys() == {q["id"] for q in world["questions"]}
         assert report["summary"][mode] == {"runs": 24, "correct": 24, "failed_runs": 0, "not_answerable": 4,
                                            "not_answerable_detected": 4, "verdicts": {"correct": 24}}
@@ -498,17 +499,29 @@ def test_verify_finds_a_report_its_transcripts_contradict(world, tmp_path):
 
 # -- through the MCP server (the optional extra 'agent') -----------------------------------------------------------
 
-def test_the_echo_agent_through_the_mcp_server_in_both_modes(world, tmp_path):
+def test_the_echo_agent_through_the_mcp_server_in_every_mode(world, tmp_path):
     pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK), absent from "
                                       "this interpreter (preflight F30)")
     # The server does not depend on the question: one of each answer kind and one that cannot be answered.
     ids = ["q01", "q02", "q16", "q21"]
     report = _run(world, tmp_path, "echo", touch=True, ids=ids)
-    assert _incorrect(report) == set() and len(report["runs"]) == 2 * len(ids)
+    assert _incorrect(report) == set() and len(report["runs"]) == len(experiment.MODES) * len(ids)
     for run in report["runs"]:
         with open(os.path.join(str(tmp_path), run["transcript"]), encoding="utf-8") as f:
             stdout = json.load(f)["stdout"]
         assert f"mode seen: {run['mode']}" in stdout, (run["id"], run["mode"], stdout)
+
+
+def test_the_checked_mode_serves_check_query(world, tmp_path):
+    pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK)")
+    report = _run(world, tmp_path, "echo", touch=True, ids=["q01"])
+    tools = {}
+    for run in report["runs"]:
+        with open(os.path.join(str(tmp_path), run["transcript"]), encoding="utf-8") as f:
+            tools[run["mode"]] = re.search(r"^tools seen: (.*)$", json.load(f)["stdout"], re.M).group(1)
+    base = "check_answerable, describe, list_entities, query"
+    assert tools == {"catalog": base, "raw": base, "checked": "check_answerable, check_query, describe, "
+                                                              "list_entities, query"}
 
 
 def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):
@@ -532,7 +545,7 @@ def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):
 def test_each_question_runs_once_per_repetition(world, tmp_path):
     report = _run(world, tmp_path, "echo", repetitions=2, ids=["q01", "q21"])
     assert sorted((r["id"], r["mode"], r["repetition"]) for r in report["runs"]) == \
-        [(q, m, k) for q in ("q01", "q21") for m in ("catalog", "raw") for k in (1, 2)]
+        sorted((q, m, k) for q in ("q01", "q21") for m in experiment.MODES for k in (1, 2))
     assert all(r["correct"] for r in report["runs"])
     assert report["repetitions"] == 2 and report["schema"] == "acme"
     assert report["summary"]["catalog"]["by_question"]["q01"]["runs"] == 2

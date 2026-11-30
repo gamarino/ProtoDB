@@ -1,0 +1,284 @@
+"""Diagnostics of a query tree against the catalog (spec section 8.2; D80): what the agent-facing ``check_query``
+says before a query is run.
+
+:func:`diagnose` reads the tree and the catalog of a :class:`~proto_db.semantic.session.SemanticSession` and
+answers a list of findings, each ``{"code", "severity", "path", "element", "catalog", "repair"}``:
+
+- ``path`` is the slash path of the node in the tree (``"/where/1"``; the tree's keys and list indexes);
+- ``element`` is ``"Type.name"``, the catalog element involved;
+- ``catalog`` holds what the catalog says about it, among ``meaning``, ``cardinality``, ``unit``, ``values``,
+  ``level`` and ``caveats``;
+- ``repair`` is a suggested change.
+
+The codes are :data:`DIAGNOSTIC_CODES`:
+
+``mixed_units`` (error)
+    A ``sum``, ``min``, ``max`` or ``avg`` term reads an attribute whose ``unit`` is ``<dimension>:<path>``,
+    where ``<path>`` reaches an attribute of the member, and within one group (the whole answer when the query
+    is not grouped) that attribute takes more than one value.  The values are found by one probing query on
+    the session's version.  A ``<path>`` that reaches an entity, not an attribute, is a ``warning`` ("the unit
+    depends on <path>, which the catalog does not state"); it is given for a grouped query only, whose members
+    of a group reach more than one such entity (an ungrouped answer over many entities is the common case of a
+    total, and would warn on every sum).
+``undeclared_value`` (error)
+    A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them.
+``wrong_direction`` (error)
+    A ``via`` or ``attr`` step the current type ``T`` does not declare, which is a role of some type ``U`` whose
+    target is ``T``: the ``repair`` names ``T``'s inverse role of it.
+``many_step`` (error)
+    An ``attr`` path step, not the last, through a ``many`` or ``1..*`` end.
+``caveat`` (warning)
+    A term reads an attribute that carries ``caveats``.
+
+Only what the catalog declares is judged; a path whose type is not known (a root origin, a step after a field) is
+not followed further, so a finding is never a guess.  Nothing is written, and a probing query that fails is
+skipped (the query itself reports its failure).
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from ..errors import ProtoDBError
+from .entities import _single
+
+__all__ = ["DIAGNOSTIC_CODES", "diagnose"]
+
+DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat")
+
+#: The catalog keys a finding reports about its element.
+_CATALOG_KEYS = ("meaning", "cardinality", "unit", "values", "level", "caveats")
+_COMPARISONS = frozenset({"==", "!=", "<", "<=", ">", ">="})
+_AGGREGATES = frozenset({"sum", "min", "max", "avg"})
+
+
+def _catalog(element: Mapping) -> dict:
+    return {key: element[key] for key in _CATALOG_KEYS if key in element}
+
+
+def _is_node(value) -> bool:
+    return isinstance(value, list) and bool(value) and isinstance(value[0], str)
+
+
+class _Diagnosis:
+    """One run of :func:`diagnose`: the findings so far and the catalog they are judged against."""
+
+    def __init__(self, session, tree: Mapping):
+        self.session = session
+        self.schema = session._operations().schema
+        self.tree = tree
+        self.found: list = []
+        self._seen: set = set()
+        self.base = self._origin_type()
+
+    # -- findings ---------------------------------------------------------------------------------------------
+
+    def report(self, code: str, severity: str, path: str, owner: str, element: Mapping, repair: str) -> None:
+        name = f"{owner}.{element['name']}"
+        if (code, path, name) in self._seen:
+            return
+        self._seen.add((code, path, name))
+        self.found.append({"code": code, "severity": severity, "path": path, "element": name,
+                           "catalog": _catalog(element), "repair": repair})
+
+    # -- types ------------------------------------------------------------------------------------------------
+
+    def _declared(self, type_name: str, step: str):
+        """``(owner type, element)`` of the attribute or role ``step`` of ``type_name``, or of one of its
+        subtypes when the type itself does not declare it; ``None`` when nobody does."""
+        element = self.schema.element(type_name, step)
+        if element is not None:
+            return type_name, element
+        for sub in sorted(self.schema.subtypes(type_name)):
+            element = self.schema.element(sub, step)
+            if element is not None:
+                return sub, element
+        return None
+
+    def _wrong_direction(self, path: str, type_name: str, step: str) -> None:
+        """Report ``step`` if it is a role of some type whose target is ``type_name`` (the roles that point at it)."""
+        for owner in sorted(self.schema.model["entities"]):
+            element = self.schema.element(owner, step)
+            if element is None or element.get("target") is None or not self.schema.is_a(type_name, element["target"]):
+                continue
+            inverse = element.get("inverse")
+            if inverse is None or self.schema.element(type_name, inverse) is None:
+                continue
+            self.report("wrong_direction", "error", path, owner, element,
+                        f"{type_name} has no {step!r}; {owner}.{step} points at {type_name}, which reaches "
+                        f"{owner} through its own role {inverse!r} (the inverse): follow {inverse!r} instead")
+
+    def _origin_type(self):
+        """The type of the members the ``from`` reaches, diagnosing its steps, or ``None`` when not known."""
+        origin = self.tree["from"]
+        if origin[0] != "via" or origin[1][0] != "cell":
+            return None
+        type_name = origin[1][1].rsplit("#", 1)[0]
+        if not self.schema.has(type_name):
+            return None
+        for index, step in enumerate(origin[2:], start=2):
+            declared = self._declared(type_name, step)
+            if declared is None:
+                self._wrong_direction(f"/from/{index}", type_name, step)
+                return None
+            element = declared[1]
+            if "target" not in element or not self.schema.has(element["target"]):
+                return None
+            type_name = element["target"]
+        of_type = self.tree.get("of_type")
+        return of_type if isinstance(of_type, str) and self.schema.has(of_type) else type_name
+
+    # -- paths ------------------------------------------------------------------------------------------------
+
+    def resolve(self, path: str, steps: list):
+        """Follow an ``attr``'s ``steps`` from the members' type, diagnosing them; ``(owner type, element)`` of
+        the last step when it is known, else ``None``."""
+        type_name = self.base
+        last = None
+        for index, step in enumerate(steps):
+            if type_name is None or not isinstance(step, str) or step.startswith("@"):
+                return None
+            here = f"{path}/{index + 1}"
+            declared = self._declared(type_name, step)
+            if declared is None:
+                self._wrong_direction(here, type_name, step)
+                return None
+            owner, element = declared
+            last = (owner, element)
+            if index == len(steps) - 1:
+                return last
+            if "target" not in element or not self.schema.has(element["target"]):
+                return None
+            if not _single(element):
+                self.report("many_step", "error", here, owner, element,
+                            f"{owner}.{step} is a many end, so the path does not name one value: use a via over "
+                            f"{step!r} (and read the attribute of its members)")
+            type_name = element["target"]
+        return last
+
+    def walk(self, path: str, node, owners: dict) -> None:
+        """Walk the expression ``node`` found at ``path``: resolve its ``attr`` paths, check its comparisons and
+        report its caveats.  ``owners`` collects ``path -> (owner, element, steps)`` of every attribute read."""
+        if not _is_node(node) or node[0] == "const":
+            return
+        if node[0] == "attr":
+            found = self.resolve(path, node[1:])
+            if found is not None:
+                owner, element = found
+                owners[path] = (owner, element, node[1:])
+                if "caveats" in element:
+                    self.report("caveat", "warning", path, owner, element,
+                                f"read the caveat before relying on {owner}.{element['name']}: "
+                                f"{element['caveats']}")
+            return
+        if node[0] in _COMPARISONS or node[0] == "in":
+            self._check_values(path, node)
+        for index, child in enumerate(node[1:], start=1):
+            self.walk(f"{path}/{index}", child, owners)
+
+    def _check_values(self, path: str, node: list) -> None:
+        """Report a comparison or ``in`` of an attribute with declared ``values`` against a constant outside them."""
+        if len(node) != 3:
+            return
+        sides = [(node[1], node[2]), (node[2], node[1])] if node[0] in _COMPARISONS else [(node[1], node[2])]
+        for attr, other in sides:
+            if not (_is_node(attr) and attr[0] == "attr" and _is_node(other) and other[0] == "const"):
+                continue
+            found = self.resolve(f"{path}/{node.index(attr)}", attr[1:])    # quiet: the walk reports its steps
+            if found is None or "values" not in found[1]:
+                continue
+            owner, element = found
+            constants = other[1] if node[0] == "in" and isinstance(other[1], (list, tuple)) else [other[1]]
+            outside = [value for value in constants if value not in element["values"]]
+            if outside:
+                self.report("undeclared_value", "error", path, owner, element,
+                            f"{owner}.{element['name']} takes only {', '.join(map(repr, element['values']))}; "
+                            f"{', '.join(map(repr, outside))} is not one of them")
+
+    # -- units ------------------------------------------------------------------------------------------------
+
+    def _unit_path(self, owner: str, element: Mapping):
+        """``(steps, reaches an entity)`` of the ``<path>`` of the element's ``<dimension>:<path>`` unit, or
+        ``None`` when it has no such unit or the path is not known."""
+        unit = element.get("unit")
+        if not isinstance(unit, str) or ":" not in unit:
+            return None
+        steps = unit.split(":", 1)[1].split(".")
+        type_name, found = owner, None
+        for index, step in enumerate(steps):
+            declared = self._declared(type_name, step) if type_name is not None else None
+            if declared is None:
+                return None
+            found = declared[1]
+            if index < len(steps) - 1:
+                if "target" not in found or not self.schema.has(found["target"]):
+                    return None
+                type_name = found["target"]
+        return steps, "target" in found
+
+    def _distinct_per_group(self, group_by: list, term: list) -> bool:
+        """Whether, in some group of the probe, ``term`` takes more than one value."""
+        probe = {key: self.tree[key] for key in ("from", "of_type", "where") if key in self.tree}
+        probe |= {"aggregate": ["count"], "group_by": [*group_by, term]}
+        try:
+            rows = self.session.query(probe)["rows"]
+        except ProtoDBError:
+            return False
+        values: dict = {}
+        for row in rows:
+            *group, value = row["group"]
+            values.setdefault(repr(group), set()).add(repr(value))
+        return any(len(group) > 1 for group in values.values())
+
+    def mixed_units(self, owners: dict) -> None:
+        aggregate = self.tree.get("aggregate")
+        if not aggregate or aggregate[0] not in _AGGREGATES:
+            return
+        group_by = list(self.tree.get("group_by") or ())
+        for path, (owner, element, steps) in owners.items():
+            if not path.startswith("/aggregate"):
+                continue
+            found = self._unit_path(owner, element)
+            if found is None:
+                continue
+            unit_steps, entity = found
+            if entity and not group_by:
+                continue
+            term = ["attr", *steps[:-1], *unit_steps]
+            if not self._distinct_per_group(group_by, term):
+                continue
+            if entity:
+                self.report("mixed_units", "warning", path, owner, element,
+                            f"the unit depends on {'.'.join(unit_steps)}, which the catalog does not state: "
+                            f"check that every group's members share it, or group by it")
+            else:
+                self.report("mixed_units", "error", path, owner, element,
+                            f"{owner}.{element['name']} is in {element['unit']!r}, and a group holds more than "
+                            f"one {'.'.join(unit_steps)}: group by {'.'.join(unit_steps)} (or filter to one)")
+
+    # -- the tree ---------------------------------------------------------------------------------------------
+
+    def run(self) -> list:
+        if self.base is None:
+            return self.found
+        tree, owners = self.tree, {}
+        if tree.get("where") is not None:
+            self.walk("/where", tree["where"], owners)
+        aggregate = tree.get("aggregate")
+        if aggregate and len(aggregate) > 1:
+            self.walk("/aggregate/1", aggregate[1], owners)
+        for index, term in enumerate(tree.get("group_by") or ()):
+            self.walk(f"/group_by/{index}", term, owners)
+        for index, (term, _) in enumerate(tree.get("order_by") or ()):
+            if term != "aggregate":
+                self.walk(f"/order_by/{index}/0", term, owners)
+        for index, name in enumerate(tree.get("select") or ()):
+            self.walk(f"/select/{index}", ["attr", *name.split(".")], owners)
+        self.mixed_units(owners)
+        return self.found
+
+
+def diagnose(session, tree: Mapping) -> list[dict]:
+    """The diagnostics of the query ``tree`` against the catalog of ``session``'s version (see the module
+    docstring); an empty list when the catalog finds nothing to say.  The tree is assumed well formed
+    (:func:`~proto_db.semantic.entities.check_query`)."""
+    return _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"}).run()

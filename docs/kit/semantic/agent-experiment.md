@@ -12,15 +12,19 @@ model and the commit.
   the ground truth before any agent runs. Which of Fabrikam's two concurrent orders the credit rule refuses
   depends on which of them commits first (the thread schedule), so a few answers (the orders' total, for one) differ between builds; the ground
   truth is always computed on the database the agents query.
-- **Two modes of the same MCP server** (`python -m proto_db.agent`), with the same four tools, the same prompt
-  and the same agent:
+- **Modes of the same MCP server** (`python -m proto_db.agent`), with the same four tools (mode C adds a fifth),
+  the same prompt and the same agent:
   - *catalog*: the agent interface as the demo shows it: meanings, labels, synonyms, units, provenance,
     computed attributes, sensitivity;
   - *raw* (`--raw`, the control group): the stored structure only. The control agent still sees the stored type
     names and attribute names (`acme.sales.Customer`, `credit_limit`, `price`), but not what they mean: it is
     not told that a line's `price` is the price agreed at the sale, it has no `amount` (a computed attribute,
     never stored: a term naming it is refused, never summed as 0), and its `check_answerable` matches stored
-    names only. Both arms meet the same server: its name, instructions and tool descriptions do not change.
+    names only. Both arms meet the same server: its name, instructions and tool descriptions do not change;
+  - *checked* (`--checked`, mode C): the catalog mode plus `check_query`: a fifth tool that says what the catalog
+    finds wrong with a query tree before it runs (`mixed_units`, `undeclared_value`, `wrong_direction`,
+    `many_step`, `caveat`), and `query`, which answers the diagnostics instead of rows when one is an error. The
+    diagnostics run in this mode only, so `catalog` is still the baseline of the 2026-11-18 run.
 - **The agent** is the operator's: any headless agent that takes an MCP configuration. It should be restricted
   to the server's four tools (no files, shell or web). Each run starts in a fresh empty directory outside the
   results and the work directory (`--agent-dir`), and nothing on its command line names the arm (the
@@ -51,8 +55,10 @@ model and the commit.
 - **Two axes.** Each ERP question carries its *complexity* (1: one hop; 2: a filter or aggregate over one hop; 3:
   a path of several roles) and the *meaning* it depends on; the schema is the second axis, schema complexity
   (the demo's 7 types against the ERP's 26).
-- **Three modes.** Raw and catalog are the modes above; mode C (catalog with `check_query`) arrives with
-  phase 2 (Task 7) and is not a mode of the harness yet.
+- **Three modes.** Raw, catalog and checked (mode C, catalog with `check_query`, phase 2, D80) are the modes
+  above; `--modes` takes any of them (default all three). The harness serves mode C and the planted agents
+  validate it (`--touch-mcp` prints the tools the client sees: `check_query` in `checked` only); it has **not**
+  been measured: no language model has been run on it, and nothing here claims an effect.
 - **Repetitions and models.** `--repetitions N` asks each question N times per mode (the CLI's default is 5, the
   protocol of spec section 9; the API's `run_experiment` defaults to 1). The protocol asks for at least five
   repetitions and at least two language models; each model is one report, and `--combine OUT FILE FILE...`
@@ -69,7 +75,7 @@ model and the commit.
 - **Self-check.** Every run's transcript is kept; the harness re-scores every run from its transcript and
   recounts the summary before it writes the results, and `--verify FILE` repeats it. The harness is validated
   by planted agents (`tests/support/planted_agent.py`, `tests/unit/test_semantic_agent_experiment.py`): one that
-  echoes the ground truth is scored all correct in both modes; one whose answers are near misses (one unit off in
+  echoes the ground truth is scored all correct in each of the three modes; one whose answers are near misses (one unit off in
   the last digit, a date a day later, a cell name one character off) and one that answers a number to the
   questions the database cannot answer are scored incorrect exactly there; one that prints the right answer and
   then exits with an error is never correct. The near-miss checks rely on the questions' truths being distinct

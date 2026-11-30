@@ -3,7 +3,8 @@
 :func:`serve` exposes the four operations of :mod:`proto_db.agent.operations` as MCP tools of the same
 names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStorage` space.  Each tool
 answers the operation's JSON as text; an error answers the tool error with the operation's message.  With
-``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
+``checked=True`` the server also serves ``check_query`` and ``query`` diagnoses before it runs (mode C of the agent
+experiment; the catalog mode only).  With ``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
 server's name, instructions and tool descriptions are the same in both modes.
 
 The MCP SDK is the optional extra ``agent`` (``pip install proto_db[agent]``); it is imported when the
@@ -87,8 +88,10 @@ def _usage_recorder(usage_log: str | None):
     return decorate
 
 
-def build_server(db, *, raw: bool = False, usage_log: str | None = None):
-    """The MCP server (a ``FastMCP``) whose four tools run the operations on ``db``.  ``usage_log`` names a file
+def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None):
+    """The MCP server (a ``FastMCP``) whose four tools run the operations on ``db``; with ``checked`` (catalog mode
+    only) ``query`` runs :func:`~proto_db.agent.operations.check_query` first and a fifth tool, ``check_query``,
+    says what it found without running the query (mode C of the agent experiment).  ``usage_log`` names a file
     each tool call appends its usage line to (see :func:`_usage_recorder`); ``None``: not measured."""
     from mcp.server.fastmcp import FastMCP
 
@@ -124,7 +127,17 @@ def build_server(db, *, raw: bool = False, usage_log: str | None = None):
     @server.tool(name="query", description=_QUERY_HELP)
     @recorded
     def query(tree: dict) -> str:
-        return _dump(operations.query(db, operations.from_json(tree), raw=raw))
+        return _dump(operations.query(db, operations.from_json(tree), raw=raw, checked=checked))
+
+    if checked:
+        @server.tool(name="check_query", description="Check a query tree against the catalog without running it: "
+                     "{\"ok\": bool, \"diagnostics\": [...]}, each diagnostic with a code (mixed_units, "
+                     "undeclared_value, wrong_direction, many_step or caveat), a severity (error or warning), the "
+                     "path in the tree, the catalog element, what the catalog says of it and a repair.  query "
+                     "answers the same diagnostics instead of rows when one is an error.")
+        @recorded
+        def check_query(tree: dict) -> str:
+            return _dump(operations.check_query(db, operations.from_json(tree), raw=raw))
 
     return server
 
@@ -153,7 +166,7 @@ def _operator_log(log: str | None):
 
 
 def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None, raw: bool = False,
-          log: str | None = None, usage_log: str | None = None) -> None:
+          checked: bool = False, log: str | None = None, usage_log: str | None = None) -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
     the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
@@ -164,7 +177,8 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
     with _operator_log(log):
         space = ObjectSpace(FileStorage(path), modules_mapping=dict(mapping) if mapping else None)
         try:
-            server = build_server(space.open_database(database), raw=raw, usage_log=usage_log)
+            server = build_server(space.open_database(database), raw=raw, checked=checked,
+                                  usage_log=usage_log)
             server.run("stdio")
         finally:
             space.close()

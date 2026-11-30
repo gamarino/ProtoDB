@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 08-one-question-one-tree.md, line 17 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 14 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -77,7 +77,7 @@ def load(tr):
 sales = db.run(load)
 PIPELINE = ["via", ["cell", sales.name], "memberships", "user", "opportunities"]
 
-# -- 08-one-question-one-tree.md, line 83 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 80 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 
@@ -100,7 +100,7 @@ max [{'max': Decimal('12000')}]
 avg [{'avg': Decimal('6100')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 147 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 144 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 share = s.query({"from": PIPELINE, "where": ["==", ["attr", "number"], ["const", 2]],
@@ -111,10 +111,27 @@ try:
 except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[-1])
 tr.abort()
-space.close()
 _expect("""
 [{'max': Decimal('0.09836065573770491803278688525')}]
 refused: division by zero in '/'
+""")
+
+# -- 08-one-question-one-tree.md, line 210 ----------------------------------------
+from proto_db.semantic.diagnostics import diagnose
+
+tr = db.new_transaction()
+s = semantic(tr)
+for tree in ({"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "maybe"]]},
+             {"from": PIPELINE, "aggregate": ["sum", ["attr", "quotes", "amount"]]},
+             {"from": PIPELINE, "select": ["opportunity"]}):
+    for diagnostic in diagnose(s, tree):
+        print(diagnostic["code"], diagnostic["path"], "|", diagnostic["repair"])
+tr.abort()
+space.close()
+_expect("""
+undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them
+many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path does not name one value: use a via over 'quotes' (and read the attribute of its members)
+wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
 """)
 
 print("08_one_question_one_tree: OK")
