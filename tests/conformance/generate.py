@@ -963,9 +963,6 @@ CATALOG_MODEL = HERE / "catalog_model.json"
 #: The cell names the intent log of the catalog vector names (an order and a product, R260).
 CATALOG_ORDER_CELL = "conformance.sales.Order#" + "0123456789abcdef" * 2
 CATALOG_PRODUCT_CELL = "conformance.sales.Product#" + "fedcba9876543210" * 2
-#: The attribution of the catalog vector's third commit (D75): every field of an Attribution record.
-CATALOG_ATTRIBUTION = {"agent": "conformance-bot", "on_behalf_of": "ann", "activity": "intent:add_line",
-                       "source": "conformance:order/1"}
 
 
 def _fill_catalog_first(tx):
@@ -997,19 +994,41 @@ def _fill_catalog_third(tx):
 def gen_catalog_database(manifest):
     """A space using the format-6 feature ``catalog``: a format-4 segment, then the format-6 segment the
     catalog's first record opened (R151), holding the records of :data:`CATALOG_MODEL` as
-    ``__semanticCatalog``; a later commit, attributed with :data:`CATALOG_ATTRIBUTION` (an Attribution
-    record, D75), adds an ``__intentLog``.  The first two commits carry no attribution.  ``vectors/catalog/canonical.msgpack``
+    ``__semanticCatalog``; a later commit adds an ``__intentLog``.  ``vectors/catalog/canonical.msgpack``
     is the model's canonical form (ruling R258)."""
     from proto_db.catalog.model import canonical_form
     with _Deterministic(0x7000):
-        entry = _write_space("catalog/space", [_fill_catalog_first, _fill_catalog_second,
-                                               (_fill_catalog_third, CATALOG_ATTRIBUTION)],
+        entry = _write_space("catalog/space", [_fill_catalog_first, _fill_catalog_second, _fill_catalog_third],
                              segments_expected=2)
     entry["model"] = CATALOG_MODEL.name
     entry["canonical"] = _write("catalog/canonical.msgpack", canonical_form(json.loads(CATALOG_MODEL.read_text())))
     entry["intent_log_version"] = 3
-    entry["attribution"] = {"version": 3, "fields": CATALOG_ATTRIBUTION}
     manifest["catalog_database"] = entry
+
+
+#: The attribution of the attribution vector's second commit (D75): every field of an Attribution record.
+ATTRIBUTION = {"agent": "conformance-bot", "on_behalf_of": "ann", "activity": "load",
+               "source": "conformance:lead/4411"}
+
+
+def _fill_attribution_first(tx):
+    tx.set_root_object("plain", DBObject(n=1))
+
+
+def _fill_attribution_second(tx):
+    tx.set_root_object("plain", DBObject(n=2))
+
+
+def gen_attribution_database(manifest):
+    """A space using the format-8 feature ``semantic_evolution`` (D75): a first commit without attribution
+    (a format-4 segment, a DatabaseRoot with no ``attribution`` key), then a commit attributed with
+    :data:`ATTRIBUTION`, whose Attribution record (alias 35) opens a format-8 segment; the root is version 8."""
+    with _Deterministic(0x8000):
+        entry = _write_space("attribution/space",
+                             [_fill_attribution_first, (_fill_attribution_second, ATTRIBUTION)],
+                             segments_expected=2)
+    entry["attribution"] = {"version": 2, "fields": ATTRIBUTION}
+    manifest["attribution_database"] = entry
 
 
 def _expression_cases() -> list:
@@ -1512,6 +1531,7 @@ def main():
     gen_parents_database(manifest)
     gen_registry_database(manifest)
     gen_catalog_database(manifest)
+    gen_attribution_database(manifest)
     gen_expressions(manifest)
     gen_cluster(manifest)
     MANIFEST.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")

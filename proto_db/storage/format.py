@@ -55,7 +55,10 @@ SEGMENT_MAGIC = b"PDB2SEG\0"
 #: every root record this revision publishes is version 7, whatever the data it reaches, so a
 #: writer without the model (which would let the last writer win) refuses the space.  Segments
 #: keep the lowest version sufficient for their records.
-FORMAT_VERSION = 7
+#: 8: the feature ``semantic_evolution``, records of the evolving semantic model's built-in types
+#: (:data:`SEMANTIC_EVOLUTION_TYPES`; D75).  Data that does not use it keeps its version, byte for byte;
+#: a reader of version 7 refuses a segment or root that does (``ProtoNotSupportedError``).
+FORMAT_VERSION = 8
 #: The version written in every segment header and root record: the lowest version sufficient
 #: for what this revision can write.  It differs from :data:`FORMAT_VERSION` (the highest
 #: version read) once a later revision adds a feature: data that does not use it keeps this
@@ -68,7 +71,9 @@ WRITE_FORMAT_VERSION = 4
 #: ``catalog``: a record of one of the semantic catalog's built-in types (:data:`CATALOG_TYPES`).
 #: ``preconditions``: a root record published under the precondition concurrency model (R63); a
 #: feature of root records only, never of an atom's payload.
-FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7}
+#: ``semantic_evolution``: a record of one of the evolving semantic model's built-in types
+#: (:data:`SEMANTIC_EVOLUTION_TYPES`, D75).
+FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
 #: a root is never lower than the root it replaces (:func:`next_root_version`).
 ROOT_WRITE_VERSION = FEATURE_VERSIONS["preconditions"]
@@ -85,8 +90,12 @@ CATALOG_TYPES = {
     "proto_db.catalog.Entity": 27, "proto_db.catalog.Relationship": 28, "proto_db.catalog.Attribute": 29,
     "proto_db.catalog.Role": 30, "proto_db.catalog.Intent": 31, "proto_db.catalog.Constraint": 32,
     "proto_db.catalog.Expression": 33, "proto_db.catalog.IntentRecord": 34,
-    "proto_db.catalog.Attribution": 35,
 }
+#: The evolving semantic model's built-in types (``proto_db.catalog``, appended after the catalog's):
+#: their type names and their aliases (a test keeps them in step with ``BUILTIN_TYPE_ALIASES``).  A
+#: record whose type tag is one of them uses the feature ``semantic_evolution`` (version 8), not
+#: ``catalog``, so a reader that knows format 6 or 7 but not these aliases refuses it cleanly.
+SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35}
 
 
 def write_version(features=()) -> int:
@@ -109,11 +118,13 @@ _NONE = frozenset()
 _PARENTS = frozenset({"parents"})
 _REGISTRY = frozenset({"registry"})
 _CATALOG = frozenset({"catalog"})
+_SEMANTIC_EVOLUTION = frozenset({"semantic_evolution"})
 #: The feature a type tag (alias or name) uses, for the tags of a feature's built-in types.
-_TAG_FEATURES = {tag: feature for types, feature in ((REGISTRY_TYPES, _REGISTRY), (CATALOG_TYPES, _CATALOG))
+_TAG_FEATURES = {tag: feature for types, feature in ((REGISTRY_TYPES, _REGISTRY), (CATALOG_TYPES, _CATALOG),
+                                                     (SEMANTIC_EVOLUTION_TYPES, _SEMANTIC_EVOLUTION))
                  for name, alias in types.items() for tag in (name, alias)}
 #: A payload's features once its envelope also has parents (the key ``"p"``).
-_WITH_PARENTS = {used: used | _PARENTS for used in (_NONE, _REGISTRY, _CATALOG)}
+_WITH_PARENTS = {used: used | _PARENTS for used in (_NONE, _REGISTRY, _CATALOG, _SEMANTIC_EVOLUTION)}
 
 
 def atom_version(payload: dict, features=frozenset()) -> int:
@@ -181,9 +192,9 @@ def framed_version(data, pos: int = 0) -> int:
 #: Versions this code reads: a format-2 segment still decodes (its references are read by the
 #: codec's format-2 branch), a format-3 one too (its zone datetimes by the codec's wall-clock
 #: branch, its indexes rebuilt at their first change); a root record of any of them is read as
-#: the current version.  A format-5, format-6 or format-7 segment or root is read as such (their
+#: the current version.  A format-5, format-6, format-7 or format-8 segment or root is read as such (their
 #: features are additive; a version-7 root marks the concurrency model, its shape is unchanged).
-READABLE_FORMAT_VERSIONS = frozenset({2, 3, 4, 5, 6, 7})
+READABLE_FORMAT_VERSIONS = frozenset({2, 3, 4, 5, 6, 7, 8})
 _SEGMENT_HEADER = struct.Struct("<8sH16s")
 #: First two bytes of every record header.  ``0xC1`` is the one byte msgpack never emits as a
 #: type byte, so the magic is rare in msgpack payloads (it only marks candidates: the header

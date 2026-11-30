@@ -1,11 +1,14 @@
 """The semantic catalog's built-in atom types (format 6, feature ``catalog``).
 
-The twelve types of ``docs/source/format-spec.rst``, "Semantic catalog (format 6)", aliases 24 to 35 in
+The eleven types of ``docs/source/format-spec.rst``, "Semantic catalog (format 6)", aliases 24 to 34 in
 this order: :class:`SemanticCatalog`, :class:`Module`, :class:`Extension`, :class:`Entity`,
 :class:`Relationship`, :class:`Attribute`, :class:`Role`, :class:`Intent`, :class:`Constraint`,
-:class:`Expression`, :class:`IntentRecord` and :class:`Attribution` (the attribution of a commit,
-``DatabaseRoot.attribution``, decision D75).  Every record of them uses the format feature ``catalog`` and
-is version 6; none carries parents.
+:class:`Expression` and :class:`IntentRecord`.  Every record of them uses the format feature
+``catalog`` and is version 6; none carries parents.
+
+The evolving semantic model's types follow from alias 35 (format 8, feature ``semantic_evolution``):
+:class:`Attribution`, the attribution of a commit (``DatabaseRoot.attribution``, decision D75).  Its
+records are version 8 and carry no parents.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
@@ -259,6 +262,7 @@ class Attribution(_CatalogRecord, _Immutable, Atom):
     ``DatabaseRoot.attribution`` (decision D75); a commit made without one carries none."""
 
     __type_name__ = "proto_db.catalog.Attribution"
+    _format_features = frozenset({"semantic_evolution"})
     _fields = dict(tuple((name, TEXT) for name in ATTRIBUTION_FIELDS) + (("ext", EXT),))
     _required_fields = ("agent",)
 
@@ -291,7 +295,8 @@ def attribution_problem(fields) -> str | None:
     return None
 
 
-#: The catalog's built-in types, in alias order (24 to 35).
+#: The catalog's built-in record types, in alias order: 24 to 34 (feature ``catalog``), then 35 (feature
+#: ``semantic_evolution``).
 CATALOG_RECORD_TYPES = (SemanticCatalog, Module, Extension, Entity, Relationship, Attribute, Role, Intent,
                         Constraint, Expression, IntentRecord, Attribution)
 

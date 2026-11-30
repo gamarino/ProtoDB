@@ -144,16 +144,14 @@ A reader passes when, for every entry of `manifest.json`:
     many languages allows by default.
 
 13. `catalog_database`: as `registry_database`, for its `segments` (format 4, then format 6). The
-    records of the semantic catalog's types (aliases 24 to 35, `proto_db.catalog.SemanticCatalog`
-    to `proto_db.catalog.Attribution`) use the feature `catalog` and so are in the format-6 segment,
+    records of the semantic catalog's types (aliases 24 to 34, `proto_db.catalog.SemanticCatalog`
+    to `proto_db.catalog.IntentRecord`) use the feature `catalog` and so are in the format-6 segment,
     whose first record is one of them; none has parents. The root record is version 6. The contents
     describe them as `catalog`, with their fields as `attrs`: the root `__semanticCatalog` holds the
     catalog of `model` (`catalog_model.json`, the neutral model: reading the records back into it must
     give that file's content, with no field at its default), and the root `__intentLog` a List of two
     IntentRecords whose `transaction` is `intent_log_version`, the version of the database that holds
-    them. That version's DatabaseRoot carries `attribution`, a ref to an Attribution record whose fields
-    are those of the entry's `attribution` (`fields`, for the database version `version`); every other
-    version's DatabaseRoot has no `attribution` key (unknown). The file `canonical` is the catalog's canonical form (format spec, "Composition and the
+    them. The file `canonical` is the catalog's canonical form (format spec, "Composition and the
     canonical form"): computing it from the model, and from the stored records, must give its bytes.
 
 14. `expressions`: the evaluation vectors of the expression language (format spec, "The expression
@@ -170,6 +168,13 @@ A reader passes when, for every entry of `manifest.json`:
     with its exponent; a `via` gives a `tuple` of the members reached, in first-reached order), or the
     refusal `{"error": "validation"}` (ProtoValidationError) or `{"error": "not_supported"}`
     (ProtoNotSupportedError, a reserved operator), whether the check or the evaluation raises it.
+
+15. `attribution_database`: as `registry_database`, for its `segments` (format 4, then format 8). Its
+    first commit declares no attribution: that version's DatabaseRoot has no `attribution` key (unknown).
+    Its second commit is attributed: the record of `proto_db.catalog.Attribution` (alias 35, the feature
+    `semantic_evolution`) opens the format-8 segment, whose first record it is, with no parents; the
+    DatabaseRoot of that version (`attribution.version`) carries `attribution`, a ref to it, whose fields
+    are `attribution.fields`. The root record is version 8: a reader of format 7 refuses it.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

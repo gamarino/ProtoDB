@@ -364,7 +364,7 @@ def test_registry_database_contents_through_the_public_api(tmp_path):
 
 def test_catalog_database_segments():
     """A format-4 segment, then the format-6 segment the catalog's first record opened (R151): every
-    record of the catalog's types (feature ``catalog``, aliases 24 to 35) is there, none with parents."""
+    record of the catalog's types (feature ``catalog``, aliases 24 to 34) is there, none with parents."""
     db = MANIFEST["catalog_database"]
     assert [s["format"] for s in db["segments"]] == [4, 6]
     for segment in db["segments"]:
@@ -401,10 +401,42 @@ def test_catalog_database_contents_through_the_public_api(tmp_path):
                                                    ("conformance.sales.Order", "confirm")]
             assert {r.transaction for r in records} == {db["intent_log_version"]} == {tx._db_root.version}
         space.open_database("db").run(check)
-        # D75: the version the attributed commit made carries its Attribution; every other reads as unknown.
+    finally:
+        space.close()
+
+
+def test_attribution_database_segments():
+    """README step 15 (D75): a format-4 segment, then the format-8 segment the Attribution record (alias 35,
+    feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""
+    db = MANIFEST["attribution_database"]
+    assert [s["format"] for s in db["segments"]] == [4, 8]
+    for segment in db["segments"]:
+        _check_segment(f"{db['dir']}/{segment['segment']}", segment["records"])
+        assert int.from_bytes(_bytes(f"{db['dir']}/{segment['segment']}")[8:10], "little") == segment["format"]
+        assert all(r["canonical"] for r in segment["records"])
+    first, second = db["segments"]
+    evolution = set(fmt.SEMANTIC_EVOLUTION_TYPES)
+    assert not any(r.get("type") in evolution for r in first["records"])
+    assert second["records"][0]["type"] == "proto_db.catalog.Attribution"
+    assert second["records"][0]["tag"] == 35 and "parents" not in second["records"][0]
+    roots = [r for s in db["segments"] for r in s["records"] if r.get("type") == "proto_db.transactions.DatabaseRoot"]
+    plain = ["committed_at", "mutables", "objects", "origin", "previous", "version"]
+    assert [sorted(k for k, _ in r["state"]) for r in roots] == [plain, plain, sorted(plain + ["attribution"])]
+    root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+    assert root.version == 8 == db["root"]["version"]
+    assert fmt.encode_root(root) == _bytes(f"{db['dir']}/space.root")
+
+
+def test_attribution_database_contents_through_the_public_api(tmp_path):
+    db = MANIFEST["attribution_database"]
+    work = tmp_path / "db"
+    shutil.copytree(HERE / "vectors" / db["dir"], work)
+    space = ObjectSpace(FileStorage(str(work)))
+    try:
+        assert space.open_database("db").run(describe_database) == db["contents"]
         attributed = db["attribution"]
         assert {e.version: e.attribution for e in space.open_database("db").history()} == {
-            v: (attributed["fields"] if v == attributed["version"] else None) for v in range(4)}
+            v: (attributed["fields"] if v == attributed["version"] else None) for v in range(3)}
     finally:
         space.close()
 
@@ -480,6 +512,7 @@ def test_every_persistable_builtin_type_appears():
     seen = {r["type"] for r in MANIFEST["database"]["records"] + MANIFEST["cluster"]["segment"]["records"]}
     seen |= {r["type"] for r in MANIFEST["registry_database"]["segments"][1]["records"]}
     seen |= {r["type"] for r in MANIFEST["catalog_database"]["segments"][1]["records"]}
+    seen |= {r["type"] for r in MANIFEST["attribution_database"]["segments"][1]["records"]}
     abstract = {"proto_db.collections.IndexedCollection", "proto_db.collections.sets._HashBuckets",
                 "proto_db.indexing.Index", "proto_db.indexing.keyed.KeyGroupIndex", "proto_db.avl._Node"}
     assert set(BUILTIN_TYPE_ALIASES) - abstract <= seen

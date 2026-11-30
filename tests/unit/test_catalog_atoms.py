@@ -1,6 +1,6 @@
 """Format 6: the feature ``catalog``, the semantic catalog's atom types and the neutral model (Task 2).
 
-Catches: catalog types that are not aliases 24 to 35 in the chapter's order, or whose records do not
+Catches: catalog types that are not aliases 24 to 34 in the chapter's order, or whose records do not
 declare the feature ``catalog``; a catalog record that lands in a segment below version 6; a space that
 uses no catalog whose bytes change; a reader of format 5 that misreads a format-6 segment instead of
 refusing it; a model that does not survive its records; a field written at its default; an ``ext`` that
@@ -41,7 +41,7 @@ pytestmark = [pytest.mark.timeout(120)]
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "conformance" / "catalog_model.json"
 CATALOG_NAMES = ["SemanticCatalog", "Module", "Extension", "Entity", "Relationship", "Attribute", "Role",
-                 "Intent", "Constraint", "Expression", "IntentRecord", "Attribution"]
+                 "Intent", "Constraint", "Expression", "IntentRecord"]
 
 
 def _fixture() -> dict:
@@ -113,14 +113,14 @@ def _segment_versions(path: Path) -> list:
 
 # -- the types and the feature --------------------------------------------------------------------
 
-def test_catalog_types_are_appended_aliases_24_to_35():
-    # Alias 35, Attribution, was appended by D75 (the attribution of a commit).
+def test_catalog_types_are_appended_aliases_24_to_34():
     expected = tuple(f"proto_db.catalog.{name}" for name in CATALOG_NAMES)
-    assert BUILTIN_TYPE_ALIASES[24:] == expected and len(BUILTIN_TYPE_ALIASES) == 36
-    assert tuple(cls.__type_name__ for cls in CATALOG_RECORD_TYPES) == expected
+    # Alias 35 (Attribution, D75) follows them under the feature ``semantic_evolution`` (test_attribution.py).
+    assert BUILTIN_TYPE_ALIASES[24:35] == expected and len(BUILTIN_TYPE_ALIASES) == 36
+    assert tuple(cls.__type_name__ for cls in CATALOG_RECORD_TYPES[:11]) == expected
     assert fmt.CATALOG_TYPES == {name: 24 + i for i, name in enumerate(expected)}
     assert fmt.FEATURE_VERSIONS["catalog"] == 6 and fmt.write_version({"catalog"}) == 6
-    for i, cls in enumerate(CATALOG_RECORD_TYPES):
+    for i, cls in enumerate(CATALOG_RECORD_TYPES[:11]):
         name = cls.__type_name__
         assert type_tag(name) == 24 + i
         assert BUILTIN_ATOM_MODULES[name] == "proto_db.catalog.atoms"
@@ -132,6 +132,7 @@ def test_catalog_types_are_appended_aliases_24_to_35():
     # The registry's and the plain types are unchanged.
     assert fmt.payload_features({"t": 22, "oid": b"\0" * 16, "s": {}}) == {"registry"}
     assert fmt.payload_features({"t": 19, "oid": b"\0" * 16, "s": {}}) == frozenset()
+    assert fmt.payload_features({"t": 35, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}
     assert fmt.payload_features({"t": 36, "oid": b"\0" * 16, "s": {}}) == frozenset()
     assert fmt.payload_features({"t": True, "oid": b"\0" * 16, "s": {}}) == frozenset()
 

@@ -4,16 +4,20 @@ evolving semantic model spec section 5, decision D75).
 Catches: an attribution lost from history or from a retried run; a commit without attribution whose
 DatabaseRoot differs from master's (a format change for data that does not use the feature); an attribution
 accepted without an agent, with an empty or non-text value or with a field outside the four; an Attribution
-record written at a version other than the ``catalog`` feature's; the alias table and the format's catalog
+record written at a version other than the ``semantic_evolution`` feature's (8); a reader of format 7 that
+reports an attributed space as corrupt instead of refusing it; the alias table and the format's catalog
 types out of step.
 """
+from unittest import mock
+
 import pytest
 
 from proto_db.catalog import Attribution
 from proto_db.core.atom import BUILTIN_TYPE_ALIASES
-from proto_db.errors import ProtoConflictError, ProtoValidationError
+from proto_db.errors import ProtoConflictError, ProtoCorruptionError, ProtoNotSupportedError, ProtoValidationError
 from proto_db.storage import format as fmt
-from proto_db.storage.format import CATALOG_TYPES
+from proto_db.storage.format import CATALOG_TYPES, SEMANTIC_EVOLUTION_TYPES
+from proto_db.storage.file import FileStorage
 from proto_db.storage.memory import MemoryStorage
 from proto_db.transactions import ObjectSpace
 
@@ -110,9 +114,11 @@ def test_the_caller_mapping_is_copied(db):
     assert db.history()[0].attribution == {"agent": "ann"}
 
 
-def test_an_attribution_record_uses_the_catalog_feature(db):
+def test_an_attribution_record_uses_the_semantic_evolution_feature(db):
+    # Amended by the controller's ruling (Task 8): feature ``semantic_evolution``, version 8, not ``catalog``.
     db.run(lambda tr: tr.set_root_object("x", 1), attribution={"agent": "ann"})
-    assert stored_version_of(db.history()[0].root.attribution) == 6
+    assert stored_version_of(db.history()[0].root.attribution) == 8
+    assert fmt.FEATURE_VERSIONS["semantic_evolution"] == 8 and Attribution._format_features == {"semantic_evolution"}
     assert isinstance(db.history()[0].root.attribution, Attribution)
 
 
@@ -151,4 +157,48 @@ def test_an_attribution_record_needs_an_agent():
 
 
 def test_the_alias_of_attribution_is_35():
-    assert BUILTIN_TYPE_ALIASES[35] == "proto_db.catalog.Attribution" and CATALOG_TYPES["proto_db.catalog.Attribution"] == 35
+    assert BUILTIN_TYPE_ALIASES[35] == "proto_db.catalog.Attribution"
+    assert SEMANTIC_EVOLUTION_TYPES["proto_db.catalog.Attribution"] == 35
+    assert "proto_db.catalog.Attribution" not in CATALOG_TYPES
+
+
+def _attributed_space(directory, attribution):
+    space = ObjectSpace(FileStorage(str(directory)))
+    try:
+        db = space.new_database("db")
+        db.run(lambda tr: tr.set_root_object("x", 1))
+        db.run(lambda tr: tr.set_root_object("x", 2), attribution=attribution)
+    finally:
+        space.close()
+
+
+def _segment_versions(directory) -> list:
+    return sorted(int.from_bytes(f.read_bytes()[8:10], "little") for f in directory.glob("*.seg"))
+
+
+def test_a_version_7_reader_refuses_an_attributed_root_cleanly(tmp_path):
+    """A reader that knows formats up to 7 (and so alias 34 at most) refuses a space whose root reaches an
+    attributed version with ProtoNotSupportedError, never ProtoCorruptionError: the attribution record opens
+    a version-8 segment and the roots after it are version 8."""
+    directory = tmp_path / "space"
+    _attributed_space(directory, {"agent": "ann"})
+    assert _segment_versions(directory) == [4, 8]
+    data = (directory / "space.root").read_bytes()
+    assert fmt.decode_root(data).version == 8
+    with mock.patch.object(fmt, "READABLE_FORMAT_VERSIONS", frozenset({2, 3, 4, 5, 6, 7})):
+        with pytest.raises(ProtoNotSupportedError) as raised:
+            fmt.decode_root(data)
+        assert not isinstance(raised.value, ProtoCorruptionError)
+        with pytest.raises(ProtoNotSupportedError):
+            FileStorage(str(directory)).read_root()
+
+
+def test_a_space_without_attribution_stays_below_version_8(tmp_path):
+    directory = tmp_path / "space"
+    space = ObjectSpace(FileStorage(str(directory)))
+    try:
+        space.new_database("db").run(lambda tr: tr.set_root_object("x", 1))
+    finally:
+        space.close()
+    assert _segment_versions(directory) == [4]
+    assert fmt.decode_root((directory / "space.root").read_bytes()).version == 7

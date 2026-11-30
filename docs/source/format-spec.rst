@@ -36,16 +36,17 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. A section 
      - Value
      - Where it is written
    * - Storage format (``FORMAT_VERSION``)
-     - 7
-     - every segment header and every root record; versions 2 to 7 are read; a segment is written
-       at 4 unless its records use a feature of 5 or 6, and every root record is written at 7
-       (feature ``preconditions``, `Format stability`_)
+     - 8
+     - every segment header and every root record; versions 2 to 8 are read; a segment is written
+       at 4 unless its records use a feature of 5, 6 or 8, and every root record is written at 7
+       (feature ``preconditions``, `Format stability`_), or at 8 once a record of the feature
+       ``semantic_evolution`` was written
    * - Framed log format (``LOG_FORMAT_VERSION``)
      - 3
      - the header of every framed log file; versions 2 and 3 are read, and 2 is written unless the
        log is an acceptor log holding a versioned entry (kind 7, `The acceptor log (kind ROOT)`_)
    * - Cluster protocol (``PROTOCOL_VERSION``)
-     - 16
+     - 17
      - the ``v`` field of every cluster message; no other version is accepted
 
 There are three levels of conformance:
@@ -119,9 +120,10 @@ revision (``proto_db.storage.format.WRITE_FORMAT_VERSION``) for data that uses n
 ``FEATURE_VERSIONS`` lists the version of every feature added later: ``parents`` (an atom whose
 envelope has the key ``"p"``) is version 5, and so is ``registry`` (a record of one of the
 runtime registry's built-in types, aliases 22 and 23, `Registry roots`_); ``catalog`` (a record of
-one of the semantic catalog's built-in types, aliases 24 to 35, `Semantic catalog (format 6)`_) is
+one of the semantic catalog's built-in types, aliases 24 to 34, `Semantic catalog (format 6)`_) is
 version 6; ``preconditions`` (the commit validation of the precondition concurrency model) is
-version 7 and marks root records only (below).
+version 7 and marks root records only (below); ``semantic_evolution`` (a record of one of the evolving
+semantic model's built-in types, alias 35 and later, `Evolving semantic model (format 8)`_) is version 8.
 
 **The version-7 root mark (feature ``preconditions``).** Every writer that validates commits by
 the precondition model (each commit's read and write preconditions checked against the root it
@@ -163,7 +165,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``3b5098689a7ea850fa2bd8d93acbcc5165cb8a23032e5d2c44ca8eaf94ef3a08``. ``test_conformance.py`` checks that the committed files
+of that list file is ``ca28351f69266dbe0aed7b6fefa1facf1e8e90eb4cb1c5a11fe3b52f9f4f7fe9``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -736,7 +738,7 @@ its alias; readers also accept its name (format 2 wrote names).
      - yes (added in format 6, feature ``catalog``)
    * - 35
      - ``proto_db.catalog.Attribution``
-     - yes (added in format 6, feature ``catalog``; D75)
+     - yes (added in format 8, feature ``semantic_evolution``; D75)
 
 Lazy loading (implementation-specific, portable)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1580,14 +1582,13 @@ Space and database roots
       later version, the database's identity across processes (D56). **Optional: absent means
       nil**, for databases created before it existed; such a database never gets one;
     - ``attribution``: a ref to the ``proto_db.catalog.Attribution`` record of the commit that made
-      this version (`Semantic catalog (format 6)`_; D75): who made it, as its writer declared it.
-      **Optional: absent means unknown**: a commit that declares no attribution writes no key (its
+      this version (`Evolving semantic model (format 8)`_; D75): who made it, as its writer declared
+      it. **Optional: absent means unknown**: a commit that declares no attribution writes no key (its
       DatabaseRoot has exactly the fields above, byte for byte as before D75), and every version
-      written before D75 reads as unknown. Never carried from one version to the next. A value
-      that is not an Attribution is ``ProtoCorruptionError`` when read. A reader whose alias table
-      ends at 34 (``proto_db`` 2.0.0rc5 and earlier) cannot decode the ref of an attributed version,
-      whose tag is 35, and reports a malformed tag (``ProtoCorruptionError``) instead of refusing it
-      as a later format; a database none of whose reachable versions is attributed stays readable by it.
+      written before D75 reads as unknown. Never carried from one version to the next. A value that
+      is not an Attribution is ``ProtoCorruptionError`` when read. The record is version 8, so every
+      root of the space from then on is version 8 and a reader of format 7 refuses the space
+      (``ProtoNotSupportedError``) instead of meeting an alias it does not know.
 
 Registry roots
 ~~~~~~~~~~~~~~
@@ -1685,8 +1686,8 @@ lowest-sufficient-version rule of `Format stability`_ applies. The types are app
 alias table in this order, from alias 24 (the table is append-only): 24
 ``proto_db.catalog.SemanticCatalog``, 25 ``Module``, 26 ``Extension``, 27 ``Entity``, 28
 ``Relationship``, 29 ``Attribute``, 30 ``Role``, 31 ``Intent``, 32 ``Constraint``, 33
-``Expression``, 34 ``IntentRecord`` and 35 ``Attribution`` (each in the package
-``proto_db.catalog``; alias 35 was appended by D75). None carries parents (no ``p``).
+``Expression`` and 34 ``IntentRecord`` (each in the package ``proto_db.catalog``). None carries
+parents (no ``p``).
 
 .. list-table::
    :header-rows: 1
@@ -1741,13 +1742,6 @@ alias table in this order, from alias 24 (the table is append-only): 24
    * - ``proto_db.catalog.IntentRecord``
      - ``intent``, the pair ``(type name, intent name)``; ``target``, a handle; ``arguments``, a
        map; ``transaction``, the version number of the database version the commit produced.
-   * - ``proto_db.catalog.Attribution``
-     - The value of ``DatabaseRoot.attribution`` (`Space and database roots`_; D75), after the W3C
-       PROV vocabulary: ``agent``, who made the commit (a user name, a service name or an AI agent
-       name); ``on_behalf_of``, the agent responsible when ``agent`` acts for someone else;
-       ``activity``, what produced the commit (an intent name, a load name, a migration id);
-       ``source``, where the data came from (a source system and its reference). Declared by the
-       writer and **not authenticated**: a reader **MUST NOT** treat it as proof of who wrote.
 
 Field rules:
 
@@ -1780,9 +1774,7 @@ refs):
 
 - Text fields (``meaning``, ``message``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
   ``sensitivity``, ``scope``, ``kind``, ``binding``, ``value_type``, ``type_name``, ``name``, ``module``, ``extends``,
-  ``version``, ``inverse``, ``inherited_from``, ``target``) are ``str``. The four fields of an
-  ``Attribution`` (``agent``, ``on_behalf_of``, ``activity``, ``source``) are non-empty ``str``; a stored
-  Attribution without ``agent``, or with an empty or non-``str`` field, is malformed (``ProtoCorruptionError``).
+  ``version``, ``inverse``, ``inherited_from``, ``target``) are ``str``.
 
 - Lists of names are a ``@tup`` of ``str``, in declaration order: ``supertypes`` (the direct supertypes, in the
   language's base order), ``key`` (attribute names), ``synonyms``, ``depends``, ``commutes_with`` (intent names),
@@ -1841,7 +1833,6 @@ refs):
   ``Extension``: ``module``, ``extends``. ``Entity`` and ``Relationship``: ``type_name`` (and ``roles`` for a
   Relationship). ``Attribute``: ``name``, ``kind``. ``Role``: ``name``, ``target``, ``cardinality``. ``Intent``: ``name``.
   ``Constraint``: ``name``, ``scope``, ``expression``. ``Expression``: ``ast``. ``IntentRecord``: all four.
-  ``Attribution``: ``agent``.
 
 - A Role carries the Attribute fields except ``kind``, ``value_type``, ``values``, ``default``, ``unit`` and
   ``expression``: a role is stored and holds entities, not a value of a kind.
@@ -2176,6 +2167,38 @@ five primitives ``create``, ``update``, ``link``, ``unlink`` and ``relate``. An 
   which draws none (R260).
 
 
+Evolving semantic model (format 8)
+----------------------------------
+
+**Written by the development branch; no release yet.** The evolving semantic model (decisions D74 to
+D84) adds built-in record types after the catalog's. They are appended to the alias table from alias 35
+and use the format-8 feature ``semantic_evolution``, **not** ``catalog``: a record whose type tag is one
+of them (alias or name) is version 8, lands in a segment of version 8 or later, and makes every later
+root of the space version 8 (`Format stability`_). A reader that knows format 6 or 7 but not these
+aliases therefore refuses the segment or root with ``ProtoNotSupportedError``; it never meets an alias
+it cannot decode. Data that uses none of them keeps its version, byte for byte. None carries parents (no
+``p``). The types of this revision:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 35
+     - ``proto_db.catalog.Attribution``
+     - The value of ``DatabaseRoot.attribution`` (`Space and database roots`_; D75), after the W3C
+       PROV vocabulary: ``agent``, who made the commit (a user name, a service name or an AI agent
+       name); ``on_behalf_of``, the agent responsible when ``agent`` acts for someone else;
+       ``activity``, what produced the commit (an intent name, a load name, a migration id);
+       ``source``, where the data came from (a source system and its reference); and ``ext``, as in
+       the catalog's records. Required: ``agent``. The four fields are non-empty ``str``; a stored
+       Attribution without ``agent``, or with an empty or non-``str`` field, is malformed
+       (``ProtoCorruptionError``). Declared by the writer and **not authenticated**: a reader
+       **MUST NOT** treat it as proof of who wrote.
+
+
 Framed log files
 ----------------
 
@@ -2432,7 +2455,7 @@ Values a member must compute like the others:
 
 The meaning of each message, and the rules that make the protocol safe, are those of
 :doc:`coordinator-protocol` and of decisions D44 to D55; the field list above is complete for
-protocol 15. The vectors hold one frame of every type.
+protocol 15, and unchanged in protocols 16 and 17. The vectors hold one frame of every type.
 
 
 A minimal external writer (file storage)
@@ -2595,19 +2618,26 @@ Every change since format 1 and how a reader of this revision treats data writte
        that atom. A non-canonical text form is refused;
        ``proto_db`` never wrote one. A format-3 reader refuses format-4 data
        (``ProtoNotSupportedError``)
+   * - Format 7 to 8 (D75; development branch, no release yet)
+     - The feature ``semantic_evolution``: built-in types from alias 35, for the optional
+       ``DatabaseRoot.attribution`` (alias 35, ``Attribution``)
+       (`Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
+     - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
+       segment or root (``ProtoNotSupportedError``), never misreads it
    * - Format 5 to 6 (D63 to D72; development branch, no release yet)
-     - The feature ``catalog``: twelve built-in types, aliases 24 to 35, for the roots
-       ``__semanticCatalog`` and ``__intentLog`` and for the optional ``DatabaseRoot.attribution``
-       (alias 35, ``Attribution``, appended by D75) (`Semantic catalog (format 6)`_). A record of
+     - The feature ``catalog``: eleven built-in types, aliases 24 to 34, for the roots
+       ``__semanticCatalog`` and ``__intentLog`` (`Semantic catalog (format 6)`_). A record of
        one of them is version 6; data that uses none of them keeps version 4 or 5, byte for byte.
        The cluster ``PROTOCOL_VERSION`` rises to 15 in the same change
      - Format 2 to 5 segments and roots are read as before. A reader of format 5 refuses a
        format-6 segment or root (``ProtoNotSupportedError``), never misreads it
 
 The cluster protocol has no compatibility across versions: every node of a cluster runs the
-same protocol version (15 here; the history of versions 6 to 15 is in
+same protocol version (17 here; the history of versions 6 to 17 is in
 ``proto_db/cluster/protocol.py``). Protocol 15 came with format 6: a node of protocol 14 does not know
-the catalog's aliases, so it would write a version-4 header over a segment opened by a catalog record. Before D35 a DatabaseRoot had no ``mutables``; such a
+the catalog's aliases, so it would write a version-4 header over a segment opened by a catalog record.
+Protocol 17 came with format 8 for the same reason: a node of protocol 16 does not know alias 35. Before D35 a DatabaseRoot had no ``mutables``; such a
 database cannot be opened.
 
 
@@ -2719,6 +2749,9 @@ JSON description of what every file means, in a language-neutral notation), the 
   neutral model ``tests/conformance/catalog_model.json`` stored as ``__semanticCatalog``, and an
   ``__intentLog`` of two IntentRecords), and the catalog's canonical form
   (``catalog/canonical.msgpack``); its root record is version 6;
+- an ``attribution`` space using the format-8 feature ``semantic_evolution``: a format-4 segment
+  holding a commit without attribution, then the format-8 segment opened by the ``Attribution`` record
+  of an attributed commit (every field), whose DatabaseRoot refers to it; its root record is version 8;
 - the evaluation of the expression language (`The expression language`_; manifest key
   ``expressions``): each operator, int and decimal arithmetic (exact), MISSING through arithmetic,
   comparison and logic, the exponents of decimal results, absent values and catalogued defaults,

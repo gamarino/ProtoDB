@@ -96,7 +96,7 @@ parallel with phase 1. Tutorials are drafted with each phase, not after it.
 
 ### 4.1 Record
 
-A new built-in atom type `proto_db.catalog.Statement` (feature `catalog`, the next free alias, append-only):
+A new built-in atom type `proto_db.catalog.Statement` (feature `semantic_evolution`, format version 8, the next free alias, append-only) *(amended 2026-11-30, Task 8: new feature `semantic_evolution` instead of `catalog`, so older readers refuse cleanly)*:
 
 | Field | Encoding | Meaning |
 |---|---|---|
@@ -204,7 +204,7 @@ always writes the agent's own attribution, so an agent using the agent interface
 
 ## 5. Attribution (normative)
 
-A new optional field `attribution` on `DatabaseRoot`, a ref to a new record `proto_db.catalog.Attribution`:
+A new optional field `attribution` on `DatabaseRoot`, a ref to a new record `proto_db.catalog.Attribution` (alias 35, feature `semantic_evolution`, format version 8; the other new record types of this design, `Statement`, `ValidationReport`, `Migration` and `Enumeration`, use the same feature) *(amended 2026-11-30, Task 8: new feature `semantic_evolution` instead of `catalog`, so older readers refuse cleanly)*:
 
 | Field | Meaning (W3C PROV) |
 |---|---|
@@ -441,7 +441,7 @@ Whether this is worth its cost is decided by phase 0 (section 15, Q6).
 | D | Content | Phase |
 |---|---|---|
 | D74 | The attributed statement as the single primitive of model evolution; root `__semanticStatements` | 3 |
-| D75 | `DatabaseRoot.attribution` and the `Attribution` record (format change) | 3 |
+| D75 | `DatabaseRoot.attribution` and the `Attribution` record (format change: feature `semantic_evolution`, format 8) *(amended 2026-11-30, Task 8: new feature `semantic_evolution` instead of `catalog`, so older readers refuse cleanly)* | 3 |
 | D76 | Composition order: code, data extensions, statements in commit order; loading verifies the code layer only | 3 |
 | D77 | Structural and operational rules; levels; exceptions; reports; promotion as a migration | 4 |
 | D78 | Declared migrations: pure read-time conversion, resumable backfill, perennial names | 5 |

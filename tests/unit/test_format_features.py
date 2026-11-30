@@ -104,9 +104,11 @@ def persistent(request, tmp_path):
 
 def test_the_parents_feature_is_version_5_and_plain_data_stays_4():
     # 7: the root mark of the precondition model (R63, Task 14), a feature of roots only.
-    assert fmt.FEATURE_VERSIONS == {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7}
-    assert fmt.FORMAT_VERSION == 7 and fmt.WRITE_FORMAT_VERSION == 4
-    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7})
+    # 8: the feature semantic_evolution (D75).
+    assert fmt.FEATURE_VERSIONS == {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7,
+                                    "semantic_evolution": 8}
+    assert fmt.FORMAT_VERSION == 8 and fmt.WRITE_FORMAT_VERSION == 4
+    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7, 8})
     assert fmt.write_version() == 4 and fmt.write_version({"parents"}) == 5
     assert fmt.write_version({"registry"}) == 5
     assert fmt.write_version({"catalog"}) == 6 and fmt.write_version({"catalog", "parents"}) == 6
@@ -117,6 +119,8 @@ def test_the_registry_types_of_the_format_are_the_builtin_aliases():
     for name, alias in fmt.REGISTRY_TYPES.items():
         assert BUILTIN_TYPE_ALIASES[alias] == name and type_tag(name) == alias
     for name, alias in fmt.CATALOG_TYPES.items():
+        assert BUILTIN_TYPE_ALIASES[alias] == name and type_tag(name) == alias
+    for name, alias in fmt.SEMANTIC_EVOLUTION_TYPES.items():
         assert BUILTIN_TYPE_ALIASES[alias] == name and type_tag(name) == alias
 
 

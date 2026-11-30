@@ -60,8 +60,9 @@ after the W3C PROV vocabulary. Attribution is on the commit, not on the data, so
 commit, and databases written before it read as unknown. It is declared, not authenticated: an audit trail for
 mistakes, not evidence against an adversary. ``db.run(fn, attribution={"agent": ..., ...})`` and
 ``db.new_transaction(attribution=...)`` declare it; ``HistoryEntry.attribution`` and ``Snapshot.attribution`` read
-it back (``None`` when unknown). It is stored as an ``Attribution`` record (alias 35) referenced by the optional
-``DatabaseRoot.attribution``; a commit without it writes the database root exactly as before.
+it back (``None`` when unknown). It is stored as an ``Attribution`` record (alias 35, format 8, feature
+``semantic_evolution``) referenced by the optional ``DatabaseRoot.attribution``; a commit without it writes the
+database root exactly as before.
 
 Rules
 -----

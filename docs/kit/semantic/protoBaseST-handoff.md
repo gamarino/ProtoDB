@@ -23,7 +23,7 @@ byte ("Composition and the canonical form"; bytes in `tests/conformance/vectors/
 
 ## What to read
 
-1. `docs/source/format-spec.rst`, "Semantic catalog (format 6)" (the catalog's records, aliases 24 to 35,
+1. `docs/source/format-spec.rst`, "Semantic catalog (format 6)" (the catalog's records, aliases 24 to 34,
    the feature `catalog`, composition, the canonical form), "Entity data" (cells, fields, `one` and `many`
    ends, bound references, entry records, maintained aggregates) and "Constraints".
 2. `tests/conformance/README.md`, steps 13 (`catalog_database`) and 14 (`expressions`), and their vectors
@@ -82,7 +82,7 @@ to the format. Each addition is listed here as it lands; `format-spec.rst` is no
 
 | Alias | Type | Where | What a reader does | Decision |
 |---|---|---|---|---|
-| 35 | `proto_db.catalog.Attribution` | the optional `DatabaseRoot.attribution`, a ref ("Space and database roots") | Decode the alias (feature `catalog`, version 6, no parents): fields `agent` (required), `on_behalf_of`, `activity`, `source`, each a non-empty string, and `ext`. A `DatabaseRoot` without the key has unknown attribution. Step 6 compares no attribution, but a reader whose alias table ends at 34 cannot decode the ref of an attributed version, so the current version of a database written with attribution is unreadable to it. | D75 |
+| 35 | `proto_db.catalog.Attribution` | the optional `DatabaseRoot.attribution`, a ref ("Space and database roots") | Read format 8 (the feature `semantic_evolution`, "Evolving semantic model (format 8)"): segments and roots of version 8, and the alias (no parents) with its fields `agent` (required), `on_behalf_of`, `activity`, `source`, each a non-empty string, and `ext`. A `DatabaseRoot` without the key has unknown attribution. Until protoBaseST reads format 8 it refuses a space with an attributed commit (not supported, never corruption); spaces without one, such as step 6's, are unchanged. | D75 |
 
 ## The output file and acceptance
 

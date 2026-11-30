@@ -25,11 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ..., "activity": ..., "source": ...})` and `db.new_transaction(attribution=...)` declare who makes a commit (`agent`
   required, each value a non-empty `str`, `ProtoValidationError` otherwise); `HistoryEntry.attribution`,
   `Snapshot.attribution` and `Transaction.attribution` read it back, `None` when unknown. It is stored as the new
-  built-in record `proto_db.catalog.Attribution` (alias 35, feature `catalog`, format 6) referenced by the optional
-  field `DatabaseRoot.attribution`. A commit without attribution writes the database root exactly as before, and older
-  versions read as unknown. Declared by the writer, not authenticated. Readers whose alias table ends at 34
-  (2.0.0rc5 and earlier) cannot decode an attributed version. Conformance: the catalog vector's third commit is
-  attributed (`vectors/catalog/space/`, `manifest.json` and the pinned digest change).
+  built-in record `proto_db.catalog.Attribution` (alias 35) referenced by the optional field
+  `DatabaseRoot.attribution`. A commit without attribution writes the database root exactly as before, and older
+  versions read as unknown. Declared by the writer, not authenticated.
+- Format 8 and cluster protocol 17 (decision D75): the new feature `semantic_evolution` covers the evolving semantic
+  model's record types (alias 35 and later). A space whose commits use it gets version-8 segments and roots, which
+  2.0.0rc5 (format 7) refuses with `ProtoNotSupportedError`; a space that does not use it is unchanged. Nodes of
+  protocol 16 and 17 do not exchange messages. Conformance: a new `vectors/attribution/space/`
+  (`attribution_database`); the cluster message frames and `message-*` invalid vectors change with the protocol
+  number, and the first unread format's invalid vectors are now `root-version-9` and `segment-version-9`.
 
 ## [2.0.0rc5] - 2026-11-26
 
