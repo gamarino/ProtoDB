@@ -7,33 +7,38 @@ this order: :class:`SemanticCatalog`, :class:`Module`, :class:`Extension`, :clas
 ``catalog`` and is version 6; none carries parents.
 
 The evolving semantic model's types follow from alias 35 (format 8, feature ``semantic_evolution``):
-:class:`Attribution`, the attribution of a commit (``DatabaseRoot.attribution``, decision D75).  Its
-records are version 8 and carry no parents.
+:class:`Attribution` (alias 35), the attribution of a commit (``DatabaseRoot.attribution``, decision D75),
+and :class:`Statement` (alias 36), an attributed statement about an element of the model (decision D74).
+Their records are version 8 and carry no parents.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
 not declared or at its default ("Omission").  The records are plain data: building them from the
 neutral model, reading them back and the canonical form are :mod:`proto_db.catalog.model`.
 
-Two roots of a database's ``objects`` hold them, each identified by its name **and** by the type of
+Three roots of a database's ``objects`` hold them, each identified by its name **and** by the type of
 its value, as the registry roots are: :data:`SEMANTIC_CATALOG_ROOT` holds a :class:`SemanticCatalog`,
-and :data:`INTENT_LOG_ROOT` a ``List`` of :class:`IntentRecord` records.  A value of another type is
+:data:`INTENT_LOG_ROOT` a ``List`` of :class:`IntentRecord` records and :data:`STATEMENTS_ROOT` a
+``Dictionary`` from statement id to :class:`Statement`.  A value of another type is
 ``ProtoCorruptionError`` when it is read (:func:`semantic_catalog_root`, :func:`intent_log_root`,
-:func:`intent_records`).  Applications never write a ``__`` root; the semantic layer writes its own at
+:func:`intent_records`, :func:`statements_root`).  Applications never write a ``__`` root; the semantic layer writes its own at
 commit.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 
 from ..collections.base import _Immutable
+from ..collections.dictionaries import Dictionary
 from ..collections.lists import List
 from ..core.atom import Atom, PersistenceContext
 from ..errors import ProtoCorruptionError, ProtoValidationError
 
 __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Module", "Extension", "Entity",
            "Relationship", "Attribute", "Role", "Intent", "Constraint", "Expression", "IntentRecord",
-           "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "CATALOG_RECORD_TYPES",
+           "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "Statement", "STATEMENTS_ROOT",
+           "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES"]
 
@@ -41,6 +46,9 @@ __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Modul
 SEMANTIC_CATALOG_ROOT = "__semanticCatalog"
 #: The root holding the intent log of the commit that wrote the version (a ``List`` of :class:`IntentRecord`).
 INTENT_LOG_ROOT = "__intentLog"
+#: The root holding the statements about the model (a ``Dictionary`` from statement id to :class:`Statement`;
+#: decision D74).  Distinct from :data:`SEMANTIC_CATALOG_ROOT`: a proposal writes this root only.
+STATEMENTS_ROOT = "__semanticStatements"
 #: The operations an :class:`IntentRecord` names beside the intents: no intent is named like one (an
 #: ``IntentRecord.intent`` pair would read alike).
 RESERVED_INTENT_NAMES = frozenset({"create", "update", "link", "unlink", "relate"})
@@ -79,6 +87,9 @@ MAP = "map"
 DICTIONARY = "dictionary"
 #: A ``@tup`` of two ``str``.
 NAME_PAIR = "name_pair"
+#: A canonical value, or a ref to a catalog record (``Statement.value``: a ``migration`` or ``data_extension``
+#: statement states a record; spec section 4.1 as amended).  Which one is decided by the stored form.
+VALUE_OR_RECORD = "value_or_record"
 
 #: The kinds whose empty value is the default (omitted unless the field is required).
 COLLECTION_KINDS = frozenset({NAMES, ELEMENTS, LANGUAGE_MAP, VALUES, PARAMETERS, ENTITY_MAP, EXT, MAP})
@@ -135,11 +146,15 @@ class _CatalogRecord:
 class SemanticCatalog(_CatalogRecord, _Immutable, Atom):
     """The value of :data:`SEMANTIC_CATALOG_ROOT`: ``modules`` (a Dictionary from module name to
     :class:`Module`), ``module_set`` (the module names in code-point order) and ``entities`` (a
-    Dictionary from type name to :class:`Entity` or :class:`Relationship`, the composition for
-    ``module_set``)."""
+    Dictionary from type name to :class:`Entity` or :class:`Relationship`, the full composition: the
+    modules of ``module_set``, then the statements in force, decision D76).  ``code_entities``, of the
+    same encoding, is the composition of the modules alone (the code layer the loading rule verifies,
+    spec section 4.4); it is written only when it differs from ``entities``, so a catalog without
+    statements in force is written as before them."""
 
     __type_name__ = "proto_db.catalog.SemanticCatalog"
-    _fields = dict((("modules", DICTIONARY), ("module_set", NAMES), ("entities", DICTIONARY), ("ext", EXT)))
+    _fields = dict((("modules", DICTIONARY), ("module_set", NAMES), ("entities", DICTIONARY),
+                    ("code_entities", DICTIONARY), ("ext", EXT)))
     _required_fields = ("modules", "module_set", "entities")
 
 
@@ -295,10 +310,79 @@ def attribution_problem(fields) -> str | None:
     return None
 
 
-#: The catalog's built-in record types, in alias order: 24 to 34 (feature ``catalog``), then 35 (feature
-#: ``semantic_evolution``).
+#: The statuses of a :class:`Statement` (spec section 4.1).
+STATEMENT_STATUSES = ("proposed", "accepted", "superseded", "retracted")
+#: The form of a statement id: ``stmt#`` and 32 lowercase hexadecimal digits.
+STATEMENT_ID = re.compile(r"stmt#[0-9a-f]{32}")
+
+
+class Statement(_CatalogRecord, _Immutable, Atom):
+    """An attributed statement about an element of the model (spec section 4.1, decision D74): ``id``
+    (``stmt#`` and 32 hexadecimal digits), ``kind``, ``subject`` (an element path), ``value`` (a canonical
+    value, or a ref to a catalog record), ``qualifiers`` (its scope), ``status`` (one of
+    :data:`STATEMENT_STATUSES`), ``supersedes`` (the id of the statement it accepts, replaces, retracts or
+    withdraws), ``reason``, ``evidence`` (references, each a ``str``), and ``transaction`` and ``sequence``:
+    the version of the DatabaseRoot its commit produced and its position in that commit, written by the
+    engine; together they are the commit order every reader composes in.  The author is not a field: it is
+    the attribution of that commit.  A statement is written once; a change is a new statement that
+    supersedes it.  Its fields are checked when it is built (``ProtoValidationError``) and when it is read
+    (:func:`statement_problem`, ``ProtoCorruptionError``)."""
+
+    __type_name__ = "proto_db.catalog.Statement"
+    _format_features = frozenset({"semantic_evolution"})
+    _fields = dict((("id", TEXT), ("kind", TEXT), ("subject", TEXT), ("value", VALUE_OR_RECORD),
+                    ("qualifiers", MAP), ("status", TEXT), ("supersedes", TEXT), ("reason", TEXT),
+                    ("evidence", NAMES), ("transaction", INT), ("sequence", INT), ("ext", EXT)))
+    _required_fields = ("id", "kind", "subject", "status", "transaction", "sequence")
+
+    def __init__(self, *, context: PersistenceContext | None = None, **fields):
+        super().__init__(context=context, **fields)
+        problem = statement_problem(fields)
+        if problem is not None:
+            raise ProtoValidationError(f"Invalid statement: {problem}")
+
+
+def _is_count(value) -> bool:
+    return type(value) is int and value >= 0
+
+
+def statement_problem(fields) -> str | None:
+    """What is wrong with ``fields`` (a mapping of a :class:`Statement`'s fields) as a stored statement, or
+    ``None``: the structure only (the kind and the subject are checked against the model by
+    :func:`proto_db.semantic.statements.check_statement`)."""
+    missing = [name for name in Statement._required_fields if name not in fields]
+    if missing:
+        return f"it lacks the required fields {missing}"
+    if type(fields["id"]) is not str or not STATEMENT_ID.fullmatch(fields["id"]):
+        return f"id is {fields['id']!r}, not 'stmt#' and 32 hexadecimal digits"
+    for name in ("kind", "subject"):
+        if type(fields[name]) is not str or not fields[name]:
+            return f"{name} is {fields[name]!r}, not a non-empty str"
+    if fields["status"] not in STATEMENT_STATUSES:
+        return f"status is {fields['status']!r}, not one of {list(STATEMENT_STATUSES)}"
+    supersedes = fields.get("supersedes")
+    if supersedes is not None and (type(supersedes) is not str or not STATEMENT_ID.fullmatch(supersedes)):
+        return f"supersedes is {supersedes!r}, not a statement id"
+    reason = fields.get("reason")
+    if reason is not None and type(reason) is not str:
+        return f"reason is a {type(reason).__name__}, not a str"
+    evidence = fields.get("evidence", ())
+    if type(evidence) is not tuple or any(type(ref) is not str for ref in evidence):
+        return "evidence is not a tuple of str"
+    for name in ("qualifiers", "ext"):
+        value = fields.get(name, {})
+        if not isinstance(value, Mapping) or any(type(key) is not str for key in value):
+            return f"{name} is not a map from str to a value"
+    for name in ("transaction", "sequence"):
+        if not _is_count(fields[name]):
+            return f"{name} is {fields[name]!r}, not a non-negative int"
+    return None
+
+
+#: The catalog's built-in record types, in alias order: 24 to 34 (feature ``catalog``), then 35 and 36
+#: (feature ``semantic_evolution``).
 CATALOG_RECORD_TYPES = (SemanticCatalog, Module, Extension, Entity, Relationship, Attribute, Role, Intent,
-                        Constraint, Expression, IntentRecord, Attribution)
+                        Constraint, Expression, IntentRecord, Attribution, Statement)
 
 
 def _intent_record_problem(record: IntentRecord) -> str | None:
@@ -360,3 +444,18 @@ def intent_records(log: List) -> tuple:
             raise _corrupt(INTENT_LOG_ROOT, f"element {position}: {problem}")
         out.append(record)
     return tuple(out)
+
+
+def statements_root(objects) -> Dictionary | None:
+    """The value of :data:`STATEMENTS_ROOT` in the roots dictionary ``objects``, or ``None`` when it is
+    absent; a value that is not a ``Dictionary`` is ``ProtoCorruptionError``.  Its entries are checked when
+    they are read (:func:`proto_db.semantic.statements.statement_items`)."""
+    return statements_value(objects.get_at(STATEMENTS_ROOT, None))
+
+
+def statements_value(value) -> Dictionary | None:
+    """``value``, the value of :data:`STATEMENTS_ROOT` read from a version (``None``: absent), checked: a value
+    that is not a ``Dictionary`` is ``ProtoCorruptionError``."""
+    if value is not None and type(value) is not Dictionary:
+        raise _corrupt(STATEMENTS_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
+    return value

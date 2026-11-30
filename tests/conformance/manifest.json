@@ -50,7 +50,8 @@
   "proto_db.catalog.Constraint",
   "proto_db.catalog.Expression",
   "proto_db.catalog.IntentRecord",
-  "proto_db.catalog.Attribution"
+  "proto_db.catalog.Attribution",
+  "proto_db.catalog.Statement"
  ],
  "values": [
   {
@@ -34809,6 +34810,71 @@
     "activity": "load",
     "source": "conformance:lead/4411"
    }
+  }
+ },
+ "statements": {
+  "model": "statements_model.json",
+  "catalog": "catalog_model.json",
+  "canonical": "catalog/statements-canonical.msgpack",
+  "record_value": {
+   "file": "catalog/statement-record-value.msgpack",
+   "tag": 36,
+   "type": "proto_db.catalog.Statement",
+   "oid": "5eed0000000040008000000000009001",
+   "state": [
+    [
+     "id",
+     {
+      "str": "stmt#77777777777777777777777777777777"
+     }
+    ],
+    [
+     "kind",
+     {
+      "str": "data_extension"
+     }
+    ],
+    [
+     "subject",
+     {
+      "str": "conformance.sales.Customer"
+     }
+    ],
+    [
+     "value",
+     {
+      "ref": {
+       "segment": "0123456789abcdef0123456789abcdef",
+       "offset": 26,
+       "type": "proto_db.catalog.Extension"
+      }
+     }
+    ],
+    [
+     "status",
+     {
+      "str": "proposed"
+     }
+    ],
+    [
+     "reason",
+     {
+      "str": "a loyalty tier without a code release"
+     }
+    ],
+    [
+     "transaction",
+     {
+      "int": "7"
+     }
+    ],
+    [
+     "sequence",
+     {
+      "int": "0"
+     }
+    ]
+   ]
   }
  },
  "expressions": [

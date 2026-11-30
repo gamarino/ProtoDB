@@ -1031,6 +1031,44 @@ def gen_attribution_database(manifest):
     manifest["attribution_database"] = entry
 
 
+#: The statements vector (D74, D76): a list of statements over the catalog vector's model, two in force,
+#: one replaced and one retracted, whose ids sort in the opposite order of their commits.
+STATEMENTS_MODEL = HERE / "statements_model.json"
+#: The statement of the ``VALUE_OR_RECORD`` vector: its value is a ref to an Extension record at this
+#: offset of :data:`PTR_SEGMENT` (the encoding a ``data_extension`` statement uses, spec section 4.1).
+STATEMENT_RECORD_OID = bytes.fromhex("5eed0000000040008000000000009001")
+STATEMENT_RECORD_EXTENSION_OFFSET = 26
+
+
+def gen_statements(manifest):
+    """``vectors/catalog/statements-canonical.msgpack``: the canonical form of the catalog vector's model
+    composed with the statements of :data:`STATEMENTS_MODEL` in commit order (``(transaction, sequence)``,
+    never the id order).  ``vectors/catalog/statement-record-value.msgpack``: the atom envelope of a
+    ``proto_db.catalog.Statement`` (alias 36) whose ``value`` is a ref to a ``proto_db.catalog.Extension``
+    record, written here directly (the kind ``data_extension`` that states one is not implemented yet)."""
+    from proto_db.catalog.atoms import Statement
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.atom import AtomPointer, type_tag
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(STATEMENTS_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    entry = {"model": STATEMENTS_MODEL.name, "catalog": data["catalog"],
+             "canonical": _write("catalog/statements-canonical.msgpack",
+                                 canonical_form(compose_statements(catalog, data["statements"])))}
+    extension = stub(AtomPointer(PTR_SEGMENT, STATEMENT_RECORD_EXTENSION_OFFSET), "proto_db.catalog.Extension")
+    record = Statement(id="stmt#" + "7" * 32, kind="data_extension", subject="conformance.sales.Customer",
+                       value=extension, status="proposed", reason="a loyalty tier without a code release",
+                       transaction=7, sequence=0)
+    payload = _pack({"t": type_tag(Statement.__type_name__), "oid": STATEMENT_RECORD_OID,
+                     "s": codec.encode_state(record._state(), saved_pointer)})
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["record_value"] = {"file": _write("catalog/statement-record-value.msgpack", payload),
+                             "tag": type_tag(Statement.__type_name__), "type": Statement.__type_name__,
+                             "oid": STATEMENT_RECORD_OID.hex(),
+                             "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["statements"] = entry
+
+
 def _expression_cases() -> list:
     """``(id, ast, element, extra)`` of the expression vectors; ``extra`` may hold ``cells`` (cell name ->
     record, what identity handles designate) and ``defaults`` (attribute -> the catalogued default of
@@ -1532,6 +1570,7 @@ def main():
     gen_registry_database(manifest)
     gen_catalog_database(manifest)
     gen_attribution_database(manifest)
+    gen_statements(manifest)
     gen_expressions(manifest)
     gen_cluster(manifest)
     MANIFEST.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")

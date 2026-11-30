@@ -165,7 +165,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``ca28351f69266dbe0aed7b6fefa1facf1e8e90eb4cb1c5a11fe3b52f9f4f7fe9``. ``test_conformance.py`` checks that the committed files
+of that list file is ``68e30a7bcb35a7c3cdf2e34fe005362065db269f084e37eb17121c528d3293e8``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -739,6 +739,9 @@ its alias; readers also accept its name (format 2 wrote names).
    * - 35
      - ``proto_db.catalog.Attribution``
      - yes (added in format 8, feature ``semantic_evolution``; D75)
+   * - 36
+     - ``proto_db.catalog.Statement``
+     - yes (added in format 8, feature ``semantic_evolution``; D74)
 
 Lazy loading (implementation-specific, portable)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1700,7 +1703,12 @@ parents (no ``p``).
        name to Module. ``module_set``: a ``@tup`` of the module names in code-point order
        (`Registry roots`_).
        ``entities``: a ref to a Dictionary from type name to Entity or Relationship, the
-       composition for ``module_set``.
+       composition for ``module_set`` and then of the statements in force (`Statements`_).
+       ``code_entities`` (optional, D76): of the same encoding, the composition of the modules
+       alone, written only when it differs from ``entities`` (statements are in force); a catalog
+       without it has no statements in force, and its ``entities`` are the code layer. It is
+       written only beside Statement records (version 8), so a space holding it has version-8
+       roots and a reader of format 6 or 7 refuses the space before it meets the field.
    * - ``proto_db.catalog.Module``
      - ``name``; ``version``, a string (the first writer writes ``"1"``); ``depends``, a ``@tup``
        of module names; ``extensions``, a ``@tup`` of refs to Extension records in declaration
@@ -1877,8 +1885,8 @@ instances through the supertype's declaration. Of the entity-level fields a subt
 replaced by the fields of the record it names, oids and pointers dropped, every Dictionary a
 map sorted by key, the whole encoded canonically (`Canonical values`_). Two implementations
 conform when their canonical forms are equal byte for byte. Record bytes are **not** compared:
-oids and placement differ by writer. Precisely: the value is a ``@map`` of ``entities``,
-``module_set``, ``modules`` and ``ext`` (when present); a record becomes a ``@map`` of its present
+oids and placement differ by writer. Precisely: the value is a ``@map`` of ``code_entities`` (when
+present), ``entities``, ``ext`` (when present), ``module_set`` and ``modules``; a record becomes a ``@map`` of its present
 fields, without those at their default (Omission); a Dictionary becomes a ``@map`` from its keys to
 the records they name; ``label``, ``help``, ``Extension.entity`` and ``ext`` stay ``@map`` values.
 Every such map is sorted by key in code-point order. A
@@ -1887,7 +1895,9 @@ a value inside ``ext``) is encoded as it is stored. The record types need no tag
 form: an item of ``entities`` with ``roles`` is a Relationship, and an element with ``kind`` is an
 Attribute, one with ``target`` a Role (a participant role when ``participant`` is true), one with
 ``scope`` a Constraint and any other an Intent (their required fields make this unambiguous). The vector ``catalog/canonical.msgpack`` is the
-canonical form of the vector space's catalog (`Conformance vectors`_).
+canonical form of the vector space's catalog (`Conformance vectors`_), and
+``catalog/statements-canonical.msgpack`` the canonical form of that catalog composed with statements
+(`Statements`_).
 
 The expression language
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -2197,6 +2207,58 @@ it cannot decode. Data that uses none of them keeps its version, byte for byte. 
        Attribution without ``agent``, or with an empty or non-``str`` field, is malformed
        (``ProtoCorruptionError``). Declared by the writer and **not authenticated**: a reader
        **MUST NOT** treat it as proof of who wrote.
+   * - 36
+     - ``proto_db.catalog.Statement``
+     - An attributed statement about an element of the model (D74; `Statements`_): ``id``
+       (``stmt#`` and 32 lowercase hexadecimal digits); ``kind``; ``subject``, an element path
+       (``Type`` or ``Type.name``); ``value``, a canonical value **or** a ref to a catalog record
+       (an Extension or a Migration record, for the kinds that state one), told apart by its
+       stored form; ``qualifiers``, a ``@map`` from ``str`` to a canonical value (its scope);
+       ``status``, one of ``proposed``, ``accepted``, ``superseded``, ``retracted``;
+       ``supersedes``, the id of the statement it accepts, replaces, retracts or withdraws;
+       ``reason``; ``evidence``, a ``@tup`` of ``str``; ``transaction``, the version of the
+       DatabaseRoot its commit produced; ``sequence``, its position in that commit; and ``ext``.
+       Required: ``id``, ``kind``, ``subject``, ``status``, ``transaction``, ``sequence``. Empty
+       ``qualifiers`` and ``evidence`` are omitted. A stored Statement whose fields are not of
+       these encodings is malformed (``ProtoCorruptionError``). The author is not a field: it is
+       the ``attribution`` of the commit that wrote the version ``transaction``.
+
+Statements
+~~~~~~~~~~
+
+The root ``__semanticStatements`` holds a Dictionary from statement id to Statement record (D74);
+another type is ``ProtoCorruptionError`` when read, and so is an entry whose key is not its record's
+``id``. A statement is written once and never changed or removed: a change is a new statement whose
+``supersedes`` names it. A statement is **in force** when its status is ``accepted`` and no stored
+statement supersedes it. A writer stores a commit's statements with ``transaction`` the version the
+commit produces and ``sequence`` 0, 1, ... in the order the transaction wrote them. A commit that
+changes the in-force set (an acceptance, a replacement, a retraction) also rewrites
+``__semanticCatalog``; a proposal (``proposed``) and a withdrawal (``superseded`` of a proposal) do not
+(spec section 4.5 as amended).
+
+**Composition order** (D76, spec section 4.3). The composed catalog is a fold, always in this order:
+(1) the code modules, in the registry's load order (`Composition and the canonical form`_); (2) the
+``data_extension`` statements in force, in commit order (a later revision; none yet); (3) the other
+statements in force, in **commit order**: by ``transaction``, then by ``sequence``. A reader **MUST
+NOT** order statements by id or by key: ids are random. A statement composes only into free fields;
+its id is appended to the composed element's ``provenance`` after the modules (once). A statement with
+non-empty ``qualifiers`` composes into no unqualified composition: ``entities`` holds the unqualified
+one. The kinds of this revision: ``definition`` (``value`` a ``@map`` from language tag to non-empty
+text) sets the ``meaning`` of its subject to the ``und`` text, else to the text of the smallest
+language tag in code-point order; a definition of an element also sets the ``meaning`` of the copies
+subtypes inherit (``inherited_from`` naming the subject's type). A statement in force whose subject is
+not in the code layer, or whose value is malformed, makes the catalog malformed.
+
+**Loading** (spec section 4.4, amending the verification of `Composition and the canonical form`_). A
+runtime with the modules' code verifies only the **code layer**: the stored Module records equal the
+contributions of its code, and their composition equals ``code_entities`` (``entities`` when
+absent); a difference in the code layer is an explicit ``ProtoValidationError``. The statements need
+no local code: the composition of the code layer and the stored statements in force **MUST** equal
+``entities``, or the catalog is malformed (``ProtoCorruptionError``). The vector
+``catalog/statements-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with
+the statements of ``statements_model.json``, whose ids sort in the opposite order of their commits;
+``catalog/statement-record-value.msgpack`` is a Statement whose ``value`` is a ref to an Extension
+record.
 
 
 Framed log files
@@ -2620,7 +2682,8 @@ Every change since format 1 and how a reader of this revision treats data writte
        (``ProtoNotSupportedError``)
    * - Format 7 to 8 (D75; development branch, no release yet)
      - The feature ``semantic_evolution``: built-in types from alias 35, for the optional
-       ``DatabaseRoot.attribution`` (alias 35, ``Attribution``)
+       ``DatabaseRoot.attribution`` (alias 35, ``Attribution``) and the root
+       ``__semanticStatements`` (alias 36, ``Statement``; ``SemanticCatalog.code_entities``)
        (`Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
@@ -2752,6 +2815,11 @@ JSON description of what every file means, in a language-neutral notation), the 
 - an ``attribution`` space using the format-8 feature ``semantic_evolution``: a format-4 segment
   holding a commit without attribution, then the format-8 segment opened by the ``Attribution`` record
   of an attributed commit (every field), whose DatabaseRoot refers to it; its root record is version 8;
+- statements (manifest key ``statements``): the canonical form of the catalog vector's model composed
+  with ``tests/conformance/statements_model.json`` (two statements in force, one replaced, one
+  retracted; ids that sort against commit order), ``catalog/statements-canonical.msgpack``, and the
+  envelope of a Statement whose ``value`` is a ref to an Extension record,
+  ``catalog/statement-record-value.msgpack``;
 - the evaluation of the expression language (`The expression language`_; manifest key
   ``expressions``): each operator, int and decimal arithmetic (exact), MISSING through arithmetic,
   comparison and logic, the exponents of decimal results, absent values and catalogued defaults,

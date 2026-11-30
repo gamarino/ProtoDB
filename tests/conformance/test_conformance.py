@@ -461,6 +461,56 @@ def test_catalog_canonical_form_vector(tmp_path):
     assert list(decoded) == ["entities", "module_set", "modules"] and _reencode(decoded) == expected
 
 
+def test_statements_canonical_form_vector():
+    """README step 16 (D74, D76): the catalog vector's model composed with the statements of ``model`` in commit
+    order is the vector's bytes, whatever order the statements are listed in (their ids sort in the opposite
+    order of their commits); its code layer is the catalog vector, its full composition carries the statements
+    in force (the replacement, not what it replaced; not the retracted one) after the modules in provenance."""
+    import random
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements, in_force
+    entry = MANIFEST["statements"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    expected = _bytes(entry["canonical"])
+    items = data["statements"]
+    assert canonical_form(compose_statements(catalog, items)) == expected
+    shuffled = list(items)
+    random.Random(36).shuffle(shuffled)
+    assert canonical_form(compose_statements(catalog, shuffled)) == expected
+    assert canonical_form(compose_statements(catalog, sorted(items, key=lambda item: item["id"]))) == expected
+    assert [item["id"][5] for item in in_force(items)] == ["b", "9"]
+    decoded = _decode(expected)
+    assert list(decoded) == ["code_entities", "entities", "module_set", "modules"] and _reencode(decoded) == expected
+    composed = compose_statements(catalog, items)
+    assert composed["code_entities"] == catalog["entities"]
+    customer = composed["entities"]["conformance.sales.Customer"]
+    assert customer["provenance"][-1] == "stmt#" + "9" * 32
+    assert customer["meaning"] == "A company or a person that has placed at least one order"
+    for owner in ("conformance.sales.Order", "conformance.sales.RushOrder"):      # inherited by the subtype
+        total = next(a for a in composed["entities"][owner]["attributes"] if a["name"] == "total")
+        assert total["meaning"] == "The sum of the amounts of the order's lines"     # the und text
+    assert composed["entities"]["conformance.sales.Product"] == catalog["entities"]["conformance.sales.Product"]
+
+
+def test_statement_record_value_vector():
+    """README step 16: a Statement (alias 36, feature ``semantic_evolution``) whose ``value`` is a ref to an
+    Extension record (``VALUE_OR_RECORD``) decodes to the listed state and re-encodes byte for byte."""
+    entry = MANIFEST["statements"]["record_value"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 36 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"semantic_evolution"} and fmt.atom_version(
+        payload, {"semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert type(state["value"]).__type_name__ == "proto_db.catalog.Extension"
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
 def test_declared_fixture_composes_to_the_catalog_vector():
     """The catalog vector's model declared in Python (``catalog_fixture.py``, the brief's spelling)
     composes, through the registry, to the vector's canonical form byte for byte (R258; Task 4): the
@@ -513,6 +563,7 @@ def test_every_persistable_builtin_type_appears():
     seen |= {r["type"] for r in MANIFEST["registry_database"]["segments"][1]["records"]}
     seen |= {r["type"] for r in MANIFEST["catalog_database"]["segments"][1]["records"]}
     seen |= {r["type"] for r in MANIFEST["attribution_database"]["segments"][1]["records"]}
+    seen.add(MANIFEST["statements"]["record_value"]["type"])
     abstract = {"proto_db.collections.IndexedCollection", "proto_db.collections.sets._HashBuckets",
                 "proto_db.indexing.Index", "proto_db.indexing.keyed.KeyGroupIndex", "proto_db.avl._Node"}
     assert set(BUILTIN_TYPE_ALIASES) - abstract <= seen

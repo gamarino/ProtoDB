@@ -278,7 +278,7 @@ def test_a_stored_catalog_is_checked_when_read():
             db.run(lambda tr: semantic(tr).catalog())
         # An invalid expression tree in a stored contribution (and in the entity composed from it).
         for tree, error in ((["+", ["attr", "quantity"]], ProtoCorruptionError),
-                            (["min", ["attr", "quantity"]], ProtoNotSupportedError)):
+                            (["exists", ["attr", "quantity"]], ProtoNotSupportedError)):   # reserved (min is D79's)
             bad = _code("acme_sales")
             for item in (_element(bad["modules"]["acme_sales"], "acme.sales.OrderLine", "amount"),
                          next(a for a in bad["entities"]["acme.sales.OrderLine"]["attributes"]

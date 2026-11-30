@@ -22,6 +22,9 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/registry/` | A space using the format-5 feature `registry`: a format-4 segment, then the format-5 segment opened by an install of the module `conformance.sales` and its dependency `conformance.base`, after the module `base` that every first install adds (`installed`): the catalog objects of `catalog_names` (records whose only parent is their registry name), the `proto_db.registry.ModuleList` of `__currentModules` and the `proto_db.registry.Catalog` of `__catalog` |
 | `vectors/catalog/space/` | A space using the format-6 feature `catalog`: a format-4 segment, then the format-6 segment opened by the first record of the semantic catalog (`catalog_model.json` stored as `__semanticCatalog`), which also holds a later commit's `__intentLog` |
 | `vectors/catalog/canonical.msgpack` | The canonical form of that catalog (ruling R258): what two implementations compare |
+| `vectors/catalog/statements-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the statements of `statements_model.json` in commit order (D74, D76): what two implementations compare after composing statements |
+| `vectors/catalog/statement-record-value.msgpack` | The atom envelope of a `proto_db.catalog.Statement` (alias 36) whose `value` is a ref to a `proto_db.catalog.Extension` record (`VALUE_OR_RECORD`) |
+| `statements_model.json` | The statements of the statements vector over `catalog_model.json` (`catalog`): a definition of `conformance.sales.Customer` accepted and then replaced, a definition of `conformance.sales.Order.total` accepted, and a definition of `conformance.sales.Product` accepted and then retracted; their ids sort in the opposite order of their commits |
 | `catalog_model.json` | The neutral model of the catalog vector (`proto_db.catalog.model`): types `conformance.sales.Customer`, `Order`, `OrderLine` and the subtype `RushOrder`, modules `base`, `conformance.catalog_base` and `conformance.catalog_sales` |
 | `vectors.sha256` | The SHA-256 of every vector file and of `manifest.json`, sorted by path; `format-spec.rst` states this file's own digest |
 | `vectors/cluster/<uuid>.seg` | The segment of one cluster commit: a `SpaceRoot` with its lease term, epoch and predecessor |
@@ -53,7 +56,7 @@ Every description is a JSON object with one key.
 record, attributes sorted by name), `{"opaque": type, "attrs": [...]}` (a record of a type the
 reader has no class for), `{"registry": type, "attrs": [...]}` (a record of one of the runtime
 registry's types: `proto_db.registry.ModuleList`, `proto_db.registry.Catalog`), `{"catalog": type, "attrs": [...]}` (a
-record of one of the semantic catalog's types, `proto_db.catalog.SemanticCatalog` to `proto_db.catalog.Attribution`,
+record of one of the semantic catalog's types, `proto_db.catalog.SemanticCatalog` to `proto_db.catalog.Statement`,
 attributes sorted by name), `{"collection": type, "elements": [...]}` (List, Set) or
 `{"collection": type, "items": [[key or element, value or count], ...]}` (the dictionaries,
 CountedSet), in the collection's iteration order. A record with parents also has `"parents": [...]`, its parents in
@@ -175,6 +178,16 @@ A reader passes when, for every entry of `manifest.json`:
     `semantic_evolution`) opens the format-8 segment, whose first record it is, with no parents; the
     DatabaseRoot of that version (`attribution.version`) carries `attribution`, a ref to it, whose fields
     are `attribution.fields`. The root record is version 8: a reader of format 7 refuses it.
+
+16. `statements`: the statements of the evolving semantic model (format spec, "Statements"). `model`
+    (`statements_model.json`) lists statements as items: their fields by name, with `transaction` and
+    `sequence`, the commit order. Compose the catalog of `catalog` (`catalog_model.json`) with the
+    statements in force (status `accepted`, superseded by none of the list) in `(transaction, sequence)`
+    order, never in id order (the ids sort against it): its canonical form must be the bytes of
+    `canonical`, a map of `code_entities` (the catalog's own entities), `entities`, `module_set` and
+    `modules`. `record_value` is a file holding the atom envelope of a `proto_db.catalog.Statement`
+    (alias 36, the feature `semantic_evolution`, no parents) whose `value` is a ref to a
+    `proto_db.catalog.Extension` record: decoding it gives `state`, and encoding that state gives its bytes.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

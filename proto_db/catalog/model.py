@@ -1,7 +1,9 @@
 """The neutral model of a semantic catalog, its records and its canonical form (ruling R258).
 
 The **model** is plain data, the same in every language: ``{"module_set": [str], "modules": {name:
-module}, "entities": {type_name: entity}}``, plus ``"ext"`` when the SemanticCatalog record carries one.  Every item is a dict whose keys are exactly the field names
+module}, "entities": {type_name: entity}}``, plus ``"ext"`` when the SemanticCatalog record carries one and
+``"code_entities"`` (of the form of ``entities``: the composition of the modules alone) when statements in
+force make ``entities`` differ from it (decision D76).  Every item is a dict whose keys are exactly the field names
 of ``docs/source/format-spec.rst``, "Semantic catalog (format 6)", and whose values have the field's
 encoding, with lists where a record holds a ``@tup`` and nested items where it holds a ref (an
 ``expression`` is the item ``{"ast": tree}``).  A field that is not required is omitted when it is not
@@ -20,8 +22,9 @@ A Role with ``participant`` true is a role of a relationship: it is listed in th
 - :func:`to_atoms` builds its records, writing no field at its default;
 - :func:`from_atoms` reads them back into the model (``ProtoCorruptionError`` for malformed records);
 - :func:`canonical_form` is the msgpack bytes of the canonical encoding of the expanded model: each item
-  a map of its fields without the defaults, every map (items, ``modules``, ``entities``, ``label``,
-  ``help``, ``entity`` and ``ext``) sorted by key in code-point order, no atoms.  Two implementations
+  a map of its fields without the defaults, every map (the model, items, ``modules``, ``entities``,
+  ``code_entities``, ``label``, ``help``, ``entity`` and ``ext``) sorted by key in code-point order, no
+  atoms.  Two implementations
   conform when their canonical forms are equal byte for byte; record bytes are never compared.
 """
 from __future__ import annotations
@@ -34,7 +37,7 @@ from ..core.atom import TYPE_NAME_PATTERN
 from ..errors import ProtoCorruptionError, ProtoValidationError
 from . import atoms as _a
 
-__all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "VALUE_KINDS"]
+__all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "VALUE_KINDS"]
 
 #: The canonical value kinds a ``value_type`` names (ruling R268).
 VALUE_KINDS = frozenset({"bool", "int", "decimal", "str", "bytes", "date", "time", "datetime", "timedelta",
@@ -58,7 +61,7 @@ _ENUMERATIONS = {
 _ENTITY_MAP_FIELDS = {"kind": _a.TEXT, **{name: _a.Entity._fields[name] for name in (
     "meaning", "label", "help", "synonyms", "key", "supertypes", "certification")}}
 _TOP_FIELDS = ("module_set", "modules", "entities")
-_TOP_OPTIONAL = ("ext",)
+_TOP_OPTIONAL = ("code_entities", "ext")
 
 
 def _element_types(cls, name: str) -> tuple:
@@ -140,16 +143,22 @@ def check_model(model) -> None:
     if set(model["modules"]) != set(module_set):
         raise _invalid("modules", f"the modules {sorted(model['modules'])} are not those of module_set "
                                   f"{list(module_set)}")
-    entities = model["entities"]
+    for top in ("entities", "code_entities"):
+        if top in model:
+            _check_entities(top, model[top])
+    _check_relationship_extensions(model["modules"], model["entities"])
+
+
+def _check_entities(top: str, entities) -> None:
+    """``entities`` (the field ``top`` of a model) is a dict from type name to Entity or Relationship item."""
     if type(entities) is not dict:
-        raise _invalid("entities", f"a dict from type name to entity, not a {type(entities).__name__}")
+        raise _invalid(top, f"a dict from type name to entity, not a {type(entities).__name__}")
     for key, item in entities.items():
-        path = f"entities[{key!r}]"
+        path = f"{top}[{key!r}]"
         cls = _a.Relationship if type(item) is dict and "roles" in item else _a.Entity
         _check_record(cls, item, path)
         if item["type_name"] != key:
             raise _invalid(path, f"its type_name is {item['type_name']!r}, not its key")
-    _check_relationship_extensions(model["modules"], entities)
 
 
 def _check_relationship_extensions(modules: dict, entities: dict) -> None:
@@ -320,18 +329,27 @@ def _check_field(cls, name: str, kind: str, value, path: str) -> None:
 def to_atoms(model: dict, context) -> _a.SemanticCatalog:
     """The records of the checked ``model`` (:func:`check_model`), not yet saved, through ``context``:
     a :class:`~proto_db.catalog.atoms.SemanticCatalog` over Dictionaries of the Module and Entity or
-    Relationship records.  No field is written at its default."""
+    Relationship records.  No field is written at its default; ``code_entities`` only when the model has it."""
     check_model(model)
     modules = Dictionary(context=context)
     for name in sorted(model["modules"]):
         modules = modules.set_at(name, _build(_a.Module, model["modules"][name], context))
-    entities = Dictionary(context=context)
-    for name in sorted(model["entities"]):
-        item = model["entities"][name]
-        entities = entities.set_at(name, _build(_a.Relationship if "roles" in item else _a.Entity, item, context))
-    extra = {"ext": dict(model["ext"])} if model.get("ext") else {}
-    return _a.SemanticCatalog(modules=modules, module_set=tuple(model["module_set"]), entities=entities,
-                              context=context, **extra)
+    extra = {}
+    if "code_entities" in model:
+        extra["code_entities"] = _entity_dictionary(model["code_entities"], context)
+    if model.get("ext"):
+        extra["ext"] = dict(model["ext"])
+    return _a.SemanticCatalog(modules=modules, module_set=tuple(model["module_set"]),
+                              entities=_entity_dictionary(model["entities"], context), context=context, **extra)
+
+
+def _entity_dictionary(entities: dict, context) -> Dictionary:
+    """A Dictionary from type name to the Entity or Relationship record of each item of ``entities``."""
+    out = Dictionary(context=context)
+    for name in sorted(entities):
+        item = entities[name]
+        out = out.set_at(name, _build(_a.Relationship if "roles" in item else _a.Entity, item, context))
+    return out
 
 
 def _build(cls, item: dict, context):
@@ -377,6 +395,9 @@ def from_atoms(catalog) -> dict:
     model = {"module_set": _read_value(_a.SemanticCatalog, "module_set", _a.NAMES, state["module_set"], "module_set"),
              "modules": _read_dictionary(state["modules"], (_a.Module,), "modules"),
              "entities": _read_dictionary(state["entities"], (_a.Entity, _a.Relationship), "entities")}
+    if "code_entities" in state:
+        model["code_entities"] = _read_dictionary(state["code_entities"], (_a.Entity, _a.Relationship),
+                                                  "code_entities")
     if "ext" in state:
         ext = _read_value(_a.SemanticCatalog, "ext", _a.EXT, state["ext"], "ext")
         if ext:
@@ -386,6 +407,13 @@ def from_atoms(catalog) -> dict:
     except ProtoValidationError as e:
         raise ProtoCorruptionError(f"The stored semantic catalog is malformed: {e}") from e
     return model
+
+
+def record_item(record, path: str) -> dict:
+    """The model item of the stored catalog record ``record`` (an :class:`~proto_db.catalog.atoms.Extension`:
+    the record a ``Statement.value`` may hold), read as :func:`from_atoms` reads its records; another type, or
+    a malformed record, is ``ProtoCorruptionError`` naming ``path``."""
+    return _read(record, (_a.Extension,), path)
 
 
 def _malformed(path: str, detail: str) -> ProtoCorruptionError:
@@ -456,15 +484,21 @@ def canonical_form(model: dict) -> bytes:
     sorted by key in code-point order.  Oids, pointers and the placement of records never enter it."""
     check_model(model)
     expanded = {
-        "entities": {name: _expand(_a.Relationship if "roles" in item else _a.Entity, item)
-                     for name, item in sorted(model["entities"].items())},
+        "entities": _expanded_entities(model["entities"]),
         "module_set": tuple(model["module_set"]),
         "modules": {name: _expand(_a.Module, item) for name, item in sorted(model["modules"].items())},
     }
+    if "code_entities" in model:
+        expanded["code_entities"] = _expanded_entities(model["code_entities"])
     if model.get("ext"):
-        expanded = {"entities": expanded["entities"], "ext": dict(sorted(model["ext"].items())),
-                    "module_set": expanded["module_set"], "modules": expanded["modules"]}
+        expanded["ext"] = dict(sorted(model["ext"].items()))
+    expanded = dict(sorted(expanded.items()))
     return msgpack.packb(codec.encode_value(expanded, _refuse_atom), use_bin_type=True)
+
+
+def _expanded_entities(entities: dict) -> dict:
+    return {name: _expand(_a.Relationship if "roles" in item else _a.Entity, item)
+            for name, item in sorted(entities.items())}
 
 
 def _expand(cls, item: dict) -> dict:

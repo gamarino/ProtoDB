@@ -1,0 +1,92 @@
+"""Statements against concurrent writes (spec section 4.5 as amended; decision D74).
+
+Catches: an acceptance that does not rewrite ``__semanticCatalog`` (a data write checked against the old model
+would commit after the model changed, R37); a proposal that does (every agent proposal would conflict every
+concurrent data write); two concurrent statement writes where the last writer wins instead of one conflicting
+and retrying.  The interleavings are explicit (a transaction is opened, another commits, the first commits): no
+timing decides anything.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from proto_db.errors import ProtoConflictError
+from proto_db.semantic import semantic
+from proto_db.storage.memory import MemoryStorage
+from proto_db.transactions import ObjectSpace
+from tests.support.semantic_statements import MEANING, accepted, ann
+from tests.unit.semantic_modules import MAPPING
+
+pytestmark = [pytest.mark.timeout(120)]
+
+
+@pytest.fixture
+def db():
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        database = space.new_database("db")
+        database.run(lambda tr: tr.install_module("acme_sales"))
+        yield database
+    finally:
+        space.close()
+
+
+@pytest.fixture
+def cells(db):
+    """The handle of a customer, Bob."""
+    def load(tr):
+        s = semantic(tr)
+        company = s.create("acme.core.Company", name="ACME")
+        return {"bob": s.create("acme.sales.Customer", name="Bob", credit_limit=Decimal("1000"), company=company)}
+    return db.run(load)
+
+
+def test_an_accepted_statement_conflicts_a_concurrent_data_write(db, cells):
+    a = db.new_transaction()
+    semantic(a).update(cells["bob"], credit_limit=Decimal("900"))
+    accepted(db, "definition", "acme.sales.Customer", {"en": MEANING})
+    with pytest.raises(ProtoConflictError):
+        a.commit()
+
+
+def test_a_proposal_does_not_conflict_a_data_write(db, cells):
+    a = db.new_transaction()
+    semantic(a).update(cells["bob"], credit_limit=Decimal("900"))
+    db.run(lambda tr: semantic(tr).propose("definition", "acme.sales.Customer", {"en": MEANING}))
+    a.commit()
+
+
+def test_a_data_write_does_not_conflict_a_proposal(db, cells):
+    a = db.new_transaction()
+    semantic(a).propose("definition", "acme.sales.Customer", {"en": MEANING})
+    db.run(lambda tr: semantic(tr).update(cells["bob"], credit_limit=Decimal("900")))
+    a.commit()
+
+
+def test_two_concurrent_statements_conflict_and_one_retries(db):
+    a = db.new_transaction(attribution=ann)
+    semantic(a).accept(semantic(a).propose("definition", "acme.sales.Customer", {"en": "a"}))
+    accepted(db, "definition", "acme.catalog.Product", {"en": "b"})
+    with pytest.raises(ProtoConflictError):
+        a.commit()
+    db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("definition", "acme.sales.Customer", {"en": "a"})),
+           attribution=ann)                                   # the retry
+    tr = db.new_transaction()
+    s = semantic(tr)
+    assert (s.describe("acme.sales.Customer")["meaning"], s.describe("acme.catalog.Product")["meaning"]) == ("a", "b")
+    tr.abort()
+
+
+def test_an_acceptance_concurrent_with_an_install_conflicts_and_the_retry_keeps_both(db):
+    a = db.new_transaction(attribution=ann)
+    semantic(a).accept(semantic(a).propose("definition", "acme.sales.Customer", {"en": "a"}))
+    db.run(lambda tr: tr.install_module("acme_delivery"))
+    with pytest.raises(ProtoConflictError):
+        a.commit()
+    accepted(db, "definition", "acme.sales.Customer", {"en": "a"})
+    db.run(lambda tr: tr.install_module("acme_rush"))         # an install recomposes over the statements in force
+    tr = db.new_transaction()
+    assert semantic(tr).describe("acme.sales.Customer")["meaning"] == "a"
+    tr.abort()

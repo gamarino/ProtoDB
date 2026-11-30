@@ -41,7 +41,11 @@ E6. Evidence before mechanism
 The statement primitive
 -----------------------
 
-Status: designed (spec section 4); lands in Task 9 of the implementation plan.
+Status: partly implemented (decisions D74, D76): the ``Statement`` record (alias 36) in the root
+``__semanticStatements``, the lifecycle (``propose``, ``accept``, ``replace``, ``retract``, ``withdraw``,
+``statements`` on the semantic session), composition in commit order, the ``definition`` kind, the loading rule
+that verifies only the code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace``. The
+other kinds, qualified views and the agent's ``propose`` land in Tasks 10 and 11.
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which

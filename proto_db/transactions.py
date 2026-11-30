@@ -2415,13 +2415,28 @@ class ObjectSpace:
             (:attr:`query_cache`, D56), shared by its transactions and threads and keyed by
             the pointers of what each query reads, so it is never stale.  ``0`` stores
             nothing (results are still computed).
+        accept_policy: who may change what the model states (spec section 4.8, decision D74):
+            ``accept_policy(statement, attribution) -> bool``, evaluated when a statement is
+            accepted, replaced or retracted (``SemanticSession.accept``, ``replace``,
+            ``retract``), in the transaction, outside every lock, with copies of the new
+            statement's fields and of the transaction's attribution (``None``: none).  Anything
+            but ``True`` refuses the call (``ProtoValidationError``).  ``None`` (default):
+            :func:`proto_db.semantic.statements.default_accept_policy`, which refuses a
+            transaction without attribution or attributed ``on_behalf_of`` someone.  A
+            proposal and a withdrawal are never evaluated.  Attribution is declared, not
+            authenticated: the policy guards against mistakes, not adversaries.
     """
 
     def __init__(self, storage, *, lock_timeout: Optional[float] = None, coordinator=None,
                  atom_cache_entries: int = ATOM_CACHE_ENTRIES, query_cache_bytes: int = QUERY_CACHE_BYTES,
-                 modules_mapping: Optional[Mapping] = None, modules_allowed=None):
+                 modules_mapping: Optional[Mapping] = None, modules_allowed=None,
+                 accept_policy: Optional[Callable[[Mapping, Optional[Mapping]], bool]] = None):
         if lock_timeout is not None:
             check_lock_timeout(lock_timeout)
+        if accept_policy is not None and not callable(accept_policy):
+            raise ProtoValidationError(f"accept_policy must be a callable (statement, attribution) -> bool, not "
+                                       f"{type(accept_policy).__name__}")
+        self._accept_policy = accept_policy
         if type(atom_cache_entries) is not int or atom_cache_entries < 0:
             raise ProtoValidationError("atom_cache_entries must be a non-negative int")
         self._modules_mapping = _modules_mapping(modules_mapping)
@@ -2489,6 +2504,14 @@ class ObjectSpace:
         """The runtime's mapping from registry module name to Python import path (read-only; a
         name it lacks is imported under its own name, spec section 7)."""
         return self._modules_mapping
+
+    @property
+    def accept_policy(self) -> Callable[[Mapping, Optional[Mapping]], bool]:
+        """The acceptance policy of the space's statements (see the ``accept_policy`` argument)."""
+        if self._accept_policy is not None:
+            return self._accept_policy
+        from .semantic.statements import default_accept_policy
+        return default_accept_policy
 
     @property
     def modules_allowed(self) -> Optional[frozenset]:
@@ -2998,6 +3021,12 @@ class Transaction:
         # (proto_db.semantic.constraints).  Both under the lock.
         self._semantic_undo: Optional[_SemanticUndo] = None
         self._semantic_touched: dict = {}
+        # The statements this transaction writes (proto_db.semantic.statements), in order, without their
+        # commit order: the commit stores them under the root lock with transaction = the version it
+        # produces and sequence = their position here.  _statements_change: one of them changes the
+        # in-force set (an acceptance, a replacement, a retraction), so the commit recomposes the catalog.
+        self._statements_pending: list = []
+        self._statements_change = False
         self._committed_version: Optional[int] = None    # the version the last build produced
         self._committed_key: Optional[tuple] = None      # its (label, version), for the rebind
         self._committed_origin: Optional[tuple] = None   # its root's (label, cluster epoch), cluster mode
@@ -3828,7 +3857,40 @@ class Transaction:
             self._catalog_updates[registry_name] = (existing.atom_pointer, obj)
 
     def _registry_pending(self) -> bool:
-        return bool(self._installs or self._catalog_new or self._catalog_updates or self._semantic_pending)
+        """Whether the commit merges the reserved roots: module installs, catalog objects, the semantic
+        catalog or statements."""
+        return bool(self._installs or self._catalog_new or self._catalog_updates or self._semantic_pending
+                    or self._statements_pending)
+
+    def _add_statement(self, item: dict, *, changes: bool) -> None:
+        """Add the checked statement ``item`` (see :mod:`proto_db.semantic.statements`) to the commit; ``changes``
+        when it changes the in-force set.  The first statement records ``Unit(ROOT, "__semanticStatements")``,
+        the first that changes the in-force set ``Unit(ROOT, "__semanticCatalog")`` too
+        (:meth:`_record_statement_roots`).  A statement that supersedes one another pending statement of this
+        transaction already supersedes is ``ProtoValidationError`` (two threads closing the same statement)."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            target = item.get("supersedes")
+            if target is not None and any(p.get("supersedes") == target for p in self._statements_pending):
+                raise ProtoValidationError(f"The statement {target!r} is already superseded in this transaction")
+            self._record_statement_roots(changes)
+            self._statements_pending.append(dict(item))
+            if changes:
+                self._statements_change = True
+
+    def _record_statement_roots(self, changes: bool) -> None:
+        """Under the lock: record the roots a statement write depends on, whole (spec section 4.5 as amended):
+        ``__semanticStatements`` always, ``__semanticCatalog`` when the statement changes the in-force set.  A
+        concurrent statement then conflicts this commit; a concurrent data write conflicts it only when it
+        changes the composition (the data write reads ``__semanticCatalog``, never ``__semanticStatements``)."""
+        from .catalog.atoms import STATEMENTS_ROOT
+        for name in (STATEMENTS_ROOT, SEMANTIC_CATALOG_ROOT) if changes else (STATEMENTS_ROOT,):
+            unit = Unit(UnitKind.ROOT, name)
+            if unit not in self._read_log:
+                self._read_log.record(unit, _token(self._objects.get_at(name, _ABSENT)))
 
     def _registry_view(self, name: str):
         """The registry root ``name`` as this transaction sees it: the snapshot's with this
@@ -3841,7 +3903,8 @@ class Transaction:
         merged = _registry.merged_catalog(catalog, self._catalog_new, (), self, self._catalog_updates)
         return merged if merged is not None else catalog
 
-    def _merged_registry(self, objects: Dictionary, current_objects: Dictionary) -> Optional[Dictionary]:
+    def _merged_registry(self, objects: Dictionary, current_objects: Dictionary,
+                         version: int) -> Optional[Dictionary]:
         """Under the root lock: ``objects`` with this transaction's installs merged add-if-absent
         into the registry roots of ``current_objects``, the roots current at commit (never the
         snapshot's, never through the read set), and its catalog updates applied when their
@@ -3851,7 +3914,8 @@ class Transaction:
         ``ProtoConflictError`` naming the concurrently installed modules (review N-4; retried,
         ``install_module`` states the real refusal).  That build never imports (review I-1).  ``None`` when it needs modules this process has not fully
         imported: they are named in ``_import_needed`` and the commit imports them outside the
-        lock, then runs its lock step again."""
+        lock, then runs its lock step again.  ``version`` is the version the commit produces (the
+        ``transaction`` of the statements it stores)."""
         listed = _registry.registry_root(current_objects, _registry.MODULES_ROOT, _registry.ModuleList)
         merged = _registry.merged_module_list(listed, self._installs, self)
         committed = merged if merged is not None else listed
@@ -3866,30 +3930,54 @@ class Transaction:
                                                   self._catalog_updates)
         if merged_catalog is not None:
             objects = objects.set_at(_registry.CATALOG_ROOT, merged_catalog)
-        if self._installs or self._semantic_pending:
-            objects = self._merged_semantic_catalog(objects, current_objects)
+        if self._installs or self._semantic_pending or self._statements_pending:
+            objects = self._merged_semantic_catalog(objects, current_objects, version)
         return objects
 
-    def _merged_semantic_catalog(self, objects: Dictionary, current_objects: Dictionary) -> Optional[Dictionary]:
+    def _merged_semantic_catalog(self, objects: Dictionary, current_objects: Dictionary,
+                                 version: int) -> Optional[Dictionary]:
         """Under the root lock, after the module list merged: ``objects`` with the semantic catalog of
         ``current_objects`` (the one current at commit, never through the read set) merged add-if-absent
-        for the committed list, the entities recomposed from the registry of that list
-        (:func:`proto_db.semantic.store.merged_semantic_catalog`); no import.  A database with no catalog
-        whose list contributes nothing gets none (its records stay format 4 or 5).  A union whose
-        composition fails is refused like a union that does not build (review N-4).  ``None`` when the
-        registry needs modules this process has not fully imported (see :meth:`_merged_registry`)."""
-        from .catalog.atoms import SEMANTIC_CATALOG_ROOT, semantic_catalog_root
+        for the committed list, the entities recomposed from the registry of that list and the statements
+        in force current at commit (:func:`proto_db.semantic.store.merged_semantic_catalog`); no import.
+        A database with no catalog whose list contributes nothing gets none (its records stay format 4 or
+        5).  A union whose composition fails is refused like a union that does not build (review N-4).
+        ``None`` when the registry needs modules this process has not fully imported (see
+        :meth:`_merged_registry`).
+
+        The transaction's statements are stored here as :class:`~proto_db.catalog.atoms.Statement` records
+        in ``__semanticStatements``, with ``transaction`` ``version`` and ``sequence`` their position in
+        the transaction (D74).  The catalog is recomposed for them only when they change the in-force set:
+        a proposal or a withdrawal writes ``__semanticStatements`` alone (spec section 4.5 as amended).
+        Engine code only (P-C): the composition evaluates no expression and runs no user code."""
+        from .catalog.atoms import STATEMENTS_ROOT, semantic_catalog_root, statements_root
+        from .semantic import statements as _statements
+        store = _semantic_store()
         current = semantic_catalog_root(current_objects)
+        stored_statements = statements_root(current_objects)
+        items = _statements.statement_items(stored_statements)
+        if self._statements_pending:
+            root = stored_statements if stored_statements is not None else Dictionary(context=self)
+            for position, pending in enumerate(self._statements_pending):
+                item = dict(pending, transaction=version, sequence=position)
+                root = root.set_at(item["id"], _statements.statement_record(item, self))
+                items.append(item)
+            objects = objects.set_at(STATEMENTS_ROOT, root)
         if current is None and not self._semantic_pending:
             return objects
-        names = self._committed_modules
-        registry = self._commit_registry(names)
-        if registry is None:
-            return None
-        try:
-            merged = _semantic_store().merged_semantic_catalog(current, registry, self)
-        except ProtoValidationError as e:
-            raise self._union_conflict(names, e) from e
+        merged = None
+        if self._installs or self._semantic_pending:
+            names = self._committed_modules
+            registry = self._commit_registry(names)
+            if registry is None:
+                return None
+            try:
+                merged = store.merged_semantic_catalog(current, registry, self, items)
+            except ProtoValidationError as e:
+                raise self._union_conflict(names, e) from e
+        if merged is None and self._statements_change:
+            # The transaction's preconditions held: the catalog is the one its statements were checked against.
+            merged = store.recomposed_semantic_catalog(current, items, self)
         return objects if merged is None else objects.set_at(SEMANTIC_CATALOG_ROOT, merged)
 
     def _commit_registry(self, names: tuple) -> Optional[_registry.Registry]:
@@ -4432,7 +4520,7 @@ class Transaction:
             objects = objects.set_at(name, value)
         if self._registry_pending():
             merge_started = clock()
-            objects = self._merged_registry(objects, current_objects)
+            objects = self._merged_registry(objects, current_objects, db_root.version + 1)
             replay += clock() - merge_started
             if objects is None:
                 return None             # modules to import first, outside the lock (_commit)

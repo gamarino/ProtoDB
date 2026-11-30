@@ -12,15 +12,23 @@ Writing
     stays format 4 or 5, byte for byte.  A stored Module item is kept as it is stored: an install never
     replaces another writer's contributions.
 
-Reading (:func:`verified_model`)
+    Statements (decisions D74, D76): the stored ``entities`` are the composition of the modules (layer 1)
+    and then of the statements in force (layer 3, :func:`proto_db.semantic.statements.compose_statements`),
+    and ``code_entities`` keeps layer 1 when the two differ.  An install recomposes over the statements in
+    force current at commit; a status change recomposes the stored code layer with the new in-force set
+    (:func:`recomposed_semantic_catalog`); a proposal leaves the catalog as it is.
+
+Reading (:func:`verified_model`; the loading rule of spec section 4.4)
     A stored catalog is checked before anything uses it: the model (:func:`~proto_db.catalog.model.from_atoms`),
-    every expression tree (:func:`~proto_db.semantic.expressions.check_ast`), and the composition of its
-    stored contributions, which must compose (maintained-aggregate neutrality included) and equal the
-    stored entities, the cache.  A failure is ``ProtoCorruptionError``; an operator this revision does
-    not implement ``ProtoNotSupportedError``.  Then the catalog must cover the installed list
+    every expression tree (:func:`~proto_db.semantic.expressions.check_ast`), the composition of its
+    stored contributions, which must compose (maintained-aggregate neutrality included) and equal its code
+    layer (``code_entities``, or ``entities`` when absent), and the composition of that layer with the
+    stored statements in force, which must equal ``entities``, the cache.  A failure is
+    ``ProtoCorruptionError``; an operator this revision does not implement ``ProtoNotSupportedError``.  Then the catalog must cover the installed list
     (``ProtoNotSupportedError`` until the next install, F24), and each stored Module item must equal the
     contributions of the code this process loaded: a difference is ``ProtoValidationError`` naming the
-    module, the type, the element and the field (R263), never corrected silently.
+    module, the type, the element and the field (R263), never corrected silently.  Only the code layer is
+    compared with the code: the statements are read from the database and need no local code.
 
     :func:`checked_stored_model` is the part of that verification that needs no code (the model, its
     expression trees and the composition of its contributions): what a reader without the modules' code (the
@@ -32,17 +40,18 @@ import copy
 import threading
 from collections import OrderedDict
 
-from ..catalog.atoms import semantic_catalog_root
+from ..catalog.atoms import semantic_catalog_root, statements_root
 from ..catalog.model import canonical_form, from_atoms, to_atoms
 from ..errors import ProtoCorruptionError, ProtoNotSupportedError, ProtoValidationError
 from ..registry import Registry
 from .compose import _semantic_extension, compose_modules, module_contributions
 from .constraints import check_enforceable
 from .expressions import check_ast
+from .statements import compose_statements, statement_items
 
-__all__ = ["has_contributions", "read_stored", "read_catalog",
-           "merged_model", "merged_semantic_catalog", "verified_model", "checked_stored_model",
-           "NO_CATALOG"]
+__all__ = ["has_contributions", "read_stored", "read_catalog", "read_statements", "code_model",
+           "merged_model", "merged_semantic_catalog", "recomposed_semantic_catalog", "verified_model",
+           "checked_stored_model", "NO_CATALOG"]
 
 #: The message of a database whose modules are installed and that has no semantic catalog (spec 5).
 NO_CATALOG = "no semantic catalog; install a module to add it"
@@ -66,10 +75,26 @@ def read_catalog(catalog) -> tuple:
     return (None, None) if catalog is None else (from_atoms(catalog), catalog.atom_pointer)
 
 
-def merged_model(stored: dict | None, registry: Registry) -> dict | None:
+def read_statements(root) -> tuple:
+    """``(items, root pointer)`` of the ``__semanticStatements`` value ``root`` (``([], None)`` when absent):
+    the stored statements (:func:`~proto_db.semantic.statements.statement_items`, ``ProtoCorruptionError``
+    for a malformed one)."""
+    return (statement_items(root), None if root is None else root.atom_pointer)
+
+
+def code_model(model: dict) -> dict:
+    """The code layer of the catalog model ``model``: its modules with the entities they compose
+    (``code_entities``, or ``entities`` when it has none).  Shares the items of ``model``."""
+    out = {key: value for key, value in model.items() if key != "code_entities"}
+    out["entities"] = model.get("code_entities", model["entities"])
+    return out
+
+
+def merged_model(stored: dict | None, registry: Registry, statements=None) -> dict | None:
     """The catalog model to store for the module list of ``registry`` over the ``stored`` model (or
     ``None``): the stored Module items, kept as stored, plus the contributions of the modules they lack,
-    with the entities composed from the merged items; ``None`` when nothing changes, and when there is no
+    with the entities composed from the merged items and then from the statements in force of
+    ``statements`` (items; none when ``None``); ``None`` when nothing changes, and when there is no
     stored catalog and no module contributes anything.  A composition that fails raises as
     :func:`~proto_db.semantic.compose.compose_modules` does (``ProtoValidationError``).  This is the writer's
     composition, so an enforced invariant this revision cannot enforce is refused
@@ -91,16 +116,25 @@ def merged_model(stored: dict | None, registry: Registry) -> dict | None:
     check_enforceable(model["entities"])
     if stored is not None and "ext" in stored:
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted
-    return model
+    return compose_statements(model, statements or ())
 
 
-def merged_semantic_catalog(current, registry: Registry, context):
+def merged_semantic_catalog(current, registry: Registry, context, statements=None):
     """The :class:`~proto_db.catalog.atoms.SemanticCatalog` to write for the module list of ``registry``
-    (the list committed) over ``current``, the catalog current at commit (or ``None``): see
-    :func:`merged_model`.  ``None`` when nothing changes.  Called under the root lock: it imports nothing
-    (``registry`` is built), and reads ``current`` from the root, not through a read set."""
-    model = merged_model(None if current is None else from_atoms(current), registry)
+    (the list committed) over ``current``, the catalog current at commit (or ``None``), with the statements
+    of ``statements`` (items, the ones current at commit): see :func:`merged_model`.  ``None`` when nothing
+    changes.  Called under the root lock: it imports nothing (``registry`` is built), and reads ``current``
+    from the root, not through a read set."""
+    model = merged_model(None if current is None else from_atoms(current), registry, statements)
     return None if model is None else to_atoms(model, context)
+
+
+def recomposed_semantic_catalog(current, statements, context):
+    """The :class:`~proto_db.catalog.atoms.SemanticCatalog` of ``current`` (the catalog current at commit) with
+    its code layer recomposed with the statements in force of ``statements`` (items): what a commit that
+    changes the in-force set writes.  Called under the root lock; engine code only (it evaluates no
+    expression)."""
+    return to_atoms(compose_statements(code_model(from_atoms(current)), statements), context)
 
 
 # -- verification on use ------------------------------------------------------------------------------------
@@ -120,8 +154,9 @@ def _trees(value):
             stack.extend(item)
 
 
-def _checked_stored(model: dict) -> None:
-    """The checks of a stored catalog that do not depend on the code (see the module docstring)."""
+def _checked_stored(model: dict, statements) -> None:
+    """The checks of a stored catalog that do not depend on the code (see the module docstring), with the
+    stored statements ``statements`` (items)."""
     for tree in _trees(model):
         try:
             check_ast(tree)
@@ -131,11 +166,20 @@ def _checked_stored(model: dict) -> None:
         recomposed = compose_modules(model["modules"])
     except ProtoValidationError as e:
         raise ProtoCorruptionError(f"The stored semantic catalog's contributions do not compose: {e}") from e
-    if canonical_form({**model, "entities": recomposed["entities"]}) != canonical_form(model):
-        different = sorted(name for name in set(model["entities"]) | set(recomposed["entities"])
-                           if model["entities"].get(name) != recomposed["entities"].get(name))
+    code = code_model(model)
+    if canonical_form({**code, "entities": recomposed["entities"]}) != canonical_form(code):
+        different = sorted(name for name in set(code["entities"]) | set(recomposed["entities"])
+                           if code["entities"].get(name) != recomposed["entities"].get(name))
         raise ProtoCorruptionError(f"The stored semantic catalog's entities are not the composition of its "
                                    f"modules (they differ for {different})")
+    try:
+        composed = compose_statements(code, statements)
+    except ProtoValidationError as e:
+        raise ProtoCorruptionError(f"The stored statements in force do not compose over the semantic catalog: "
+                                   f"{e}") from e
+    if canonical_form(composed) != canonical_form(model):
+        raise ProtoCorruptionError("The stored semantic catalog's entities are not the composition of its code "
+                                   "layer and the stored statements in force")
 
 
 def _plain(value):
@@ -196,21 +240,23 @@ _VERIFIED_SIZE = 64
 _CHECKED: OrderedDict = OrderedDict()
 
 
-def checked_stored_model(catalog) -> dict | None:
+def checked_stored_model(catalog, statements=None) -> dict | None:
     """The model of the stored ``__semanticCatalog`` value ``catalog`` (``None``: absent, so ``None``), after the
-    checks that do not depend on the code (see the module docstring): a malformed or inconsistent catalog is
-    ``ProtoCorruptionError``, an operator this revision does not implement ``ProtoNotSupportedError``.  The
+    checks that do not depend on the code (see the module docstring), with ``statements``, the
+    ``__semanticStatements`` value of the same version (``None``: absent): a malformed or inconsistent catalog
+    is ``ProtoCorruptionError``, an operator this revision does not implement ``ProtoNotSupportedError``.  The
     model is shared: the caller must not change it."""
     if catalog is None:
         return None
-    key = catalog.atom_pointer
+    items, statements_pointer = read_statements(statements)
+    key = None if catalog.atom_pointer is None else (catalog.atom_pointer, statements_pointer)
     if key is not None:
         with _VERIFIED_LOCK:
             found = _CHECKED.get(key)
         if found is not None:
             return found
     model = from_atoms(catalog)
-    _checked_stored(model)
+    _checked_stored(model, items)
     if key is not None:
         with _VERIFIED_LOCK:
             _CHECKED[key] = model
@@ -219,11 +265,13 @@ def checked_stored_model(catalog) -> dict | None:
     return model
 
 
-def verified_model(stored: dict | None, registry: Registry | None, listed: tuple, *, key=None) -> dict:
+def verified_model(stored: dict | None, registry: Registry | None, listed: tuple, *, key=None,
+                   statements=None) -> dict:
     """``stored`` (the model a version stores, or the one a transaction would commit) verified against the
-    installed list ``listed`` and the code of ``registry`` (its registry): see the module docstring.
-    ``key`` (a stored record's identity) memoizes a successful verification per registry.  Returns the
-    model, which the caller must not change."""
+    installed list ``listed``, the code of ``registry`` (its registry) and ``statements`` (the items of the
+    statements of that version, or of the transaction with its own; ``None``: none): see the module docstring.
+    ``key`` (the identity of the stored catalog and statements records) memoizes a successful verification per
+    registry.  Returns the model, which the caller must not change."""
     if stored is None:
         if not listed:
             raise ProtoNotSupportedError("The database lists no modules, so it has no semantic catalog")
@@ -233,7 +281,7 @@ def verified_model(stored: dict | None, registry: Registry | None, listed: tuple
             found = _VERIFIED.get((key, registry))
         if found is not None:
             return found
-    _checked_stored(stored)
+    _checked_stored(stored, statements or ())
     lacking = sorted(set(listed) - set(stored["module_set"]))
     if lacking:
         raise ProtoNotSupportedError(

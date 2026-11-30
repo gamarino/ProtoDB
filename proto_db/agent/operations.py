@@ -144,7 +144,7 @@ from ..collections.lists import List
 from ..collections.sets import Set
 from ..core.atom import OpaqueAtom
 from ..core.dbobject import DBObject
-from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, semantic_catalog_value
+from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_catalog_value, statements_value
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..semantic import semantic
 from ..semantic import compose as _compose
@@ -370,7 +370,8 @@ def _stored_model(snapshot):
     ``__semanticCatalog`` root: the withholding policy of raw mode, which never depends on the process having
     the modules' code (fail closed).  Only an absent root means "no catalog"; a catalog that cannot be decoded
     or checked raises (``ProtoCorruptionError``, ``ProtoNotSupportedError``) and the operation serves nothing."""
-    return checked_stored_model(semantic_catalog_value(snapshot.get_root_object(SEMANTIC_CATALOG_ROOT)))
+    return checked_stored_model(semantic_catalog_value(snapshot.get_root_object(SEMANTIC_CATALOG_ROOT)),
+                                statements_value(snapshot.get_root_object(STATEMENTS_ROOT)))
 
 
 def _verified_catalog(session, operation: str) -> dict:

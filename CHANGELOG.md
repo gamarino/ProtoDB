@@ -34,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   protocol 16 and 17 do not exchange messages. Conformance: a new `vectors/attribution/space/`
   (`attribution_database`); the cluster message frames and `message-*` invalid vectors change with the protocol
   number, and the first unread format's invalid vectors are now `root-version-9` and `segment-version-9`.
+- Statements about the model (decisions D74, D76, **format addition**): the semantic session gains `propose`,
+  `accept`, `replace`, `retract`, `withdraw` and `statements`. A statement is the new built-in record
+  `proto_db.catalog.Statement` (alias 36, feature `semantic_evolution`) in the root `__semanticStatements`, written
+  once and closed only by a later statement that supersedes it; its commit order (`transaction`, `sequence`) is
+  stored, and statements in force compose in that order, never in id order. The kind `definition` composes into
+  `meaning` and joins the element's `provenance`. A proposal or a withdrawal writes only `__semanticStatements`, so
+  it never conflicts a concurrent data write; an acceptance, a replacement or a retraction recomposes
+  `__semanticCatalog` and does. `ObjectSpace(accept_policy=...)` decides who may accept, replace or retract,
+  evaluated outside every lock; the default refuses a transaction without attribution or attributed
+  `on_behalf_of` someone. The stored `SemanticCatalog` gains `code_entities` (the code layer, only when statements
+  are in force), and loading verifies the code layer against the modules' code and the statements' composition
+  against `entities`. A catalog without statements is written exactly as before. Conformance:
+  `vectors/catalog/statements-canonical.msgpack` (`statements_model.json`, README step 16) and
+  `vectors/catalog/statement-record-value.msgpack`; no existing vector changes.
 
 ## [2.0.0rc5] - 2026-11-26
 

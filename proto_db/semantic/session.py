@@ -17,6 +17,13 @@ that differs from it ``ProtoValidationError`` naming the module and the element 
 A session over a snapshot is read-only: every write operation goes through :meth:`SemanticSession._transaction`,
 which raises ``ProtoUserError`` for it (preflight F24).
 
+Statements (spec section 4; decisions D74, D76; :mod:`proto_db.semantic.statements`): ``propose``, ``accept``,
+``replace``, ``retract`` and ``withdraw`` write statements in the transaction, which its commit stores in
+``__semanticStatements`` with their commit order; ``statements`` lists them.  The catalog a transaction's session
+sees includes its own pending status changes.  The stored statements are read from the version directly, never
+through the read set; the transaction's first statement records the root ``__semanticStatements`` as a
+precondition, and its first status change ``__semanticCatalog`` too (spec section 4.5 as amended).
+
 Every operation writes the transaction's cells through ``get_mutable``, ``set_mutable``, ``new_mutable`` and
 ``remove_mutable``: the unit is the cell (R3).  While an intent runs, its effects go through
 ``intent_context()`` (R278): the session's write operations raise ``ProtoUserError`` then, and an intent
@@ -28,10 +35,14 @@ import base64
 import contextlib
 import copy
 import uuid
+from collections.abc import Mapping, Sequence
 
-from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, semantic_catalog_value
-from ..errors import ProtoUserError
+from ..catalog.atoms import (SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_catalog_value, statements_root,
+                             statements_value)
+from ..errors import ProtoUserError, ProtoValidationError
+from ..values import canonical
 from . import compose as _compose
+from . import statements as _statements
 from .classes import _RUNNING
 from . import entities as _entities
 from . import store as _store
@@ -96,24 +107,32 @@ class SemanticSession:
         self._store()
 
     def _read(self) -> tuple:
-        """``(stored model or the model to commit, registry, installed names, memo key)`` of the source's
-        version, read without entering a read set."""
+        """``(stored model or the model to commit, registry, installed names, memo key, statement items)`` of
+        the source's version, read without entering a read set."""
         from ..transactions import Snapshot
         source = self._source
         if isinstance(source, Snapshot):
             listed = source._reader_names()
-            stored, key = _store.read_catalog(semantic_catalog_value(source.get_root_object(SEMANTIC_CATALOG_ROOT)))
-            return stored, source.registry if listed else None, listed, key
+            stored, catalog_key = _store.read_catalog(
+                semantic_catalog_value(source.get_root_object(SEMANTIC_CATALOG_ROOT)))
+            items, statements_key = _store.read_statements(statements_root_value(source))
+            return stored, source.registry if listed else None, listed, (catalog_key, statements_key), items
         with source._lock:
             source._check_active()
             objects, listed, pending = source._objects, source._installed_names(), source._registry_pending()
+            own, changes = list(source._statements_pending), source._statements_change
         registry = source.registry if listed else None
-        stored, key = _store.read_stored(objects)
+        stored, catalog_key = _store.read_stored(objects)
+        items, statements_key = _store.read_statements(statements_root(objects))
+        everything = items + _pending_items(own)
         if pending and registry is not None:
-            merged = _store.merged_model(stored, registry)
+            merged = _store.merged_model(stored, registry, everything)
             if merged is not None:
-                return merged, registry, listed, None           # this transaction's own, not memoized
-        return stored, registry, listed, key
+                return merged, registry, listed, None, everything      # this transaction's own, not memoized
+        if changes and stored is not None:
+            merged = _statements.compose_statements(_store.code_model(stored), everything)
+            return merged, registry, listed, None, everything
+        return stored, registry, listed, (catalog_key, statements_key), items
 
     def _stamp(self):
         """What the catalog a session sees depends on besides its version: for a transaction, its own
@@ -124,14 +143,16 @@ class SemanticSession:
             return None
         with source._lock:
             source._check_active()
-            return source._installed_names(), source._semantic_pending
+            return source._installed_names(), source._semantic_pending, len(source._statements_pending)
 
     def _verified(self) -> dict:
         stamp = self._stamp()
         memo = self._model
         if memo is None or memo[0] != stamp:
-            stored, registry, listed, key = self._read()
-            memo = self._model = (stamp, _store.verified_model(stored, registry, listed, key=key))
+            stored, registry, listed, key, items = self._read()
+            if key is not None and key[0] is None:
+                key = None                  # no stored catalog record: nothing to memoize
+            memo = self._model = (stamp, _store.verified_model(stored, registry, listed, key=key, statements=items))
         return memo[1]
 
     def _operations(self) -> "_entities.Operations":
@@ -254,3 +275,150 @@ class SemanticSession:
         only the paths it gives for that member's type.  An evaluation failure propagates tagged with the part
         of the query it arose in (see :func:`~proto_db.semantic.entities.scrubbed`)."""
         return self._operations().query(tree, with_members=members, selection=selection)
+
+    # -- statements (phase 3; :mod:`proto_db.semantic.statements`) -------------------------------------------
+
+    def _statement_items(self) -> tuple:
+        """``(stored items, this transaction's pending items)`` of the source's version, read without entering a
+        read set; a snapshot has no pending ones."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return _statements.statement_items(statements_root_value(source)), []
+        with source._lock:
+            source._check_active()
+            objects, own = source._objects, list(source._statements_pending)
+        return _statements.statement_items(statements_root(objects)), _pending_items(own)
+
+    def _target(self, statement_id: str, wanted: str) -> dict:
+        """The statement ``statement_id`` (stored or pending), which must be an open proposal (``wanted``
+        ``"proposed"``) or in force (``"in force"``); ``ProtoValidationError`` otherwise."""
+        if not _statements.is_statement_id(statement_id):
+            raise ProtoValidationError(f"{statement_id!r} is not a statement id ('stmt#' and 32 hexadecimal digits)")
+        stored, own = self._statement_items()
+        everything = stored + own
+        found = next((item for item in everything if item["id"] == statement_id), None)
+        if found is None:
+            raise ProtoValidationError(f"There is no statement {statement_id!r}")
+        closed = any(item.get("supersedes") == statement_id for item in everything)
+        if wanted == "proposed" and (found["status"] != "proposed" or closed):
+            state = "closed" if found["status"] == "proposed" else found["status"]
+            raise ProtoValidationError(f"The statement {statement_id!r} is not an open proposal (it is {state}); "
+                                       f"only a statement still proposed is accepted or withdrawn")
+        if wanted == "in force" and (found["status"] != "accepted" or closed):
+            raise ProtoValidationError(f"The statement {statement_id!r} is not in force; only an accepted statement "
+                                       f"that nothing supersedes is replaced or retracted")
+        return found
+
+    def _write_statement(self, item: dict, *, changes: bool) -> str:
+        """Check ``item`` against the catalog the transaction sees, evaluate the acceptance policy when it changes
+        the in-force set (outside every lock), and add it to the transaction; return its id."""
+        tr = self._transaction()
+        _statements.check_statement(self._verified(), item)
+        if changes:
+            _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
+        tr._add_statement(item, changes=changes)
+        return item["id"]
+
+    @staticmethod
+    def _reason(reason, what: str) -> str:
+        if type(reason) is not str or not reason:
+            raise ProtoValidationError(f"{what} states its reason, a non-empty str")
+        return reason
+
+    def propose(self, kind: str, subject: str, value, *, qualifiers: Mapping | None = None,
+                evidence: Sequence[str] = (), reason: str | None = None) -> str:
+        """Write a statement ``proposed`` about ``subject`` (an element path: ``Type`` or ``Type.name``) of the
+        kind ``kind`` stating ``value`` (a canonical value of the kind's shape: a ``definition`` states a map
+        from language tag to text), scoped by ``qualifiers`` (spec section 4.6), supported by ``evidence``
+        (references, each a ``str``), with an optional ``reason``; return its id.  A proposal changes nothing
+        anyone reads, so the acceptance policy never sees it and its commit writes only
+        ``__semanticStatements``.  ``ProtoValidationError`` for an unknown kind, a subject not in the model or a
+        value of the wrong shape (:func:`~proto_db.semantic.statements.check_statement`)."""
+        self._writing()
+        if isinstance(evidence, (str, bytes)) or not isinstance(evidence, Sequence):
+            raise ProtoValidationError("evidence is a sequence of references, each a str")
+        item = {"id": _statements.new_statement_id(), "kind": kind, "subject": subject, "value": canonical(value),
+                "status": "proposed"}
+        if qualifiers:
+            if not isinstance(qualifiers, Mapping):
+                raise ProtoValidationError(f"qualifiers is a map, not a {type(qualifiers).__name__}")
+            item["qualifiers"] = {key: canonical(v) for key, v in qualifiers.items()}
+        if evidence:
+            item["evidence"] = list(evidence)
+        if reason is not None:
+            item["reason"] = reason
+        return self._write_statement(item, changes=False)
+
+    def accept(self, statement_id: str, *, reason: str | None = None) -> str:
+        """Accept the open proposal ``statement_id``: write a statement ``accepted`` with its content that
+        supersedes it, and return its id.  It changes the in-force set, so the space's acceptance policy is
+        evaluated now (``ProtoValidationError`` "the acceptance policy refuses this statement" when it refuses;
+        the default refuses a transaction without attribution or attributed ``on_behalf_of`` someone)."""
+        self._writing()
+        target = self._target(statement_id, "proposed")
+        item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
+        item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
+        if reason is not None:
+            item["reason"] = reason
+        return self._write_statement(item, changes=True)
+
+    def replace(self, statement_id: str, value, *, reason: str) -> str:
+        """Replace the statement in force ``statement_id`` with one ``accepted`` stating ``value`` that supersedes
+        it, for ``reason`` (required); return its id.  The acceptance policy is evaluated as for :meth:`accept`."""
+        self._writing()
+        reason = self._reason(reason, "A replacement")
+        target = self._target(statement_id, "in force")
+        item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
+        item.update({"id": _statements.new_statement_id(), "value": canonical(value), "status": "accepted",
+                     "supersedes": statement_id, "reason": reason})
+        return self._write_statement(item, changes=True)
+
+    def retract(self, statement_id: str, *, reason: str) -> str:
+        """Retract the statement in force ``statement_id``: write a statement ``retracted`` that supersedes it,
+        for ``reason`` (required); return its id.  The composition is then what it was without the retracted
+        statement (spec section 4.7).  The acceptance policy is evaluated as for :meth:`accept`."""
+        self._writing()
+        reason = self._reason(reason, "A retraction")
+        target = self._target(statement_id, "in force")
+        item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
+        item.update({"id": _statements.new_statement_id(), "status": "retracted", "supersedes": statement_id,
+                     "reason": reason})
+        return self._write_statement(item, changes=True)
+
+    def withdraw(self, statement_id: str, *, reason: str) -> str:
+        """Close the open proposal ``statement_id`` without accepting it: write a statement ``superseded`` that
+        supersedes it, for ``reason`` (required); return its id.  Only a statement still ``proposed`` is
+        withdrawn (``ProtoValidationError`` otherwise).  It accepts nothing, so the acceptance policy is not
+        evaluated, and its commit writes only ``__semanticStatements``."""
+        self._writing()
+        reason = self._reason(reason, "A withdrawal")
+        target = self._target(statement_id, "proposed")
+        item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
+        item.update({"id": _statements.new_statement_id(), "status": "superseded", "supersedes": statement_id,
+                     "reason": reason})
+        return self._write_statement(item, changes=False)
+
+    def statements(self, *, subject: str | None = None, kind: str | None = None,
+                   status: str | None = None) -> list:
+        """The statements of the session's version, in commit order, then this transaction's pending ones (with
+        ``transaction`` ``None`` and ``sequence`` their position in it): each a dict of every field of the record
+        but ``ext`` (an absent field is ``None``, ``qualifiers`` an empty dict, ``evidence`` an empty list).
+        ``subject``, ``kind`` and ``status`` keep only the statements with those values."""
+        stored, own = self._statement_items()
+        out = []
+        for item in sorted(stored, key=_statements._order) + own:
+            if ((subject is None or item["subject"] == subject) and (kind is None or item["kind"] == kind)
+                    and (status is None or item["status"] == status)):
+                out.append(_statements.statement_view(item))
+        return out
+
+
+def statements_root_value(snapshot):
+    """The checked ``__semanticStatements`` value of ``snapshot`` (``None``: absent)."""
+    return statements_value(snapshot.get_root_object(STATEMENTS_ROOT))
+
+
+def _pending_items(own: list) -> list:
+    """The items of a transaction's pending statements: ``transaction`` ``None``, ``sequence`` their position."""
+    return [dict(item, transaction=None, sequence=position) for position, item in enumerate(own)]

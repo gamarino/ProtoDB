@@ -4,8 +4,9 @@
 :mod:`proto_db.catalog.atoms` holds the catalog's built-in atom types, the records every implementation
 reads and writes; :mod:`proto_db.catalog.model` converts between those records and the neutral model, plain
 data whose items use the field names of the format, and gives a catalog's canonical form (ruling R258).
-:class:`Attribution` (alias 35, decision D75) is the record of who made a commit, ``DatabaseRoot.attribution``.
+:class:`Attribution` (alias 35, decision D75) is the record of who made a commit, ``DatabaseRoot.attribution``;
+:class:`Statement` (alias 36, decision D74) an attributed statement about the model, ``__semanticStatements``.
 """
-from .atoms import Attribution
+from .atoms import Attribution, Statement
 
-__all__ = ["Attribution"]
+__all__ = ["Attribution", "Statement"]

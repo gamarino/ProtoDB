@@ -115,8 +115,9 @@ def _segment_versions(path: Path) -> list:
 
 def test_catalog_types_are_appended_aliases_24_to_34():
     expected = tuple(f"proto_db.catalog.{name}" for name in CATALOG_NAMES)
-    # Alias 35 (Attribution, D75) follows them under the feature ``semantic_evolution`` (test_attribution.py).
-    assert BUILTIN_TYPE_ALIASES[24:35] == expected and len(BUILTIN_TYPE_ALIASES) == 36
+    # Aliases 35 (Attribution, D75) and 36 (Statement, D74) follow them under the feature ``semantic_evolution``
+    # (test_attribution.py, test_semantic_statements.py).
+    assert BUILTIN_TYPE_ALIASES[24:35] == expected and len(BUILTIN_TYPE_ALIASES) == 37
     assert tuple(cls.__type_name__ for cls in CATALOG_RECORD_TYPES[:11]) == expected
     assert fmt.CATALOG_TYPES == {name: 24 + i for i, name in enumerate(expected)}
     assert fmt.FEATURE_VERSIONS["catalog"] == 6 and fmt.write_version({"catalog"}) == 6
@@ -133,7 +134,8 @@ def test_catalog_types_are_appended_aliases_24_to_34():
     assert fmt.payload_features({"t": 22, "oid": b"\0" * 16, "s": {}}) == {"registry"}
     assert fmt.payload_features({"t": 19, "oid": b"\0" * 16, "s": {}}) == frozenset()
     assert fmt.payload_features({"t": 35, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}
-    assert fmt.payload_features({"t": 36, "oid": b"\0" * 16, "s": {}}) == frozenset()
+    assert fmt.payload_features({"t": 36, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}
+    assert fmt.payload_features({"t": 37, "oid": b"\0" * 16, "s": {}}) == frozenset()
     assert fmt.payload_features({"t": True, "oid": b"\0" * 16, "s": {}}) == frozenset()
 
 

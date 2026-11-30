@@ -261,6 +261,12 @@ proto_db.semantic.session
 .. automodule:: proto_db.semantic.session
    :members:
 
+proto_db.semantic.statements
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.statements
+   :members:
+
 proto_db.semantic.descriptors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

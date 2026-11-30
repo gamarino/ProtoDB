@@ -12,7 +12,9 @@
 - :mod:`proto_db.semantic.entities` holds its entities and relations (cells, links, relationship atoms,
   maintained keys and aggregates, the versions and members it gives) and its query engine;
 - :mod:`proto_db.semantic.constraints` checks cardinality and enforced invariants, raising
-  ``ProtoConstraintError`` with the rule's name, meaning and rendered message.
+  ``ProtoConstraintError`` with the rule's name, meaning and rendered message;
+- :mod:`proto_db.semantic.statements` holds the statements about the model (decisions D74, D76): their
+  lifecycle, the commit order they compose in, and the acceptance policy.
 
 The names below are the user-facing API, in the brief's spellings.
 """

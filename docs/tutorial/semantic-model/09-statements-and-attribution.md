@@ -1,8 +1,8 @@
 # 9. Statements and attribution
 
-> **Draft.** The samples of this chapter that run (attribution on the commit) are generated into the chapter's
-> script. The others, marked `python-pending`, show the API as designed: they are not run yet, and the outputs
-> under `Output (pending):` are what the design says they print. Each names the task of the
+> **Draft.** The samples of this chapter that run (attribution on the commit, statements and commit order) are
+> generated into the chapter's script. The others, marked `python-pending`, show the API as designed: they are
+> not run yet, and the outputs under `Output (pending):` are what the design says they print. Each names the task of the
 > [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
 > (`# pending: Task N`). The prose is complete.
 
@@ -129,8 +129,7 @@ nothing is ambiguous, because a statement's meaning never changes after anyone h
 field of the statement. It comes from the attribution of the commit that wrote it, so a statement cannot claim
 an author its commit does not carry.
 
-```python-pending
-# pending: Task 9
+```python
 MEANING = "A possible sale: from the first qualified contact until it is won or lost"
 
 def propose(tr):
@@ -149,7 +148,7 @@ print([(item["status"], item["supersedes"] == proposal) for item in s.statements
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
 A possible sale to a customer, owned by a user, moving through stages
@@ -183,8 +182,7 @@ order is a fact stored in the data, not something a reader computes, so it is th
 construction. The composition order has three layers, always the same: code modules in the registry's load
 order, then data-defined extensions, then the other accepted statements.
 
-```python-pending
-# pending: Task 9
+```python
 from proto_db.semantic.statements import in_force
 
 def define_then_replace(tr):
@@ -201,7 +199,7 @@ print([(item["status"], item["sequence"]) for item in in_force(s.statements(subj
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
 A contact at a customer company

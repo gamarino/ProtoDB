@@ -95,7 +95,7 @@ CATALOG_TYPES = {
 #: their type names and their aliases (a test keeps them in step with ``BUILTIN_TYPE_ALIASES``).  A
 #: record whose type tag is one of them uses the feature ``semantic_evolution`` (version 8), not
 #: ``catalog``, so a reader that knows format 6 or 7 but not these aliases refuses it cleanly.
-SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35}
+SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35, "proto_db.catalog.Statement": 36}
 
 
 def write_version(features=()) -> int:

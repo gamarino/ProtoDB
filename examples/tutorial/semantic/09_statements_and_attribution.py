@@ -81,4 +81,47 @@ _expect("""
 2 {'agent': 'loader', 'activity': 'crm-import', 'source': 'crm:lead/4411'}
 """)
 
+# -- 09-statements-and-attribution.md, line 132 ----------------------------------------
+MEANING = "A possible sale: from the first qualified contact until it is won or lost"
+
+def propose(tr):
+    return semantic(tr).propose("definition", "erp.Opportunity", {"en": MEANING},
+                                evidence=("crm:glossary/opportunity",))
+
+proposal = db.run(propose, attribution={"agent": "ann"})
+tr = db.new_transaction()
+print(semantic(tr).describe("erp.Opportunity")["meaning"])
+tr.abort()
+db.run(lambda tr: semantic(tr).accept(proposal, reason="agreed with sales"), attribution={"agent": "carla"})
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.describe("erp.Opportunity")["meaning"])
+print([(item["status"], item["supersedes"] == proposal) for item in s.statements(subject="erp.Opportunity")])
+tr.abort()
+_expect("""
+A possible sale to a customer, owned by a user, moving through stages
+A possible sale: from the first qualified contact until it is won or lost
+[('proposed', False), ('accepted', True)]
+""")
+
+# -- 09-statements-and-attribution.md, line 185 ----------------------------------------
+from proto_db.semantic.statements import in_force
+
+def define_then_replace(tr):
+    s = semantic(tr)
+    draft = s.propose("definition", "erp.Person", {"en": "A contact"})
+    accepted_draft = s.accept(draft)
+    return s.replace(accepted_draft, {"en": "A contact at a customer company"}, reason="name the company")
+
+db.run(define_then_replace, attribution={"agent": "carla"})
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.describe("erp.Person")["meaning"])
+print([(item["status"], item["sequence"]) for item in in_force(s.statements(subject="erp.Person"))])
+tr.abort()
+_expect("""
+A contact at a customer company
+[('accepted', 2)]
+""")
+
 print("09_statements_and_attribution: OK")
