@@ -22,8 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record that lacks the field while its entity carries the note of that name, through the optional conversion (which
   reads the note under the field's name); backfill writes the field and leaves the note. `Version.note` and
   `Version.notes` are methods now: an attribute named `note` or `notes` reads as `version["note"]`. The agent
-  interface shows only the description note kinds it lists (`agent.operations.AGENT_NOTE_KINDS`, fail closed); entity
-  notes are not part of it. No new record type and no new format feature: the root holds Dictionaries and canonical
+  interface shows only the description note kinds it lists (`agent.operations.AGENT_NOTE_KINDS`, fail closed), and a
+  `rule_exception` note only when its rule reads no withheld attribute; entity notes are not part of it. A version a
+  role binds is converted without notes on every read path, so a promoted field of a version bound before the
+  promotion reads `None`. No new record type and no new format feature: the root holds Dictionaries and canonical
   values; no conformance vector changes.
 - Data modules change only descriptive fields of an element that already exists (fail closed, D76): `label`,
   `help`, `meaning`, `synonyms`, `examples`, `caveats`, `group`, `order` (of a rule `meaning`, `message`); any other

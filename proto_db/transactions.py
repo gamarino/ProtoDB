@@ -3966,13 +3966,13 @@ class Transaction:
             self._read_catalog_roots()
             self._notes_pending.setdefault(cell, {})[name] = value
 
-    def _notes_table(self, current_objects: Dictionary) -> Dictionary:
+    def _notes_table(self, current_objects: Dictionary) -> Optional[Dictionary]:
         """Under the root lock: the ``__semanticNotes`` table of ``current_objects`` with this transaction's notes
-        merged into each entity's entry (an entry left empty is removed).  The preconditions proved each entry
+        merged into each entity's entry (an entry left empty is removed); ``None`` when the root is absent and the
+        merge leaves it empty (removing notes that do not exist creates no root).  The preconditions proved each entry
         unchanged since the base.  Engine code only (P-C)."""
-        table = notes_value(current_objects.get_at(NOTES_ROOT, None))
-        if table is None:
-            table = Dictionary(context=self)
+        current = notes_value(current_objects.get_at(NOTES_ROOT, None))
+        table = current if current is not None else Dictionary(context=self)
         for cell, changes in sorted(self._notes_pending.items()):
             entry = table.get_at(cell, None)
             if entry is None:
@@ -3986,6 +3986,8 @@ class Transaction:
                 table = table.set_at(cell, entry)
             elif table.has(cell):
                 table = table.remove_at(cell)
+        if current is None and not any(True for _ in table.items()):
+            return None
         return table
 
     def _audit_table(self, current_objects: Dictionary) -> Dictionary:
@@ -4651,8 +4653,9 @@ class Transaction:
             objects = objects.remove_at(INTENT_LOG_ROOT)
         if self._audit_reports:
             objects = objects.set_at(REPORTS_ROOT, self._audit_table(current_objects))
-        if self._notes_pending:
-            objects = objects.set_at(NOTES_ROOT, self._notes_table(current_objects))
+        notes = self._notes_table(current_objects) if self._notes_pending else None
+        if notes is not None:
+            objects = objects.set_at(NOTES_ROOT, notes)
         if self._commit_reports:
             objects = objects.set_at(COMMIT_REPORT_ROOT, self._commit_report(db_root.version + 1))
         elif COMMIT_REPORT_ROOT not in self._writes and current_objects.has(COMMIT_REPORT_ROOT):

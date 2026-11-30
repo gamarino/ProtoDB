@@ -25,7 +25,7 @@ from proto_db.errors import ProtoConflictError, ProtoValidationError
 from proto_db.semantic import migrations, semantic
 from proto_db.storage.memory import MemoryStorage
 from proto_db.transactions import ObjectSpace
-from tests.support.semantic_statements import accepted_extension, ann, renamed
+from tests.support.semantic_statements import accepted, accepted_extension, ann, renamed
 from tests.unit.semantic_modules import MAPPING
 from tests.unit.test_agent_operations import _load
 
@@ -85,6 +85,22 @@ def test_notes_never_touch_the_record_or_ext(db, cells):
     before = semantic(db.new_transaction()).get(cells["bob"]).record.atom_pointer
     db.run(lambda tr: semantic(tr).note(cells["bob"], "favourite_colour", "blue"))
     assert semantic(db.new_transaction()).get(cells["bob"]).record.atom_pointer == before
+
+
+def test_notes_never_touch_the_catalog(db, cells):
+    before = read(db).catalog()
+    db.run(lambda tr: semantic(tr).note(cells["bob"], "favourite_colour", "blue"))
+    after = read(db).catalog()
+    assert after == before and "favourite_colour" not in repr(after)       # no element, no ext
+
+
+def test_removing_a_note_that_does_not_exist_creates_no_root(db, cells):
+    db.run(lambda tr: semantic(tr).note(cells["bob"], "x", None))
+    tr = db.new_transaction()
+    try:
+        assert notes_root(tr._objects) is None
+    finally:
+        tr.abort()
 
 
 def test_notes_usage_counts_by_type_and_name(db, cells):
@@ -339,7 +355,94 @@ def test_a_promoted_field_renamed_later_keeps_reading_the_note(db, noted):
 
 # -- the agent boundary -----------------------------------------------------------------------------------------
 
+def test_an_exemption_from_a_withheld_rule_is_not_shown_to_agents(space):
+    database = space.new_database("secret")
+    for module in ("acme_sales", "acme_rules", "acme_tighten"):         # credit_limit secret: limit_cap withheld
+        database.run(lambda tr, module=module: tr.install_module(module))
+    world = _load(database)
+    rule = "acme.sales.Customer.limit_cap"
+    accepted(database, "rule_exception", rule, (world["bob"].name, "board-approved executive limit"))
+    for answer in (operations.describe(database, CUSTOMER), operations.describe(database, CUSTOMER, baseline=True)):
+        shown = repr(answer)
+        assert world["bob"].name not in shown and "board-approved" not in shown
+        assert rule not in answer.get("notes", {})
+
+
+class _Policy:
+    def __init__(self, withheld):
+        self.withheld = withheld
+
+    def rule_withheld(self, rule):
+        return rule in self.withheld
+
+
+def test_an_exemption_is_shown_only_when_its_rule_is_not_withheld():
+    def notes(policy):
+        answer = {"notes": {"T.open": {"rule_exception": [["T#1", "why"]]},
+                            "T.secret": {"rule_exception": [["T#2", "why"]]}}}
+        return operations._without_query_notes(answer, policy).get("notes", {})
+    assert notes(_Policy({"T.secret"})) == {"T.open": {"rule_exception": [["T#1", "why"]]}}
+    assert notes(None) == {}                                            # no policy: fail closed
+
+
 def test_an_unknown_description_note_kind_is_not_shown_to_agents():
     answer = {"type_name": CUSTOMER, "notes": {CUSTOMER: {"scope_note": {"en": "x"}, "verified_query": [{}],
                                                           "a_future_kind": "data"}}}
     assert operations._without_query_notes(answer)["notes"] == {CUSTOMER: {"scope_note": {"en": "x"}}}
+
+
+# -- a version a role binds (as-of consistency; D82) -------------------------------------------------------------
+
+@pytest.fixture
+def erp():
+    import sys
+    from pathlib import Path
+    shared = str(Path(__file__).resolve().parents[2] / "examples" / "tutorial")
+    if shared not in sys.path:
+        sys.path.insert(0, shared)
+    space = ObjectSpace(MemoryStorage())
+    try:
+        db = space.new_database("erp")
+        db.run(lambda tr: tr.install_module("erp_model"))
+
+        def load(tr):
+            s = semantic(tr)
+            ann_ = s.create("erp.User", login="ann", name="Ann Lee")
+            pat = s.create("erp.Person", name="Pat Doe", company="Globex")
+            opp = s.create("erp.Opportunity", number=1, title="t", amount=Decimal("1"), owner=ann_, contact=pat)
+            return opp, pat
+        opp, pat = db.run(load)
+        yield db, opp, pat
+    finally:
+        space.close()
+
+
+def _declare_and_promote_region(db):
+    accepted_extension(db, "erp.Person", elements=[{"name": "region", "kind": "field", "value_type": "str"}])
+    promoted_note(db, "erp.Person", "region")
+
+
+def _bound_region(db, opp):
+    """The region of the quote's version-bound recipient, read in Python and by a query: the two must agree."""
+    s = read(db)
+    quote = next(iter(s.get(opp).quotes))
+    rows = s.query({"from": ["via", ["cell", opp.name], "quotes"], "select": ["recipient.region"]})["rows"]
+    return quote.recipient.region, rows[0].get("recipient.region")
+
+
+def test_a_version_bound_before_the_promotion_reads_no_note_on_both_paths(erp):
+    db, opp, pat = erp
+    db.run(lambda tr: semantic(tr).note(pat, "region", "EMEA"))
+    db.run(lambda tr: semantic(tr).relate("erp.Quote", opportunity=opp, recipient=pat, amount=Decimal("1")))
+    db.run(lambda tr: semantic(tr).note(pat, "region", "APAC"))
+    _declare_and_promote_region(db)
+    assert read(db).get(pat).region == "APAC"
+    assert _bound_region(db, opp) == (None, None)        # never a later value presented as the bound version's
+
+
+def test_a_version_bound_after_the_promotion_keeps_the_promoted_value_on_both_paths(erp):
+    db, opp, pat = erp
+    db.run(lambda tr: semantic(tr).note(pat, "region", "EMEA"))
+    _declare_and_promote_region(db)
+    db.run(lambda tr: semantic(tr).relate("erp.Quote", opportunity=opp, recipient=pat, amount=Decimal("1")))
+    assert _bound_region(db, opp) == ("EMEA", "EMEA")    # the binding stored the converted record

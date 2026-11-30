@@ -2458,7 +2458,8 @@ The root ``__semanticNotes`` holds the **notes** of entities (D82, spec section 
 type does not declare. It is a Dictionary from an entity's cell name to a Dictionary from note name (an identifier
 that does not start with ``_``) to a canonical value (never nil: a writer removes a note instead, and removes an
 entity's entry when it holds no note). A value of another type, or an entry that is not such a Dictionary, is
-``ProtoCorruptionError``. No new record type and no new feature: a database that holds no note has no such root, and a
+``ProtoCorruptionError``. No new record type and no new feature: a database in which no note was ever written has no
+such root (one whose last note was removed may hold an empty one), and a
 reader that does not know the root may ignore it, since a note changes no record and only a ``promote_note``
 migration (a version-8 record) reads one. A note is never stored in the entity's record nor in a catalog record's
 ``ext``, and reading the note's name as an attribute of the entity reads nothing (an absent attribute). A writer
@@ -2473,7 +2474,8 @@ the field's type (or a subtype) that lacks the ``to`` storage key, of an entity 
 ``from.name``, converts to the record with the ``to`` key holding the note's value, through the ``conversion`` when
 there is one, evaluated over the record with the note's value under the field's name (it reads that attribute and
 constants only). A result that is not of the field's ``value_type`` (nor nil) is refused, never stored or returned.
-The note itself is not changed.
+The note itself is not changed. A version that a role binds (``binding="version"``) is converted without notes: its
+record carries no version, so the notes of its version cannot be resolved, and a ``promote_note`` does not apply to it.
 
 Rule levels and commit reports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

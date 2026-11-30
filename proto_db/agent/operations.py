@@ -720,7 +720,7 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
             return scrubbed("describe", lambda: _without_query_notes(
                 {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
-                 if k not in ("reports", "migrations")}), log=_LOG)
+                 if k not in ("reports", "migrations")}, _Strictest(_Withholding(model))), log=_LOG)
         return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:
@@ -734,7 +734,7 @@ def _described(session, model: Mapping, type_name: str, qualifiers) -> dict:
     answer = to_json(session.describe(type_name, qualifiers=qualifiers))
     _screen_reports(answer, _Strictest(_Withholding(model)), type_name)
     answer["verbalization"] = session.verbalization(type_name, qualifiers=qualifiers)
-    answer = _without_query_notes(answer)
+    answer = _without_query_notes(answer, _Strictest(_Withholding(model)))
     found = _readable(session.verified_queries(type_name), _Strictest(_Withholding(model)))
     if found:
         answer["verified_queries"] = found
@@ -758,15 +758,27 @@ def _screen_reports(answer: dict, policy: "_Strictest", type_name: str) -> None:
 #: The description note kinds an agent is shown (fail closed: a kind not listed, such as one a later revision adds,
 #: is never shown until it is reviewed).  ``verified_query`` is not among them: such a note carries a query tree that
 #: may name or filter on a withheld attribute, so it reaches an agent only through :func:`verified_queries`, screened.
+#: A ``rule_exception`` (an exempted entity's cell name and the reason) is screened by its rule (:data:`_BY_RULE`).
 AGENT_NOTE_KINDS = frozenset({"scope_note", "example", "history_note", "editorial_note", "value_meaning",
                               "not_to_confuse_with", "mapping", "origin", "rule_exception"})
 
 
-def _without_query_notes(answer: dict) -> dict:
+#: The note kinds shown only when their subject, a rule (``Type.constraint``), reads no withheld attribute: an exemption
+#: exists because the entity breaks the rule, which says something about the values the rule reads (as the violators of
+#: its reports, :func:`_screen_reports`).
+_BY_RULE = frozenset({"rule_exception"})
+
+
+def _without_query_notes(answer: dict, policy: "_Strictest | None" = None) -> dict:
     """``answer`` (a description) with the notes of the kinds of :data:`AGENT_NOTE_KINDS` only: without the
-    ``verified_query`` notes and without a kind the agent boundary does not know (fail closed).  The ``notes`` key
-    goes when nothing else is left in it."""
-    notes = {subject: {kind: value for kind, value in kinds.items() if kind in AGENT_NOTE_KINDS}
+    ``verified_query`` notes and without a kind the agent boundary does not know (fail closed).  A note of a kind of
+    :data:`_BY_RULE` is kept only when ``policy`` is given and does not withhold its subject rule (a rule it cannot
+    resolve is withheld).  The ``notes`` key goes when nothing else is left in it."""
+    def shown(subject: str, kind: str) -> bool:
+        if kind not in AGENT_NOTE_KINDS:
+            return False
+        return kind not in _BY_RULE or (policy is not None and not policy.rule_withheld(subject))
+    notes = {subject: {kind: value for kind, value in kinds.items() if shown(subject, kind)}
              for subject, kinds in answer.pop("notes", {}).items()}
     notes = {subject: kinds for subject, kinds in notes.items() if kinds}
     if notes:

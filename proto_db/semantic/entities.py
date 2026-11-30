@@ -916,10 +916,14 @@ class Operations:
             reader = _SessionReader(source) if schema is None else _ConceptReader(source, schema, self._convert)
         self.reader = reader
 
-    def _convert(self, record, entity: MutableObject | None = None):
+    def _convert(self, record, entity: MutableObject | None = None, *, notes: bool = True):
         """``record`` as the migrations of its type describe it (the session's conversion, decision D78); ``entity``
-        is its identity, when known."""
-        return record if self.session is None else self.session._converted(record, self.schema.model, entity)
+        is its identity, when known.  ``notes`` false for a version a role binds: the notes of that version cannot be
+        resolved (its record carries no version, and may never have been a committed value of the cell), so a
+        ``promote_note`` does not apply to it, on this path as on the expression path (:meth:`_ConceptReader.follow`,
+        which converts a bound version without an identity; D82)."""
+        return record if self.session is None else \
+            self.session._converted(record, self.schema.model, entity, notes=notes)
 
     @contextlib.contextmanager
     def reading(self):
@@ -971,7 +975,8 @@ class Operations:
             record = self.source.get_mutable(raw.name)
             return None if record is None else Version(self.session, self._convert(record, raw), raw)
         if isinstance(raw, dict) and isinstance(raw.get("entity"), MutableObject):
-            return Version(self.session, self._convert(raw["version"], raw["entity"]), raw["entity"], bound=True)
+            return Version(self.session, self._convert(raw["version"], raw["entity"], notes=False), raw["entity"],
+                           bound=True)
         if is_atom(raw):
             return Version(self.session, self._convert(raw), None)
         raise _operand_error(f"A role holds records, identity handles or version-bound references, not "
@@ -997,7 +1002,7 @@ class Operations:
         fields equal it; otherwise ``record``, kept from now on."""
         tr = self.session._store()
         committed = tr.snapshot_mutable(handle.name)
-        if committed is not None and self._same_fields(type_name, self._convert(committed, handle), record):
+        if committed is not None and self._same_fields(type_name, self._convert(committed), record):
             return {"entity": handle, "version": committed}     # bound as stored; converted when read
         while True:
             kept = tr.semantic_field_version(handle.name)

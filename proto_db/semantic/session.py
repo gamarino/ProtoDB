@@ -223,23 +223,27 @@ class SemanticSession:
                 for item in self._migration_items()
                 if item["value"]["op"] in ("retire", "attribute_to_role") and "name" in item["value"]["from"]}
 
-    def _conversion_reader(self, entity=None, model: Mapping | None = None) -> "_migrations.ConversionReader":
+    def _conversion_reader(self, entity=None, model: Mapping | None = None, *,
+                           notes: bool = True) -> "_migrations.ConversionReader":
         """What a conversion reads beyond the stored record (:class:`~proto_db.semantic.migrations.ConversionReader`):
         nothing but the record's identity ``entity`` (its cell's handle, when known), the catalog (the subtypes of
         a role's target), whether a cell a converted role names exists in the source's version (through a
         transaction, a CELL precondition) and the entity's notes in the source's version, read by a ``promote_note``
-        only (through a transaction, the entity's key in ``__semanticNotes``; D82)."""
+        only (through a transaction, the entity's key in ``__semanticNotes``; D82).  With ``notes`` false (a version a
+        role binds: its record carries no version, so the notes of that version cannot be resolved) no note is read,
+        and a ``promote_note`` does not apply."""
         source = self._source
-        notes = None if entity is None else (lambda: self._notes_of(entity.name))
+        reads = None if entity is None or not notes else (lambda: self._notes_of(entity.name))
         return _migrations.ConversionReader(entity=entity, model=self._verified() if model is None else model,
-                                            exists=lambda name: source.get_mutable(name) is not None, notes=notes)
+                                            exists=lambda name: source.get_mutable(name) is not None, notes=reads)
 
-    def _converted(self, record, model: Mapping | None = None, entity=None):
+    def _converted(self, record, model: Mapping | None = None, entity=None, *, notes: bool = True):
         """The stored record ``record`` as the migrations of its type describe it
         (:func:`~proto_db.semantic.migrations.convert`); ``record`` itself when none applies.  A saved record converts
         to the same object on every read of the session (its identity and oid are stable); refused with the space
         root held (P-C).  ``entity`` is the record's identity (its cell's handle) when the caller knows it: a
-        ``relation_to_relationship`` gives it to the holder role of the atoms it reads."""
+        ``relation_to_relationship`` gives it to the holder role of the atoms it reads.  ``notes`` false converts
+        without the entity's notes (a bound version, D82)."""
         type_name = getattr(type(record), "__type_name__", None)
         if type_name is None:
             return record
@@ -247,12 +251,12 @@ class SemanticSession:
         if not found:
             return record
         pointer = getattr(record, "atom_pointer", None)
-        key = None if pointer is None else (pointer, id(found), None if entity is None else entity.name)
+        key = None if pointer is None else (pointer, id(found), None if entity is None else entity.name, notes)
         if key is not None:
             memo = self._conversions.get(key)
             if memo is not None and memo[0] is found:
                 return memo[1]
-        converted = _migrations.convert(record, found, self._conversion_reader(entity, model))
+        converted = _migrations.convert(record, found, self._conversion_reader(entity, model, notes=notes))
         if key is not None:
             self._conversions[key] = (found, converted)
         return converted
@@ -340,8 +344,9 @@ class SemanticSession:
         """How the notes of the session's version are used: ``{type: {note name: number of entities that carry
         it}}``, each entity under the type of its record; with ``type_name``, the entities of that type and its
         subtypes only (``ProtoValidationError`` for a type the catalog does not describe).  The evidence a
-        ``promote_note`` migration acts on.  A transaction's session reads the version it started from, without
-        entering a read set (a report, as :meth:`reports`)."""
+        ``promote_note`` migration acts on; a promoted note is kept (notes are history), so its name keeps being
+        counted, and the notes of a cell that no longer exists are not.  A transaction's session reads the version it
+        started from, without entering a read set (a report, as :meth:`reports`)."""
         from ..transactions import Snapshot
         model = self._verified()
         source = self._source
