@@ -103,6 +103,65 @@ def test_a_violating_write_that_read_the_catalog_before_the_promotion_conflicts(
     assert violators(db) == []
 
 
+@pytest.fixture
+def rc(space):
+    """``acme.rc.S`` is a subtype of ``acme.rc.T`` (``label``) and ``acme.rc.U``: a ``U`` reclassified as an ``S``
+    enters ``T``'s type while living in a cell named for ``U``."""
+    database = space.new_database("rc")
+    database.run(lambda tr: tr.install_module("acme_reclass"))
+    database.run(lambda tr: semantic(tr).create("acme.rc.T", label="a"))
+    return database
+
+
+def label_required(db) -> bool:
+    model = semantic(db.new_transaction()).catalog()
+    return bool(next(a for a in model["entities"]["acme.rc.T"]["attributes"] if a["name"] == "label").get("required"))
+
+
+def unlabelled(db) -> list:
+    """The entities of ``acme.rc.T`` or a subtype without a ``label``, read directly from every cell."""
+    tr = db.new_transaction()
+    try:
+        found = []
+        for name in tr.mutable_names():
+            record = tr.get_mutable(name)
+            if getattr(type(record), "__type_name__", None) in ("acme.rc.T", "acme.rc.S") and (
+                    not record.has_defined_attr("label") or record._own_probe("label") is None):
+                found.append(name)
+        return found
+    finally:
+        tr.abort()
+
+
+def test_a_reclassification_into_the_type_committed_first_conflicts_the_promotion(rc):
+    """Interleaving (c): the violating entity enters the type by reclassification, committed before the promotion;
+    its cell (named for ``U``) is in the type family the promotion read, so the promotion conflicts and its retry is
+    refused."""
+    u = rc.run(lambda tr: semantic(tr).create("acme.rc.U", x=1))
+    p = rc.new_transaction(attribution=ann)
+    semantic(p).promote("acme.rc.T.label", reason="clean")
+    rc.run(lambda tr: semantic(tr).reclassify(u, "acme.rc.S"))
+    with pytest.raises(ProtoConflictError):
+        p.commit()
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        rc.run(lambda tr: semantic(tr).promote("acme.rc.T.label", reason="clean"), attribution=ann)
+    assert not label_required(rc)
+
+
+def test_a_reclassification_into_the_type_committed_after_the_promotion_conflicts(rc):
+    """Interleaving (c), the other order: the reclassification read the catalog before the promotion, so it conflicts
+    on ``__semanticCatalog``; its retry is refused, since ``S`` now requires the ``label`` the entity lacks."""
+    u = rc.run(lambda tr: semantic(tr).create("acme.rc.U", x=1))
+    w = rc.new_transaction()
+    semantic(w).reclassify(u, "acme.rc.S")
+    rc.run(lambda tr: semantic(tr).promote("acme.rc.T.label", reason="clean"), attribution=ann)
+    with pytest.raises(ProtoConflictError):
+        w.commit()
+    with pytest.raises(ProtoValidationError, match="label"):
+        rc.run(lambda tr: semantic(tr).reclassify(u, "acme.rc.S"))
+    assert label_required(rc) and unlabelled(rc) == []
+
+
 @pytest.mark.parametrize("writers", [2, 8])
 def test_no_violation_survives_a_promotion_under_any_schedule(db, cells, writers):
     """One thread promotes while ``writers`` threads each write a violating price, all released together and each

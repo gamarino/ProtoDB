@@ -1214,18 +1214,22 @@ def check_promotable(session, subject: str) -> dict:
     if collection == "constraints":
         report = rules.audit(session, subject)
         stored, own = session._statement_items()
-        exceptions = len(rules.exempted(stored + own, subject))
+        # The exceptions in force in the version read or in the transaction's own view: a retraction in the
+        # promoting transaction does not clear one, since the audit skipped the entities it exempted there.
+        exceptions = len(rules.exempted(stored, subject) | rules.exempted(stored + own, subject))
         what = "rule"
     else:
         report = rules.audit_expression(session, subject, type_name, _required_tree(element["name"]))
         exceptions = 0
         what = "field"
-    violators = report["checked"] - report["conforming"]
+    # An entity the audit exempted was not shown to conform: it counts as a violator for the decision.
+    violators = report["checked"] - report["conforming"] + report["exempted"]
     if violators or exceptions:
         raise ProtoValidationError(
             f"The {what} {subject!r} cannot be promoted: at version {report['version']}, {violators} violator(s) "
-            f"and {exceptions} exception(s) in force; a promotion needs none of either, so that every stored entity "
-            f"satisfies what becomes structural (spec section 6.4)")
+            f"and {exceptions} exception(s) in force; a promotion needs none of either (an exempted entity counts as "
+            f"a violator, and an exception is resolved first, in an earlier committed transaction), so that every "
+            f"stored entity satisfies what becomes structural (spec section 6.4)")
     return report
 
 
@@ -1243,9 +1247,9 @@ def promote(session, subject: str, *, reason: str) -> str:
     model = session._verified()
     found = _element(model["entities"], subject, constraints=True) if isinstance(subject, str) else None
     to = {"enforced": True} if found is not None and found[1] == "constraints" else {"required": True}
-    declared(model, "tighten", subject, to=to)
+    value = declared(model, "tighten", subject, to=to)
     check_promotable(session, subject)
-    proposal = session.declare_migration("tighten", subject, to=to, reason=reason)
+    proposal = session._propose_migration(subject, value, reason=reason)
     return session._accept(proposal, reason=reason, audited=True)
 
 
@@ -1257,7 +1261,7 @@ def check_tightened(session, touched: Mapping) -> None:
     is checked here.  ``ProtoConstraintError`` naming the rule (``Type.constraint``) or ``Type.attr.required``."""
     from ..errors import ProtoConstraintError
     from .compose import subtypes
-    from .constraints import _check_invariants
+    from .constraints import check_invariant
     _, own = session._statement_items()
     tightened = [item for item in own if item["kind"] == "migration" and item["status"] == "accepted"
                  and item["value"]["op"] == "tighten"]
@@ -1283,6 +1287,6 @@ def check_tightened(session, touched: Mapping) -> None:
                             constraint=f"{item['subject']}.required", meaning=f"Every {type_name} has a {name}",
                             entity=handle.name, values={name: MISSING})
                 else:
-                    rule = [c for c in entity.get("constraints", ()) if c["name"] == name]
-                    _check_invariants(model, record_type, {**entity, "constraints": rule}, handle, record, None, True,
-                                      operations.reader)
+                    for constraint in entity.get("constraints", ()):
+                        if constraint["name"] == name:
+                            check_invariant(model, record_type, entity, constraint, handle, record, operations.reader)

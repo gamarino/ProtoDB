@@ -264,6 +264,11 @@ class SemanticSession:
         taken or perennial, E3); ``ProtoNotSupportedError`` for an operation a later phase builds."""
         self._writing()
         value = _migrations.declared(self._verified(), op, subject, to=to, conversion=conversion)
+        return self._propose_migration(subject, value, reason=reason)
+
+    def _propose_migration(self, subject: str, value: dict, *, reason: str | None) -> str:
+        """Write the ``migration`` statement ``proposed`` about ``subject`` whose value is ``value`` (a declared
+        Migration item, :func:`~proto_db.semantic.migrations.declared`); return its id."""
         item = {"id": _statements.new_statement_id(), "kind": "migration", "subject": subject, "value": value,
                 "status": "proposed"}
         if reason is not None:
@@ -602,12 +607,15 @@ class SemanticSession:
         :meth:`promote`, ran it in this transaction already)."""
         self._writing()
         target = self._target(statement_id, "proposed")
-        if not audited and target["kind"] == "migration" and target["value"]["op"] == "tighten":
-            _migrations.check_promotable(self, target["subject"])
         item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
         if reason is not None:
             item["reason"] = reason
+        if target["kind"] == "migration" and target["value"]["op"] == "tighten":
+            tr = self._transaction()        # the policy first: a refused acceptance needs no audit (a family scan)
+            _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
+            if not audited:
+                _migrations.check_promotable(self, target["subject"])
         return self._write_statement(item, changes=True)
 
     def promote(self, rule: str, *, reason: str) -> str:

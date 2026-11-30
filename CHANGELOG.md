@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   makes an operational rule (`Type.constraint`) structural, or a stored field (`Type.attr`) required, as a `tighten`
   migration. In the calling transaction it audits the rule over the version the transaction read (outside every
   lock) and is refused with `ProtoValidationError` naming the number of violators and of exceptions in force when
-  either is not zero; otherwise it writes the migration's proposal and its acceptance in the same commit, with the
+  either is not zero (an exception in force in the version read counts even when the promoting transaction retracts
+  it, and an exempted entity counts as a violator); otherwise it writes the migration's proposal and its acceptance in the same commit, with the
   audit report. The acceptance is subject to the acceptance policy, so an agent can propose a `tighten`
   (`declare_migration("tighten", ...)`) but never accept one, and accepting a `tighten` always runs the audit in the
   accepting transaction. The audit reads every cell of the type family through the transaction, so a violating write

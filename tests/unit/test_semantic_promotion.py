@@ -164,6 +164,45 @@ def test_a_tighten_only_tightens(db, cells):
         db.run(lambda tr: semantic(tr).declare_migration("tighten", RULE, to={"enforced": False}), attribution=ann)
 
 
+def test_retracting_the_only_exception_and_promoting_in_one_transaction_is_refused(db, cells):
+    """Review C1 (the reviewer's probe): the audit reads the version the transaction started from, where the exception
+    exempts the violator, so retracting it in the same transaction must not let the promotion through."""
+    [bad] = zero_priced(db, 1)
+    exception = accepted(db, "rule_exception", RULE, (bad, "legacy"))
+
+    def go(tr):
+        s = semantic(tr)
+        s.retract(exception, reason="cleanup")
+        s.promote(RULE, reason="clean")
+    with pytest.raises(ProtoValidationError, match="1 exception"):
+        db.run(go, attribution=ann)
+    tr = db.new_transaction()
+    assert rules.effective_level(constraint(db, "acme.catalog.Product", "positive_price")) == "audited"
+    assert tr.get_mutable(bad)._own_probe("list_price") == Decimal("0")
+
+
+def test_accepting_a_tighten_while_retracting_the_only_exception_is_refused(db, cells):
+    [bad] = zero_priced(db, 1)
+    exception = accepted(db, "rule_exception", RULE, (bad, "legacy"))
+    proposal = db.run(lambda tr: semantic(tr).declare_migration("tighten", RULE, to={"enforced": True}),
+                      attribution={"agent": "claude", "on_behalf_of": "ann"})
+
+    def go(tr):
+        s = semantic(tr)
+        s.retract(exception, reason="cleanup")
+        s.accept(proposal)
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        db.run(go, attribution=ann)
+    assert rules.effective_level(constraint(db, "acme.catalog.Product", "positive_price")) == "audited"
+
+
+def test_an_exempted_entity_that_conforms_still_blocks_promotion_until_the_exception_is_retracted(db, cells):
+    exception = accepted(db, "rule_exception", RULE, (cells["widget"].name, "legacy"))
+    db.run(lambda tr: semantic(tr).retract(exception, reason="resolved"), attribution=ann)
+    promote(db)
+    assert rules.effective_level(constraint(db, "acme.catalog.Product", "positive_price")) == "structural"
+
+
 def test_a_violation_written_by_the_promoting_transaction_is_refused_at_commit(db, cells):
     """The audit reads the version the transaction started from; the transaction's own earlier write is checked by
     the commit, against the promoted rule."""

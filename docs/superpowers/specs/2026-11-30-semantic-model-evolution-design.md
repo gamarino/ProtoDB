@@ -261,6 +261,7 @@ when an audit report at the version of acceptance shows no violation and no exce
 satisfy structural rules" stays true. The audit runs in the accepting transaction, and its scans record WHOLE
 reads of the audited collections (D73); a write between the audit and the commit conflicts the acceptance, which
 reruns the audit.
+*(amended 2026-11-30, Task 17: the audit records the cell names and one read per cell, not WHOLE reads)*
 
 ### 6.5 Query caveats
 

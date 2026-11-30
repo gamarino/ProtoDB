@@ -102,6 +102,14 @@ def check_constraints(model: Mapping, touched: Mapping, reader, *, before: Mappi
             _check_invariants(model, type_name, entity, handle, record, old, before is None, reader)
 
 
+def check_invariant(model: Mapping, type_name: str, entity: Mapping, constraint: Mapping, handle, record,
+                    reader) -> None:
+    """Check the one invariant ``constraint`` of the composed ``entity`` (of ``type_name``) on ``record``, every
+    operand counted as changed: ``ProtoConstraintError`` naming it when it does not hold.  ``reader`` as for
+    :func:`check_constraints`."""
+    _check_invariants(model, type_name, {**entity, "constraints": [constraint]}, handle, record, None, True, reader)
+
+
 def check_commit(tr) -> list:
     """Called by ``Transaction.commit`` under the transaction's lock while it is still active, outside the root
     lock: the cardinality of every entity the transaction's semantic operations wrote, read through the
