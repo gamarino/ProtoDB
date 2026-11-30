@@ -462,6 +462,14 @@ An entity may carry values under names its type does not declare, in a separate 
 A usage report counts notes by type and name, with frequency. Promoting a note to a field is a migration of op
 `promote_note`.
 
+*(amended 2026-11-30, Task 19; D82)* Notes live in the root `__semanticNotes` (entity cell name -> note name ->
+canonical value); the unit of a note write is the entity's key there (the root whole while it does not exist, so two
+first notes conflict: P-A, as first audit reports). A note name is refused when the type declares it ("write the
+field") and, through the E3 hook of every name-introducing path, when a subtype declares it or a migration keeps it
+perennial; a note holds a value, never a link. `promote_note` names a stored field already declared (by code or a data
+module) without a default, an enumeration or an index filing by it; its `from` and `to` are that field, and the note
+promoted is the one of the field's name at declaration. Backfill writes the field and leaves the note.
+
 ## 11. ER and UML additions (phase 7)
 
 In scope, because the ERP example uses them:

@@ -23,14 +23,16 @@ value kind the chapter's "Field encodings" give it; a field that is not required
 not declared or at its default ("Omission").  The records are plain data: building them from the
 neutral model, reading them back and the canonical form are :mod:`proto_db.catalog.model`.
 
-Four roots of a database's ``objects`` hold them, each identified by its name **and** by the type of
+Roots of a database's ``objects`` hold them, each identified by its name **and** by the type of
 its value, as the registry roots are: :data:`SEMANTIC_CATALOG_ROOT` holds a :class:`SemanticCatalog`,
 :data:`INTENT_LOG_ROOT` a ``List`` of :class:`IntentRecord` records, :data:`STATEMENTS_ROOT` a
 ``Dictionary`` from statement id to :class:`Statement` and :data:`COMMIT_REPORT_ROOT` a ``List`` of
-:class:`ValidationReport` records.  A value of another type is
-``ProtoCorruptionError`` when it is read (:func:`semantic_catalog_root`, :func:`intent_log_root`,
-:func:`intent_records`, :func:`statements_root`, :func:`commit_report_root`, :func:`commit_reports`).  Applications never write a ``__`` root; the semantic layer writes its own at
-commit.
+:class:`ValidationReport` records.  :data:`NOTES_ROOT` holds no catalog record: the notes of entities
+(decision D82), a ``Dictionary`` from entity cell name to a ``Dictionary`` from note name to canonical value.  A
+value of another type is ``ProtoCorruptionError`` when it is read (:func:`semantic_catalog_root`,
+:func:`intent_log_root`, :func:`intent_records`, :func:`statements_root`, :func:`commit_report_root`,
+:func:`commit_reports`, :func:`notes_root`, :func:`entity_notes`).  Applications never write a ``__`` root; the
+semantic layer writes its own at commit.
 """
 from __future__ import annotations
 
@@ -51,7 +53,7 @@ __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Modul
            "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports", "LEVELLED_CONSTRAINT_FIELDS", "UNKNOWN_ATTRIBUTE_FIELDS", "MAPS",
            "validation_report_problem", "commit_report_root", "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
-           "RESERVED_INTENT_NAMES"]
+           "RESERVED_INTENT_NAMES", "NOTES_ROOT", "notes_root", "notes_value", "entity_notes"]
 
 #: The root holding the semantic catalog (a :class:`SemanticCatalog`).
 SEMANTIC_CATALOG_ROOT = "__semanticCatalog"
@@ -68,6 +70,10 @@ COMMIT_REPORT_ROOT = "__commitReport"
 #: ``Type.constraint``, to its :class:`ValidationReport` of kind ``audit``; D77).  Each report is about the one version
 #: it names, so it never becomes stale; the next audit of the rule replaces it.
 REPORTS_ROOT = "__semanticReports"
+#: The root holding the notes of entities (decision D82; spec section 10.2): a ``Dictionary`` from an entity's cell
+#: name to a ``Dictionary`` from note name to canonical value.  Absent until the first note; the unit of a note write
+#: is the entity's key.  Never in a catalog record's ``ext``.
+NOTES_ROOT = "__semanticNotes"
 #: The operations an :class:`IntentRecord` names beside the intents: no intent is named like one (an
 #: ``IntentRecord.intent`` pair would read alike).
 RESERVED_INTENT_NAMES = frozenset({"create", "update", "link", "unlink", "relate"})
@@ -705,4 +711,38 @@ def commit_reports(log: List | None) -> list:
         report = {name: state[name] for name in ValidationReport._required_fields}
         report["violators"] = list(state.get("violators", ()))
         out.append(report)
+    return out
+
+
+def notes_root(objects) -> Dictionary | None:
+    """The value of :data:`NOTES_ROOT` in the roots dictionary ``objects``, or ``None`` when it is absent; a value that
+    is not a ``Dictionary`` is ``ProtoCorruptionError``.  Its entries are checked when they are read
+    (:func:`entity_notes`)."""
+    return notes_value(objects.get_at(NOTES_ROOT, None))
+
+
+def notes_value(value) -> Dictionary | None:
+    """``value``, the value of :data:`NOTES_ROOT` read from a version (``None``: absent), checked: a value that is not a
+    ``Dictionary`` is ``ProtoCorruptionError``."""
+    if value is not None and type(value) is not Dictionary:
+        raise _corrupt(NOTES_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
+    return value
+
+
+def entity_notes(table: Dictionary | None, cell: str) -> dict:
+    """The notes of the entity whose cell is ``cell`` in ``table`` (the value of :data:`NOTES_ROOT`; ``None``: none) as
+    ``{note name: value}``; ``{}`` when it has none.  An entry that is not a ``Dictionary`` from a non-empty ``str``
+    to a value is ``ProtoCorruptionError`` naming the cell."""
+    if table is None:
+        return {}
+    entry = table.get_at(cell, None)
+    if entry is None:
+        return {}
+    if type(entry) is not Dictionary:
+        raise _corrupt(NOTES_ROOT, f"entry {cell!r} is a {type(entry).__name__}, not a Dictionary")
+    out = {}
+    for name, value in entry.items():
+        if type(name) is not str or not name or value is None:
+            raise _corrupt(NOTES_ROOT, f"entry {cell!r} holds {name!r}: {value!r}, not a note name and a value")
+        out[name] = value
     return out

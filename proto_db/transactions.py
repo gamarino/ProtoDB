@@ -193,8 +193,9 @@ from _weakref import _remove_dead_weakref
 from collections.abc import Mapping
 from typing import Any, Callable, Iterator, Optional
 
-from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, Attribution,
-                            ValidationReport, attribution_problem, reports_value)
+from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT,
+                            Attribution, ValidationReport, attribution_problem, entity_notes, notes_value,
+                            reports_value)
 from .collections import diff as _diff
 from .collections.base import IntentionConflict, _Immutable
 from .collections.linking import (NOT_A_UNIT, Link, engine_reads, fine_grained, link_of, linked_copy, lookup_key,
@@ -3033,6 +3034,9 @@ class Transaction:
         self._commit_reports: list = []
         # The audit reports this transaction writes (D77), rule -> report: the build stores them in __semanticReports.
         self._audit_reports: dict = {}
+        # The notes this transaction writes (D82), cell name -> {note name: value, None to remove}: the build merges
+        # them into __semanticNotes, each entity's entry under its key.
+        self._notes_pending: dict = {}
         self._committed_version: Optional[int] = None    # the version the last build produced
         self._committed_key: Optional[tuple] = None      # its (label, version), for the rebind
         self._committed_origin: Optional[tuple] = None   # its root's (label, cluster epoch), cluster mode
@@ -3918,6 +3922,72 @@ class Transaction:
                 self._read_log.record(unit, expected)
             self._audit_reports[rule] = dict(report)
 
+    def _notes_unit(self, cell: str) -> None:
+        """Under the lock: record the unit a note read or write of the entity ``cell`` depends on: ``Unit(KEY,
+        "__semanticNotes", cell)`` with the base entry, so a concurrent note write of the same entity conflicts this
+        commit and one of another entity does not; ``Unit(ROOT)`` with the absent base while the root does not exist
+        (a first note conflicts with another first note)."""
+        base = notes_value(self._objects.get_at(NOTES_ROOT, None))
+        if base is None:
+            unit, expected = Unit(UnitKind.ROOT, NOTES_ROOT), _token(_ABSENT)
+        else:
+            unit, expected = Unit(UnitKind.KEY, NOTES_ROOT, key=unit_key(cell)), base._unit_token(UnitKind.KEY, cell)
+        if unit not in self._read_log:
+            self._read_log.record(unit, expected)
+
+    def _semantic_notes(self, cell: str) -> dict:
+        """The notes of the entity ``cell`` as this transaction sees them (the base's with its own pending notes),
+        ``{name: value}``; the read is recorded (:meth:`_notes_unit`): reading is declaring (P-E)."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            self._notes_unit(cell)
+            out = entity_notes(notes_value(self._objects.get_at(NOTES_ROOT, None)), cell)
+            for name, value in self._notes_pending.get(cell, {}).items():
+                if value is None:
+                    out.pop(name, None)
+                else:
+                    out[name] = value
+            return out
+
+    def _add_note(self, cell: str, name: str, value) -> None:
+        """Add to the commit the note ``name`` of the entity ``cell`` with the checked canonical ``value`` (``None``
+        removes it; :mod:`proto_db.semantic.notes`).  Records the entity's key in ``__semanticNotes``
+        (:meth:`_notes_unit`) and the catalog roots, whole (R37): the note was checked against this version's catalog,
+        so a concurrent declaration of its name conflicts the commit and its retry is refused."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            self._notes_unit(cell)
+            self._read_catalog_roots()
+            self._notes_pending.setdefault(cell, {})[name] = value
+
+    def _notes_table(self, current_objects: Dictionary) -> Dictionary:
+        """Under the root lock: the ``__semanticNotes`` table of ``current_objects`` with this transaction's notes
+        merged into each entity's entry (an entry left empty is removed).  The preconditions proved each entry
+        unchanged since the base.  Engine code only (P-C)."""
+        table = notes_value(current_objects.get_at(NOTES_ROOT, None))
+        if table is None:
+            table = Dictionary(context=self)
+        for cell, changes in sorted(self._notes_pending.items()):
+            entry = table.get_at(cell, None)
+            if entry is None:
+                entry = Dictionary(context=self)
+            for name, value in sorted(changes.items()):
+                if value is not None:
+                    entry = entry.set_at(name, value)
+                elif entry.has(name):
+                    entry = entry.remove_at(name)
+            if any(True for _ in entry.items()):
+                table = table.set_at(cell, entry)
+            elif table.has(cell):
+                table = table.remove_at(cell)
+        return table
+
     def _audit_table(self, current_objects: Dictionary) -> Dictionary:
         """Under the root lock: the ``__semanticReports`` table of ``current_objects`` with this transaction's audit
         reports set under their rules.  Engine code only (P-C): no rule is evaluated here."""
@@ -4161,7 +4231,8 @@ class Transaction:
         pre-pass (:meth:`_prepass`, without the space root), publication (:meth:`_build_root`
         under the space root: the candidate when the root did not change, else delta validation
         and reapplication), after (the links end with the transaction, R47)."""
-        if not self._writes and not self._mwrites and not self._audit_reports and not self._registry_pending():
+        if not self._writes and not self._mwrites and not self._audit_reports and not self._notes_pending \
+                and not self._registry_pending():
             return
         self._prepare_commit()
         space = self._database.space
@@ -4580,6 +4651,8 @@ class Transaction:
             objects = objects.remove_at(INTENT_LOG_ROOT)
         if self._audit_reports:
             objects = objects.set_at(REPORTS_ROOT, self._audit_table(current_objects))
+        if self._notes_pending:
+            objects = objects.set_at(NOTES_ROOT, self._notes_table(current_objects))
         if self._commit_reports:
             objects = objects.set_at(COMMIT_REPORT_ROOT, self._commit_report(db_root.version + 1))
         elif COMMIT_REPORT_ROOT not in self._writes and current_objects.has(COMMIT_REPORT_ROOT):

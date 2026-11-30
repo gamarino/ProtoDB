@@ -306,6 +306,12 @@ proto_db.semantic.migrations
              type_migrations, value_kind, storage_key, declared, check_declarable, check_free_name, names_read,
              filed_names, reused_names
 
+proto_db.semantic.notes
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.notes
+   :members: check_name, checked_value, usage
+
 proto_db.semantic.verbalize
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

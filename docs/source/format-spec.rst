@@ -2401,8 +2401,8 @@ A **migration** (D78, spec section 7) is a statement of kind ``migration`` whose
        ``record``); ``conversion``, a ref to an Expression record whose current element is the stored record;
        ``state``, one of ``declared``, ``backfilling``, ``complete``, which only advances; and ``ext``. Required:
        ``op``, ``state``. A stored Migration with another ``op`` or ``state`` is malformed
-       (``ProtoCorruptionError``). This revision writes ``rename``, ``change_type`` and ``retire``; a reader
-       **MUST** refuse to compose an operation it does not know.
+       (``ProtoCorruptionError``). This revision writes every ``op`` but ``reclassify`` (a data write, not a
+       statement); a reader **MUST** refuse to compose an operation it does not know.
 
 **Composition.** A migration in force composes in commit order at the place of the **first acceptance** of its
 chain (the earliest ``accepted`` statement reached by following ``supersedes`` through accepted statements), so a
@@ -2431,7 +2431,9 @@ so a storage key is never reused (E3).
 
 **Conversion by shape.** An entity version's record does not carry the version that wrote it (spec section 7.3
 as amended): a migration applies to a stored record exactly when the record holds the migration's ``from``
-storage key and the ``to`` key differs. A ``relax``, ``tighten`` or ``reclassify`` converts nothing. A reader
+storage key and the ``to`` key differs; a ``promote_note`` (`Notes`_), exactly when the record lacks the ``to``
+storage key while the entity's notes, read at the same version, hold the note ``from.name``. A ``relax``, ``tighten``
+or ``reclassify`` converts nothing. A reader
 converts a stored record of a type by the migrations in force of the type and its supertypes, in composition
 order, each applied in turn when it applies: the value moves to the ``to`` key, through the ``conversion`` for a
 ``change_type``, evaluated with the stored record as the current element (a conversion reads the attribute it
@@ -2448,6 +2450,30 @@ The vector ``catalog/migrations-canonical.msgpack`` is the canonical form of ``c
 the migration statements of ``migrations_model.json``, which also lists conversion cases (a stored state and the
 state it converts to); ``catalog/migration-record.msgpack`` is a Migration whose ``from``, ``to`` and
 ``conversion`` are refs.
+
+Notes
+~~~~~
+
+The root ``__semanticNotes`` holds the **notes** of entities (D82, spec section 10.2): values under names the entity's
+type does not declare. It is a Dictionary from an entity's cell name to a Dictionary from note name (an identifier
+that does not start with ``_``) to a canonical value (never nil: a writer removes a note instead, and removes an
+entity's entry when it holds no note). A value of another type, or an entry that is not such a Dictionary, is
+``ProtoCorruptionError``. No new record type and no new feature: a database that holds no note has no such root, and a
+reader that does not know the root may ignore it, since a note changes no record and only a ``promote_note``
+migration (a version-8 record) reads one. A note is never stored in the entity's record nor in a catalog record's
+``ext``, and reading the note's name as an attribute of the entity reads nothing (an absent attribute). A writer
+refuses a note whose name the entity's type declares, or a subtype declares, or a migration keeps perennial on the
+type, a supertype or a subtype; and a note whose value is an entity handle. A writer's unit of a note write is the
+entity's key in the root (the root whole while it is absent), and a note write also holds the catalog roots as
+preconditions.
+
+**Promotion.** A ``promote_note`` Migration names a stored field: its ``from`` and ``to`` are that field, unchanged
+(composing it only appends its id to the field's ``provenance``), and ``from.name`` is the note's name. A record of
+the field's type (or a subtype) that lacks the ``to`` storage key, of an entity whose notes at the version read hold
+``from.name``, converts to the record with the ``to`` key holding the note's value, through the ``conversion`` when
+there is one, evaluated over the record with the note's value under the field's name (it reads that attribute and
+constants only). A result that is not of the field's ``value_type`` (nor nil) is refused, never stored or returned.
+The note itself is not changed.
 
 Rule levels and commit reports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

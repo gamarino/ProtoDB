@@ -603,6 +603,24 @@ class Version:
             raise AttributeError(name)
         return self._session._operations().attribute(self, name)
 
+    def note(self, name: str, value) -> None:
+        """Set the note ``name`` of this version's entity to ``value`` (``None`` removes it): what
+        :meth:`SemanticSession.note <proto_db.semantic.session.SemanticSession.note>` does (decision D82).  An
+        attribute named ``note`` reads as ``version["note"]``."""
+        self._session.note(self._identity("note"), name, value)
+
+    def notes(self) -> dict:
+        """The notes of this version's entity in the session's version: what :meth:`SemanticSession.notes
+        <proto_db.semantic.session.SemanticSession.notes>` gives.  An attribute named ``notes`` reads as
+        ``version["notes"]``."""
+        return self._session.notes(self._identity("notes"))
+
+    def _identity(self, where: str) -> MutableObject:
+        if self._entity is None:
+            raise ProtoValidationError(f"{where}: a relationship atom has no identity, so it carries no notes; name an "
+                                       f"entity")
+        return self._entity
+
     def __getitem__(self, name: str):
         """The attribute ``name``, also one named like ``entity`` or ``record``."""
         if not isinstance(name, str) or not name or name.startswith("_"):
@@ -979,7 +997,7 @@ class Operations:
         fields equal it; otherwise ``record``, kept from now on."""
         tr = self.session._store()
         committed = tr.snapshot_mutable(handle.name)
-        if committed is not None and self._same_fields(type_name, self._convert(committed), record):
+        if committed is not None and self._same_fields(type_name, self._convert(committed, handle), record):
             return {"entity": handle, "version": committed}     # bound as stored; converted when read
         while True:
             kept = tr.semantic_field_version(handle.name)

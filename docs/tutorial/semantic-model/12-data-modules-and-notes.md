@@ -1,11 +1,7 @@
 # 12. Data modules and notes
 
-> **Draft.** The prose is complete. The samples up to "Data modules: declarations without code" run: they are
-> generated into the chapter's script, `examples/tutorial/semantic/12_data_modules_and_notes.py`, with their
-> outputs. The later samples are marked `python-pending`: they show the API as designed, they are not run yet,
-> and the outputs under `Output (pending):` are what the design says they print. Each names the task of the
-> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
-> (`# pending: Task N`).
+> **Draft.** The prose is complete, and every sample of this chapter runs: they are generated into the chapter's
+> script, `examples/tutorial/semantic/12_data_modules_and_notes.py`, with their outputs.
 
 A model is changed by the people who know the domain, and they do not always have a code release at hand.
 A sales team learns that every opportunity needs a "competitor" and a "next step date" this quarter; an agent
@@ -171,10 +167,9 @@ or never.
 
 An entity may carry values under names its type does not declare, in a **separate namespace**: written only
 through `entity.note(name, value)`, read through `entity.notes()`, and stored beside the entity but never in
-the catalog.
+its record or in the catalog.
 
-```python-pending
-# pending: Task 19
+```python
 def annotate(tr):
     s = semantic(tr)
     s.get(licences).note("region", "EMEA")
@@ -187,7 +182,7 @@ print(deal.region)
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
 {'region': 'EMEA'}
@@ -206,8 +201,7 @@ it flexibility. It would also make every typo a stored fact. A misspelt `amout` 
 the model's only defence against that, and notes keep it intact by being a *different door*: a program that
 wants to store an undeclared name has to say `note`, which is a statement that it knows the name is undeclared.
 
-```python-pending
-# pending: Task 19
+```python
 def typo(tr):
     semantic(tr).update(licences, amout=Decimal("1"))
 
@@ -217,39 +211,54 @@ except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[-1])
 ```
 
-Output (pending):
+Output:
 
 ```text
-refused: 'erp.Opportunity' declares no attribute 'amout'
+refused: 'erp.Opportunity' has no attribute or role 'amout'
 ```
 
 ### Promotion as a migration
 
 A note that proves useful should become a field, and the way it does is the way everything in chapter 11
-changes: by a declared migration, of op `promote_note`. A usage report counts the notes by type and name, with
-frequency, so that "region appears on 4,300 of 5,000 opportunities" is a fact someone can act on. Promotion
-declares the field, with a data module if no code is to change, and converts the stored notes to values of
-that field when the entity is read. The conversion is the same pure function as any other: its inputs include
-the entity's stored notes at the version it reads, so two readers of one version agree on what the field holds.
+changes: by a declared migration, of op `promote_note`. A usage report, `notes_usage`, counts the entities
+that carry each note, by type and name, so that "region appears on 4,300 of 5,000 opportunities" is a fact
+someone can act on. Promotion takes two steps. First the field is declared, with a data module if no code is to
+change; from then on the name belongs to the model, so a note of that name is refused ("write the field") and
+a plain write stores the field. Then the migration promotes the note to it: nothing is rewritten, and an entity
+whose record lacks the field while it carries the note reads the note's value as the field's.
 
-```python-pending
-# pending: Task 19
-from proto_db.semantic.migrations import PromoteNote
+```python
+print(db.run(lambda tr: semantic(tr).notes_usage("erp.Opportunity")))
 
-print(db.run(lambda tr: semantic(tr).note_usage("erp.Opportunity")))
-db.run(lambda tr: semantic(tr).declare_migration(PromoteNote("erp.Opportunity", "region", field_type="str")),
-       attribution={"agent": "carla"})
+carla = {"agent": "carla"}
+def declare_region(tr):
+    return semantic(tr).extend("erp.Opportunity", module="regions", elements=[
+        {"name": "region", "kind": "field", "value_type": "str", "meaning": "The sales region"}])
+
+declared = db.run(declare_region, attribution=carla)
+db.run(lambda tr: semantic(tr).accept(declared), attribution=carla)
+promotion = db.run(lambda tr: semantic(tr).declare_migration("promote_note", "erp.Opportunity.region"),
+                   attribution=carla)
+db.run(lambda tr: semantic(tr).accept(promotion), attribution=carla)
 tr = db.new_transaction()
-print(semantic(tr).get(licences).region)
+deal = semantic(tr).get(licences)
+print(deal.region, deal.notes())
 tr.abort()
 space.close()
 ```
 
-Output (pending):
+Output:
 
 ```text
-[{'name': 'region', 'count': 1, 'of': 1}]
-EMEA
+{'erp.Opportunity': {'region': 1}}
+EMEA {'region': 'EMEA'}
 ```
+
+The conversion is the same pure function as any other in chapter 11: its inputs include the entity's stored
+notes at the version it reads, so two readers of one version agree on what the field holds, and a reader of an
+earlier version, whose catalog has no such migration, still reads `None`. A migration may state a conversion,
+which reads the note under the field's name, and its result must be of the field's type, as for a change of
+type. The note itself stays: notes are history too, and a backfill (chapter 11) writes the field into each
+record without removing them.
 
 Next: [13. Richer models](13-richer-models.md)

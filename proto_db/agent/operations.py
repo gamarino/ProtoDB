@@ -755,11 +755,18 @@ def _screen_reports(answer: dict, policy: "_Strictest", type_name: str) -> None:
         del answer["reports"]
 
 
+#: The description note kinds an agent is shown (fail closed: a kind not listed, such as one a later revision adds,
+#: is never shown until it is reviewed).  ``verified_query`` is not among them: such a note carries a query tree that
+#: may name or filter on a withheld attribute, so it reaches an agent only through :func:`verified_queries`, screened.
+AGENT_NOTE_KINDS = frozenset({"scope_note", "example", "history_note", "editorial_note", "value_meaning",
+                              "not_to_confuse_with", "mapping", "origin", "rule_exception"})
+
+
 def _without_query_notes(answer: dict) -> dict:
-    """``answer`` (a description) without the ``verified_query`` notes: such a note carries a query tree that may name
-    or filter on a withheld attribute, so it reaches an agent only through :func:`verified_queries`, screened.  The
-    ``notes`` key goes when nothing else is left in it."""
-    notes = {subject: {kind: value for kind, value in kinds.items() if kind != "verified_query"}
+    """``answer`` (a description) with the notes of the kinds of :data:`AGENT_NOTE_KINDS` only: without the
+    ``verified_query`` notes and without a kind the agent boundary does not know (fail closed).  The ``notes`` key
+    goes when nothing else is left in it."""
+    notes = {subject: {kind: value for kind, value in kinds.items() if kind in AGENT_NOTE_KINDS}
              for subject, kinds in answer.pop("notes", {}).items()}
     notes = {subject: kinds for subject, kinds in notes.items() if kinds}
     if notes:

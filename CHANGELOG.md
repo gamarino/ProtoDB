@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Notes (decision D82; spec sections 10.2, 7.3 as amended): an entity may carry values under names its type does not
+  declare, in a separate namespace. `SemanticSession.note(handle, name, value)` (or `version.note(name, value)`)
+  writes one (`None` removes it), `SemanticSession.notes(handle)` (`version.notes()`) reads them, and
+  `SemanticSession.notes_usage(type_name=None)` counts, per type and note name, the entities that carry it. Notes
+  live in the new root `__semanticNotes` (`catalog.atoms.NOTES_ROOT`: a Dictionary from entity cell name to a
+  Dictionary from note name to canonical value), never in the entity's record nor in a catalog record's `ext`: a
+  plain write of an undeclared name is still refused, and reading a note's name as an attribute still returns `None`
+  (E5). A name the type declares is refused ("write the field"), and so is a name a subtype declares or a migration
+  made perennial (E3), a name that is not an identifier and a link to an entity. The unit of a note write is the
+  entity's key in the root (the root whole while it does not exist yet: two first notes conflict); a note write
+  also holds the catalog as a precondition. New module `proto_db.semantic.notes`. `promote_note` migrations
+  (`declare_migration("promote_note", "Type.field", conversion=None)`) of a declared stored field convert on read a
+  record that lacks the field while its entity carries the note of that name, through the optional conversion (which
+  reads the note under the field's name); backfill writes the field and leaves the note. `Version.note` and
+  `Version.notes` are methods now: an attribute named `note` or `notes` reads as `version["note"]`. The agent
+  interface shows only the description note kinds it lists (`agent.operations.AGENT_NOTE_KINDS`, fail closed); entity
+  notes are not part of it. No new record type and no new format feature: the root holds Dictionaries and canonical
+  values; no conformance vector changes.
 - Data modules change only descriptive fields of an element that already exists (fail closed, D76): `label`,
   `help`, `meaning`, `synonyms`, `examples`, `caveats`, `group`, `order` (of a rule `meaning`, `message`); any other
   field stated must equal the composed value, so a data module can no longer add `values` or a `unit` to a code

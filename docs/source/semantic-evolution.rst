@@ -115,7 +115,7 @@ it.
 Migrations
 ----------
 
-Status: partly implemented (decision D78): the ``Migration`` record (alias 38), the statement kind ``migration``
+Status: implemented (decisions D78, D82): the ``Migration`` record (alias 38), the statement kind ``migration``
 (``SemanticSession.declare_migration``), the operations ``rename``, ``change_type`` and ``retire``, aliases and
 retired elements in the catalog, storage keys, read-time conversion by the storage key the stored record holds
 (:mod:`proto_db.semantic.migrations`), aliases that resolve in expressions, index paths, inverses and Python
@@ -124,7 +124,7 @@ and ``relation_to_relationship`` (whose old members read as transient relationsh
 backfill (``migrations.backfill``), the check that a migration is ``complete`` only when no record of the current
 version still needs converting, dry runs (``migrations.dry_run``) and reclassification
 (``SemanticSession.reclassify``), and ``tighten``, the promotion of a rule or a field (``SemanticSession.promote``).
-``promote_note`` lands in Task 19.
+``promote_note``, the promotion of a note to a field (decision D82), is described under `Data modules and notes`_.
 
 A migration is declared, not performed. Old entity versions are converted when read, by a pure function of the
 stored record, the entity's stored notes and the migration records, so every process computes the same result. A backfill
@@ -154,7 +154,7 @@ accepted verified queries are offered for reuse; relations and rules are verbali
 Data modules and notes
 ----------------------
 
-Status: partly implemented (decision D76); completed in Task 19.
+Status: implemented (decisions D76, D82).
 
 A data module is a statement carrying declarations without code: fields, roles, computed attributes (evaluated from
 their expressions) and operational rules of a type the code declares. It composes after the code modules and before
@@ -162,8 +162,12 @@ every other statement, and loading verifies only the code layer, so a database e
 code modules alone. A data module declares no behaviour, changes no structural field without a migration, makes
 nothing stricter than a promotion would (no new required field, mandatory role or enforced rule), and reuses no
 perennial name; a data extension is never retracted. A note is a value under a name the type does not declare, kept
-in a separate namespace, written and read only through its own operations; plain writes keep refusing
-undeclared names. Promoting a note to a field is a migration.
+in a separate namespace (the root ``__semanticNotes``, never the entity's record nor a catalog record's ``ext``),
+written and read only through its own operations (``SemanticSession.note``, ``notes`` and ``notes_usage``, or
+``version.note(name, value)`` and ``version.notes()``; :mod:`proto_db.semantic.notes`); plain writes keep refusing
+undeclared names, and reading a note's name as an attribute returns ``None``. A name the model declares, or keeps
+perennial, is never a note. Promoting a note to a field is a ``promote_note`` migration: once the field is
+declared, a record that lacks it reads the note's value, converted on read like any migration, and the note stays.
 
 ER and UML additions
 --------------------

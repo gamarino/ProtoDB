@@ -19,8 +19,8 @@ Storage keys and conversion by shape (spec section 7.3 as amended)
     holds the migration's ``from`` key and the ``to`` key differs (:func:`applies`); converting moves the value to
     the ``to`` key, through the conversion for a change of type, whose result must be of the new kind.
     :func:`convert` folds the migrations of the record's type, in the order they were accepted, over the record: a
-    pure function of the stored record, the migration records and (for ``promote_note``, a later phase) the entity's
-    stored notes at the record's version.  A converted record holds only current keys, so a conversion is
+    pure function of the stored record, the migration records and (for ``promote_note``) the entity's stored notes
+    at the record's version.  A converted record holds only current keys, so a conversion is
     idempotent (a converted record converts to itself, the same object), and a change of type back to an earlier
     kind is unambiguous: a value written after it is under a key no earlier migration moves.
 
@@ -46,6 +46,14 @@ Structural operations (Task 16)
     handle, the member role the old member, the fields the constants of the conversion), stored by the first write
     of the entity or by a backfill.
 
+Promotion of a note (Task 19; D82)
+    ``promote_note`` of the stored field ``Type.name`` (declared before, by code or by a data module) changes no
+    element: its ``from`` and ``to`` are the field.  It applies to a stored record that lacks the field's storage key
+    while its entity carries the note ``name`` (spec section 7.3 as amended: the notes are read at the version the
+    record is read at, through the reader), and converts it by giving the field the note's value, through the
+    conversion when one is stated (it reads the note under the field's name, and constants), whose result must be of
+    the field's kind.  The note stays (notes are history too); a backfill writes the field.
+
 Backfill, dry run and completion (spec sections 7.4 and 7.5)
     :func:`backfill` rewrites the converted records as ordinary commits in batches (:func:`backfill_batch`): a batch
     picks, in cell-name order, the records of the migration's type still in its ``from`` shape (:func:`pending`) from
@@ -68,9 +76,9 @@ What a migration may change (:func:`check_declarable`)
     requires a conversion, which reads the attribute it converts and constants only.  A ``retire`` takes an attribute, a role or a type that the catalog's
     own declarations do not read (an expression, a key, an index path, an inverse, a role target or a supertype
     naming it would read a retired name).  ``relax``, ``tighten``, ``attribute_to_role`` and
-    ``relation_to_relationship`` are checked as their sections say.  ``promote_note`` is built by a later phase, and a
-    reclassification is a data write of one entity (:meth:`~proto_db.semantic.session.SemanticSession.reclassify`),
-    not a statement (``ProtoNotSupportedError``).
+    ``relation_to_relationship`` are checked as their sections say.  A ``promote_note`` takes a stored field without a
+    default, an enumeration or an index filing records by it.  A reclassification is a data write of one entity
+    (:meth:`~proto_db.semantic.session.SemanticSession.reclassify`), not a statement (``ProtoNotSupportedError``).
 
 Promotion (spec section 6.4; Task 17)
     ``tighten`` is the inverse of a ``relax``: an operational rule becomes structural (``enforced``, no ``level``) or
@@ -106,9 +114,9 @@ __all__ = ["MIGRATION_OPS", "MIGRATION_STATES", "BUILT_OPS", "ConversionReader",
            "in_force_migration", "family_cells", "family_records", "left_to_convert", "backfill", "backfill_batch",
            "dry_run", "check_promotable", "promote", "check_tightened"]
 
-#: The operations this revision declares and composes; ``promote_note`` is designed (spec section 7.1) and built
-#: by a later phase.
-BUILT_OPS = ("rename", "change_type", "retire", "relax", "tighten", "attribute_to_role", "relation_to_relationship")
+#: The operations this revision declares and composes (a ``reclassify`` is a data write, not a statement).
+BUILT_OPS = ("rename", "change_type", "retire", "relax", "tighten", "attribute_to_role", "relation_to_relationship",
+             "promote_note")
 #: The cardinalities a ``relax`` may widen to, from each: the same storage (a handle or a collection), fewer
 #: requirements.
 _WIDER = {"one": ("0..1",), "1..*": ("many",)}
@@ -155,8 +163,12 @@ def _next_key(element: Mapping) -> str:
 class ConversionReader(Reader):
     """What a conversion reads beyond the stored record: nothing.  No cell, no root (``ProtoUserError``) and no
     catalogued default (an absent attribute is ``MISSING``): the result depends on the stored record alone.  While a
-    conversion runs, the attribute it converts is read under its ``from`` key (:func:`convert` binds it).  The
-    phase of notes (spec section 10.2) extends it with the entity's stored notes at the record's version.
+    conversion runs, the attribute it converts is read under its ``from`` key (:func:`convert` binds it).
+
+    ``notes()``, where given, is the entity's notes at the version the record is read at (``{name: value}``; spec
+    section 7.3 as amended): what a ``promote_note`` reads (D82).  Through a transaction the read records the entity's
+    key in ``__semanticNotes``, so a concurrent note write of the entity conflicts the reading commit.  Without it (a
+    record read with no identity: a relationship atom) no note is read, and a ``promote_note`` never applies.
 
     ``entity`` is the identity of the record being converted (its cell's handle), where the reader knows it: a
     ``relation_to_relationship`` gives it to the holder role of each transient atom (the record's location, not its
@@ -167,16 +179,18 @@ class ConversionReader(Reader):
     read is a CELL precondition (D73), so a concurrent removal conflicts the write."""
 
     def __init__(self, moved: tuple | None = None, *, entity: MutableObject | None = None,
-                 model: Mapping | None = None, exists: Callable[[str], bool] | None = None):
+                 model: Mapping | None = None, exists: Callable[[str], bool] | None = None,
+                 notes: Callable[[], Mapping] | None = None):
         self._moved = moved             # (name, key) of the attribute being converted, or None
         self.entity = entity
         self.model = model
         self.exists = exists            # whether a cell exists in the version read or written, or None
+        self.notes = notes              # the entity's notes at the version read, or None
 
     def moving(self, name: str, key: str) -> "ConversionReader":
         """This reader while the attribute ``name``, stored under ``key``, is converted (a new reader: one may be
         shared by threads)."""
-        return type(self)((name, key), entity=self.entity, model=self.model, exists=self.exists)
+        return type(self)((name, key), entity=self.entity, model=self.model, exists=self.exists, notes=self.notes)
 
     def _held(self, element, name: str):
         moved = self._moved
@@ -210,13 +224,19 @@ def applies(migration: Mapping, record, reader: Reader) -> bool:
     """Whether the migration ``migration`` (the item of a Migration record) applies to the stored record
     ``record``: whether the record holds the migration's ``from`` storage key and the migration moves it (see the
     module docstring); for a ``relation_to_relationship``, whether the end holds anything but atoms of the
-    relationship (after the migration it holds those only).  ``reader`` reads at the stored record's version (notes, for ``promote_note``; a
-    later phase); the other operations read the record alone."""
+    relationship (after the migration it holds those only); for a ``promote_note``, whether the entity carries the
+    note and the record lacks the field (both read at the record's version: the notes through ``reader``, spec
+    section 7.3 as amended).  The other operations read the record alone."""
     op = migration["op"]
     if op in _NO_CONVERSION:
         return False
     if op not in BUILT_OPS:
         raise ProtoNotSupportedError(f"The conversion of a {op!r} migration is built by a later phase")
+    if op == "promote_note":
+        if record.has_defined_attr(storage_key(migration["to"])):
+            return False
+        notes = getattr(reader, "notes", None)
+        return notes is not None and migration["from"]["name"] in notes()
     old, new = storage_key(migration["from"]), storage_key(migration["to"])
     if op == "relation_to_relationship":
         held = _own(record, old)
@@ -247,6 +267,8 @@ def _converted(migration: Mapping, record, reader: Reader):
     same class with the same parents."""
     name, old, new = migration["from"]["name"], storage_key(migration["from"]), storage_key(migration["to"])
     op = migration["op"]
+    if op == "promote_note":
+        return _promoted(migration, record, reader)
     value = _own(record, old)
     conversion = migration.get("conversion")
     if op == "relation_to_relationship":
@@ -259,21 +281,52 @@ def _converted(migration: Mapping, record, reader: Reader):
         if op == "attribute_to_role":
             value = _role_target(migration, value, record, reader)
         else:
-            kind = migration["to"].get("value_type")
-            if value is MISSING or (value is not None and value_kind(value) != kind):
-                raise ProtoValidationError(
-                    f"The conversion of the {op!r} migration of {name!r} gives "
-                    f"{'no value' if value is MISSING else 'a value of the kind ' + repr(value_kind(value))}, not "
-                    f"a {kind!r}, for a {type(record).__type_name__!r} record: a converted value is of the new kind")
+            _check_kind(migration, value, record)
+    return _with_state(record, old, new, value)
+
+
+def _check_kind(migration: Mapping, value, record) -> None:
+    """Refuse (``ProtoValidationError``) ``value``, the result of ``migration``'s conversion, unless it is of the new
+    kind or nil: a converted value is never stored or returned otherwise."""
+    kind = migration["to"].get("value_type")
+    if value is MISSING or (value is not None and value_kind(value) != kind):
+        raise ProtoValidationError(
+            f"The conversion of the {migration['op']!r} migration of {migration['from']['name']!r} gives "
+            f"{'no value' if value is MISSING else 'a value of the kind ' + repr(value_kind(value))}, not "
+            f"a {kind!r}, for a {type(record).__type_name__!r} record: a converted value is of the new kind")
+
+
+def _with_state(record, old: str | None, new: str, value):
+    """A new, unsaved version of ``record`` (same class, same parents) whose ``new`` key holds ``value``, the ``old``
+    key removed (``None``: none is)."""
     state = record._state()
     legacy = record._take_legacy(state)
-    del state[old]
+    if old is not None:
+        del state[old]
     state[new] = value
     converted = type(record)._from_state(state, record.context)._carry(legacy)
     parents = record._persisted_parents()
     if parents:
         object.__setattr__(converted, "_parents", parents)
     return converted
+
+
+def _promoted(migration: Mapping, record, reader: Reader):
+    """The record ``record`` (lacking the field while its entity carries the note) after the ``promote_note``
+    ``migration``: the field holds the note's value, through the conversion when the migration states one, evaluated
+    over a view of the record in which the note's value is the field's (so it reads the note under the field's name).
+    The result must be of the field's kind (or nil).  The note is not touched (notes are history too)."""
+    name, key = migration["to"]["name"], storage_key(migration["to"])
+    value = reader.notes()[migration["from"]["name"]]
+    conversion = migration.get("conversion")
+    if conversion is not None:
+        view = _with_state(record, None, key, value)
+        if isinstance(reader, ConversionReader) and key != name:
+            reader = reader.moving(name, key)
+        with total_rules():
+            value = evaluate(conversion["ast"], view, reader=reader)
+    _check_kind(migration, value, record)
+    return _with_state(record, None, key, value)
 
 
 def _role_target(migration: Mapping, value, record, reader: Reader):
@@ -545,7 +598,7 @@ _CHANGE_KEYS = {"rename": ({"name"},), "change_type": ({"value_type"},), "retire
                 "relax": ({"required"}, {"cardinality"}, {"enforced", "level"}),
                 "tighten": ({"enforced"}, {"required"}),
                 "attribute_to_role": ({"name", "target"},),
-                "relation_to_relationship": ({"relationship", "role", "member"},)}
+                "relation_to_relationship": ({"relationship", "role", "member"},), "promote_note": (set(),)}
 
 
 def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> dict:
@@ -558,6 +611,8 @@ def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> d
     role)."""
     if "name" not in before:
         return {**before, "retired": True}
+    if op == "promote_note":
+        return dict(before)             # the field is unchanged; the notes' values move into it
     if op == "rename":
         after = {**before, "name": to["name"], "aliases": [*before.get("aliases", ()), before["name"]]}
         if "storage" not in before and "target" not in before and before["name"] in filed_names(model):
@@ -593,7 +648,7 @@ def _change_of(op: str, item: Mapping) -> dict | None:
         return {"name": after.get("name")}
     if op == "change_type":
         return {"value_type": after.get("value_type")}
-    if op == "retire":
+    if op in ("retire", "promote_note"):
         return None
     if op == "relax":
         if before.get("required") and "required" not in after:
@@ -767,11 +822,13 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
             raise _invalid(f"a {op} converts nothing; it states no conversion")
     elif op == "attribute_to_role":
         _check_attribute_to_role(model, subject, type_name, collection, element, change, item)
+    elif op == "promote_note":
+        _check_promote_note(model, subject, collection, element)
     else:
         _check_relation_to_relationship(model, subject, type_name, collection, element, change, item)
     if item.get("to") != _expected_to(model, op, before, change):
         raise _invalid(f"its 'to' is not {subject!r} after the {op!r}")
-    if "conversion" in item and op in ("change_type", "attribute_to_role"):
+    if "conversion" in item and op in ("change_type", "attribute_to_role", "promote_note"):
         _check_conversion(item["conversion"], element["name"])
     if item.get("state") != "declared":
         raise _invalid(f"a migration is declared in the state 'declared', not {item.get('state')!r}")
@@ -841,6 +898,19 @@ def _check_attribute_to_role(model: Mapping, subject: str, type_name: str, colle
     if "conversion" not in item:
         raise _invalid("an 'attribute_to_role' states its conversion: how the stored text becomes a cell name of the "
                        "target")
+
+
+def _check_promote_note(model: Mapping, subject: str, collection: str, element: Mapping) -> None:
+    """A ``promote_note`` takes a stored field (D82) without a default or an enumeration (a record that lacks the field
+    would read its default, and a note's value is not checked against the values), that no persisted index files
+    records by (a record converted on read is filed under no key): the note of the field's name moves into it."""
+    if collection != "attributes" or element.get("kind", "field") != "field" or "target" in element \
+            or "default" in element or element.get("values"):
+        raise _invalid(f"a 'promote_note' migration promotes a note to a stored field without a default or an "
+                       f"enumeration; {subject!r} is not one")
+    if element["name"] in filed_names(model, keys=True):
+        raise _invalid(f"{subject!r} files records in a persisted index; a value converted on read is filed under no "
+                       f"key")
 
 
 def _check_relation_to_relationship(model: Mapping, subject: str, type_name: str, collection: str,

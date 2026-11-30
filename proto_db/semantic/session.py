@@ -30,6 +30,10 @@ record by the migrations of its type that apply to its shape (:meth:`SemanticSes
 lock that guards the space root, and every write writes the converted shape.  ``describe`` lists the migrations of
 a type under ``migrations``.
 
+Notes (phase 6; decision D82; :mod:`proto_db.semantic.notes`): ``note`` writes a value under a name the entity's type
+does not declare, in the root ``__semanticNotes``, never in the record; ``notes`` reads them and ``notes_usage``
+counts them by type and name.  A ``promote_note`` migration turns a note into a field.
+
 Every operation writes the transaction's cells through ``get_mutable``, ``set_mutable``, ``new_mutable`` and
 ``remove_mutable``: the unit is the cell (R3).  While an intent runs, its effects go through
 ``intent_context()`` (R278): the session's write operations raise ``ProtoUserError`` then, and an intent
@@ -43,14 +47,15 @@ import copy
 import uuid
 from collections.abc import Mapping, Sequence
 
-from ..catalog.atoms import (COMMIT_REPORT_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT,
-                             audit_reports, commit_report_root, commit_report_value, commit_reports,
-                             reports_root, reports_value, semantic_catalog_value, statements_root,
-                             statements_value)
+from ..catalog.atoms import (COMMIT_REPORT_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT,
+                             audit_reports, commit_report_root, commit_report_value, commit_reports, entity_notes,
+                             notes_root, notes_value, reports_root, reports_value, semantic_catalog_value,
+                             statements_root, statements_value)
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import canonical
 from . import compose as _compose
 from . import migrations as _migrations
+from . import notes as _notes
 from . import rules as _rules
 from . import statements as _statements
 from .classes import _RUNNING
@@ -221,11 +226,13 @@ class SemanticSession:
     def _conversion_reader(self, entity=None, model: Mapping | None = None) -> "_migrations.ConversionReader":
         """What a conversion reads beyond the stored record (:class:`~proto_db.semantic.migrations.ConversionReader`):
         nothing but the record's identity ``entity`` (its cell's handle, when known), the catalog (the subtypes of
-        a role's target) and whether a cell a converted role names exists in the source's version (through a
-        transaction, a CELL precondition)."""
+        a role's target), whether a cell a converted role names exists in the source's version (through a
+        transaction, a CELL precondition) and the entity's notes in the source's version, read by a ``promote_note``
+        only (through a transaction, the entity's key in ``__semanticNotes``; D82)."""
         source = self._source
+        notes = None if entity is None else (lambda: self._notes_of(entity.name))
         return _migrations.ConversionReader(entity=entity, model=self._verified() if model is None else model,
-                                            exists=lambda name: source.get_mutable(name) is not None)
+                                            exists=lambda name: source.get_mutable(name) is not None, notes=notes)
 
     def _converted(self, record, model: Mapping | None = None, entity=None):
         """The stored record ``record`` as the migrations of its type describe it
@@ -291,6 +298,66 @@ class SemanticSession:
         if reason is not None:
             item["reason"] = reason
         return self._write_statement(item, changes=False)
+
+    # -- notes (phase 6; :mod:`proto_db.semantic.notes`; decision D82) ---------------------------------------------
+
+    def _notes_of(self, cell: str) -> dict:
+        """The notes of the entity whose cell is ``cell`` in the source's view, ``{name: value}``: a snapshot's, or the
+        transaction's with its own pending notes (the read recorded: the entity's key in ``__semanticNotes``)."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return entity_notes(notes_value(source.get_root_object(NOTES_ROOT)), cell)
+        return source._semantic_notes(cell)
+
+    def note(self, handle, name: str, value) -> None:
+        """Set the note ``name`` of the entity ``handle`` (a handle, or a version of an entity from the session) to
+        ``value``, a canonical value; ``None`` removes it (spec section 10.2; decision D82).  A note is stored in the
+        root ``__semanticNotes``, never in the entity's record: reading ``version.name`` still returns ``None``, and a
+        plain :meth:`update` of the name is still refused.  A name the type declares is ``ProtoValidationError``
+        ("write the field"), and so is a name a subtype declares or a migration made perennial (E3), a name that is not
+        an identifier, and a link to an entity (:mod:`proto_db.semantic.notes`).  The unit of the write is the
+        entity's key in ``__semanticNotes``; the catalog is a precondition of it too."""
+        self._writing()
+        operations = self._operations()
+        with self._guard():
+            handle = operations.handle(handle, "note")
+            _, type_name = operations.record(handle, f"note({handle.name!r})")
+            _notes.check_name(operations.schema.model, type_name, name)
+            self._transaction()._add_note(handle.name, name, _notes.checked_value(value))
+
+    def notes(self, handle) -> dict:
+        """The notes of the entity ``handle`` (a handle, or a version of an entity from the session) in the session's
+        version, ``{name: value}`` (``{}`` when it has none); a transaction's session sees its own notes, and records
+        the read.  A copy: changing it changes nothing stored."""
+        operations = self._operations()
+        with self._guard():
+            handle = operations.handle(handle, "notes")
+            operations.record(handle, f"notes({handle.name!r})")
+            return copy.deepcopy(self._notes_of(handle.name))
+
+    def notes_usage(self, type_name: str | None = None) -> dict:
+        """How the notes of the session's version are used: ``{type: {note name: number of entities that carry
+        it}}``, each entity under the type of its record; with ``type_name``, the entities of that type and its
+        subtypes only (``ProtoValidationError`` for a type the catalog does not describe).  The evidence a
+        ``promote_note`` migration acts on.  A transaction's session reads the version it started from, without
+        entering a read set (a report, as :meth:`reports`)."""
+        from ..transactions import Snapshot
+        model = self._verified()
+        source = self._source
+        if isinstance(source, Snapshot):
+            table, read = notes_value(source.get_root_object(NOTES_ROOT)), source.get_mutable
+        else:
+            with source._lock:
+                source._check_active()
+                objects = source._objects
+            table, read = notes_root(objects), source.snapshot_mutable
+        items = [] if table is None else [(cell, entity_notes(table, cell)) for cell, _ in table.items()]
+
+        def type_of(cell: str):
+            record = read(cell)
+            return None if record is None else getattr(type(record), "__type_name__", None)
+        return _notes.usage(model, items, type_of, type_name)
 
     # -- reading ----------------------------------------------------------------------------------------
 

@@ -1079,11 +1079,11 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
     canonical form) with no ``level`` (a ``rule_level`` composed before it no longer applies: a structural rule has
     no level) or a field ``required``; an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the
     type (and an inherited copy to each subtype); a ``relation_to_relationship`` makes the end the relationship's
-    (its ``target`` and ``inverse``) and the relationship's holder role the end's inverse.  The statement id joins
-    the element's ``provenance``."""
+    (its ``target`` and ``inverse``) and the relationship's holder role the end's inverse; a ``promote_note`` changes
+    no field of the element (D82).  The statement id joins the element's ``provenance``."""
     value = statement.get("value")
     composed = ("rename", "change_type", "retire", "relax", "tighten", "attribute_to_role",
-                "relation_to_relationship")
+                "relation_to_relationship", "promote_note")
     if type(value) is not dict or value.get("op") not in composed:
         raise ProtoValidationError(f"The statement {statement['id']} states a migration this revision does not "
                                    f"compose: {value!r}")
@@ -1123,6 +1123,8 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
         elif op == "relation_to_relationship":
             for key in ("target", "inverse", "inverse_cardinality"):
                 target[key] = to[key]
+        elif op == "promote_note":
+            pass                                    # the field is unchanged; records convert on read (D82)
         else:
             target["retired"] = True
         if isinstance(to, dict) and "storage" in to and op != "attribute_to_role":
