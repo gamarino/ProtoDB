@@ -146,18 +146,22 @@ class ConversionReader(Reader):
     ``entity`` is the identity of the record being converted (its cell's handle), where the reader knows it: a
     ``relation_to_relationship`` gives it to the holder role of each transient atom (the record's location, not its
     content).  ``model`` is the composed catalog, where known: an ``attribute_to_role`` accepts a target cell of a
-    subtype of the role's target by it (without it, of the target itself)."""
+    subtype of the role's target by it (without it, of the target itself).  ``exists(cell name)``, where given,
+    tells whether a cell exists in the version the conversion reads or writes: an ``attribute_to_role`` whose result
+    names a cell that does not exist fails (a migration never creates a dangling link); through a transaction the
+    read is a CELL precondition (D73), so a concurrent removal conflicts the write."""
 
     def __init__(self, moved: tuple | None = None, *, entity: MutableObject | None = None,
-                 model: Mapping | None = None):
+                 model: Mapping | None = None, exists: Callable[[str], bool] | None = None):
         self._moved = moved             # (name, key) of the attribute being converted, or None
         self.entity = entity
         self.model = model
+        self.exists = exists            # whether a cell exists in the version read or written, or None
 
     def moving(self, name: str, key: str) -> "ConversionReader":
         """This reader while the attribute ``name``, stored under ``key``, is converted (a new reader: one may be
         shared by threads)."""
-        return type(self)((name, key), entity=self.entity, model=self.model)
+        return type(self)((name, key), entity=self.entity, model=self.model, exists=self.exists)
 
     def _held(self, element, name: str):
         moved = self._moved
@@ -277,6 +281,12 @@ def _role_target(migration: Mapping, value, record, reader: Reader):
             f"The conversion of the 'attribute_to_role' migration of {migration['from']['name']!r} gives "
             f"{value!r} for a {type(record).__type_name__!r} record, which is not a cell of {target} or one of "
             f"its subtypes: the role {migration['to']['name']!r} links an entity of that type")
+    exists = getattr(reader, "exists", None)
+    if exists is not None and not exists(cell):
+        raise ProtoValidationError(
+            f"The conversion of the 'attribute_to_role' migration of {migration['from']['name']!r} gives the cell "
+            f"{cell!r} for a {type(record).__type_name__!r} record, which does not exist in this version: a "
+            f"migration never creates a dangling link")
     return MutableObject(cell)
 
 

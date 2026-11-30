@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statement_id, *, as_of=None, sample=20)` evaluates a proposed or accepted migration over a snapshot and reports
   `{"version", "converted", "failures", "sample"}`; it writes nothing. New operations: `relax` (`required` false, a
   wider cardinality of the same storage, or an enforced constraint made operational at a level), `attribute_to_role`
-  (a text field of cell names becomes an optional role; the field is retired) and `relation_to_relationship` (a
+  (a text field of cell names becomes an optional role; the field is retired; a name of a cell that does not
+  exist fails the conversion, so no dangling link is written) and `relation_to_relationship` (a
   `many` end of entities becomes the end of a relationship; its old members read as transient relationship atoms
   until a write or a backfill stores them). `SemanticSession.reclassify(handle, type_name)` changes an entity's type
   in its cell, keeping its identity, history and links, to the cell's type or a subtype of it (R260); a move that

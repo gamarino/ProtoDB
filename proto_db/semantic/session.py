@@ -220,9 +220,12 @@ class SemanticSession:
 
     def _conversion_reader(self, entity=None, model: Mapping | None = None) -> "_migrations.ConversionReader":
         """What a conversion reads beyond the stored record (:class:`~proto_db.semantic.migrations.ConversionReader`):
-        nothing but the record's identity ``entity`` (its cell's handle, when known) and the catalog (the subtypes of
-        a role's target)."""
-        return _migrations.ConversionReader(entity=entity, model=self._verified() if model is None else model)
+        nothing but the record's identity ``entity`` (its cell's handle, when known), the catalog (the subtypes of
+        a role's target) and whether a cell a converted role names exists in the source's version (through a
+        transaction, a CELL precondition)."""
+        source = self._source
+        return _migrations.ConversionReader(entity=entity, model=self._verified() if model is None else model,
+                                            exists=lambda name: source.get_mutable(name) is not None)
 
     def _converted(self, record, model: Mapping | None = None, entity=None):
         """The stored record ``record`` as the migrations of its type describe it

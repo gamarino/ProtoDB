@@ -490,3 +490,32 @@ def test_a_field_turned_into_a_role_is_refused_naming_its_migration(db, items_wi
                   conversion=["attr", "owner_name"])
     with pytest.raises(ProtoValidationError, match="'attribute_to_role' migration of acme.inv.Item.owner_name"):
         semantic(db.new_transaction()).get(item).owner_name
+
+
+def test_a_conversion_never_creates_a_dangling_link(db, cells):
+    """A converted cell name that does not exist fails the record's conversion: the backfill is refused and
+    nothing of its batch is written (fix round 2)."""
+    missing = "acme.sales.Customer#" + "0" * 32
+    good = db.run(lambda tr: semantic(tr).create(ITEM, qty=1, owner_name=cells["bob"].name))
+    bad = db.run(lambda tr: semantic(tr).create(ITEM, qty=1, owner_name=missing))
+    sid = role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
+                        conversion=["attr", "owner_name"])
+    with pytest.raises(ProtoValidationError, match="does not exist"):
+        migrations.backfill(db, sid, attribution=ann)
+    assert raw(db, good).owner_name == cells["bob"].name and raw(db, bad).owner_name == missing
+    with pytest.raises(ProtoValidationError, match="does not exist"):
+        semantic(db.new_transaction()).get(bad).owner
+    assert [f["cell"] for f in migrations.dry_run(db, sid)["failures"]] == [bad.name]
+
+
+def test_a_removal_racing_a_converting_batch_conflicts_it(db, cells, items_with_owner_names):
+    """The existence of the linked cell is read as a precondition: removing it before the batch commits conflicts
+    the batch, so the link is never written dangling."""
+    sid = role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
+                        conversion=["attr", "owner_name"])
+    tr = db.new_transaction(attribution=ann)
+    migrations.backfill_batch(tr, sid, batch=1)          # one record converted, the migration stays backfilling
+    [linked] = [owner for item, owner in items_with_owner_names if tr.get_mutable(item.name).has_defined_attr("owner")]
+    db.run(lambda other: other.remove_mutable(linked))
+    with pytest.raises(ProtoConflictError):
+        tr.commit()
