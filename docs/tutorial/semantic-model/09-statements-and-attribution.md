@@ -166,8 +166,10 @@ did, every suggestion an agent made would abort every concurrent write to the da
 
 ## Commit order
 
-Statements compose in an order, because two statements about the same subject may disagree and the later one
-wins. The question is what "later" means across processes that never talk to each other.
+Statements compose in an order, because a statement may replace another about the same subject, and a
+replacement composes after what it replaces. (Two unrelated statements that disagree are not ordered at all:
+they are a conflict, as the Qualifiers section below shows.) The question is what "after" means across
+processes that never talk to each other.
 
 The obvious order is the key order: statements live in a dictionary keyed by identifier, so iterate it. It
 fails the moment identifiers are random. A statement written second can have an identifier that sorts first,
@@ -186,32 +188,32 @@ order, then data-defined extensions, then the other accepted statements.
 # pending: Task 9
 from proto_db.semantic.statements import in_force
 
-def two_in_one_commit(tr):
+def define_then_replace(tr):
     s = semantic(tr)
-    first = s.propose("definition", "erp.Person", {"en": "A contact"})
-    second = s.propose("definition", "erp.Person", {"en": "A contact at a customer company"})
-    return first, second
+    draft = s.propose("definition", "erp.Person", {"en": "A contact"})
+    accepted_draft = s.accept(draft)
+    return s.replace(accepted_draft, {"en": "A contact at a customer company"}, reason="name the company")
 
-first, second = db.run(two_in_one_commit, attribution={"agent": "ann"})
-db.run(lambda tr: [semantic(tr).accept(second), semantic(tr).accept(first)], attribution={"agent": "carla"})
+db.run(define_then_replace, attribution={"agent": "carla"})
 tr = db.new_transaction()
 s = semantic(tr)
 print(s.describe("erp.Person")["meaning"])
-print([item["sequence"] for item in in_force(s.statements(subject="erp.Person"))])
+print([(item["status"], item["sequence"]) for item in in_force(s.statements(subject="erp.Person"))])
 tr.abort()
 ```
 
 Output (pending):
 
 ```text
-A contact
-[0, 1]
+A contact at a customer company
+[('accepted', 2)]
 ```
 
-Here the person accepted the second proposal and then the first, in one commit (positions 0 and 1 of it). The composition applies them in
-the order they were written, so the first acceptance, written second, is the one that stands: the model
-says "A contact", and every process that opens version 5 says the same. Whether that was the intention is a
-question for the people. That it is the same everywhere is a property of the design, and it is tested by
+The proposal, its acceptance and the replacement were written in one commit, at positions 0 to 2 of it, and
+the replacement supersedes the acceptance, so one statement is in force and the model says "A contact at a
+customer company". If the replacement had been written first in key order, the result would be the same:
+supersession is a fact stored in the data, and the order of application is the commit order, which every
+process that opens this version reads alike. That is a property of the design, and it is tested by
 forcing identifiers that sort in the opposite order of their commits.
 
 ## Qualifiers

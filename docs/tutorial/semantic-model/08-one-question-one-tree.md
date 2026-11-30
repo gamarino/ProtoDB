@@ -165,13 +165,13 @@ Output (pending):
 
 ```text
 [{'amount / 30500': Decimal('0.09836065573770491803278688525')}]
-refused: division by zero in 'amount / probability' (the opportunity number 4)
+refused: division by zero in '/'
 ```
 
 The 28 digits are the precision of Python's default decimal context; a tutorial of reasons can say why a number
 and not "enough": a fixed precision makes the result a function of the two operands alone, so two processes
-and two languages that implement the same arithmetic agree on every digit. The error names the row, because a
-query that fails should be able to say which datum to fix.
+and two languages that implement the same arithmetic agree on every digit. The error names the operator, so a
+query that fails says which part of the tree to repair; it does not echo an operand's value.
 
 ## What the reads record
 
