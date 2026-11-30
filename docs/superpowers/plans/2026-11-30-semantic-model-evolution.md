@@ -1557,7 +1557,80 @@ git commit -m "Resolution: one C3 merge for semantic subtyping and runtime paren
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
+### Task 22b: Tutorial — the model as the source of truth
+
+Added 2026-11-30 at the maintainer's request (after Task 19 was dispatched):
+"make sure the tutorial is very clear on the concepts; fill it with all the examples it needs, so that the
+reader really learns the goal of the ontology and, fundamentally, learns to treat it as the source of truth."
+
+Runs after Task 22 (every feature landed, every sample runnable) and before Task 23 (README).
+
+#### Scope
+
+`docs/tutorial/semantic-model/` — README and chapters 01-13 — plus whatever new chapters this brief adds.
+Code changes only where a sample exposes a real bug (report it; do not paper over it in prose).
+
+#### Requirements
+
+1. **A conceptual opening** (new chapter `00-why-a-model.md`, linked first from the README):
+   - The problem: the truth about a business (what "revenue" means, who a key account is, which rules hold)
+     is scattered across code, comments, wikis, report SQL, agent prompts and people's heads, and the copies
+     drift. Show one concrete drift story with the ERP example.
+   - What an ontology is here, in plain terms: concepts (entity types), relations, attributes with meaning
+     and units, rules with levels, provenance (who stated what, when, on whose behalf), history.
+   - What "source of truth" means precisely in proto_db: meaning and rules live in the model; code, queries,
+     agents, reports and interfaces derive from it and are checked against it; data are facts checked by
+     the model's structural rules at commit. Say what it is NOT authoritative for (attribution is declared,
+     not authenticated; advisory/operational rules report, they do not refuse; facts outside any rule).
+   - The habit the whole tutorial trains: **to answer a question about the business, ask the model first**
+     (`describe`, verbalization, coverage, `check_answerable`, history as of a version) — not the code, not
+     a colleague, not a copy.
+2. **Every chapter** follows the same shape:
+   - the concept first, in two or three paragraphs, tied back to the source-of-truth idea;
+   - several worked examples on the running ERP example (more than one per concept: the simple case, a
+     realistic case, an edge case), every one a runnable sample with its real output;
+   - an "ask the model" example: the question a person or an agent has, answered from the model;
+   - a "the copy that drifts" box: the tempting way of keeping this truth outside the model, what goes
+     wrong, and how the model prevents it — shown with a runnable sample where possible;
+   - two or three exercises with worked solutions (collapsed or at the end of the chapter);
+   - course-material style: show the obvious solution that fails, then the reasoning that leads to the
+     design (the maintainer teaches with this material).
+3. **A capstone chapter** (`14-one-truth-many-consumers.md`): change one business definition once (e.g. what
+   counts as revenue, or the level of a rule) and show every consumer follow — queries, the agent interface,
+   verbalization, commit reports, audits — then ask history what the definition was before the change, and
+   who changed it and why (attribution, statements). End with a checklist "is my model the source of truth?".
+4. **Terminology**: one glossary (`glossary.md`) of every term the tutorial uses (statement, accept, propose,
+   replace, retract, qualifier, specificity, rule level, structural/operational/advisory, caveat, audit,
+   migration, alias, retire, data module, layer, E1-E6...), each with a one-line definition and the chapter
+   that teaches it; chapters link terms to it on first use.
+5. All samples runnable and checked by `tests/docs/test_markdown_tutorials.py`; outputs regenerated from the
+   real code; no `python-pending` blocks left anywhere.
+6. Professional English. Product name `proto_db`.
+
+#### Review
+
+Two reviews: the usual task review, plus a **learner review** — a fresh reviewer who has not seen the spec
+reads the tutorial in order as a newcomer, and reports every place where a concept is used before it is
+explained, an example does not show what the prose claims, or the source-of-truth idea is not carried.
+
+#### Priority (maintainer, 2026-11-30)
+
+"It matters more that it is understood and gains traction" — understanding and adoption outrank schedule.
+Consequences:
+- No word or example budget: add what understanding needs; cut what does not serve it.
+- Learner review by two personas, separately: (a) a Python developer new to proto_db; (b) someone who builds
+  AI agents / data products and cares about "one definition everyone uses". Both must be able to state, in
+  their own words after reading, what the model is and why it is the source of truth.
+- Fix rounds continue until both learner reviews find no blocking confusion (the usual cap does not apply
+  to clarity findings; it still applies to code findings).
+- Task 23 (README) carries the same priority: the first screen must show, in a runnable 5-minute example,
+  one definition changed once and every consumer following it — the hook that earns traction — and link
+  chapter 00.
+
 ### Task 23: README
+
+*(added 2026-11-30 at the maintainer's request: understanding and traction outrank schedule. Task 23 then leads the README with a runnable five-minute source-of-truth example and links chapter 00.)*
+
 
 **Files:**
 - Modify: `README.md` (the semantic-model tutorial list at lines ~81-88 gains chapters 08-13; a short section "An evolving semantic model" after the semantic-model paragraph near line 153: statements written by ordinary commits, attribution, structural versus operational rules, migrations converted on read, agents that propose and check their queries; links to `docs/source/semantic-evolution.rst`, the spec and `docs/kit/semantic/agent-experiment.md`)
