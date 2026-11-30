@@ -41549,6 +41549,89 @@
    }
   },
   {
+   "id": "min-single-list-term-refused",
+   "ast": [
+    "min",
+    "lines",
+    [
+     "attr",
+     "tags"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "tags",
+           {
+            "list": [
+             {
+              "int": "1"
+             },
+             {
+              "int": "2"
+             }
+            ]
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "error": "validation"
+   }
+  },
+  {
+   "id": "max-single-nan-term-refused",
+   "ast": [
+    "max",
+    "lines",
+    [
+     "attr",
+     "score"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "score",
+           {
+            "decimal": "NaN"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "error": "validation"
+   }
+  },
+  {
    "id": "avg-term-wrong-kind-refused",
    "ast": [
     "avg",

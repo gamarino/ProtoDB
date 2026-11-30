@@ -592,6 +592,7 @@ def _aggregate(op: str, args, element, reader: Reader, depth: int):
         value = _eval(term, member, reader, below)
         if op in ("min", "max"):
             if value is not MISSING:
+                _orderable(op, value)
                 best = value if best is MISSING else _extreme(op, best, value)
             continue
         value = _number(op, value)
@@ -605,12 +606,16 @@ def _aggregate(op: str, args, element, reader: Reader, depth: int):
     return best if op in ("min", "max") else total
 
 
+def _orderable(op: str, value) -> None:
+    """Refuse a ``min`` or ``max`` term that has no order key (a list, a map, NaN), whatever the member count."""
+    if not is_orderable(value):
+        raise _operand_error(f"Operator {op!r} needs terms that have an order, not {describe_operand(value)}", value)
+
+
 def _extreme(op: str, best, value):
     """The one of ``best`` and ``value`` that ``min`` or ``max`` keeps: ``value`` only when it orders strictly
     before (``min``) or after (``max``) ``best``, so the first of equal terms stays."""
     check_kinds(op, best, value)
-    if not is_orderable(value):
-        raise _operand_error(f"Operator {op!r} needs terms that have an order, not {describe_operand(value)}", value)
     low, high = order_key(value), order_key(best)
     return value if (low < high if op == "min" else low > high) else best
 

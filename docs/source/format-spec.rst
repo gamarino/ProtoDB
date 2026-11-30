@@ -163,7 +163,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``670c2d1c40ba490b36b10c126bfe1c286310d8226099a9a738abbf4d3ce7fa97``. ``test_conformance.py`` checks that the committed files
+of that list file is ``c55c200cb66edeef561672c35bb335a2e9eeb27c1656257132c00df5e91bde2e``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1909,7 +1909,7 @@ Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``, ``["/", a, b]``
     raises ``ProtoValidationError``, even when the other operand is MISSING. Then MISSING in gives
     MISSING. ``/`` gives a ``decimal`` always (``int`` divided by ``int`` too): the quotient of the
     General Decimal Arithmetic ``divide`` at a precision of 28 significant digits, rounded half-even
-    (``29 / 3`` is ``9.666666666666666666666666667``, ``6 / 3`` is ``2``, ``1 / 8`` is ``0.125``); an
+    (``29 / 3`` is ``9.666666666666666666666666667``, ``6 / 3`` is ``2``, ``1 / 8`` is ``0.125``), with the exponent that operation gives (the ideal exponent, the dividend's exponent minus the divisor's, when the quotient is exact); an
     inexact quotient is not an error. A divisor equal to zero (``0``, ``0.00``, ``-0``), the other
     operand being present, raises ``ProtoValidationError`` with the message ``division by zero in '/'``,
     which names no operand value; the result is never an infinity or a NaN.

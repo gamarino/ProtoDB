@@ -1051,6 +1051,8 @@ def _expression_cases() -> list:
             tree = ["not", tree]
         return tree
 
+    single_list = DBObject(lines=List.from_iterable([DBObject(tags=[1, 2])]))
+    single_nan = DBObject(lines=List.from_iterable([DBObject(score=Decimal("NaN"))]))
     amount = ["*", attr("quantity"), attr("price")]
     via_lines = ["via", ["self"], "orders", "lines"]
     return [
@@ -1145,6 +1147,8 @@ def _expression_cases() -> list:
         ("max-where", ["max", "lines", amount, ["==", attr("state"), const("open")]], order, {}),
         ("min-of-nothing-is-missing", ["min", "lines", amount], customer, {}),
         ("avg-of-nothing-is-missing", ["avg", "lines", attr("absent")], order, {}),
+        ("min-single-list-term-refused", ["min", "lines", attr("tags")], single_list, {}),
+        ("max-single-nan-term-refused", ["max", "lines", attr("score")], single_nan, {}),
         ("avg-term-wrong-kind-refused", ["avg", "lines", attr("state")], order, {}),
         ("root-outside-a-query-refused", ["count", ["via", ["root", "orders"], "lines"]], record, {}),
         ("cell-outside-a-query-refused", ["count", ["via", ["cell", order_cell], "lines"]], record, {}),

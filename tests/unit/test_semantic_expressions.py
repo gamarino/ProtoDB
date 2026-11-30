@@ -464,7 +464,6 @@ def test_division_by_zero_is_an_error_never_infinity():
 def test_division_checks_operands_and_propagates_missing():
     assert evaluate(["/", attr("absent"), const(2)], ELEMENT) is MISSING
     assert evaluate(["/", const(2), attr("absent")], ELEMENT) is MISSING
-    assert evaluate(["/", const(2), attr("absent")], ELEMENT) is MISSING
     for ast in (["/", attr("f"), const(1)], ["/", attr("absent"), attr("s")], ["/", attr("flag"), const(1)]):
         with pytest.raises(ProtoValidationError, match="'/'"):
             evaluate(ast, ELEMENT)
@@ -554,3 +553,12 @@ def test_parse_divides_with_the_precedence_of_times():
 
 def test_the_reserved_operators_are_four():
     assert RESERVED == frozenset({"exists", "all", "reach", "valid_at"})
+
+
+def test_min_max_refuse_a_term_without_an_order_whatever_the_member_count():
+    for term in ([1, 2], Decimal("NaN")):
+        for members in ([term], [term, 1], [1, term]):
+            order = DBObject(lines=List.from_iterable([DBObject(price=m) for m in members]))
+            for op in ("min", "max"):
+                with pytest.raises(ProtoValidationError, match=repr(op)):
+                    evaluate([op, "lines", attr("price")], order)
