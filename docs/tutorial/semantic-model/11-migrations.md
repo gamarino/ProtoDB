@@ -29,9 +29,9 @@ db.run(lambda tr: tr.install_module("erp_model"))
 def load(tr):
     s = semantic(tr)
     ann = s.create("erp.User", login="ann", name="Ann Lee")
-    contacts = [s.create("erp.Person", name=name, company="Globex") for name in ("Pat Doe", "Lou Kim", "Max Roe")]
+    pat = s.create("erp.Person", name="Pat Doe", company="Globex")
     return [s.create("erp.Opportunity", number=n, title=f"Deal {n}", amount=Decimal(1000 * n),
-                     owner=ann, contact=contacts[n - 1]) for n in range(1, 4)]
+                     owner=ann, contact=pat) for n in range(1, 4)]
 
 deals = db.run(load, attribution={"agent": "loader", "activity": "crm-import"})
 ```
@@ -63,73 +63,59 @@ element before and after and, for a change of type, a **conversion**, an express
 that turns an old value into a new one. Declaring it writes one small record and rewrites no entity; like any
 statement, it is proposed and then accepted, and only the acceptance changes the model.
 
-The first rename one would try is `amount` to `contract_value`. It is refused:
+The rename this chapter opened with, `amount` to `contract_value`, is declared and then accepted:
 
 ```python
 def rename_amount(tr):
     return semantic(tr).declare_migration("rename", "erp.Opportunity.amount", to={"name": "contract_value"})
 
-try:
-    db.run(rename_amount, attribution={"agent": "carla"})
-except ProtoValidationError as error:
-    print("refused:", str(error).split(": ", 1)[1].split(" (")[0])
-```
-
-Output:
-
-```text
-refused: 'erp.Opportunity.amount' is read by the catalog's own declarations
-```
-
-`expected` is `amount * probability` and `User.pipeline` sums `amount`: those are declarations of the model's
-code, and a statement never changes what code reads. A rename that silently left `expected` reading a name no
-record holds any more would turn every expected value into a missing one. The element to rename is one that
-nothing in the catalog reads, the company a contact works for:
-
-```python
-def rename_company(tr):
-    return semantic(tr).declare_migration("rename", "erp.Person.company", to={"name": "organization"})
-
-proposal = db.run(rename_company, attribution={"agent": "carla", "activity": "rename-company"})
+proposal = db.run(rename_amount, attribution={"agent": "carla", "activity": "rename-amount"})
 migration = db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
 
 tr = db.new_transaction()
 s = semantic(tr)
-pat = s.get(deals[0]).contact
-print(pat.organization, pat.company)
-print("stored as company:", tr.get_mutable(pat.entity.name).has_defined_attr("company"))
-print([(m["op"], m["from"]["name"], m["to"]["name"], m["state"]) for m in s.describe("erp.Person")["migrations"]])
+deal = s.get(deals[0])
+print(deal.contract_value, deal.amount, deal.expected)
+print("stored as amount:", tr.get_mutable(deals[0].name).has_defined_attr("amount"))
+print([(m["op"], m["from"]["name"], m["to"]["name"], m["state"]) for m in s.describe("erp.Opportunity")["migrations"]])
 tr.abort()
 ```
 
 Output:
 
 ```text
-Globex Globex
-stored as company: True
-[('rename', 'company', 'organization', 'declared')]
+1000 1000 100.0
+stored as amount: True
+[('rename', 'amount', 'contract_value', 'declared')]
 ```
 
 An entity written before the migration is **converted when it is read**: the stored record still says
-`company`, and the reader is handed the record as the current model describes it. Nothing is rewritten, so
-nothing conflicts, and the old reader and the new one read the same stored bytes. A write converts first, so
-what it stores has the new shape; written by the old name, the alias, while the migration is not complete, it
-lands under the new one:
+`amount`, and the reader is handed the record as the current model describes it. Nothing is rewritten, so
+nothing conflicts, and the old reader and the new one read the same stored bytes.
+
+The old name keeps working everywhere a name is read, not only in `deal.amount`. `expected` is declared as
+`amount * probability`, and `User.pipeline` sums `amount`: those declarations are the model's code, and they
+were not touched. They read the alias, which resolves to `contract_value`, so every expected value is what it
+was. The same holds for Python code: a computed attribute or an intent written as `self.amount` reads the
+value stored under the new name. The alternative, refusing to rename anything the catalog reads, would make the
+most important names, the ones the model computes with, the ones that can never be fixed.
+
+A write converts first, so what it stores has the new shape; written by the old name, the alias, while the
+migration is not complete, it lands under the new one (the transaction is aborted, so the stored deals stay as
+they were for the next sections):
 
 ```python
-lou = db.run(lambda tr: semantic(tr).get(deals[1]).contact.entity)
-db.run(lambda tr: semantic(tr).update(lou, company="Initech"))
-
 tr = db.new_transaction()
-stored = tr.get_mutable(lou.name)
-print(stored.organization, stored.has_defined_attr("company"))
+semantic(tr).update(deals[1], amount=Decimal(2500))
+stored = tr.get_mutable(deals[1].name)
+print(stored.contract_value, stored.has_defined_attr("amount"))
 tr.abort()
 ```
 
 Output:
 
 ```text
-Initech False
+2500 False
 ```
 
 What makes this safe is one invariant, and it is worth stating before any detail: **the conversion is a pure
@@ -142,10 +128,15 @@ the process, would let two readers of one version disagree, and no later tool co
 Which migrations apply to a record is decided by the **shape of the record**, not by the model that wrote it. The
 first design reached for that model: every version belongs to one commit, and that commit's version has its own
 catalog. But a stored record does not say which commit wrote it, and finding out would mean walking history on
-every read. The shape says enough: a rename of `company` applies to a record that holds `company`, a change of
-type from `int` applies to a record whose value is an `int`, and a record already in the new shape is left as it
-is, so converting twice changes nothing. The rule is sound only because of the next section's rule: since a name
-is never reused, a record that holds an old name holds it from before the rename.
+every read. The shape says enough, because every element is stored under a **storage key** that changes with
+it: a rename of `amount` applies to a record that holds `amount`; a change of type moves the attribute to a
+fresh key (`amount~1` for the first, `amount~2` for the next), so it applies to a record that holds the key from
+before it. A record already in the new shape is left as it is, so converting twice changes nothing, and a change
+of type back to an earlier kind is not mistaken for an old value: the value is under a key no earlier migration
+moves. The first design used the value's kind as the shape, and it fails exactly there: change an `int` to a
+`Decimal` and back to an `int`, and a value written after the second change looks like one from before the
+first. The rule is sound only because of the next section's rule: since a name (and a key) is never reused, a
+record that holds an old one holds it from before the migration.
 
 A migration races ordinary writes safely for the same reason every commit does: the acceptance changes the
 catalog, and every semantic write records the catalog it read as a precondition, so a write that read the old
@@ -169,7 +160,7 @@ from `describe`, and keeps the name taken. Neither frees a name.
 
 ```python
 def reuse(tr):
-    return semantic(tr).propose("defined_concept", "erp.Person.company", ["const", "ACME"])
+    return semantic(tr).propose("defined_concept", "erp.Opportunity.amount", ["const", 0])
 
 try:
     db.run(reuse, attribution={"agent": "carla"})
@@ -195,10 +186,10 @@ except ProtoValidationError as error:
 Output:
 
 ```text
-refused: the name 'company' is perennial on 'erp.Person'
+refused: the name 'amount' is perennial on 'erp.Opportunity'
 title now: False
 title before: True
-refused: 'title' of 'erp.Opportunity' is retired
+refused: 'title' of 'erp.Opportunity' is retired (the 'retire' migration of erp.Opportunity.title)
 ```
 
 The snapshot of the version before the retirement still describes `title`: a retirement changes what is current,
@@ -225,15 +216,15 @@ to `complete`; until it does, the migration is in `declared` or `backfilling` an
 # pending: Task 16
 from proto_db.semantic.migrations import backfill
 
-progress = backfill(db, "erp.Person.company", batch=1, attribution={"agent": "backfill"})
+progress = backfill(db, "erp.Opportunity.amount", batch=2, attribution={"agent": "backfill"})
 print(progress)
-print(backfill(db, "erp.Person.company", batch=1, attribution={"agent": "backfill"}))
+print(backfill(db, "erp.Opportunity.amount", batch=2, attribution={"agent": "backfill"}))
 ```
 
 Output (pending):
 
 ```text
-{'converted': 1, 'remaining': 1, 'state': 'backfilling'}
+{'converted': 2, 'remaining': 1, 'state': 'backfilling'}
 {'converted': 1, 'remaining': 0, 'state': 'complete'}
 ```
 

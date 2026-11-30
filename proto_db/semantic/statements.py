@@ -745,8 +745,9 @@ def _compose_rule_level(entities: dict, statement: Mapping, precedence: _Precede
 
 def _compose_migration(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
     """A ``migration`` composes the change it states (D78) into its subject and the copies of it its subtypes inherit:
-    a ``rename`` renames the element and appends the old name to its ``aliases``, a ``change_type`` sets its
-    ``value_type``, a ``retire`` sets ``retired`` (on the type, or on the element).  The statement id joins the
+    a ``rename`` renames the element, appends the old name to its ``aliases`` and renames the inverses that name it, a
+    ``change_type`` sets its ``value_type``, a ``retire`` sets ``retired`` (on the type, or on the element), and the
+    element takes the storage key the migration's ``to`` states (``storage``).  The statement id joins the
     element's ``provenance``."""
     value = statement.get("value")
     if type(value) is not dict or value.get("op") not in ("rename", "change_type", "retire"):
@@ -763,17 +764,33 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
             raise ProtoValidationError(f"The statement {statement['id']} states a {op!r} of the type {type_name!r}")
         entities[type_name]["retired"] = True
         return
+    to = value["to"]
     for target in _targets(entities, {**statement, "subject": f"{type_name}.{name}"}, precedence, None):
         if op == "rename":
-            new = value["to"]["name"]
+            new = to["name"]
             if target["name"] != new:
                 target["aliases"] = [*target.get("aliases", ()), target["name"]]
                 target["name"] = new
+                _renamed_inverses(entities, type_name, name, new)
         elif op == "change_type":
-            target["value_type"] = value["to"]["value_type"]
+            target["value_type"] = to["value_type"]
         else:
             target["retired"] = True
+        if isinstance(to, dict) and "storage" in to:
+            target["storage"] = to["storage"]
         _joined(target, statement["id"])
+
+
+def _renamed_inverses(entities: dict, type_name: str, old: str, new: str) -> None:
+    """After a rename of the element ``old`` of ``type_name`` to ``new``: a role whose target is the type, a
+    supertype or a subtype of it and whose ``inverse`` names ``old`` names ``new`` (an alias keeps resolving, D78)."""
+    from .compose import linearization, subtypes
+    model = {"entities": entities}
+    related = set(linearization(model, type_name)) | set(subtypes(model, type_name))
+    for entity in entities.values():
+        for role in entity.get("roles", ()):
+            if role.get("inverse") == old and role.get("target") in related:
+                role["inverse"] = new
 
 
 #: How each kind composes into the composed entities (the other kinds are notes, read from the statements).

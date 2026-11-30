@@ -181,12 +181,44 @@ def test_a_later_module_cannot_declare_a_renamed_or_retired_name(space, db, item
         db.run(lambda tr: tr.install_module("acme_qty_reuse"))
 
 
-def test_a_migration_of_an_element_the_catalog_reads_is_refused(db, items):
-    with pytest.raises(ProtoValidationError, match="read by"):
-        db.run(lambda tr: semantic(tr).declare_migration("rename", "acme.inv.Item.weight", to={"name": "grams"}),
-               attribution=ann)
+def test_an_element_the_catalog_reads_is_renamed_and_its_old_name_keeps_resolving(db, items):
+    """The computed attribute ``heavy`` reads ``weight``: after the rename its expression reads the alias, which
+    resolves to ``grams`` on old and new records alike (C2)."""
+    renamed(db, "acme.inv.Item.weight", "grams")
+    db.run(lambda tr: semantic(tr).update(items[0], grams=1500))
+    s = semantic(db.new_transaction())
+    assert [s.get(item).heavy for item in items[:2]] == [True, True]
+    assert raw(db, items[0]).grams == 1500 and not raw(db, items[0]).has_defined_attr("weight")
+
+
+def test_retiring_an_element_the_catalog_reads_is_refused(db, items):
     with pytest.raises(ProtoValidationError, match="read by"):
         db.run(lambda tr: semantic(tr).declare_migration("retire", "acme.inv.Item.weight"), attribution=ann)
+
+
+def test_python_code_reads_a_renamed_attribute_by_its_old_name(db, items):
+    """A Python computed attribute reads ``self.label``; after the rename it reads the value stored under
+    ``title``, on a converted old record and on a record written after (C2)."""
+    renamed(db, "acme.inv.Item.label", "title")
+    db.run(lambda tr: semantic(tr).update(items[1], title="abc"))
+    s = semantic(db.new_transaction())
+    assert [s.get(item).shout for item in items[:2]] == ["FIRST", "ABC"]
+
+
+def test_python_code_reading_a_retired_attribute_is_refused_naming_the_migration(db, items):
+    retired(db, "acme.inv.Item.label")
+    s = semantic(db.new_transaction())
+    with pytest.raises(ProtoValidationError, match="'retire' migration of acme.inv.Item.label"):
+        s.get(items[0]).shout
+    assert raw(db, items[0]).label == "first"           # nothing is rewritten until a write converts the record
+
+
+def test_a_new_subtype_or_a_supertype_extension_cannot_reuse_a_perennial_name(db, items):
+    renamed(db, "acme.kind.Sub.note", "remark")
+    with pytest.raises(ProtoValidationError, match="perennial"):
+        db.run(lambda tr: tr.install_module("acme_qty_leaf"))          # a new subtype of Sub declares note
+    with pytest.raises(ProtoValidationError, match="perennial"):
+        db.run(lambda tr: tr.install_module("acme_qty_base"))          # an extension of Sub's supertype
 
 
 def test_an_operation_a_later_task_builds_is_not_supported(db, items):
@@ -219,7 +251,7 @@ def test_change_type_converts_on_read(db, items):
 
 
 def test_a_conversion_reads_the_stored_record_only(db, items):
-    with pytest.raises(ProtoValidationError, match="stored record"):
+    with pytest.raises(ProtoValidationError, match="attribute it converts"):
         db.run(lambda tr: semantic(tr).declare_migration(
             "change_type", "acme.inv.Item.qty", to={"value_type": "decimal"},
             conversion=["*", ["attr", "qty"], ["sum", "items", ["attr", "qty"]]]), attribution=ann)
@@ -229,7 +261,48 @@ def test_conversion_is_pure(db, items):
     changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["*", ["attr", "qty"], ["const", Decimal("1.000")]])
     s = semantic(db.new_transaction())
     by_hand = migrations.convert(raw(db, items[0]), stored_migrations(db, "acme.inv.Item"), reader(s))
-    assert s.get(items[0]).qty == by_hand.qty == Decimal("3.000")
+    assert s.get(items[0]).qty == by_hand._own_probe("qty~1") == Decimal("3.000")
+
+
+def test_a_change_of_type_back_to_an_earlier_kind_is_not_ambiguous(db, items):
+    """int -> decimal (doubled) -> int: each change stores the attribute under a fresh key, so a value written
+    after the second change is never converted again (C1).  The language has no decimal-to-int cast, so the second
+    conversion is a constant (-1, "count it again"); a value of the old kind it would return is refused (I3)."""
+    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["*", ["attr", "qty"], ["const", Decimal("2")]])
+    db.run(lambda tr: semantic(tr).update(items[0], label="doubled"))              # converted and stored: 6
+    changed_type(db, "acme.inv.Item.qty", "int", conversion=["const", -1])
+    db.run(lambda tr: semantic(tr).update(items[1], qty=7))
+    s = semantic(db.new_transaction())
+    assert [s.get(item).qty for item in items[:2]] == [-1, 7]
+    record = raw(db, items[1])
+    assert record._own_probe("qty~2") == 7 and not record.has_defined_attr("qty")
+    found = s._migrations(ITEM)
+    assert migrations.convert(record, found, reader(s)) is record                  # idempotent: nothing applies
+    stored = raw(db, items[0])
+    assert stored._own_probe("qty~1") == Decimal("6")                              # the first change's key
+    once = migrations.convert(stored, found, reader(s))
+    assert once._own_probe("qty~2") == -1 and migrations.convert(once, found, reader(s)) is once
+
+
+def test_a_conversion_whose_result_is_not_of_the_new_kind_is_refused(db, items):
+    """The conversion's result is checked against the target kind (I3): never stored or returned."""
+    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["+", ["attr", "qty"], ["const", 1]])
+    s = semantic(db.new_transaction())
+    with pytest.raises(ProtoValidationError, match="new kind"):
+        s.get(items[0]).qty
+    with pytest.raises(ProtoValidationError, match="new kind"):
+        db.run(lambda tr: semantic(tr).update(items[0], qty=Decimal("1")))
+    assert raw(db, items[0]).qty == 3
+
+
+def test_a_snapshot_before_a_migration_reads_the_old_values(db, items):
+    before = db.history()[0]
+    renamed(db, "acme.inv.Item.label", "title")
+    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["*", ["attr", "qty"], ["const", Decimal("2")]])
+    old = semantic(db.snapshot_at(before)).get(items[0])
+    assert (old.label, old.qty) == ("first", 3)
+    new = semantic(db.new_transaction()).get(items[0])
+    assert (new.title, new.label, new.qty) == ("first", "first", Decimal("6"))
 
 
 def test_an_update_after_a_migration_writes_the_converted_shape(db, items):

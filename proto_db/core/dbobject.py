@@ -274,8 +274,13 @@ class DBObject(Atom):
     __iter__ = None
 
     def _absent_attribute(self, name: str):
-        # Python found no member and no own attribute: resolution over the parents (a miss is
-        # None, R150; an object without parents answers None at once, as before parents existed).
+        # Python found no member and no own attribute: first a name a migration moved, inside a semantic
+        # operation (D78); then resolution over the parents (a miss is None, R150; an object without
+        # parents answers None at once, as before parents existed).
+        if resolution._MIGRATED.get() is not None:
+            found = resolution.migrated_read(self, name)
+            if found is not resolution.UNMOVED:
+                return found
         if self._probe("_parents") is _ABSENT and type(self)._implicit_parent is None:
             return None
         return resolution._resolve_inherited(self, name)[0]

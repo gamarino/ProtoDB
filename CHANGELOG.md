@@ -12,15 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record `proto_db.catalog.Migration` (alias 38: `op`, `from`, `to`, `conversion`, `state`); accepting it changes
   the model, and declaring rewrites no entity. This revision builds `rename` (the old name stays as an alias, read
   always and written until the migration is `complete`), `change_type` (with a conversion, an expression that reads
-  the stored record only) and `retire` (hidden from current reads, `describe`, `list_entities`, queries and writes;
-  a snapshot of an earlier version still sees it). Stored records are converted when read, by the shape of the
-  record (`proto_db.semantic.migrations.convert`: a pure, idempotent function of the stored record and the migration
-  records, refused with the space root held), and every semantic write writes the converted shape. Names are
-  perennial (E3): an alias or a retired name is refused for a later module, statement or migration. A migration of an
-  element the catalog's own declarations read (an expression, a key, an index, an inverse) is refused; a migration is
-  never retracted, and a replacement only moves it to a later `state`. `describe` lists a type's `migrations`. A
-  `Migration`, and an `Attribute`, `Role`, `Entity` or `Relationship` that carries `aliases` or `retired`, use the
-  format-8 feature `semantic_evolution`, so an older reader refuses them; data without migrations is unchanged.
+  the converted attribute and constants only, whose result must be of the new kind) and `retire` (hidden from
+  current reads, `describe`, `list_entities`, queries and writes; a read of it is refused naming the migration; a
+  snapshot of an earlier version still sees it). A record stores each element under a storage key (the new optional
+  `storage` field of an Attribute or a Role: a change of type moves the attribute to a fresh key `name~k`, so a
+  change back to an earlier kind is never mistaken for an old value), and stored records are converted when read,
+  by the key they hold (`proto_db.semantic.migrations.convert`: a pure, idempotent function of the stored record and
+  the migration records, refused with the space root held); every semantic write writes the converted shape. An
+  alias keeps resolving everywhere a name is read: catalog expressions, keys, index paths, inverses, and Python
+  attribute access inside a semantic operation (a computed attribute, an invariant, an intent). Names are perennial
+  (E3): an alias or a retired name is refused for a later module (a new subtype and an extension of a supertype
+  included), statement or migration. Retiring an element the catalog's own declarations read is refused; a
+  migration is never retracted, and a replacement only moves it to a later `state`. `describe` lists a type's
+  `migrations`. A `Migration`, and an `Attribute`, `Role`, `Entity` or `Relationship` that carries `aliases`,
+  `retired` or `storage`, use the format-8 feature `semantic_evolution`, so an older reader refuses them; data
+  without migrations is unchanged.
   Conformance: new `vectors/catalog/migrations-canonical.msgpack` and `vectors/catalog/migration-record.msgpack`,
   over `migrations_model.json`.
 - Unknown and no value (decision D83, **format addition**): `proto_db.UNKNOWN` (the value exists and is not known)

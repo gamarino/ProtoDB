@@ -62,9 +62,9 @@ db.run(lambda tr: tr.install_module("erp_model"))
 def load(tr):
     s = semantic(tr)
     ann = s.create("erp.User", login="ann", name="Ann Lee")
-    contacts = [s.create("erp.Person", name=name, company="Globex") for name in ("Pat Doe", "Lou Kim", "Max Roe")]
+    pat = s.create("erp.Person", name="Pat Doe", company="Globex")
     return [s.create("erp.Opportunity", number=n, title=f"Deal {n}", amount=Decimal(1000 * n),
-                     owner=ann, contact=contacts[n - 1]) for n in range(1, 4)]
+                     owner=ann, contact=pat) for n in range(1, 4)]
 
 deals = db.run(load, attribution={"agent": "loader", "activity": "crm-import"})
 
@@ -72,49 +72,35 @@ deals = db.run(load, attribution={"agent": "loader", "activity": "crm-import"})
 def rename_amount(tr):
     return semantic(tr).declare_migration("rename", "erp.Opportunity.amount", to={"name": "contract_value"})
 
-try:
-    db.run(rename_amount, attribution={"agent": "carla"})
-except ProtoValidationError as error:
-    print("refused:", str(error).split(": ", 1)[1].split(" (")[0])
-_expect("""
-refused: 'erp.Opportunity.amount' is read by the catalog's own declarations
-""")
-
-# -- 11-migrations.md, line 89 ----------------------------------------
-def rename_company(tr):
-    return semantic(tr).declare_migration("rename", "erp.Person.company", to={"name": "organization"})
-
-proposal = db.run(rename_company, attribution={"agent": "carla", "activity": "rename-company"})
+proposal = db.run(rename_amount, attribution={"agent": "carla", "activity": "rename-amount"})
 migration = db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
 
 tr = db.new_transaction()
 s = semantic(tr)
-pat = s.get(deals[0]).contact
-print(pat.organization, pat.company)
-print("stored as company:", tr.get_mutable(pat.entity.name).has_defined_attr("company"))
-print([(m["op"], m["from"]["name"], m["to"]["name"], m["state"]) for m in s.describe("erp.Person")["migrations"]])
+deal = s.get(deals[0])
+print(deal.contract_value, deal.amount, deal.expected)
+print("stored as amount:", tr.get_mutable(deals[0].name).has_defined_attr("amount"))
+print([(m["op"], m["from"]["name"], m["to"]["name"], m["state"]) for m in s.describe("erp.Opportunity")["migrations"]])
 tr.abort()
 _expect("""
-Globex Globex
-stored as company: True
-[('rename', 'company', 'organization', 'declared')]
+1000 1000 100.0
+stored as amount: True
+[('rename', 'amount', 'contract_value', 'declared')]
 """)
 
-# -- 11-migrations.md, line 119 ----------------------------------------
-lou = db.run(lambda tr: semantic(tr).get(deals[1]).contact.entity)
-db.run(lambda tr: semantic(tr).update(lou, company="Initech"))
-
+# -- 11-migrations.md, line 107 ----------------------------------------
 tr = db.new_transaction()
-stored = tr.get_mutable(lou.name)
-print(stored.organization, stored.has_defined_attr("company"))
+semantic(tr).update(deals[1], amount=Decimal(2500))
+stored = tr.get_mutable(deals[1].name)
+print(stored.contract_value, stored.has_defined_attr("amount"))
 tr.abort()
 _expect("""
-Initech False
+2500 False
 """)
 
-# -- 11-migrations.md, line 170 ----------------------------------------
+# -- 11-migrations.md, line 161 ----------------------------------------
 def reuse(tr):
-    return semantic(tr).propose("defined_concept", "erp.Person.company", ["const", "ACME"])
+    return semantic(tr).propose("defined_concept", "erp.Opportunity.amount", ["const", 0])
 
 try:
     db.run(reuse, attribution={"agent": "carla"})
@@ -136,10 +122,10 @@ try:
 except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[1].split(";")[0])
 _expect("""
-refused: the name 'company' is perennial on 'erp.Person'
+refused: the name 'amount' is perennial on 'erp.Opportunity'
 title now: False
 title before: True
-refused: 'title' of 'erp.Opportunity' is retired
+refused: 'title' of 'erp.Opportunity' is retired (the 'retire' migration of erp.Opportunity.title)
 """)
 
 print("11_migrations: OK")

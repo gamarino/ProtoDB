@@ -241,6 +241,33 @@ def reset_current_registry(token: contextvars.Token) -> None:
     _CURRENT_REGISTRY.reset(token)
 
 
+#: The migrated-names hook of the running semantic operation (decision D78), or ``None``: a callable
+#: ``(record, name)`` that :class:`~proto_db.core.dbobject.DBObject` consults when a record does not hold ``name``,
+#: before resolution over its parents, so that a name a migration moved (an alias, an attribute stored under
+#: another key) keeps resolving for Python code, and a retired name is refused.
+_MIGRATED: contextvars.ContextVar = contextvars.ContextVar("proto_db_migrated_names", default=None)
+#: What the migrated-names hook answers for a name it does not map.
+UNMOVED = object()
+
+
+def reading_migrated(hook) -> contextvars.Token:
+    """Make ``hook`` the migrated-names hook of this context (see :data:`_MIGRATED`); return the token
+    :func:`reset_migrated` takes."""
+    return _MIGRATED.set(hook)
+
+
+def reset_migrated(token: contextvars.Token) -> None:
+    """Restore the migrated-names hook that was current before :func:`reading_migrated` returned ``token``."""
+    _MIGRATED.reset(token)
+
+
+def migrated_read(obj, name: str):
+    """What the current migrated-names hook reads as ``obj.name`` (``obj`` does not hold ``name``), or
+    :data:`UNMOVED`."""
+    hook = _MIGRATED.get()
+    return UNMOVED if hook is None else hook(obj, name)
+
+
 def current_reader():
     """The reader of the running code (``None`` when no ``with tr:``, ``Database.run`` or
     ``with snapshot:`` block is active in this context)."""

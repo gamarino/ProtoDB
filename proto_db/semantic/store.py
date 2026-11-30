@@ -115,10 +115,10 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     for name in names:
         if name not in items:
             items[name] = added[name] = module_contributions(registry, name)
+    model = compose_modules(items)
     if stored is not None:
         from .migrations import reused_names
-        reused_names(stored["entities"], added)     # E3: a module never reuses a renamed or retired name
-    model = compose_modules(items)
+        reused_names(stored["entities"], added, model)      # E3: a module never reuses a renamed or retired name
     check_enforceable(model["entities"])
     if stored is not None and "ext" in stored:
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted

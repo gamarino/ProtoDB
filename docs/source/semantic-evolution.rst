@@ -114,8 +114,9 @@ Migrations
 
 Status: partly implemented (decision D78): the ``Migration`` record (alias 38), the statement kind ``migration``
 (``SemanticSession.declare_migration``), the operations ``rename``, ``change_type`` and ``retire``, aliases and
-retired elements in the catalog, read-time conversion by the shape of the stored record
-(:mod:`proto_db.semantic.migrations`) and ``describe``'s ``migrations``. Backfill, dry runs, ``relax`` and
+retired elements in the catalog, storage keys, read-time conversion by the storage key the stored record holds
+(:mod:`proto_db.semantic.migrations`), aliases that resolve in expressions, index paths, inverses and Python
+attribute access, and ``describe``'s ``migrations``. Backfill, dry runs, ``relax`` and
 reclassification land in Task 16, promotion (``tighten``) in Task 17.
 
 A migration is declared, not performed. Old entity versions are converted when read, by a pure function of the

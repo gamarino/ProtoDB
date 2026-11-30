@@ -303,7 +303,8 @@ proto_db.semantic.migrations
 
 .. automodule:: proto_db.semantic.migrations
    :members: MIGRATION_OPS, MIGRATION_STATES, BUILT_OPS, ConversionReader, applies, convert, aliases_of,
-             type_migrations, value_kind, declared, check_declarable, check_free_name, names_read
+             type_migrations, value_kind, storage_key, declared, check_declarable, check_free_name, names_read,
+             filed_names, reused_names
 
 proto_db.semantic.verbalize
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

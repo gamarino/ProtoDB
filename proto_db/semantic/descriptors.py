@@ -226,7 +226,8 @@ class RegistryReader(Reader):
     object parent's attribute, an rc4 data default, a ``Field`` default, a computed attribute's value --
     else MISSING; and cells through the element's transaction or the running reader.  It reads the
     descriptors' raw values (:meth:`_Descriptor.value`), never the user-facing read, which answers
-    ``None`` for MISSING."""
+    ``None`` for MISSING.  Inside a semantic operation, a name a migration moved (an alias, an attribute stored
+    under another key) reads its stored value first, and a retired name is refused (decision D78)."""
 
     def __init__(self, source=None):
         self._source = source
@@ -238,6 +239,9 @@ class RegistryReader(Reader):
         return source.get_mutable(name)
 
     def default(self, element, name: str):
+        found = resolution.migrated_read(element, name)     # a name a migration moved, in a semantic operation
+        if found is not resolution.UNMOVED:
+            return found
         for kind, value in resolution.definitions(element, name):
             if kind in ("own", "data"):
                 return value                # an object parent's attribute; an rc4 data default

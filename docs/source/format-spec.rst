@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``fda90f4ac00757990c86b92e61ec7e0fe55fec4fa2ed7736bfd68ef5e6aeeb11``. ``test_conformance.py`` checks that the committed files
+of that list file is ``c7804619753dd6858f739dd085d4e6df85dc284968d050420210ec57edd96c7e``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1758,8 +1758,9 @@ parents (no ``p``).
        ``semantic_evolution``, version 8, `Unknown and no value (format 8)`_);
        ``expression`` (a ref to an Expression); ``languages``; ``meaning``; ``label``; ``help``;
        ``group``; ``order``; ``synonyms``; ``examples``; ``caveats``; ``sensitivity``;
-       ``certification``; ``deprecated``; ``provenance``; ``aliases`` and ``retired`` (D78: composed by
-       migrations; either puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_).
+       ``certification``; ``deprecated``; ``provenance``; ``aliases``, ``retired`` and ``storage`` (D78:
+       composed by migrations; any of them puts the record in the feature ``semantic_evolution``, version 8,
+       `Migrations`_).
    * - ``proto_db.catalog.Role``
      - The Attribute fields plus ``target``, ``inverse``, ``cardinality``,
        ``inverse_cardinality``, ``participant``, ``ordered``, ``index_by``, ``binding`` and
@@ -2385,30 +2386,40 @@ chain (the earliest ``accepted`` statement reached by following ``supersedes`` t
 replacement that moves it to ``complete`` never moves it after a later migration of the new name. A ``rename``
 (``to.name`` the new name) renames its element and every copy its subtypes inherit and appends the old name to
 their ``aliases``; a ``change_type`` sets their ``value_type`` to ``to.value_type``; a ``retire`` sets ``retired``
-true on the element and its copies, or on the type (its subject a type). The statement id joins the element's
-``provenance``. A subject resolves by an element's current name, then by its ``aliases``. An ``Attribute`` or
-``Role`` record that carries ``aliases`` or ``retired``, and an ``Entity`` or ``Relationship`` record that carries
-``retired``, uses ``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes; one without them is
-a version-6 record as before.
+true on the element and its copies, or on the type (its subject a type). A rename of a role also renames the
+``inverse`` of every role that names it. The element takes the ``storage`` that ``to`` states, when it states one
+(below). The statement id joins the element's ``provenance``. A subject resolves by an element's current name,
+then by its ``aliases``. An ``Attribute`` or ``Role`` record that carries ``aliases``, ``retired`` or ``storage``,
+and an ``Entity`` or ``Relationship`` record that carries ``retired``, uses ``semantic_evolution`` beside
+``catalog`` (version 8), decided from its bytes; one without them is a version-6 record as before.
 
 **Names are perennial** (E3). A name an element keeps as an alias, and the name of a retired element or type, is
 never declared again on the type, its supertypes or its subtypes: not by a module installed later, not by a
 statement, not by another migration. A current read refuses a retired element or type like an undeclared name; a
 reader of an earlier version, whose catalog holds no ``retired``, still reads it.
 
+**Storage keys.** A record stores an element under its **storage key**: the element's ``storage``, else its
+``name``. A writer states the key in the migration's ``to``: a ``rename`` moves the element to its new name (no
+``storage``) unless it already has a ``storage``, or a persisted index files records by its name (a one-step
+``index_by`` path of any role names it), in which case ``storage`` keeps the old key; a ``change_type`` moves it
+to the fresh key ``name~k``, k one more than the k of a current key ``name~k``, else 1; a ``retire`` of an element
+moves it to ``name~retired``. A key that holds ``~`` is never a declared name, and a key that stays is an alias,
+so a storage key is never reused (E3).
+
 **Conversion by shape.** An entity version's record does not carry the version that wrote it (spec section 7.3
-as amended): a migration applies to a stored record exactly when the record is in its ``from`` shape. A
-``rename`` of ``a`` applies to a record that holds ``a``; a ``change_type`` from the value kind X applies to a
-record whose value of the attribute has the kind X (``bool`` is not ``int``); a ``retire``, ``relax``,
-``tighten`` or ``reclassify`` converts nothing. A reader converts a stored record of a type by the migrations in
-force of the type and its supertypes, in composition order, each applied in turn when it applies: a ``rename``
-moves the value to the new name, a ``change_type`` replaces it with the ``conversion`` evaluated with the stored
-record as the current element (a conversion reads the record's own attributes only, no role, cell, root or
-aggregate, so the result depends on the stored record and the Migration records alone). A record in no ``from``
-shape converts to itself, so conversion is idempotent. E3 makes the rule sound: a name is never reused, so a record
-that holds an old name holds it from before the rename. A semantic write writes the converted shape. An alias reads
-the element's current name; a writer accepts a write by an alias while its rename is not ``complete``, and refuses
-it after.
+as amended): a migration applies to a stored record exactly when the record holds the migration's ``from``
+storage key and the ``to`` key differs. A ``relax``, ``tighten`` or ``reclassify`` converts nothing. A reader
+converts a stored record of a type by the migrations in force of the type and its supertypes, in composition
+order, each applied in turn when it applies: the value moves to the ``to`` key, through the ``conversion`` for a
+``change_type``, evaluated with the stored record as the current element (a conversion reads the attribute it
+converts, under its ``from`` key, and constants only, so the result depends on the stored record and the
+Migration records alone). A result that is not of the new value kind (nor nil) is refused, never stored or
+returned. A converted record holds current keys only, so conversion is idempotent, and a change of type back to
+an earlier kind is unambiguous: a value written after it is under a key no earlier migration moves. A semantic
+write writes the converted shape, under the storage keys. An alias and a moved key resolve wherever a name is
+read (expressions, keys, index paths, inverses, and a host language's attribute access inside a semantic
+operation); a read of a retired name is refused naming the migration (it is not an absent attribute). A writer
+accepts a write by an alias while its rename is not ``complete``, and refuses it after.
 
 The vector ``catalog/migrations-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with
 the migration statements of ``migrations_model.json``, which also lists conversion cases (a stored state and the

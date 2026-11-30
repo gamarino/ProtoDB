@@ -295,6 +295,15 @@ whitelist of format changes taken from the other sections omitted them.)*
 Constraint's `level` (D77) and an Attribute's `unknown_allowed` (D83): a reader of format 6 or 7 refuses a record
 that carries them instead of reading a renamed element under its old name or a retired one as current. The
 `Migration` record is alias 38 under `semantic_evolution` (D78).)*
+*(amended 2026-11-30, Task 15 fix round 1: an alias is a name that keeps resolving, everywhere a name is read:
+the catalog's expressions, keys and index paths, inverses (composition renames them), and attribute access of
+Python code inside a semantic operation (a computed attribute, an invariant, an intent). So no rename of an
+element the catalog reads is refused. A retired name read through an entity or an expression is refused naming
+the migration (`ProtoValidationError`), never read as absent (R150 holds for real absences); retiring an element
+a catalog expression, key, index path or inverse reads is refused at migration time. Attribute and Role records
+also gain `storage`, the key a record stores the element under when a migration moved it (section 7.3), under the
+same feature. E3 is checked on every path that introduces a name: statements, new subtypes, extensions of a
+supertype, extensions of a stored type (D78).)*
 
 ### 7.3 Read-time conversion
 
@@ -318,6 +327,16 @@ Two properties make this safe:
   `relation_to_relationship`, `r` holds the old end; `promote_note`, the entity has the note (read at `r`'s version)
   and `r` lacks the field; `retire`, `relax`, `tighten`, `reclassify`, no record conversion. E3 makes the rule sound:
   a name is never reused, so a record that holds an old name holds it from before the migration.
+  *(amended 2026-11-30, Task 15 fix round 1: the shape of a `change_type` by the value's kind is ambiguous: int ->
+  decimal -> int leaves a value written after the second change in the `from` shape of the first. The shape is
+  the **storage key** instead: each `change_type` stores the attribute under a fresh key (`name~k`, never reused:
+  E3 applied to storage keys), recorded in the element's `storage`; a `rename` moves it to the new name (unless a
+  persisted index files records by the old one, when the key stays); a `retire` moves it to `name~retired`. A
+  migration applies to `r` exactly when `r` holds its `from` key and the `to` key differs, and writes always use
+  the current key, so a value written after a change is never converted by an earlier one. A conversion reads the
+  attribute it converts and constants only, and its result must be of the new kind (else `ProtoValidationError`,
+  never stored or returned). A `change_type` of a field a persisted index files records by is refused (re-filing
+  is not built). D78.)*
 
 ### 7.4 Backfill
 

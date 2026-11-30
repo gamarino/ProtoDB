@@ -237,12 +237,14 @@ A reader passes when, for every entry of `manifest.json`:
     Compose them over `catalog` as in step 16, a migration at the place of its first acceptance (the replacement
     `stmt#1…` that moves the rename to `complete` keeps the rename's place): a `rename` renames the element and
     every copy its subtypes inherit and appends the old name to their `aliases`, a `change_type` sets
-    `value_type`, a `retire` sets `retired`. Its canonical form must be the bytes of `canonical`. Then convert each
-    record of `conversions`: the migrations of its `type` and its supertypes, in that order, each applied when the
-    record is in its `from` shape (a `rename` of `a`: the record holds `a`; a `change_type` from the kind X: the
-    record's value has the kind X; a `retire` converts nothing), the conversion evaluated with the stored record as
-    the current element. The result must be `converted`; `null` means no migration applies and the record converts
-    to itself. `record` is a file holding the atom envelope of a `proto_db.catalog.Migration` (alias 38, the feature
+    `value_type`, a `retire` sets `retired`, and each element takes the `storage` its `to` states (when it states
+    one). Its canonical form must be the bytes of `canonical`. Then convert each record of `conversions`: the
+    migrations of its `type` and its supertypes, in that order, each applied when the record holds the migration's
+    `from` storage key and the `to` key differs (an element's storage key is its `storage`, else its `name`; a
+    `change_type` moves the value to a fresh key `name~k`, a `retire` to `name~retired`), the value moved to the `to`
+    key, through the conversion for a `change_type` (evaluated with the stored record as the current element, the
+    converted attribute read under its `from` key); a result not of the new kind (nor nil) is refused. The result
+    must be `converted`; `null` means no migration applies and the record converts to itself. `record` is a file holding the atom envelope of a `proto_db.catalog.Migration` (alias 38, the feature
     `semantic_evolution`, no parents) whose `from`, `to` and `conversion` are refs: decoding it gives `state`, and
     encoding that state gives its bytes. A reader of format 7 refuses it.
 

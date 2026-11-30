@@ -331,10 +331,10 @@ class _EndIndex:
             steps = path.split(".")
             name = "by_" + "_".join(steps)
             if len(steps) == 1:
-                plain.append((name, path))
+                plain.append((name, schema.key(self.member_type, path)))    # the stored key it files by (D78)
                 continue
-            role = schema.element(self.member_type, steps[0])
-            target = None if role is None or "target" not in role else schema.element(role["target"], steps[1])
+            role = schema.lookup(self.member_type, steps[0])
+            target = None if role is None or "target" not in role else schema.lookup(role["target"], steps[1])
             if len(steps) != 2 or role is None or "target" not in role or not _single(role) \
                     or role.get("binding", "identity") != "identity" or target is None or _kind(target) != "field":
                 self.refusal = (f"{where}: the index path {path!r} is neither a member attribute nor an identity "
@@ -372,9 +372,11 @@ class _EndIndex:
 
 class Schema:
     """The composed catalog of a session, indexed for its operations.  A retired element or type (decision D78) is
-    not indexed: the operations refuse it like an undeclared name.  An alias (a name a rename left) reads the
-    element's current name; a write by an alias writes it while the rename is not ``complete`` (``closed``: the
-    ``(type, alias)`` pairs whose rename is complete), and is refused after."""
+    not indexed: the operations refuse it like an undeclared name, and a read of it is refused naming the
+    migration.  An alias (a name a rename left) reads the element's current name; a write by an alias writes it
+    while the rename is not ``complete`` (``closed``: the ``(type, alias)`` pairs whose rename is complete), and is
+    refused after.  A record stores an element under its storage key (:meth:`key`), which a migration may have
+    moved off its name; :meth:`moved` maps a name (current or alias) to it."""
 
     def __init__(self, model: Mapping, closed: frozenset = frozenset()):
         self.model = model
@@ -384,9 +386,21 @@ class Schema:
         self._aliases = {name: {alias: e["name"] for e in entity.get("attributes", []) + entity.get("roles", [])
                                 if not e.get("retired") for alias in e.get("aliases", ())}
                          for name, entity in model["entities"].items()}
-        self._retired = {name: {n for e in entity.get("attributes", []) + entity.get("roles", []) if e.get("retired")
+        self._retired = {name: {n: e for e in entity.get("attributes", []) + entity.get("roles", []) if e.get("retired")
                                 for n in (e["name"], *e.get("aliases", ()))}
                          for name, entity in model["entities"].items()}
+        self._moved = {}
+        for type_name, entity in model["entities"].items():
+            table = {}
+            for e in entity.get("attributes", []) + entity.get("roles", []):
+                if e.get("retired"):
+                    continue
+                key = e.get("storage", e["name"])
+                for n in (e["name"], *e.get("aliases", ())):
+                    if n != key:
+                        table[n] = (e["name"], key)
+            if table:
+                self._moved[type_name] = table
         self._closed = closed
         self._intents = {name: {i["name"]: i for i in entity.get("intents", [])}
                          for name, entity in model["entities"].items()}
@@ -406,6 +420,11 @@ class Schema:
         return isinstance(type_name, str) and not self.model["entities"].get(type_name, {"retired": True}).get(
             "retired", False)
 
+    @property
+    def migrated(self) -> bool:
+        """Whether a migration moved or retired any name of the catalog."""
+        return bool(self._moved) or any(self._retired.values())
+
     def current_name(self, type_name, name: str) -> str:
         """The current name of the element ``name`` of ``type_name`` (``name`` itself unless it is an alias)."""
         return self._aliases.get(type_name, {}).get(name, name)
@@ -416,10 +435,51 @@ class Schema:
         return self.element(type_name, self.current_name(type_name, name))
 
     def check_not_retired(self, type_name, name: str, where: str) -> None:
-        """Refuse ``name`` when it names a retired element of ``type_name`` (by its name or an alias)."""
-        if name in self._retired.get(type_name, ()):
-            raise _invalid(f"{where}: {name!r} of {type_name!r} is retired; a current read or write refuses it like "
-                           f"an undeclared name (a snapshot of an earlier version still reads it)")
+        """Refuse ``name`` when it names a retired element of ``type_name`` (by its name or an alias), naming the
+        migration that retired it."""
+        element = self._retired.get(type_name, {}).get(name)
+        if element is not None:
+            owner = element.get("inherited_from", type_name)
+            raise _invalid(f"{where}: {name!r} of {type_name!r} is retired (the 'retire' migration of "
+                           f"{owner}.{element['name']}); a current read or write refuses it, it is not an absent "
+                           f"attribute (a snapshot of an earlier version still reads it)")
+
+    def key(self, type_name, name: str) -> str:
+        """The storage key of the element ``name`` (by its current name or an alias) of ``type_name``."""
+        moved = self._moved.get(type_name)
+        found = None if moved is None else moved.get(name)
+        return name if found is None else found[1]
+
+    def keys(self, type_name, fields: Mapping) -> dict:
+        """``fields`` (current name -> value) keyed by storage key, as a record of ``type_name`` stores them."""
+        moved = self._moved.get(type_name)
+        if not moved:
+            return dict(fields)
+        return {self.key(type_name, name): value for name, value in fields.items()}
+
+    def moved(self, type_name, name: str):
+        """``(current name, storage key)`` when a record of ``type_name`` stores the element ``name`` (current name
+        or alias) under another key than ``name``; ``None`` otherwise.  A retired name is refused
+        (:meth:`check_not_retired`): it is not an absent attribute."""
+        if type_name in self._retired and name in self._retired[type_name]:
+            self.check_not_retired(type_name, name, "read")
+        moved = self._moved.get(type_name)
+        return None if moved is None else moved.get(name)
+
+    def python_read(self, record, name: str):
+        """What Python code inside a semantic operation reads as ``record.name`` when the record does not hold
+        ``name`` (the hook :func:`proto_db.resolution.reading_migrated` installs): the value under the element's
+        storage key, or the current name's value for an alias; :data:`~proto_db.resolution.UNMOVED` when the name
+        is not migrated or the record holds nothing under the key."""
+        type_name = getattr(type(record), "__type_name__", None)
+        found = self.moved(type_name, name)
+        if found is None:
+            return resolution.UNMOVED
+        current, key = found
+        value = _stored_step(record, key)
+        if value is not MISSING:
+            return value
+        return resolution.UNMOVED if current == name else getattr(record, current)
 
     def written_name(self, type_name, name: str, where: str) -> str:
         """The name a write by ``name`` writes on ``type_name``: the current name of an alias while its rename is not
@@ -737,24 +797,24 @@ class _ConceptReader(_SessionReader):
             return self._convert(found)     # an atom or a bound version; a handle's cell is converted by cell()
         return found
 
-    def _alias(self, element, name: str):
-        """The current name ``name`` is an alias of on ``element``'s type, or ``None``."""
-        type_name = getattr(type(element), "__type_name__", None)
-        current = self._schema.current_name(type_name, name)
-        return None if current == name else current
+    def _moved(self, element, name: str):
+        """``(value, name)``: the value ``element`` stores for ``name`` under its storage key (an alias or a moved key,
+        decision D78) and the element's current name, or ``(MISSING, current name)``; a retired name is refused."""
+        found = self._schema.moved(getattr(type(element), "__type_name__", None), name)
+        if found is None:
+            return MISSING, name
+        return _stored_step(element, found[1]), found[0]
 
     def absent(self, element, name: str):
-        current = self._alias(element, name)
-        if current is not None:
-            found = _stored_step(element, current)
-            return self.absent(element, current) if found is MISSING else found
+        found, name = self._moved(element, name)
+        if found is not MISSING:
+            return found
         return super().absent(element, name)
 
     def default(self, element, name: str):
-        current = self._alias(element, name)
-        if current is not None:
-            found = _stored_step(element, current)
-            return self.default(element, current) if found is MISSING else found
+        found, name = self._moved(element, name)
+        if found is not MISSING:
+            return found
         declared = self._schema.element(getattr(type(element), "__type_name__", None), name)
         if declared is not None and is_defined_concept(declared):
             return evaluate_concept(declared, element, name, self)
@@ -843,9 +903,13 @@ class Operations:
     def reading(self):
         """Resolution and evaluation read with the session's source as the reader (its registry)."""
         token = resolution.set_reader(self.source)
+        moved = None if self.schema is None or not self.schema.migrated else \
+            resolution.reading_migrated(self.schema.python_read)
         try:
             yield
         finally:
+            if moved is not None:
+                resolution.reset_migrated(moved)
             resolution.reset_reader(token)
 
     # -- cells ------------------------------------------------------------------------------------------
@@ -899,8 +963,9 @@ class Operations:
     def _same_fields(self, type_name: str, one, other) -> bool:
         """Whether the records ``one`` and ``other`` of ``type_name`` hold equal fields (roles, ends and
         maintained aggregates are not fields)."""
-        return all(values_equal(_stored_step(one, name), _stored_step(other, name))
-                   for name, element in self.schema.elements(type_name).items() if _kind(element) == "field")
+        keys = [self.schema.key(type_name, name) for name, element in self.schema.elements(type_name).items()
+                if _kind(element) == "field"]
+        return all(values_equal(_stored_step(one, key), _stored_step(other, key)) for key in keys)
 
     def _bound(self, handle: MutableObject, record, type_name: str) -> dict:
         """The value a version-bound role stores for ``handle``, whose record in the transaction's view is
@@ -1208,7 +1273,7 @@ class Operations:
                 self._check_end(record, target_type, self.schema.element(target_type, inverse), None, add=True,
                                 where=f"{where}, {element['name']}")
         with self.reading():
-            record = cls(**fields, **self._initial_aggregates(type_name, where))
+            record = cls(**self.schema.keys(type_name, fields), **self._initial_aggregates(type_name, where))
         handle = tr.new_mutable(self.session._new_cell(type_name), record)
         for element, (target, _, _) in links:
             self._apply_link(handle, element, target)
@@ -1239,7 +1304,7 @@ class Operations:
             _check_absence(element, changes[name], type_name, where)
         if not changes:
             return
-        new = old.with_(**changes)
+        new = old.with_(**self.schema.keys(type_name, changes))
         rekeys = []
         for name in changes:
             for info in self.schema.keyed_ends(type_name, attribute=name):
@@ -1355,7 +1420,7 @@ class Operations:
                 self.schema.end_index(target_type, inverse).check()
                 owners.append((handle, inverse))
         with self.reading():
-            atom = cls(**fields, **values)
+            atom = cls(**self.schema.keys(type_name, fields), **values)
         for handle, inverse in owners:
             record, target_type = self.record(handle, where)
             self._write(handle, record, self._with_member(record, target_type, inverse, atom, atom, True, fresh=True))

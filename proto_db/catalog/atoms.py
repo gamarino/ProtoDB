@@ -15,7 +15,7 @@ also uses the feature ``semantic_evolution`` beside ``catalog``, so it is versio
 7 refuses it instead of reading the rule without its level.  An :class:`Attribute` that carries ``unknown_allowed``
 (the opt-in to the value kinds ``UNKNOWN`` and ``NO_VALUE``, decision D83) does the same.  :class:`Migration`
 (alias 38) is the value of a ``migration`` statement (decision D78); an :class:`Attribute` or a :class:`Role` that
-carries ``aliases`` or ``retired``, and an :class:`Entity` or a :class:`Relationship` that carries ``retired``
+carries ``aliases``, ``retired`` or ``storage``, and an :class:`Entity` or a :class:`Relationship` that carries ``retired``
 (what a migration composes, spec section 7.2), use ``semantic_evolution`` beside ``catalog`` as well.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
@@ -79,7 +79,8 @@ LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violatin
 UNKNOWN_ATTRIBUTE_FIELDS = ("unknown_allowed",)
 #: The fields a migration composes into an element (spec section 7.2; D78), by record type: they put the record in
 #: the feature ``semantic_evolution`` beside ``catalog``.
-MIGRATED_FIELDS = {"proto_db.catalog.Attribute": ("aliases", "retired"), "proto_db.catalog.Role": ("aliases", "retired"),
+MIGRATED_FIELDS = {"proto_db.catalog.Attribute": ("aliases", "retired", "storage"),
+                   "proto_db.catalog.Role": ("aliases", "retired", "storage"),
                    "proto_db.catalog.Entity": ("retired",), "proto_db.catalog.Relationship": ("retired",)}
 
 # -- value kinds of the fields (format-spec, "Field encodings") ------------------------------------
@@ -146,7 +147,7 @@ _ATTRIBUTE_FIELDS = (("name", TEXT), ("inherited_from", TEXT), ("kind", TEXT), (
                      ("label", LANGUAGE_MAP), ("help", LANGUAGE_MAP), ("group", TEXT), ("order", INT),
                      ("synonyms", NAMES), ("examples", VALUES), ("caveats", TEXT), ("sensitivity", TEXT),
                      ("certification", TEXT), ("deprecated", BOOL), ("provenance", NAMES), ("aliases", NAMES),
-                     ("retired", BOOL), ("ext", EXT))
+                     ("retired", BOOL), ("storage", TEXT), ("ext", EXT))
 _ROLE_OWN = (("target", TEXT), ("inverse", TEXT), ("cardinality", TEXT), ("inverse_cardinality", TEXT),
              ("participant", BOOL), ("ordered", BOOL), ("index_by", NAMES), ("binding", TEXT), ("on_delete", TEXT))
 
@@ -249,8 +250,10 @@ class Attribute(_CatalogRecord, _Immutable, Atom):
     (decision D83; a field only, omitted when false) lets the field hold ``UNKNOWN`` and ``NO_VALUE``; a record that
     carries it uses the feature ``semantic_evolution`` beside ``catalog`` (version 8); one without it is written as
     before.  ``aliases`` (the names a ``rename`` migration left, oldest first) and ``retired`` (a ``retire`` migration
-    hid it from current reads; omitted when false) are composed by migrations (decision D78) and put the record in
-    ``semantic_evolution`` too."""
+    hid it from current reads; omitted when false) and ``storage`` (the key the record stores the attribute under,
+    when a migration moved it off the name: ``name~k`` after the k-th change of type, ``name~retired`` after a
+    retirement; never an identifier, so never a declared name) are composed by migrations (decision D78) and put the
+    record in ``semantic_evolution`` too."""
 
     __type_name__ = "proto_db.catalog.Attribute"
     _fields = dict(_ATTRIBUTE_FIELDS)
@@ -266,7 +269,7 @@ class Role(_Migrated, _CatalogRecord, _Immutable, Atom):
     """One end of a relation, or a role of a relationship: the Attribute fields except ``kind``,
     ``value_type``, ``values``, ``default``, ``unit`` and ``expression``, plus the role's own.
     ``participant`` is true for a role of a relationship (listed in its ``roles``), false (omitted) for
-    the end of a plain relation.  ``aliases`` and ``retired`` are composed by migrations, as for an
+    the end of a plain relation.  ``aliases``, ``retired`` and ``storage`` are composed by migrations, as for an
     :class:`Attribute` (decision D78)."""
 
     __type_name__ = "proto_db.catalog.Role"
