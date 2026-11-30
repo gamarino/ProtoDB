@@ -307,3 +307,73 @@ def test_an_agent_never_reads_a_withheld_attribute_through_a_data_computed(db, c
 def test_a_data_field_reads_none_when_absent(db, cells):
     accepted_extension(db, CUSTOMER, elements=[SEGMENT])
     assert semantic(db.new_transaction()).get(MutableObject(cells["bob"].name)).segment is None
+
+
+# -- fix round 1: an allowlist of descriptive fields, fail closed (I1, I2) -------------------------------------
+
+@pytest.mark.parametrize("type_name, item, match", [
+    (CUSTOMER, {"name": "name", "kind": "field", "value_type": "str", "values": ["Zed"]}, "values"),   # probe P1
+    (ORDER, {"name": "date", "kind": "field", "value_type": "date", "unit": "x"}, "unit"),            # probe P1b
+    (CUSTOMER, {"name": "orders", "target": ORDER, "cardinality": "many", "ordered": True}, "ordered"),
+    (CUSTOMER, {"name": "credit_limit", "kind": "field", "value_type": "decimal", "certification": "audited"},
+     "certification"),
+    (CUSTOMER, {"name": "credit_limit", "kind": "field", "value_type": "decimal", "deprecated": True}, "deprecated"),
+    (CUSTOMER, {"name": "credit_limit", "kind": "field", "value_type": "decimal", "ext": {"k": 1}}, "ext"),
+])
+def test_a_data_module_changes_only_descriptive_fields_of_a_code_element(db, type_name, item, match):
+    with pytest.raises(ProtoValidationError, match=match):
+        accepted_extension(db, type_name, elements=[item])
+
+
+def test_a_data_module_never_declassifies_an_element(db, cells):
+    public = {"name": "name", "kind": "field", "value_type": "str", "sensitivity": "public"}          # probe P2
+    with pytest.raises(ProtoValidationError, match="sensitivity"):
+        accepted_extension(db, CUSTOMER, elements=[public])
+    with pytest.raises(ProtoValidationError, match="sensitivity"):
+        accepted_extension(db, CUSTOMER, elements=[{**public, "sensitivity": "secret"}])
+    customers = ["via", ["cell", cells["company"].name], "customers"]
+    rows = operations.query(db, {"from": customers, "select": ["name", "credit_limit"]})["rows"]
+    assert rows and all("name" not in r["values"] for r in rows)                  # still withheld
+
+
+def test_a_later_data_extension_changes_only_descriptive_fields_of_an_earlier_one(db):
+    accepted_extension(db, CUSTOMER, elements=[SEGMENT])
+    with pytest.raises(ProtoValidationError, match="values"):
+        accepted_extension(db, CUSTOMER, elements=[{**SEGMENT, "values": ["retail"]}])
+    with pytest.raises(ProtoValidationError, match="sensitivity"):
+        accepted_extension(db, CUSTOMER, elements=[{**SEGMENT, "sensitivity": "public"}])
+    accepted_extension(db, CUSTOMER, elements=[{**SEGMENT, "label": {"en": "Segment"}, "meaning": "The segment"}])
+    assert element(described(db), "segment")["label"] == {"en": "Segment"}
+
+
+def test_a_field_the_model_does_not_know_is_refused(db):
+    with pytest.raises(ProtoValidationError, match="colour"):
+        accepted_extension(db, CUSTOMER, elements=[{**SEGMENT, "colour": "blue"}])
+    with pytest.raises(ProtoValidationError, match="colour"):
+        accepted_extension(db, CUSTOMER, elements=[{"name": "credit_limit", "kind": "field", "colour": "blue"}])
+
+
+def test_a_data_module_describes_a_code_element(db):
+    accepted_extension(db, CUSTOMER, elements=[{"name": "credit_limit", "kind": "field", "value_type": "decimal",
+                                                "sensitivity": "internal", "label": {"en": "Limit"},
+                                                "meaning": "The credit the customer may use"}])
+    limit = element(described(db), "credit_limit")
+    assert (limit["label"], limit["meaning"]) == ({"en": "Limit"}, "The credit the customer may use")
+    assert limit["provenance"][:2] == ["acme_sales", "data:data"]
+
+
+def test_a_data_module_states_no_certification_of_a_type(db):
+    with pytest.raises(ProtoValidationError, match="certification"):
+        db.run(lambda tr: semantic(tr).extend(CUSTOMER, elements=[SEGMENT], entity={"certification": "audited"}),
+               attribution=ann)
+
+
+# -- risk 2: code installed after a data element of the same name ---------------------------------------------
+
+def test_code_installed_later_with_the_same_structure_keeps_the_data_meaning_by_layer_order(db):
+    sid = accepted_extension(db, ORDER, elements=[{"name": "delivery_date", "kind": "field", "value_type": "date",
+                                                   "meaning": "The date the customer was promised"}])
+    db.run(lambda tr: tr.install_module("acme_delivery"))
+    delivery = element(described(db, ORDER), "delivery_date")
+    assert delivery["meaning"] == "The date the customer was promised"        # layer 2 folds after layer 1
+    assert delivery["provenance"] == ["acme_delivery", "data:data", sid]

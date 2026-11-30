@@ -28,6 +28,8 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/migrations-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the migration statements of `migrations_model.json` (D78): a rename, a change of type and a retirement composed into the catalog |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
+| `vectors/catalog/data-extensions-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the statements of `data_extensions_model.json` (D76): data extensions folded as layer 2, before every other statement |
+| `data_extensions_model.json` | The statements of the data extensions vector over `catalog_model.json` (`catalog`): a data extension of `conformance.sales.Customer` (module `data:crm`: a field, a computed attribute, an optional role with its inverse, an operational rule, the type's meaning), a definition of the new field committed after it, a data extension of `conformance.sales.Order` (module `data:sales`: a field its subtype inherits, a new label of a code field) and a later `data:crm` extension restating the field's meaning; their ids do not sort in commit order |
 | `catalog_model.json` | The neutral model of the catalog vector (`proto_db.catalog.model`): types `conformance.sales.Customer`, `Order`, `OrderLine` and the subtype `RushOrder`, modules `base`, `conformance.catalog_base` and `conformance.catalog_sales` |
 | `vectors.sha256` | The SHA-256 of every vector file and of `manifest.json`, sorted by path; `format-spec.rst` states this file's own digest |
 | `vectors/cluster/<uuid>.seg` | The segment of one cluster commit: a `SpaceRoot` with its lease term, epoch and predecessor |
@@ -247,6 +249,15 @@ A reader passes when, for every entry of `manifest.json`:
     must be `converted`; `null` means no migration applies and the record converts to itself. `record` is a file holding the atom envelope of a `proto_db.catalog.Migration` (alias 38, the feature
     `semantic_evolution`, no parents) whose `from`, `to` and `conversion` are refs: decoding it gives `state`, and
     encoding that state gives its bytes. A reader of format 7 refuses it.
+
+21. `data_extensions`: data modules (format spec, "Statements", "Data extensions"; D76). `model`
+    (`data_extensions_model.json`) lists statements as items, as in step 16; a `data_extension` statement's `value`
+    is the item of an Extension (`module` `data:<module>`, `extends`, `entity`, `elements`). Compose as in step 16,
+    with layer 2 first: fold `catalog`'s Module items plus one Module item per `data_extension` in force, named by
+    its statement id, depending on every catalog module and on the previous data extension in commit order, with the
+    normative module fold; put each data extension's `module` before its statement id in every element's and
+    entity's `provenance`; then compose the other statements in commit order. Its canonical form must be the bytes
+    of `canonical`, whatever order the statements are listed in.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

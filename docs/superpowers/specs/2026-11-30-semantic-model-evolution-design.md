@@ -427,6 +427,30 @@ A `data_extension` statement carries an Extension record (MVP spec section 8) wi
 types, fields, roles, computed attributes and invariants as Expressions. Behaviour (intent implementations)
 stays in code. A data module never changes a structural field without a `migration` (MVP spec section 5 holds).
 
+*(amended 2026-11-30, Task 18 and its fix round 1, controller rulings; D76)* What a data module declares is narrowed,
+fail closed:
+- it extends a type the code declares; a new type is deferred (a type needs its class to create records, D57), so
+  "types" above is not built;
+- it declares fields, computed attributes (by expression only), roles and **operational** rules; it declares no
+  intent, no maintained aggregate, no `default` (code resolves it; an absent data field reads `None`, E5), and no
+  field only the composition writes (`aliases`, `retired`, `storage`, `provenance`, `inherited_from`);
+- nothing it declares makes the model stricter behind the stored data's back: a new field is never `required`, a
+  role it declares is optional at both ends (no cardinality `one` or `1..*`), and a rule it declares is never
+  enforced; each of those is a promotion, a `tighten` migration audited over the stored data (section 6.4). So
+  "invariants as Expressions" above means operational rules;
+- **allowlist**: of an element that already exists when it composes (the code declares it, or an earlier data
+  extension did, on the type or a supertype) a data module changes only the descriptive fields `label`, `help`,
+  `meaning`, `synonyms`, `examples`, `caveats`, `group`, `order` (of a rule: `meaning`, `message`); every other field
+  it states must equal the composed value. In particular a data module never changes the `sensitivity` of an
+  element it did not declare (lowering it would turn off the agent interface's screening), nor `certification`,
+  `deprecated`, `ext`, or any field a later revision adds. Of a type it states only `meaning`, `label`, `help` and
+  `synonyms`;
+- it reuses no name a migration made perennial and names no element that layer 3 gives that name (E3); a data
+  extension is never retracted nor replaced, since that would free the names it declared;
+- the composition (layer 2 of section 4.3) checks all of this itself, so code installed later that disagrees with
+  a data extension in force is refused, never read as a corrupt catalog. The conformance vector
+  `catalog/data-extensions-canonical.msgpack` fixes the fold byte for byte.
+
 ### 10.2 Notes
 
 An entity may carry values under names its type does not declare, in a separate namespace:

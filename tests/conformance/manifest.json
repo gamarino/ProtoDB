@@ -36053,6 +36053,11 @@
    ]
   }
  },
+ "data_extensions": {
+  "model": "data_extensions_model.json",
+  "catalog": "catalog_model.json",
+  "canonical": "catalog/data-extensions-canonical.msgpack"
+ },
  "rules_database": {
   "dir": "rules/space",
   "segments": [

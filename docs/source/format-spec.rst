@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``c7804619753dd6858f739dd085d4e6df85dc284968d050420210ec57edd96c7e``. ``test_conformance.py`` checks that the committed files
+of that list file is ``c7100b15656fd00fd4ff4cfb887069a04068e9984ab002b3257e543d33267072``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -2350,7 +2350,14 @@ field, a role with cardinality ``one`` or ``1..*``, nor an enforced constraint; 
 no ``computed_stored`` attribute, no ``default``, a ``computed`` attribute only with an ``expression`` (and never
 for an attribute the code layer declares with another one), and only the free entity-level fields. A catalog that
 breaks any of these is malformed. ``code_entities`` is layer 1 alone. A ``computed`` attribute whose provenance
-starts with ``data:`` is evaluated from its expression, as a defined concept is.
+starts with ``data:`` is evaluated from its expression, as a defined concept is. Of an element that exists when a
+data extension composes (layer 1 declares it, or an earlier data extension did, on the type or a supertype) a data
+extension changes only the descriptive fields ``label``, ``help``, ``meaning``, ``synonyms``, ``examples``,
+``caveats``, ``group`` and ``order`` (of a constraint, ``meaning`` and ``message``): every other field it states
+equals the composed value (a field the element does not state is compared with its default), ``sensitivity``
+included; of a type it states only ``meaning``, ``label``, ``help`` and ``synonyms``. The vector
+``catalog/data-extensions-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with the
+statements of ``data_extensions_model.json`` (README step 21).
 
 **Rule statements** (D77). ``rule_level`` (subject ``Type.constraint``, ``value`` one of ``described``,
 ``warned``, ``audited``) sets the ``level`` of that rule and of the copies of it in subtypes by the precedence of

@@ -106,16 +106,16 @@ _expect("""
 refused: 'ship' is an intent: a data module declares no behaviour (an intent's implementation is code)
 """)
 
-# -- 12-data-modules-and-notes.md, line 140 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 143 ----------------------------------------
 def retype(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[{"name": "amount", "kind": "field", "value_type": "int"}])
 
 try:
     db.run(retype, attribution={"agent": "carla"})
 except ProtoValidationError as error:
-    print("refused:", str(error).split("; ")[0].split(", ")[-1])
+    print("refused:", str(error).split(": ", 3)[-1].split(", and")[0])
 _expect("""
-refused: field 'value_type': a structural field is refused without a declared migration (spec section 5)
+refused: its field 'value_type' is 'decimal'
 """)
 
 print("12_data_modules_and_notes: OK")

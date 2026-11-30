@@ -133,9 +133,12 @@ written and read there as in the process that declared them; a database that nev
 as it always was. The other direction is refused: code installed later that disagrees with an accepted data
 extension (a field it declares with another type, say) is not installed, rather than silently winning or losing.
 
-One thing a data module may not do is change a *structural* field of an existing element, such as a type or
-a cardinality, without a migration (chapter 11). That is the line between adding to a model, which anyone
-may propose, and changing what stored data means, which is declared and converted.
+Of an element that already exists, a data module changes only what *describes* it: its label, help, meaning,
+synonyms, examples, caveats and its place in a presentation (of a rule, its meaning and message). Anything else,
+such as a type, a list of values, a unit, a cardinality or a sensitivity, stays as the code declared it; a type
+changes through a migration (chapter 11). That is the line between adding to a model, which anyone may propose,
+and changing what stored data means, which is declared and converted. It also keeps a data module from making a
+withheld field visible to agents by lowering its sensitivity.
 
 ```python
 def retype(tr):
@@ -144,13 +147,13 @@ def retype(tr):
 try:
     db.run(retype, attribution={"agent": "carla"})
 except ProtoValidationError as error:
-    print("refused:", str(error).split("; ")[0].split(", ")[-1])
+    print("refused:", str(error).split(": ", 3)[-1].split(", and")[0])
 ```
 
 Output:
 
 ```text
-refused: field 'value_type': a structural field is refused without a declared migration (spec section 5)
+refused: its field 'value_type' is 'decimal'
 ```
 
 The same line keeps a data module from making a model *stricter* behind the stored data's back. A new field it

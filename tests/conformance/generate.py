@@ -1140,6 +1140,27 @@ def gen_migrations(manifest):
     manifest["migrations"] = entry
 
 
+#: The data extensions vector (D76, Task 18): ``data_extension`` statements over the catalog vector's model, with a
+#: definition committed between two of them (layer 2 composes before it whatever the commit order); their ids do not
+#: sort in commit order.
+DATA_EXTENSIONS_MODEL = HERE / "data_extensions_model.json"
+
+
+def gen_data_extensions(manifest):
+    """``vectors/catalog/data-extensions-canonical.msgpack``: the canonical form of the catalog vector's model composed
+    with the statements of :data:`DATA_EXTENSIONS_MODEL` (layer 2 of spec section 4.3: the data extensions folded by
+    the module fold after the code modules, in commit order, before the other statements; format spec "Statements",
+    "Data extensions")."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(DATA_EXTENSIONS_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    manifest["data_extensions"] = {
+        "model": DATA_EXTENSIONS_MODEL.name, "catalog": data["catalog"],
+        "canonical": _write("catalog/data-extensions-canonical.msgpack",
+                            canonical_form(compose_statements(catalog, data["statements"])))}
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -1808,6 +1829,7 @@ def main():
     gen_unknown_database(manifest)
     gen_statements(manifest)
     gen_migrations(manifest)
+    gen_data_extensions(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

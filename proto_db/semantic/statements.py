@@ -402,9 +402,24 @@ class DataLayerRefusal(ProtoValidationError):
     disagrees with a data extension in force is refused with it, never reported as a corrupt database."""
 
 
-#: The entity-level fields a data module may state: the free ones (a ``key``, ``supertypes`` or ``kind`` is the
-#: structure of the type, which only code declares).
-_DATA_ENTITY_FIELDS = frozenset({"meaning", "label", "help", "synonyms", "certification"})
+#: The allowlist of a data module (decision D76, fix round 1 of Task 18; fail closed).  Of an element that already
+#: exists when a data extension composes (the code declares it, or an earlier data extension did), the data module
+#: changes only these **descriptive** fields: text and presentation for people and agents, read by ``describe``,
+#: ``verbalization`` and the diagnostics, and never by a commit check, a read, a query, a conversion or the agent
+#: interface's screening.  ``label``, ``help``, ``meaning`` and ``synonyms`` name and explain the element;
+#: ``examples`` and ``caveats`` illustrate and qualify it in prose and sample values; ``group`` and ``order`` place it
+#: in a presentation.  Every other field it states must equal the composed value, so it changes nothing: the
+#: structure (``kind``, ``value_type``, ``values``, ``unit``, ``cardinality``, ``target``, ``expression``, ...),
+#: ``sensitivity`` (lowering it would turn off the screening of a withheld attribute; raising it is a change of the
+#: code's contract too), ``certification`` (an attestation, not a description), ``deprecated`` (a lifecycle claim),
+#: ``ext`` (another writer's uninterpreted data) and any field a later revision adds.
+_DESCRIPTIVE_FIELDS = frozenset({"label", "help", "meaning", "synonyms", "examples", "caveats", "group", "order"})
+#: The descriptive fields of a rule: its explanation and the message a violation shows (its level changes through a
+#: ``rule_level`` statement, its examples are what ``verify_model`` checks it against).
+_DESCRIPTIVE_CONSTRAINT_FIELDS = frozenset({"meaning", "message"})
+#: The entity-level fields a data module may state, of a type the code declares: the descriptive ones (a ``key``,
+#: ``supertypes`` or ``kind`` is the structure of the type; ``certification`` an attestation).
+_DATA_ENTITY_FIELDS = frozenset({"meaning", "label", "help", "synonyms"})
 #: The element fields only the composition writes (a migration's, D78, and the provenance): never declared.
 _COMPOSED_ONLY = frozenset({"aliases", "retired", "storage", "provenance", "inherited_from"})
 #: The cardinalities that require a link: a role a data module declares never has one at either end.
@@ -484,23 +499,41 @@ def _declared_by_code(code_entity: Mapping, element: Mapping):
     return next((e for field in fields for e in code_entity.get(field, ()) if e["name"] == element["name"]), None)
 
 
-def _check_data_value(code_entities: Mapping, statement_id, value: Mapping) -> None:
-    """What a data module may declare, by the extension item alone and the code layer ``code_entities`` (spec section
-    10.1): it extends a type the code declares, states free entity-level fields only, and declares no intent (behaviour
-    is code), no maintained aggregate (code maintains it at every write), no default (code resolves it), a computed
-    attribute only by its expression, and no expression for a computed attribute the code declares.
-    :class:`DataLayerRefusal` otherwise.  A function of its arguments: the composition calls it as the check does."""
+def _existing(code_entities: Mapping, earlier: Mapping, type_name: str, element: Mapping):
+    """``(element, owner)`` that the data item ``element`` of ``type_name`` redefines, when the code layer
+    ``code_entities`` or an earlier data extension (``earlier``: ``(type, namespace, name)`` -> the fields the data
+    extensions stated) holds it on the type or one of its supertypes; ``(None, None)`` when it is new."""
+    from .compose import linearization
+    code = _declared_by_code(code_entities[type_name], element)
+    if code is not None:
+        return code, "the code"
+    namespace = "constraint" if "scope" in element else "element"
+    for node in linearization({"entities": code_entities}, type_name):
+        found = earlier.get((node, namespace, element["name"]))
+        if found is not None:
+            return found, "an earlier data extension"
+    return None, None
+
+
+def _check_data_value(code_entities: Mapping, statement_id, value: Mapping, earlier: dict) -> None:
+    """What a data module may declare, by the extension item, the code layer ``code_entities`` and the elements the
+    earlier data extensions declared (``earlier``, updated with this one's): it extends a type the code declares and
+    states descriptive entity-level fields only; it declares no intent (behaviour is code), no maintained aggregate
+    (code maintains it at every write), no default (code resolves it), no field only the composition writes; a new
+    computed attribute by its expression only; and of an element that exists already (the code's or an earlier data
+    extension's, on the type or a supertype) it changes the descriptive fields only (:data:`_DESCRIPTIVE_FIELDS`):
+    every other field it states equals the composed one.  :class:`DataLayerRefusal` otherwise.  A function of its
+    arguments: the composition calls it as the check does."""
+    from ..catalog.atoms import FIELD_DEFAULTS
     from .compose import _element_type
     type_name = value["extends"]
-    code_entity = code_entities.get(type_name)
-    if code_entity is None:
+    if type_name not in code_entities:
         raise _data_refusal(statement_id, value, "a data module extends a type the code declares (a type of the code "
                                                  "layer: a type needs its class to create records, D57)")
     for field in value.get("entity", {}):
         if field not in _DATA_ENTITY_FIELDS:
-            raise _data_refusal(statement_id, value, f"the entity-level field {field!r} is the structure of the type, "
-                                                     f"which only code declares; a data module states "
-                                                     f"{sorted(_DATA_ENTITY_FIELDS)}")
+            raise _data_refusal(statement_id, value, f"the entity-level field {field!r} is not descriptive; a data "
+                                                     f"module states {sorted(_DATA_ENTITY_FIELDS)} of a type")
     for element in value.get("elements", ()):
         name, what = element["name"], _element_type(element)
         composed = sorted(_COMPOSED_ONLY & set(element))
@@ -518,14 +551,38 @@ def _check_data_value(code_entities: Mapping, statement_id, value: Mapping) -> N
         if "default" in element:
             raise _data_refusal(statement_id, value, f"{name!r} states a default, which code resolves; a "
                                                      f"data-declared field reads None when absent (E5)")
-        if element.get("kind") == "computed" and ("languages" in element or "expression" not in element):
-            raise _data_refusal(statement_id, value, f"the computed attribute {name!r} states its expression, in "
-                                                     f"the model's language and nothing else (no code computes it)")
-        code = _declared_by_code(code_entity, element)
-        if (code is not None and what == "attribute" and "expression" in element
-                and plain(element["expression"]) != plain(code.get("expression"))):
-            raise _data_refusal(statement_id, value, f"{name!r} is a computed attribute the code declares; its "
-                                                     f"expression is the code's (a data module may not redefine it)")
+        existing, owner = _existing(code_entities, earlier, type_name, element)
+        if existing is None:
+            if element.get("kind") == "computed" and ("languages" in element or "expression" not in element):
+                raise _data_refusal(statement_id, value, f"the computed attribute {name!r} states its expression, "
+                                                         f"in the model's language and nothing else (no code "
+                                                         f"computes it)")
+        else:
+            allowed = _DESCRIPTIVE_CONSTRAINT_FIELDS if what == "constraint" else _DESCRIPTIVE_FIELDS
+            for field, stated in element.items():
+                if field == "name" or field in allowed:
+                    continue
+                current = existing.get(field, FIELD_DEFAULTS.get(field, _ABSENT))
+                if current is _ABSENT or type(current) is not type(stated) or plain(current) != plain(stated):
+                    shown = "not stated" if current is _ABSENT else f"{current!r}"
+                    raise _data_refusal(statement_id, value, f"{name!r} is declared by {owner}, and a data module "
+                                                             f"changes only its descriptive fields "
+                                                             f"{sorted(allowed)}: its field {field!r} is {shown}, "
+                                                             f"and the extension states {stated!r}")
+        key = (type_name, "constraint" if what == "constraint" else "element", name)
+        if owner != "the code":
+            earlier[key] = {**earlier.get(key, {}), **element}
+
+
+#: A field the composed element does not state and that has no default.
+_ABSENT = object()
+
+
+def _checked_extensions(code_entities: Mapping, extensions: list) -> None:
+    """:func:`_check_data_value` over the data extension statements ``extensions``, in commit order."""
+    earlier: dict = {}
+    for statement in extensions:
+        _check_data_value(code_entities, statement["id"], statement["value"], earlier)
 
 
 def _data_layer(model: Mapping, extensions: list) -> dict:
@@ -545,16 +602,14 @@ def _data_layer(model: Mapping, extensions: list) -> dict:
     modules = dict(model["modules"])
     code_names = sorted(modules)
     owners, previous = {}, None
+    _checked_extensions(code_entities, extensions)
     for statement in extensions:
         value, key = statement["value"], statement["id"]
-        _check_data_value(code_entities, key, value)
         modules[key] = {"name": key, "version": MODULE_VERSION, "depends": code_names + ([previous] if previous else []),
                         "extensions": [copy.deepcopy(dict(value))]}
         owners[key], previous = value["module"], key
     try:
         entities = compose_modules(modules)["entities"]
-    except DataLayerRefusal:
-        raise
     except ProtoValidationError as e:
         raise DataLayerRefusal(f"The data extensions in force do not compose over the code layer: {e}") from None
 
@@ -607,10 +662,11 @@ def _check_data_statement(model: Mapping, item: Mapping, statements) -> None:
     if item.get("qualifiers"):
         raise _invalid("a data extension changes the model for every view; it takes no qualifiers")
     code = code_model(model)
-    _check_data_value(code["entities"], item.get("id"), value)
-    reused_names(model["entities"], {value["module"]: {"extensions": [value]}}, model)
     statements = list(statements or ())
-    layer2 = _data_layer(code, [s for s in applicable(statements)[0] if s["kind"] == "data_extension"])
+    data = [s for s in applicable(statements)[0] if s["kind"] == "data_extension"]
+    reused_names(model["entities"], {value["module"]: {"extensions": [value]}}, model)
+    _checked_extensions(code["entities"], data + [dict(item)])
+    layer2 = _data_layer(code, data)
     current, before = model["entities"][subject], layer2[subject]
     for element in value.get("elements", ()):
         new = {**element}

@@ -3680,8 +3680,10 @@ class Transaction:
                     f"Module(s) {', '.join(map(repr, unfinished))} are still being imported by this thread: "
                     f"a module's import-time code cannot install itself or a module that needs it (review N-3)")
             # The semantic additions, composed outside every lock: a refused composition (a forbidden
-            # change, R282) raises here, so nothing of a refused install stays pending.
-            semantic = registry is not None and store.merged_model(stored, registry) is not None
+            # change, R282, or a disagreement with a data extension in force, D76) raises here, so nothing of
+            # a refused install stays pending.  The commit composes again over the statements current then.
+            semantic = registry is not None and store.merged_model(
+                stored, registry, self._snapshot_statements() if stored is not None else None) is not None
             with self._lock:
                 if self._state != _ACTIVE:
                     self._check_active()
@@ -3719,6 +3721,13 @@ class Transaction:
 
     def _installed_names(self) -> tuple:
         return _registry.listed_modules(self._objects) + tuple(self._installs)
+
+    def _snapshot_statements(self) -> list:
+        """The statements of the snapshot's ``__semanticStatements`` as items, read from the version directly (never
+        through the read set): what an install's early composition folds over its stored catalog."""
+        from .catalog.atoms import statements_root
+        from .semantic.statements import statement_items
+        return statement_items(statements_root(self._objects))
 
     @property
     def registry(self) -> Optional[_registry.Registry]:

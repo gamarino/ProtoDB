@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Data modules change only descriptive fields of an element that already exists (fail closed, D76): `label`,
+  `help`, `meaning`, `synonyms`, `examples`, `caveats`, `group`, `order` (of a rule `meaning`, `message`); any other
+  field stated must equal the composed value, so a data module can no longer add `values` or a `unit` to a code
+  field, nor lower the `sensitivity` the agent interface screens by. `install_module` refuses at the call an install
+  that disagrees with a data extension in force. New conformance vector
+  `vectors/catalog/data-extensions-canonical.msgpack` (README step 21; added file, no format change).
 - Data modules (decision D76 completed for layer 2; spec section 10.1; no format change: the value is the
   `VALUE_OR_RECORD` Extension ref of Task 9): `SemanticSession.extend(type_name, *, elements, entity=None,
   module="data")` proposes a `data_extension` statement whose value is an Extension record of the data module

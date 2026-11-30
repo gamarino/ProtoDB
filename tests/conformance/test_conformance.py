@@ -536,6 +536,38 @@ def test_statements_canonical_form_vector():
     assert composed["entities"]["conformance.sales.Product"] == catalog["entities"]["conformance.sales.Product"]
 
 
+def test_data_extensions_vector():
+    """README step 21 (D76): data extensions compose as layer 2, by the module fold after the code modules and in
+    commit order, before every other statement whatever its commit order; the vector's bytes, whatever order the
+    statements are listed in."""
+    import random
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements
+    entry = MANIFEST["data_extensions"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    expected = _bytes(entry["canonical"])
+    items = data["statements"]
+    assert canonical_form(compose_statements(catalog, items)) == expected
+    shuffled = list(items)
+    random.Random(76).shuffle(shuffled)
+    assert canonical_form(compose_statements(catalog, shuffled)) == expected
+    assert canonical_form(compose_statements(catalog, sorted(items, key=lambda item: item["id"]))) == expected
+    composed = compose_statements(catalog, items)
+    assert composed["code_entities"] == catalog["entities"]
+    entities = composed["entities"]
+
+    def attribute(owner, name):
+        return next(a for a in entities[owner].get("attributes", []) + entities[owner].get("constraints", [])
+                    if a["name"] == name)
+    segment = attribute("conformance.sales.Customer", "segment")
+    assert segment["meaning"] == "The segment a statement defines"           # layer 3 over both extensions
+    assert segment["provenance"] == ["data:crm", "stmt#" + "c" * 32, "stmt#" + "5" * 32, "stmt#" + "2" * 32]
+    assert attribute("conformance.sales.Customer", "referred")["target"] == "conformance.sales.Customer"
+    assert attribute("conformance.sales.RushOrder", "channel")["inherited_from"] == "conformance.sales.Order"
+    assert attribute("conformance.sales.Order", "date")["provenance"][-2:] == ["data:sales", "stmt#" + "0" * 32]
+
+
 def test_statement_record_value_vector():
     """README step 16: a Statement (alias 36, feature ``semantic_evolution``) whose ``value`` is a ref to an
     Extension record (``VALUE_OR_RECORD``) decodes to the listed state and re-encodes byte for byte."""
