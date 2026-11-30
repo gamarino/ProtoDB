@@ -33,6 +33,21 @@ python examples/tutorial/semantic/01_declaring_a_model.py
 7. [History](07-history.md): as-of reads with the model and the modules of their time, and rereading the
    version a report read.
 
+8. [One question, one tree](08-one-question-one-tree.md): grouping, ordering and limits in a query tree, why
+   division has an error value, what a `limit` reads, and checking a query before running it.
+9. [Statements and attribution](09-statements-and-attribution.md): who changed what, one record for every
+   change of meaning, commit order, qualifiers, and agents that propose.
+10. [Rules and reports](10-rules-and-reports.md): rules that refuse and rules that warn, exceptions, audit
+    reports of one version, caveats with the rows, and unknown against no value.
+
+## Evolving the model
+
+Chapters 8 to 10 are the tutorial of the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md):
+queries that answer a question in one tree, changes of meaning that carry their author, and rules whose strength
+is stated. They are written before the code, as drafts: a sample whose API is not built yet is a
+`python-pending` block that names the task that will make it run, and is shown, not executed. As each task
+lands, its samples become runnable and the chapter's script is generated, exactly as for chapters 1 to 7.
+
 ## Reference
 
 * [Extensible models](../../source/tutorials/extensible-models.rst): parents, the runtime registry, C3 and its
@@ -40,5 +55,7 @@ python examples/tutorial/semantic/01_declaring_a_model.py
 * [Modelling data](../../source/tutorials/modelling-data.rst): values and entities, versioned records
 * [The semantic-model kit](../../kit/semantic/README.md): the same ideas on a sales domain, with an agent over MCP
 * [The registry chapter of the design guide](../../source/design-guide/registry.rst)
+* [The evolving semantic model design](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
+  the specification of chapters 8 to 10
 * [The semantic model design](../../superpowers/specs/2026-11-15-semantic-model-mvp-design.md) and the
   [format spec](../../source/format-spec.rst), "Semantic catalog (format 6)"
