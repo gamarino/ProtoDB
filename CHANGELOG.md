@@ -58,8 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (decision D74). `pref_label` and `alt_label` compose into `label` and `synonyms`; a hidden label matches in
   `check_answerable` and is never shown; the other kinds are returned by `describe` under `notes`. `describe(type,
   qualifiers=...)` (semantic session and agent operation) composes the qualified statements that apply, most
-  specific last, and reports equally specific statements of different scopes that disagree under `conflicts`,
-  applying neither. `check_answerable` returns `not_to_confuse_with` for matched elements.
+  specific last. Two statements in force of one subject and kind and equal specificity (unqualified included) with
+  different values are a conflict: `describe` reports it under `conflicts` and neither composes; a new value is
+  stated with `replace`. An acceptance or a replacement now retires its target unless it is itself retracted (in a
+  chain of replacements only the last is in force). `check_answerable` returns `not_to_confuse_with` for matched elements.
   `proto_db.semantic.statements.coverage(db, type_name)` and `SemanticSession.coverage` report, per attribute, the
   declared origin, how many entities have a value and the source of each entity's current version (a history
   walk). No format change. The ERP experiment's database states what "sales" means per business unit and what each

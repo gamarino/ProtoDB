@@ -131,10 +131,12 @@ def test_retraction_restores_the_previous_composition(db):
 
 
 def test_statements_compose_in_commit_order_not_key_order(db, monkeypatch):
-    ids = iter(["stmt#" + "f" * 32, "stmt#" + "e" * 32, "stmt#" + "1" * 32, "stmt#" + "0" * 32])
+    # The replacement's id sorts before the statement it replaces; a new value is stated with ``replace`` (spec 4.6:
+    # two disagreeing statements in force are a conflict, never ordered).
+    ids = iter(["stmt#" + "f" * 32, "stmt#" + "e" * 32, "stmt#" + "1" * 32])
     monkeypatch.setattr(statements, "new_statement_id", lambda: next(ids))
-    accepted(db, "definition", CUSTOMER, {"en": "first"})
-    accepted(db, "definition", CUSTOMER, {"en": "second"})
+    first = accepted(db, "definition", CUSTOMER, {"en": "first"})
+    db.run(lambda tr: semantic(tr).replace(first, {"en": "second"}, reason="reworded"), attribution=ann)
     assert describe(db)["meaning"] == "second"
 
 
@@ -144,8 +146,8 @@ def test_two_statements_in_one_commit_compose_by_sequence(db, monkeypatch):
 
     def both(tr):
         s = semantic(tr)
-        s.accept(s.propose("definition", CUSTOMER, {"en": "one"}))
-        s.accept(s.propose("definition", CUSTOMER, {"en": "two"}))
+        one = s.accept(s.propose("definition", CUSTOMER, {"en": "one"}))
+        s.replace(one, {"en": "two"}, reason="reworded")
     db.run(both, attribution=ann)
     assert describe(db)["meaning"] == "two"
 
@@ -279,10 +281,11 @@ def test_replace_supersedes_an_accepted_statement_with_a_new_value(db):
 
 
 def test_an_element_definition_composes_into_the_element(db):
-    accepted(db, "definition", CUSTOMER + ".credit_limit", {"fr": "La limite", "de": "Das Limit"})
+    first = accepted(db, "definition", CUSTOMER + ".credit_limit", {"fr": "La limite", "de": "Das Limit"})
     attribute = next(a for a in describe(db)["attributes"] if a["name"] == "credit_limit")
     assert attribute["meaning"] == "Das Limit"                  # no ``und``: the smallest language tag
-    accepted(db, "definition", CUSTOMER + ".credit_limit", {"en": "The limit", "und": "Le limit"})
+    db.run(lambda tr: semantic(tr).replace(first, {"en": "The limit", "und": "Le limit"}, reason="und"),
+           attribution=ann)
     attribute = next(a for a in describe(db)["attributes"] if a["name"] == "credit_limit")
     assert attribute["meaning"] == "Le limit"
 
@@ -384,6 +387,9 @@ def test_retraction_restores_recursively_along_a_replacement_chain(db):
     two = _replace(db, one, "two")
     three = _replace(db, two, "three")
     assert describe(db)["meaning"] == "three"
+    tr = db.new_transaction()
+    assert [item["id"] for item in statements.in_force(semantic(tr).statements())] == [three]   # one stays retired
+    tr.abort()
     _retract(db, three)
     assert describe(db)["meaning"] == "two"
     _retract(db, two)

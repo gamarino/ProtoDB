@@ -2231,11 +2231,11 @@ another type is ``ProtoCorruptionError`` when read, and so is an entry whose key
 ``id``. A statement is written once and never changed or removed: a change is a new statement whose
 ``supersedes`` names it. A statement is **in force** when its status is ``accepted`` and no
 stored statement that **retires** it supersedes it: a retraction or a withdrawal always retires its
-target; an acceptance or a replacement retires its target only while it is itself in force. So
-retracting a replacement restores the statement it replaced, recursively along a chain of replacements
-(spec section 4.7): accept "one", replace it with "two", retract the replacement, and "one" is in force
-again. A statement supersedes only an earlier one in commit order, so the rule is decided from the last
-statement back to the first; a stored ``supersedes`` naming no earlier statement of the root is
+target; an acceptance or a replacement retires its target unless it is itself retracted (a retraction or
+a withdrawal supersedes it). So retracting a replacement restores the statement it replaced, recursively
+along a chain of replacements (spec section 4.7): accept "one", replace it with "two", replace that with
+"three": only "three" is in force; retract "three" and "two" is in force again, retract "two" and "one"
+is. A stored ``supersedes`` naming no statement written before it in commit order is
 ``ProtoCorruptionError``. A writer stores a commit's statements with ``transaction`` the version the
 commit produces and ``sequence`` 0, 1, ... in the order the transaction wrote them. A commit that
 changes the in-force set (an acceptance, a replacement, a retraction) also rewrites
@@ -2249,7 +2249,12 @@ statements in force, in **commit order**: by ``transaction``, then by ``sequence
 NOT** order statements by id or by key: ids are random. A statement composes only into free fields;
 its id is appended to the composed element's ``provenance`` after the modules (once). A statement with
 non-empty ``qualifiers`` composes into no unqualified composition: ``entities`` holds the unqualified
-one. The kinds of this revision: ``definition`` (``value`` a ``@map`` from language tag to non-empty
+one. **Conflicts** (spec section 4.6): for a kind of which a subject holds one value (every kind but
+``alt_label``, ``hidden_label``, ``example``, ``not_to_confuse_with``, ``mapping`` and ``verified_query``),
+two unqualified statements in force with the same subject and kind and different values are a conflict:
+**none** of the unqualified statements of that subject and kind composes (the values of a multi-valued
+kind accumulate in commit order instead). The composing kinds of this revision (the others are read from
+the statements, never composed; D74): ``definition`` (``value`` a ``@map`` from language tag to non-empty
 text) sets the ``meaning`` of its subject to the ``und`` text, else to the text of the smallest
 language tag in code-point order. A definition of an element follows the precedence of the MVP
 composition, **the most specific element wins, whatever the commit order**: a definition of ``T.n``
@@ -2259,8 +2264,15 @@ code (an extension of that type in a stored Module item states ``meaning`` for `
 ``definition`` in force whose subject is that type's ``n``. A statement on a subtype's own element is
 never overwritten by a statement on the parent's, committed before or after it, and a subtype's code
 redefinition is never overwritten by a statement on the parent's element. A definition of a type sets
-only that type's ``meaning``. A subject that names a type is that type, even when it could also be read
-as ``Type.name``. A statement in force whose subject is
+only that type's ``meaning``. ``pref_label`` (a ``@map``) merges its language map into the ``label`` of
+its subject, by the same precedence over code ``label`` redefinitions and ``pref_label`` statements.
+``alt_label`` (a ``@map``) appends its texts, in language-tag order and each once, to the ``synonyms`` of
+its subject and of every copy of the element in subtypes. ``defined_concept`` (subject ``Type.name``,
+``value`` an expression tree) adds the Attribute ``{name, kind: "computed", expression: {ast: value},
+provenance: [statement id]}`` to the type and to each subtype (with ``inherited_from`` the type), in place
+of a defined concept of that name; a type on which a module declares the name keeps the module's element.
+``pref_label`` and ``alt_label`` append their id to ``provenance`` as ``definition`` does. A subject that
+names a type is that type, even when it could also be read as ``Type.name``. A statement in force whose subject is
 not in the code layer, or whose value is malformed, makes the catalog malformed.
 
 **Loading** (spec section 4.4, amending the verification of `Composition and the canonical form`_). A

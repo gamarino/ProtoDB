@@ -177,8 +177,8 @@ class SemanticSession:
         (``{subject: {kind: value}}``: the statements in force about the type and its elements whose kinds do not
         compose, spec section 4.2; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
         view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
-        unqualified ones, most specific last, and two equally specific statements of different scopes that
-        disagree are reported under ``conflicts`` and neither applies
+        unqualified ones, most specific last.  Two statements in force of one subject and kind and equal specificity
+        (unqualified ones included) that disagree are reported under ``conflicts`` and neither applies
         (:func:`~proto_db.semantic.statements.applicable`).  A type the catalog does not describe is
         ``ProtoValidationError``."""
         model, found = self._view(qualifiers)

@@ -123,11 +123,32 @@ def test_coverage_counts_values_and_their_sources(db):
 
 # -- further cases ------------------------------------------------------------------------------------------
 
-def test_the_same_scope_composes_in_commit_order_without_a_conflict(db):
-    accepted(db, "definition", "acme.sales.Order.total", {"en": "A"}, qualifiers={"unit": "u1"})
-    accepted(db, "definition", "acme.sales.Order.total", {"en": "B"}, qualifiers={"unit": "u1"})
+def test_two_disagreeing_statements_of_one_scope_conflict_and_a_replacement_settles_it(db):
+    one = accepted(db, "definition", "acme.sales.Order.total", {"en": "A"}, qualifiers={"unit": "u1"})
+    two = accepted(db, "definition", "acme.sales.Order.total", {"en": "B"}, qualifiers={"unit": "u1"})
+    d = described(db, ORDER, qualifiers={"unit": "u1"})
+    assert d["conflicts"] == [{"subject": ORDER + ".total", "kind": "definition", "statements": [one, two]}]
+    assert element(d, "total").get("meaning") is None
+    db.run(lambda tr: semantic(tr).retract(one, reason="superseded by B"), attribution={"agent": "ann"})
     d = described(db, ORDER, qualifiers={"unit": "u1"})
     assert element(d, "total")["meaning"] == "B" and "conflicts" not in d
+
+
+def test_two_disagreeing_unqualified_statements_conflict_in_the_stored_catalog(db):
+    one = accepted(db, "definition", CUSTOMER, {"en": "first"})
+    two = accepted(db, "definition", CUSTOMER, {"en": "second"})
+    d = described(db, CUSTOMER)
+    assert d["meaning"] == "A customer of the company"          # neither composes: the code's meaning stays
+    assert d["conflicts"] == [{"subject": CUSTOMER, "kind": "definition", "statements": [one, two]}]
+    db.run(lambda tr: semantic(tr).replace(two, {"en": "third"}, reason="settled"), attribution={"agent": "ann"})
+    assert "conflicts" in described(db, CUSTOMER)                # "first" and "third" still disagree
+
+
+def test_two_agreeing_statements_are_no_conflict(db):
+    accepted(db, "definition", CUSTOMER, {"en": "same"})
+    accepted(db, "definition", CUSTOMER, {"en": "same"})
+    d = described(db, CUSTOMER)
+    assert d["meaning"] == "same" and "conflicts" not in d
 
 
 def test_the_more_specific_scope_composes_last(db):

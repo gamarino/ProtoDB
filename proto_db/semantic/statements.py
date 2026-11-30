@@ -45,8 +45,9 @@ Composition (:func:`compose_statements`)
 Qualified views (:func:`applicable`, :func:`view`; spec section 4.6)
     The stored catalog is the unqualified view: a qualified statement composes into no unqualified view.  A read
     that passes qualifiers composes, after the unqualified statements, those whose qualifiers are a subset of the
-    given ones, by ascending specificity, then commit order; equally specific statements of different scopes that
-    disagree are a conflict, reported and never applied.
+    given ones, by ascending specificity, then commit order.  Two statements in force of one subject and kind and
+    equal specificity that disagree (in one scope, unqualified included, or in different scopes) are a conflict,
+    reported and never applied: a new value is stated with ``replace`` (E1).
 
 Coverage (:func:`coverage`)
     Per attribute of a type: its declared ``origin``, how many entities hold a value, and the source of each
@@ -320,32 +321,34 @@ def _order(item: Mapping) -> tuple:
     return (transaction is None, transaction or 0, item["sequence"])
 
 
-def _retires(closer: Mapping, forced: Mapping) -> bool:
+_CLOSING = ("retracted", "superseded")
+
+
+def _retires(closer: Mapping, closers: Mapping) -> bool:
     """Whether ``closer`` retires the statement it supersedes: a retraction or a withdrawal always does; an
-    acceptance or a replacement only while it is itself in force (``forced``, decided for every later
-    statement; spec section 4.7)."""
-    if closer["status"] in ("retracted", "superseded"):
+    acceptance or a replacement unless it was itself retracted (a retraction or a withdrawal supersedes it;
+    ``closers`` maps an id to the statements that supersede it; spec section 4.7).  A replacement that a later
+    replacement superseded still retires its own target: the chain one -> two -> three keeps one and two retired,
+    and retracting three restores two, not one."""
+    if closer["status"] in _CLOSING:
         return True
-    return closer["status"] == "accepted" and forced.get(closer["id"], True)
+    return closer["status"] == "accepted" and not any(
+        later["status"] in _CLOSING for later in closers.get(closer["id"], ()))
 
 
 def in_force(items: Iterable[Mapping]) -> list:
     """The statements of ``items`` in force, as copies, in commit order (``(transaction, sequence)``): a statement
     is in force when its status is ``accepted`` and no statement of ``items`` that retires it supersedes it.  A
-    retraction retires its target; a replacement retires its target only while the replacement is itself in
-    force, so retracting a replacement restores the statement it replaced, recursively along the chain (spec
-    section 4.7).  Decided from the last statement in commit order back to the first, since a statement only
-    supersedes an earlier one."""
+    retraction retires its target; a replacement retires its target unless the replacement is retracted, so
+    retracting a replacement restores the statement it replaced, recursively along the chain (spec section 4.7).
+    A pure function of the set."""
     ordered = sorted(items, key=_order)
     closers: dict = {}
     for item in ordered:
         if item.get("supersedes") is not None:
             closers.setdefault(item["supersedes"], []).append(item)
-    forced: dict = {}
-    for item in reversed(ordered):
-        forced[item["id"]] = item["status"] == "accepted" and not any(
-            _retires(closer, forced) for closer in closers.get(item["id"], ()))
-    return [dict(item) for item in ordered if forced[item["id"]]]
+    return [dict(item) for item in ordered if item["status"] == "accepted" and not any(
+        _retires(closer, closers) for closer in closers.get(item["id"], ()))]
 
 
 # -- qualified views (spec section 4.6) -----------------------------------------------------------------
@@ -360,38 +363,36 @@ def applicable(items: Iterable[Mapping], qualifiers: Mapping | None = None) -> t
     """``(statements, conflicts)`` of the view ``qualifiers`` (``None``: the unqualified view) over the statements
     of ``items``: the statements in force that apply, in the order they compose, and the conflicts reported.
 
-    The unqualified statements apply in commit order.  With ``qualifiers``, those whose qualifiers are a subset of
-    the given ones apply after them, by ascending number of qualifier keys (specificity), then commit order (spec
-    section 4.6).  For a kind of which a subject holds one value, the statements of one specificity, one subject
-    and one kind are compared by the last of each scope (a later statement of the same scope composes after an
-    earlier one, as unqualified statements do); when those disagree they are a **conflict**: none of them
-    applies, and the conflict is reported as ``{"subject", "kind", "statements": [ids]}`` unless a statement of a
-    higher specificity for the same subject and kind settles it.  Never resolved by commit order."""
+    The unqualified statements apply first.  With ``qualifiers``, those whose qualifiers are a subset of the given
+    ones apply after them, by ascending number of qualifier keys (specificity), then commit order (spec section
+    4.6).  For a kind of which a subject holds one value, two statements in force (neither supersedes the other,
+    since a superseded one is not in force) of one subject, one kind and one specificity that state different
+    values are a **conflict**, whether they share a scope (both unqualified, say) or are different scopes of equal
+    specificity: none of the statements of that subject, kind and specificity applies, and the conflict is
+    reported as ``{"subject", "kind", "statements": [ids]}`` (in commit order) unless a statement of a higher
+    specificity for the same subject and kind settles it.  Commit order decides only among statements that do not
+    conflict: the values of a multi-valued kind accumulate in it, and a replacement composes after what it
+    supersedes because it retires it.  A new value is stated with ``replace``, never by a second statement
+    (E1)."""
     forced = in_force(items)
-    out = [item for item in forced if not item.get("qualifiers")]
-    if not qualifiers:
-        return out, []
-    scoped = sorted((item for item in forced if item.get("qualifiers") and _scope_applies(item["qualifiers"],
-                                                                                          qualifiers)),
-                    key=lambda item: (len(item["qualifiers"]), _order(item)))
+    given = qualifiers or {}
+    scoped = sorted((item for item in forced if not item.get("qualifiers")
+                     or (given and _scope_applies(item["qualifiers"], given))),
+                    key=lambda item: (len(item.get("qualifiers") or ()), _order(item)))
     groups: dict = {}
     for item in scoped:
         if item["kind"] not in MULTI_VALUED_KINDS:
-            groups.setdefault((item["subject"], item["kind"]), {}).setdefault(len(item["qualifiers"]), []).append(item)
+            level = len(item.get("qualifiers") or ())
+            groups.setdefault((item["subject"], item["kind"]), {}).setdefault(level, []).append(item)
     dropped, conflicts = set(), []
     for (subject, kind), levels in groups.items():
         for level, members in levels.items():
-            last: list = []                     # the last statement of each scope, in commit order
-            for item in members:
-                scope = plain(item["qualifiers"])
-                last = [kept for kept in last if plain(kept["qualifiers"]) != scope] + [item]
-            if len({repr(plain(item["value"])) for item in last}) > 1:
+            if len({repr(plain(item["value"])) for item in members}) > 1:
                 dropped.update(item["id"] for item in members)
                 if level == max(levels):
                     conflicts.append({"subject": subject, "kind": kind,
-                                      "statements": [item["id"] for item in sorted(last, key=_order)]})
-    out += [item for item in scoped if item["id"] not in dropped]
-    return out, conflicts
+                                      "statements": [item["id"] for item in members]})
+    return [item for item in scoped if item["id"] not in dropped], conflicts
 
 
 def view(items: Iterable[Mapping], qualifiers: Mapping | None = None, *, code_model: Mapping | None = None) -> dict:
