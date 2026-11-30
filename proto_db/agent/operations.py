@@ -675,14 +675,16 @@ def list_entities(db, filter: str | None = None, *, limit: int = LIST_LIMIT, aft
 
 
 @_boundary("describe")
-def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | None = None) -> dict:
+def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | None = None,
+             baseline: bool = False) -> dict:
     """The composed entity ``type_name``: attributes, roles, intents, constraints, provenance, certification and
     the notes of the statements in force (personal and secret attributes are listed, with their sensitivity; a
     hidden label never is).  With ``qualifiers``, the qualified view of spec section 4.6, with ``conflicts`` when
     equally specific statements disagree (:meth:`SemanticSession.describe
     <proto_db.semantic.session.SemanticSession.describe>`).  Raw mode: what the stored records of the type hold,
     ``{"type_name", "cells", "records", "attributes": {name: [kinds]}}`` (``records`` counts those held inside
-    other records' collections); it takes no qualifiers."""
+    other records' collections); it takes no qualifiers.  With ``baseline`` the answer is the one of the 2026-11-18
+    interface (no ``verbalization``, no ``verified_queries``), which the agent experiment compares against."""
     if not isinstance(type_name, str):
         raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
     if qualifiers is not None and (not isinstance(qualifiers, Mapping)
@@ -698,6 +700,8 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
         if type_name not in model["entities"]:
             raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}; list_entities gives "
                                        f"the types it describes")
+        if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
+            return scrubbed("describe", lambda: to_json(session.describe(type_name, qualifiers=qualifiers)), log=_LOG)
         return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:

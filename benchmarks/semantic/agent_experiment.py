@@ -346,6 +346,7 @@ def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str 
     command, *flags = _server_command()
     mapping = [arg for name, target in _mapping(schema).items() for arg in ("--mapping", f"{name}={target}")]
     args = [*flags, "-m", "proto_db.agent", "--path", space_path, "--database", _database_name(schema), *mapping]
+    args.append("--baseline")      # the 2026-11-18 interface in every mode (spec section 9)
     if mode in ("raw", "checked"):
         args.append(f"--{mode}")
     if usage_log is not None:

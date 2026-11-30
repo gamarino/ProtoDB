@@ -341,6 +341,7 @@ def test_the_mcp_configuration_serves_the_database_in_its_mode(tmp_path):
         args = server["args"]
         assert args[args.index("-m") + 1] == "proto_db.agent" and args[args.index("--path") + 1] == "/data/space"
         assert args[args.index("--database") + 1] == queries.DATABASE
+        assert "--baseline" in args         # every mode serves the 2026-11-18 interface (spec section 9)
         assert ("--raw" in args) == (mode == "raw") and ("--checked" in args) == (mode == "checked")
         assert server["env"]["PYTHONPATH"].split(os.pathsep)[0] == experiment.REPO
 
@@ -518,9 +519,9 @@ def test_the_checked_mode_serves_check_query(world, tmp_path):
     for run in report["runs"]:
         with open(os.path.join(str(tmp_path), run["transcript"]), encoding="utf-8") as f:
             tools[run["mode"]] = re.search(r"^tools seen: (.*)$", json.load(f)["stdout"], re.M).group(1)
-    base = "check_answerable, describe, list_entities, propose, query, verified_queries"
+    base = "check_answerable, describe, list_entities, query"
     assert tools == {"catalog": base, "raw": base, "checked": "check_answerable, check_query, describe, "
-                                                              "list_entities, propose, query, verified_queries"}
+                                                              "list_entities, query"}
 
 
 def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):

@@ -30,7 +30,10 @@ TEMPLATES: dict = {
         "rule": "Rule {name} ({level}): {meaning}.",
         "quantity": {"one": "exactly one", "0..1": "at most one", "many": "any number of", "1..*": "at least one"},
         "articles": ("a", "an"),
-        "vowels": "AEIOUaeiou",
+        # The article follows the letter, except where English is regular: "an" before A, E, I, O (not U: User,
+        # Unit), and "a" before Eu and One, whose vowel letter sounds as a consonant.
+        "vowels": "AEIOaeio",
+        "consonant_sounds": ("Eu", "eu", "One", "one"),
         "no_meaning": "no meaning is declared",
     },
 }
@@ -71,7 +74,8 @@ def verbalize(model: Mapping, type_name: str, *, language: str = "en") -> list:
             raise ProtoValidationError(f"The role {role['name']!r} of {type_name} has a cardinality "
                                        f"({role['cardinality']!r}) that {language!r} has no quantity for")
         target = _name(model, role["target"])
-        article = templates["articles"][target[:1] in templates["vowels"] and bool(target)]
+        an = bool(target) and target[0] in templates["vowels"] and not target.startswith(templates["consonant_sounds"])
+        article = templates["articles"][an]
         sentences.append(templates["role"].format(owner=owner, quantity=quantity, role=role["name"],
                                                   article=article, target=target))
     for constraint in entity.get("constraints", ()):

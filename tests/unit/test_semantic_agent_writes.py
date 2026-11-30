@@ -170,3 +170,37 @@ def test_a_verified_query_selecting_a_personal_attribute_returns_no_value_for_it
     rows = operations.query(db, {"verified": vid})["rows"]
     assert rows and all(set(row["values"]) == {"credit_limit"} for row in rows)
     assert "Bob" not in str(rows)
+
+
+# -- the experiment's baseline is the 2026-11-18 interface (spec section 9) ------------------------------------------
+
+def test_the_baseline_serves_exactly_the_four_original_tools_and_instructions(db):
+    names = lambda server: {t.name for t in asyncio.run(server.list_tools())}
+    baseline = build_server(db, baseline=True)
+    assert names(baseline) == {"list_entities", "describe", "check_answerable", "query"}
+    assert names(build_server(db, baseline=True, checked=True)) == {
+        "list_entities", "describe", "check_answerable", "query", "check_query"}
+    assert baseline.instructions.endswith("Agents never write.")
+    assert {"propose", "verified_queries"} <= names(build_server(db))       # outside the harness they are served
+    assert build_server(db).instructions.endswith("verified, which query runs by reference.")
+
+
+def test_the_baseline_describe_keeps_the_old_shape(db, cells):
+    tree = _count_orders(cells)
+    accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": tree})
+    accepted(db, "scope_note", ORDER, {"en": "a note"})
+    old = operations.to_json(semantic(db.new_transaction()).describe(ORDER))
+    assert operations.describe(db, ORDER, baseline=True) == old
+    new = operations.describe(db, ORDER)
+    assert {"verbalization", "verified_queries"} <= set(new) and not {"verbalization", "verified_queries"} & set(old)
+    raw = asyncio.run(build_server(db, baseline=True).call_tool("describe", {"type_name": ORDER}))
+    assert "verbalization" not in str(raw)
+
+
+def test_the_article_follows_the_letter_with_the_regular_exceptions(db):
+    model = semantic(db.new_transaction()).catalog()
+    for target, article in (("User", "a"), ("Unit", "a"), ("Order", "an"), ("Item", "an"), ("Euro", "a"),
+                            ("OneOff", "a"), ("Customer", "a")):
+        model["entities"][ORDER]["attributes"] = [{"name": "link", "target": CUSTOMER, "cardinality": "one"}]
+        model["entities"][CUSTOMER]["label"] = {"und": target}
+        assert verbalize.verbalize(model, ORDER) == [f"Each Order has exactly one link: {article} {target}."]

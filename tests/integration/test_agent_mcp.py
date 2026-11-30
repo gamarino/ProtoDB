@@ -60,7 +60,8 @@ def test_mcp_server_lists_the_tools_and_answers_describe(tmp_path):
     finally:
         space.close()
     tools, described, missing, listed, raw = asyncio.run(_session_calls(path))
-    assert sorted(tool.name for tool in tools.tools) == ["check_answerable", "describe", "list_entities", "propose", "query", "verified_queries"]
+    assert sorted(tool.name for tool in tools.tools) == [
+        "check_answerable", "describe", "list_entities", "propose", "query", "verified_queries"]
     assert not described.isError
     order = json.loads(described.content[0].text)
     assert order["type_name"] == "acme.sales.Order" and order["meaning"].startswith("A customer's order")

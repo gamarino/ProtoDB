@@ -1,4 +1,4 @@
-"""``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw] [--checked] [--log FILE] [--usage-log FILE] [--agent-name NAME] [--on-behalf-of WHO]``:
+"""``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw] [--checked] [--log FILE] [--usage-log FILE] [--agent-name NAME] [--on-behalf-of WHO] [--baseline]``:
 the MCP server of the agent interface over stdio (:func:`proto_db.agent.mcp_server.serve`).
 
 The operator's log (what the agent is not told) is discarded unless ``--log FILE`` names a file to append it
@@ -40,6 +40,8 @@ def main(argv=None) -> int:
                         '{"tool", "request_bytes", "response_bytes"} (default: not measured)')
     parser.add_argument("--agent-name", default="mcp-agent", help="the agent the proposals are attributed to")
     parser.add_argument("--on-behalf-of", default="operator", help="who the agent acts for in the attribution")
+    parser.add_argument("--baseline", action="store_true", help="serve exactly the 2026-11-18 interface (four tools "
+                        "and its describe answers; no propose, no verified_queries): the agent experiment's baseline")
     args = parser.parse_args(argv)
     if os.getcwd() not in sys.path:
         sys.path.insert(0, os.getcwd())     # mapped modules import from the working directory (preflight F41)
@@ -49,7 +51,8 @@ def main(argv=None) -> int:
         raise SystemExit("The MCP server needs the optional extra 'agent': pip install proto_db[agent]") from None
     from .mcp_server import serve
     serve(args.path, args.database, mapping=parse_mapping(args.mapping), raw=args.raw, checked=args.checked, log=args.log,
-          usage_log=args.usage_log, agent_name=args.agent_name, on_behalf_of=args.on_behalf_of)
+          usage_log=args.usage_log, agent_name=args.agent_name, on_behalf_of=args.on_behalf_of,
+          baseline=args.baseline)
     return 0
 
 
