@@ -39,6 +39,29 @@
    "sequence": 2
   },
   {
+   "id": "stmt#77777777777777777777777777777777",
+   "kind": "definition",
+   "subject": "conformance.sales.RushOrder.total",
+   "value": {
+    "en": "The sum of the line amounts, rush surcharge included"
+   },
+   "status": "proposed",
+   "transaction": 4,
+   "sequence": 3
+  },
+  {
+   "id": "stmt#66666666666666666666666666666666",
+   "kind": "definition",
+   "subject": "conformance.sales.RushOrder.total",
+   "value": {
+    "en": "The sum of the line amounts, rush surcharge included"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#77777777777777777777777777777777",
+   "transaction": 5,
+   "sequence": 0
+  },
+  {
    "id": "stmt#cccccccccccccccccccccccccccccccc",
    "kind": "definition",
    "subject": "conformance.sales.Customer",
@@ -51,7 +74,7 @@
     "conformance:glossary/customer"
    ],
    "transaction": 5,
-   "sequence": 0
+   "sequence": 1
   },
   {
    "id": "stmt#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -64,7 +87,7 @@
    "status": "accepted",
    "supersedes": "stmt#eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
    "transaction": 5,
-   "sequence": 1
+   "sequence": 2
   },
   {
    "id": "stmt#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -76,7 +99,7 @@
    "status": "accepted",
    "supersedes": "stmt#dddddddddddddddddddddddddddddddd",
    "transaction": 5,
-   "sequence": 2
+   "sequence": 3
   },
   {
    "id": "stmt#99999999999999999999999999999999",
@@ -100,6 +123,29 @@
    "reason": "rentals are out of scope",
    "transaction": 6,
    "sequence": 1
+  },
+  {
+   "id": "stmt#55555555555555555555555555555555",
+   "kind": "definition",
+   "subject": "conformance.sales.Order.total",
+   "value": {
+    "en": "The amount invoiced for the order"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "reason": "invoices are the reference",
+   "transaction": 7,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#44444444444444444444444444444444",
+   "kind": "definition",
+   "subject": "conformance.sales.Order.total",
+   "status": "retracted",
+   "supersedes": "stmt#55555555555555555555555555555555",
+   "reason": "an order is not always invoiced",
+   "transaction": 8,
+   "sequence": 0
   }
  ]
 }

@@ -463,9 +463,10 @@ def test_catalog_canonical_form_vector(tmp_path):
 
 def test_statements_canonical_form_vector():
     """README step 16 (D74, D76): the catalog vector's model composed with the statements of ``model`` in commit
-    order is the vector's bytes, whatever order the statements are listed in (their ids sort in the opposite
-    order of their commits); its code layer is the catalog vector, its full composition carries the statements
-    in force (the replacement, not what it replaced; not the retracted one) after the modules in provenance."""
+    order is the vector's bytes, whatever order the statements are listed in (their ids do not sort in
+    commit order); its code layer is the catalog vector, its full composition carries the statements
+    in force (the replacement, not what it replaced; not the retracted one; the statement a retracted
+    replacement replaced; a subtype's own statement over its supertype's) after the modules in provenance."""
     import random
     from proto_db.catalog.model import canonical_form
     from proto_db.semantic.statements import compose_statements, in_force
@@ -479,7 +480,7 @@ def test_statements_canonical_form_vector():
     random.Random(36).shuffle(shuffled)
     assert canonical_form(compose_statements(catalog, shuffled)) == expected
     assert canonical_form(compose_statements(catalog, sorted(items, key=lambda item: item["id"]))) == expected
-    assert [item["id"][5] for item in in_force(items)] == ["b", "9"]
+    assert [item["id"][5] for item in in_force(items)] == ["6", "b", "9"]
     decoded = _decode(expected)
     assert list(decoded) == ["code_entities", "entities", "module_set", "modules"] and _reencode(decoded) == expected
     composed = compose_statements(catalog, items)
@@ -487,9 +488,12 @@ def test_statements_canonical_form_vector():
     customer = composed["entities"]["conformance.sales.Customer"]
     assert customer["provenance"][-1] == "stmt#" + "9" * 32
     assert customer["meaning"] == "A company or a person that has placed at least one order"
-    for owner in ("conformance.sales.Order", "conformance.sales.RushOrder"):      # inherited by the subtype
-        total = next(a for a in composed["entities"][owner]["attributes"] if a["name"] == "total")
-        assert total["meaning"] == "The sum of the amounts of the order's lines"     # the und text
+    totals = {owner: next(a for a in composed["entities"][owner]["attributes"] if a["name"] == "total")
+              for owner in ("conformance.sales.Order", "conformance.sales.RushOrder")}
+    assert totals["conformance.sales.Order"]["meaning"] == "The sum of the amounts of the order's lines"  # und
+    assert totals["conformance.sales.Order"]["provenance"][-1] == "stmt#" + "b" * 32     # restored (4.7)
+    assert totals["conformance.sales.RushOrder"]["meaning"] == "The sum of the line amounts, rush surcharge included"
+    assert totals["conformance.sales.RushOrder"]["provenance"][-1] == "stmt#" + "6" * 32  # the most specific
     assert composed["entities"]["conformance.sales.Product"] == catalog["entities"]["conformance.sales.Product"]
 
 

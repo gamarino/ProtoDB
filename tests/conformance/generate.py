@@ -1031,8 +1031,9 @@ def gen_attribution_database(manifest):
     manifest["attribution_database"] = entry
 
 
-#: The statements vector (D74, D76): a list of statements over the catalog vector's model, two in force,
-#: one replaced and one retracted, whose ids sort in the opposite order of their commits.
+#: The statements vector (D74, D76): a list of statements over the catalog vector's model, three in force,
+#: one replaced, one restored by the retraction of its replacement, one on a subtype's copy committed before
+#: its parent's, and one retracted, whose ids do not sort in commit order.
 STATEMENTS_MODEL = HERE / "statements_model.json"
 #: The statement of the ``VALUE_OR_RECORD`` vector: its value is a ref to an Extension record at this
 #: offset of :data:`PTR_SEGMENT` (the encoding a ``data_extension`` statement uses, spec section 4.1).

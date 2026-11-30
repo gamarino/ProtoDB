@@ -90,3 +90,28 @@ def test_an_acceptance_concurrent_with_an_install_conflicts_and_the_retry_keeps_
     tr = db.new_transaction()
     assert semantic(tr).describe("acme.sales.Customer")["meaning"] == "a"
     tr.abort()
+
+
+def test_an_acceptance_and_a_withdrawal_of_one_proposal_conflict(db):
+    proposal = db.run(lambda tr: semantic(tr).propose("definition", "acme.sales.Customer", {"en": MEANING}))
+    a = db.new_transaction(attribution=ann)
+    semantic(a).accept(proposal)
+    db.run(lambda tr: semantic(tr).withdraw(proposal, reason="not needed"))
+    with pytest.raises(ProtoConflictError):
+        a.commit()
+    tr = db.new_transaction()
+    s = semantic(tr)
+    assert [item["status"] for item in s.statements()] == ["proposed", "superseded"]
+    assert s.describe("acme.sales.Customer")["meaning"] != MEANING
+    tr.abort()
+
+
+def test_two_first_proposals_on_a_database_without_statements_conflict(db):
+    a = db.new_transaction()
+    semantic(a).propose("definition", "acme.sales.Customer", {"en": "a"})
+    db.run(lambda tr: semantic(tr).propose("definition", "acme.catalog.Product", {"en": "b"}))
+    with pytest.raises(ProtoConflictError):
+        a.commit()
+    tr = db.new_transaction()
+    assert [item["subject"] for item in semantic(tr).statements()] == ["acme.catalog.Product"]
+    tr.abort()

@@ -116,7 +116,13 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     check_enforceable(model["entities"])
     if stored is not None and "ext" in stored:
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted
-    return compose_statements(model, statements or ())
+    try:
+        return compose_statements(model, statements or ())
+    except ProtoValidationError as e:
+        # Not the install's refusal (the stored statements' subjects stay in the model, E3): a stored
+        # statement that does not compose is a malformed database, never a retryable conflict.
+        raise ProtoCorruptionError(f"The stored statements in force do not compose over the semantic catalog: "
+                                   f"{e}") from e
 
 
 def merged_semantic_catalog(current, registry: Registry, context, statements=None):

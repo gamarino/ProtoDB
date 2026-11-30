@@ -38,8 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `accept`, `replace`, `retract`, `withdraw` and `statements`. A statement is the new built-in record
   `proto_db.catalog.Statement` (alias 36, feature `semantic_evolution`) in the root `__semanticStatements`, written
   once and closed only by a later statement that supersedes it; its commit order (`transaction`, `sequence`) is
-  stored, and statements in force compose in that order, never in id order. The kind `definition` composes into
-  `meaning` and joins the element's `provenance`. A proposal or a withdrawal writes only `__semanticStatements`, so
+  stored, and statements in force compose in that order, never in id order. Retracting a replacement restores the
+  statement it replaced, recursively along the chain. The kind `definition` composes into `meaning` and joins the
+  element's `provenance`; on an inherited element the most specific definition wins whatever the commit order, so
+  a statement on the parent's element never overwrites a subtype's own statement or code redefinition. A proposal or a withdrawal writes only `__semanticStatements`, so
   it never conflicts a concurrent data write; an acceptance, a replacement or a retraction recomposes
   `__semanticCatalog` and does. `ObjectSpace(accept_policy=...)` decides who may accept, replace or retract,
   evaluated outside every lock; the default refuses a transaction without attribution or attributed

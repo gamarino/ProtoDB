@@ -25,8 +25,10 @@ Composition (:func:`compose_statements`)
     The composed catalog is the fold of the code modules (layer 1, :func:`~proto_db.semantic.compose.compose_modules`)
     and then the statements in force (layer 3) in commit order; layer 2, data extensions, arrives with the kind
     ``data_extension``.  Of the kinds this revision knows, ``definition`` composes into the ``meaning`` of its
-    subject (the ``und`` text, else the text of the smallest language tag).  A statement composes only into
-    free fields, and its id joins the composed element's ``provenance`` after the modules.  A qualified
+    subject (the ``und`` text, else the text of the smallest language tag), and into the copies of an element
+    its subtypes inherit unless a more specific type redefines that element's meaning, in the code or by a
+    definition in force (the most specific element wins, whatever the commit order).  A statement composes
+    only into free fields, and its id joins the composed element's ``provenance`` after the modules.  A qualified
     statement composes into no unqualified view (spec section 4.6).  The stored ``SemanticCatalog`` keeps the
     code layer as ``code_entities`` when it differs from the full composition, so a reader verifies the code
     layer against its own code and layer 3 against the stored statements (spec section 4.4).
@@ -73,7 +75,9 @@ def new_statement_id() -> str:
 def _resolve(entities: Mapping, subject: str):
     """``(type name, element field, element name)`` of ``subject`` in the composed ``entities``: a type
     (``(type, None, None)``) or an element of one (``Type.name``, looked up in its attributes, roles, intents
-    and constraints, in that order); ``None`` when the model has no such element."""
+    and constraints, in that order); ``None`` when the model has no such element.  A subject that names a type
+    is the type, even when it could also be read as ``Type.name`` of another type (a type ``a.B`` and an
+    element ``B`` of a type ``a``)."""
     if subject in entities:
         return subject, None, None
     type_name, dot, name = subject.rpartition(".")
@@ -151,13 +155,32 @@ def _order(item: Mapping) -> tuple:
     return (transaction is None, transaction or 0, item["sequence"])
 
 
+def _retires(closer: Mapping, forced: Mapping) -> bool:
+    """Whether ``closer`` retires the statement it supersedes: a retraction or a withdrawal always does; an
+    acceptance or a replacement only while it is itself in force (``forced``, decided for every later
+    statement; spec section 4.7)."""
+    if closer["status"] in ("retracted", "superseded"):
+        return True
+    return closer["status"] == "accepted" and forced.get(closer["id"], True)
+
+
 def in_force(items: Iterable[Mapping]) -> list:
-    """The statements of ``items`` in force (status ``accepted``, superseded by none of ``items``), as copies,
-    in commit order (``(transaction, sequence)``)."""
-    items = list(items)
-    superseded = {item.get("supersedes") for item in items}
-    return [dict(item) for item in sorted(items, key=_order)
-            if item["status"] == "accepted" and item["id"] not in superseded]
+    """The statements of ``items`` in force, as copies, in commit order (``(transaction, sequence)``): a statement
+    is in force when its status is ``accepted`` and no statement of ``items`` that retires it supersedes it.  A
+    retraction retires its target; a replacement retires its target only while the replacement is itself in
+    force, so retracting a replacement restores the statement it replaced, recursively along the chain (spec
+    section 4.7).  Decided from the last statement in commit order back to the first, since a statement only
+    supersedes an earlier one."""
+    ordered = sorted(items, key=_order)
+    closers: dict = {}
+    for item in ordered:
+        if item.get("supersedes") is not None:
+            closers.setdefault(item["supersedes"], []).append(item)
+    forced: dict = {}
+    for item in reversed(ordered):
+        forced[item["id"]] = item["status"] == "accepted" and not any(
+            _retires(closer, forced) for closer in closers.get(item["id"], ()))
+    return [dict(item) for item in ordered if forced[item["id"]]]
 
 
 # -- composition ----------------------------------------------------------------------------------------
@@ -173,9 +196,54 @@ def _joined(item: dict, statement_id: str) -> None:
         provenance.append(statement_id)
 
 
-def _compose_definition(entities: dict, statement: Mapping) -> None:
-    """A ``definition`` sets the ``meaning`` of its subject; on an element, also of the copies its subtypes
-    inherit (``inherited_from`` names the subject's type)."""
+def _namespace(field: str) -> str:
+    """The namespace of the element collection ``field``: constraints have their own (spec section 5)."""
+    return "constraint" if field == "constraints" else "element"
+
+
+class _Precedence:
+    """What decides which definition of an inherited element reaches a type (MVP precedence: the most specific
+    element wins).  A definition of ``T.n`` reaches the copy of ``n`` in a type ``E`` whose linearization holds
+    ``T`` only when no type before ``T`` in it (``E`` included) redefines the meaning of ``n`` in the code (an
+    Extension of it states ``meaning`` for ``n``) or is the subject of a definition of ``n`` in force: a more
+    specific declaration or statement is never overwritten by a less specific one, whatever the commit order."""
+
+    def __init__(self, model: Mapping, entities: Mapping, statements: list):
+        self._entities = entities
+        self._linearizations: dict = {}
+        self.specific = set()       # (type, namespace, element name): a code redefinition of its meaning
+        for module in model.get("modules", {}).values():
+            for extension in module.get("extensions", ()):
+                for element in extension.get("elements", ()):
+                    if "meaning" in element:
+                        namespace = "constraint" if "scope" in element else "element"
+                        self.specific.add((extension["extends"], namespace, element["name"]))
+        for statement in statements:
+            if statement["kind"] == "definition":
+                resolved = _resolve(entities, statement["subject"])
+                if resolved is not None and resolved[1] is not None:
+                    self.specific.add((resolved[0], _namespace(resolved[1]), resolved[2]))
+
+    def linearization(self, type_name: str) -> list:
+        found = self._linearizations.get(type_name)
+        if found is None:
+            from .compose import linearization
+            found = self._linearizations[type_name] = linearization({"entities": self._entities}, type_name)
+        return found
+
+    def reaches(self, type_name: str, namespace: str, name: str, owner: str) -> bool:
+        """Whether a definition of ``type_name``'s element ``name`` reaches the copy of it in ``owner``."""
+        if owner == type_name:
+            return True
+        lin = self.linearization(owner)
+        if type_name not in lin:
+            return False
+        return not any((node, namespace, name) in self.specific for node in lin[:lin.index(type_name)])
+
+
+def _compose_definition(entities: dict, statement: Mapping, precedence: _Precedence) -> None:
+    """A ``definition`` sets the ``meaning`` of its subject; on an element, also of the copies of it in the
+    subject type's subtypes that it reaches (:class:`_Precedence`)."""
     resolved = _resolve(entities, statement["subject"])
     if resolved is None:
         raise ProtoValidationError(f"The statement {statement['id']} is about {statement['subject']!r}, which is "
@@ -184,11 +252,11 @@ def _compose_definition(entities: dict, statement: Mapping) -> None:
     text = _text(statement["value"])
     type_name, field, name = resolved
     if field is None:
-        targets = [entities[type_name]]
+        targets = [entities[type_name]]         # entity-level fields are never inherited
     else:
+        namespace = _namespace(field)
         targets = [element for owner, entity in entities.items() for element in entity.get(field, ())
-                   if element["name"] == name
-                   and (owner == type_name or element.get("inherited_from") == type_name)]
+                   if element["name"] == name and precedence.reaches(type_name, namespace, name, owner)]
     for target in targets:
         target["meaning"] = text
         _joined(target, statement["id"])
@@ -207,12 +275,13 @@ def compose_statements(code_model: Mapping, items: Iterable[Mapping]) -> dict:
     model = {key: copy.deepcopy(value) for key, value in code_model.items() if key != "code_entities"}
     code_entities = model["entities"]
     entities = copy.deepcopy(code_entities)
-    for statement in in_force(items):
-        if statement.get("qualifiers"):
-            continue                    # a qualified view only (spec section 4.6)
+    # A qualified statement composes into a qualified view only (spec section 4.6).
+    statements = [statement for statement in in_force(items) if not statement.get("qualifiers")]
+    precedence = _Precedence(model, entities, statements)
+    for statement in statements:
         composer = _COMPOSERS.get(statement["kind"])
         if composer is not None:
-            composer(entities, statement)
+            composer(entities, statement, precedence)
     if entities != code_entities:
         model["entities"] = entities
         model["code_entities"] = code_entities
@@ -274,7 +343,21 @@ def statement_items(root) -> list:
                 value = record_item(value, f"{STATEMENTS_ROOT}[{key!r}].value")
             item[name] = value
         out.append(item)
+    check_supersessions(out)
     return out
+
+
+def check_supersessions(items: Iterable[Mapping]) -> None:
+    """Refuse (``ProtoCorruptionError``) a stored statement of ``items`` that supersedes a statement which is not
+    among ``items`` or was not written before it: the supersession graph the engine writes points only back
+    in commit order, which is what lets :func:`in_force` decide it from the last statement back."""
+    items = list(items)
+    order = {item["id"]: _order(item) for item in items}
+    for item in items:
+        target = item.get("supersedes")
+        if target is not None and (target not in order or order[target] >= order[item["id"]]):
+            raise _corrupt(f"the statement {item['id']!r} supersedes {target!r}, which is not a statement written "
+                           f"before it")
 
 
 def statement_record(item: Mapping, context) -> Statement:

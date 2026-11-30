@@ -24,7 +24,7 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/canonical.msgpack` | The canonical form of that catalog (ruling R258): what two implementations compare |
 | `vectors/catalog/statements-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the statements of `statements_model.json` in commit order (D74, D76): what two implementations compare after composing statements |
 | `vectors/catalog/statement-record-value.msgpack` | The atom envelope of a `proto_db.catalog.Statement` (alias 36) whose `value` is a ref to a `proto_db.catalog.Extension` record (`VALUE_OR_RECORD`) |
-| `statements_model.json` | The statements of the statements vector over `catalog_model.json` (`catalog`): a definition of `conformance.sales.Customer` accepted and then replaced, a definition of `conformance.sales.Order.total` accepted, and a definition of `conformance.sales.Product` accepted and then retracted; their ids sort in the opposite order of their commits |
+| `statements_model.json` | The statements of the statements vector over `catalog_model.json` (`catalog`): a definition of `conformance.sales.Customer` accepted and then replaced, a definition of `conformance.sales.Order.total` accepted, replaced, and restored by the retraction of its replacement, a definition of `conformance.sales.RushOrder.total` committed before it (the subtype's own statement wins), and a definition of `conformance.sales.Product` accepted and then retracted; their ids do not sort in commit order |
 | `catalog_model.json` | The neutral model of the catalog vector (`proto_db.catalog.model`): types `conformance.sales.Customer`, `Order`, `OrderLine` and the subtype `RushOrder`, modules `base`, `conformance.catalog_base` and `conformance.catalog_sales` |
 | `vectors.sha256` | The SHA-256 of every vector file and of `manifest.json`, sorted by path; `format-spec.rst` states this file's own digest |
 | `vectors/cluster/<uuid>.seg` | The segment of one cluster commit: a `SpaceRoot` with its lease term, epoch and predecessor |
@@ -182,8 +182,14 @@ A reader passes when, for every entry of `manifest.json`:
 16. `statements`: the statements of the evolving semantic model (format spec, "Statements"). `model`
     (`statements_model.json`) lists statements as items: their fields by name, with `transaction` and
     `sequence`, the commit order. Compose the catalog of `catalog` (`catalog_model.json`) with the
-    statements in force (status `accepted`, superseded by none of the list) in `(transaction, sequence)`
-    order, never in id order (the ids sort against it): its canonical form must be the bytes of
+    statements in force in `(transaction, sequence)` order, never in id order (the ids do not sort in it).
+    A statement is in force when its status is `accepted` and no statement that retires it supersedes it:
+    a retraction or a withdrawal retires its target, a replacement retires its target only while the
+    replacement is itself in force (retracting `stmt#5…` restores `stmt#b…`). A definition of an element
+    reaches the copies its subtypes inherit unless a more specific type redefines that element's meaning,
+    in the code or by a definition in force, whatever the commit order (`stmt#6…` on
+    `conformance.sales.RushOrder.total` keeps its text although `stmt#b…` folds after it). Its canonical
+    form must be the bytes of
     `canonical`, a map of `code_entities` (the catalog's own entities), `entities`, `module_set` and
     `modules`. `record_value` is a file holding the atom envelope of a `proto_db.catalog.Statement`
     (alias 36, the feature `semantic_evolution`, no parents) whose `value` is a ref to a

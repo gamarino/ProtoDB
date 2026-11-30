@@ -124,7 +124,7 @@ A kind with no reader is not added; a statement nothing reads is a comment, and 
 
 The one **invariant** that makes this safe is the same one the rest of the database rests on: **a statement is
 written once and never edited or deleted.** A change is a new statement that *supersedes* the old one, or a
-statement that *retracts* it, with a reason. Nothing is lost, so any version of the model can be reconstructed;
+statement that *retracts* it, with a reason; retracting a replacement brings back the statement it replaced. Nothing is lost, so any version of the model can be reconstructed;
 nothing is ambiguous, because a statement's meaning never changes after anyone has read it. The author is not a
 field of the statement. It comes from the attribution of the commit that wrote it, so a statement cannot claim
 an author its commit does not carry.

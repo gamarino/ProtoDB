@@ -165,7 +165,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``68e30a7bcb35a7c3cdf2e34fe005362065db269f084e37eb17121c528d3293e8``. ``test_conformance.py`` checks that the committed files
+of that list file is ``adc81af08b26278a0a69c3c596cded73cd6f1e70dd8929cb5b79e07efadb2b84``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -2229,8 +2229,14 @@ Statements
 The root ``__semanticStatements`` holds a Dictionary from statement id to Statement record (D74);
 another type is ``ProtoCorruptionError`` when read, and so is an entry whose key is not its record's
 ``id``. A statement is written once and never changed or removed: a change is a new statement whose
-``supersedes`` names it. A statement is **in force** when its status is ``accepted`` and no stored
-statement supersedes it. A writer stores a commit's statements with ``transaction`` the version the
+``supersedes`` names it. A statement is **in force** when its status is ``accepted`` and no
+stored statement that **retires** it supersedes it: a retraction or a withdrawal always retires its
+target; an acceptance or a replacement retires its target only while it is itself in force. So
+retracting a replacement restores the statement it replaced, recursively along a chain of replacements
+(spec section 4.7): accept "one", replace it with "two", retract the replacement, and "one" is in force
+again. A statement supersedes only an earlier one in commit order, so the rule is decided from the last
+statement back to the first; a stored ``supersedes`` naming no earlier statement of the root is
+``ProtoCorruptionError``. A writer stores a commit's statements with ``transaction`` the version the
 commit produces and ``sequence`` 0, 1, ... in the order the transaction wrote them. A commit that
 changes the in-force set (an acceptance, a replacement, a retraction) also rewrites
 ``__semanticCatalog``; a proposal (``proposed``) and a withdrawal (``superseded`` of a proposal) do not
@@ -2245,8 +2251,16 @@ its id is appended to the composed element's ``provenance`` after the modules (o
 non-empty ``qualifiers`` composes into no unqualified composition: ``entities`` holds the unqualified
 one. The kinds of this revision: ``definition`` (``value`` a ``@map`` from language tag to non-empty
 text) sets the ``meaning`` of its subject to the ``und`` text, else to the text of the smallest
-language tag in code-point order; a definition of an element also sets the ``meaning`` of the copies
-subtypes inherit (``inherited_from`` naming the subject's type). A statement in force whose subject is
+language tag in code-point order. A definition of an element follows the precedence of the MVP
+composition, **the most specific element wins, whatever the commit order**: a definition of ``T.n``
+also sets the ``meaning`` of the copy of ``n`` in a type ``E`` whose linearization holds ``T`` only when
+no type before ``T`` in that linearization (``E`` included) redefines the meaning of ``n``, either in the
+code (an extension of that type in a stored Module item states ``meaning`` for ``n``) or by a
+``definition`` in force whose subject is that type's ``n``. A statement on a subtype's own element is
+never overwritten by a statement on the parent's, committed before or after it, and a subtype's code
+redefinition is never overwritten by a statement on the parent's element. A definition of a type sets
+only that type's ``meaning``. A subject that names a type is that type, even when it could also be read
+as ``Type.name``. A statement in force whose subject is
 not in the code layer, or whose value is malformed, makes the catalog malformed.
 
 **Loading** (spec section 4.4, amending the verification of `Composition and the canonical form`_). A
@@ -2256,7 +2270,8 @@ absent); a difference in the code layer is an explicit ``ProtoValidationError``.
 no local code: the composition of the code layer and the stored statements in force **MUST** equal
 ``entities``, or the catalog is malformed (``ProtoCorruptionError``). The vector
 ``catalog/statements-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with
-the statements of ``statements_model.json``, whose ids sort in the opposite order of their commits;
+the statements of ``statements_model.json``, whose ids do not sort in commit order (it covers a
+retracted replacement and a subtype statement committed before its parent's);
 ``catalog/statement-record-value.msgpack`` is a Statement whose ``value`` is a ref to an Extension
 record.
 
@@ -2816,8 +2831,9 @@ JSON description of what every file means, in a language-neutral notation), the 
   holding a commit without attribution, then the format-8 segment opened by the ``Attribution`` record
   of an attributed commit (every field), whose DatabaseRoot refers to it; its root record is version 8;
 - statements (manifest key ``statements``): the canonical form of the catalog vector's model composed
-  with ``tests/conformance/statements_model.json`` (two statements in force, one replaced, one
-  retracted; ids that sort against commit order), ``catalog/statements-canonical.msgpack``, and the
+  with ``tests/conformance/statements_model.json`` (three statements in force, one replaced, one
+  restored by the retraction of its replacement, one on a subtype's copy over its parent's, one
+  retracted; ids that do not sort in commit order), ``catalog/statements-canonical.msgpack``, and the
   envelope of a Statement whose ``value`` is a ref to an Extension record,
   ``catalog/statement-record-value.msgpack``;
 - the evaluation of the expression language (`The expression language`_; manifest key

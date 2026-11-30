@@ -300,12 +300,12 @@ class SemanticSession:
         found = next((item for item in everything if item["id"] == statement_id), None)
         if found is None:
             raise ProtoValidationError(f"There is no statement {statement_id!r}")
-        closed = any(item.get("supersedes") == statement_id for item in everything)
-        if wanted == "proposed" and (found["status"] != "proposed" or closed):
+        if wanted == "proposed" and (found["status"] != "proposed"
+                                     or any(item.get("supersedes") == statement_id for item in everything)):
             state = "closed" if found["status"] == "proposed" else found["status"]
             raise ProtoValidationError(f"The statement {statement_id!r} is not an open proposal (it is {state}); "
                                        f"only a statement still proposed is accepted or withdrawn")
-        if wanted == "in force" and (found["status"] != "accepted" or closed):
+        if wanted == "in force" and statement_id not in {item["id"] for item in _statements.in_force(everything)}:
             raise ProtoValidationError(f"The statement {statement_id!r} is not in force; only an accepted statement "
                                        f"that nothing supersedes is replaced or retracted")
         return found

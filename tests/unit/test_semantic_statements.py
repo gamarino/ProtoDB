@@ -354,3 +354,131 @@ def test_compose_statements_sets_code_entities_only_when_they_differ(db):
     assert composed["code_entities"] == model["entities"]
     assert composed["entities"][CUSTOMER]["meaning"] == MEANING          # the qualified one composes nowhere
     assert SEMANTIC_CATALOG_ROOT != STATEMENTS_ROOT
+
+
+# -- fix round 1: retraction along a replacement chain (spec 4.7) --------------------------------------
+
+def _replace(db, target: str, text: str) -> str:
+    return db.run(lambda tr: semantic(tr).replace(target, {"en": text}, reason="reworded"), attribution=ann)
+
+
+def _retract(db, target: str) -> None:
+    db.run(lambda tr: semantic(tr).retract(target, reason="withdrawn by review"), attribution=ann)
+
+
+def test_retracting_a_replacement_restores_the_statement_it_replaced(db):
+    one = accepted(db, "definition", CUSTOMER, {"en": "one"})
+    two = _replace(db, one, "two")
+    assert describe(db)["meaning"] == "two"
+    _retract(db, two)
+    assert describe(db)["meaning"] == "one"
+    tr = db.new_transaction()
+    assert [item["id"] for item in statements.in_force(semantic(tr).statements())] == [one]
+    tr.abort()
+    _retract(db, one)                       # the restored statement is in force again: it can be retracted
+    assert describe(db)["meaning"] == "A customer of the company"
+
+
+def test_retraction_restores_recursively_along_a_replacement_chain(db):
+    one = accepted(db, "definition", CUSTOMER, {"en": "one"})
+    two = _replace(db, one, "two")
+    three = _replace(db, two, "three")
+    assert describe(db)["meaning"] == "three"
+    _retract(db, three)
+    assert describe(db)["meaning"] == "two"
+    _retract(db, two)
+    assert describe(db)["meaning"] == "one"
+    with pytest.raises(ProtoValidationError, match="in force"):
+        _retract(db, three)                 # a retracted statement stays retracted
+
+
+def test_in_force_is_a_pure_function_of_the_set_whatever_its_order():
+    def item(n, status, supersedes=None):
+        found = {"id": f"stmt#{n:032x}", "kind": "definition", "subject": CUSTOMER, "value": {"en": str(n)},
+                 "status": status, "transaction": n, "sequence": 0}
+        if supersedes is not None:
+            found["supersedes"] = f"stmt#{supersedes:032x}"
+        return found
+    chain = [item(1, "proposed"), item(2, "accepted", 1), item(3, "accepted", 2), item(4, "retracted", 3),
+             item(5, "proposed"), item(6, "superseded", 5)]
+    expected = [f"stmt#{2:032x}"]
+    assert [i["id"] for i in statements.in_force(chain)] == expected
+    assert [i["id"] for i in statements.in_force(reversed(chain))] == expected
+
+
+# -- fix round 1: the most specific element wins (MVP precedence) --------------------------------------
+
+def _hierarchy_model() -> dict:
+    """``t.A.x`` declared with a meaning; ``t.B`` inherits it plainly; ``t.C`` redefines its meaning in code;
+    ``t.D`` (a subtype of ``t.B``) inherits it plainly."""
+    from proto_db.semantic.compose import compose_modules
+    field = {"name": "x", "kind": "field", "value_type": "str"}
+    return compose_modules({"m": {"name": "m", "version": "1", "extensions": [
+        {"module": "m", "extends": "t.A", "elements": [dict(field, meaning="A's x")]},
+        {"module": "m", "extends": "t.B", "entity": {"supertypes": ["t.A"]}},
+        {"module": "m", "extends": "t.C", "entity": {"supertypes": ["t.A"]},
+         "elements": [dict(field, meaning="C's own x")]},
+        {"module": "m", "extends": "t.D", "entity": {"supertypes": ["t.B"]}},
+    ]}})
+
+
+def _definition(n: int, subject: str, text: str) -> dict:
+    return {"id": f"stmt#{n:032x}", "kind": "definition", "subject": subject, "value": {"en": text},
+            "status": "accepted", "transaction": n, "sequence": 0}
+
+
+def _meanings(model: dict) -> dict:
+    return {name: next(e["meaning"] for e in entity["attributes"] if e["name"] == "x")
+            for name, entity in model["entities"].items()}
+
+
+def test_a_parent_definition_never_overrides_a_subtype_code_redefinition():
+    composed = statements.compose_statements(_hierarchy_model(), [_definition(1, "t.A.x", "stated")])
+    assert _meanings(composed) == {"t.A": "stated", "t.B": "stated", "t.C": "C's own x", "t.D": "stated"}
+
+
+@pytest.mark.parametrize("parent_first", [True, False])
+def test_a_subtype_statement_wins_over_a_parent_statement_in_either_commit_order(parent_first):
+    on_parent, on_subtype = (1, 2) if parent_first else (2, 1)
+    items = [_definition(on_parent, "t.A.x", "parent"), _definition(on_subtype, "t.B.x", "subtype")]
+    composed = statements.compose_statements(_hierarchy_model(), items)
+    # t.B's own statement reaches its subtype t.D too; t.C keeps its code redefinition.
+    assert _meanings(composed) == {"t.A": "parent", "t.B": "subtype", "t.C": "C's own x", "t.D": "subtype"}
+
+
+@pytest.mark.parametrize("parent_first", [True, False])
+def test_a_statement_on_a_code_redefinition_wins_over_a_parent_statement_in_either_order(parent_first):
+    on_parent, on_subtype = (1, 2) if parent_first else (2, 1)
+    items = [_definition(on_parent, "t.A.x", "parent"), _definition(on_subtype, "t.C.x", "subtype")]
+    composed = statements.compose_statements(_hierarchy_model(), items)
+    assert _meanings(composed) == {"t.A": "parent", "t.B": "parent", "t.C": "subtype", "t.D": "parent"}
+
+
+def test_a_definition_on_a_subtype_does_not_reach_its_supertype():
+    composed = statements.compose_statements(_hierarchy_model(), [_definition(1, "t.B.x", "subtype")])
+    assert _meanings(composed) == {"t.A": "A's x", "t.B": "subtype", "t.C": "C's own x", "t.D": "subtype"}
+
+
+# -- fix round 1: the loading rule's negative case --------------------------------------------------------
+
+def test_a_code_layer_that_differs_from_the_code_raises_on_a_database_with_statements(monkeypatch):
+    from tests.unit.test_semantic_catalog_store import _relabelled
+    from proto_db.semantic import store
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        db = space.new_database("db")
+        with monkeypatch.context() as patched:
+            patched.setattr(store, "module_contributions", _relabelled)
+            db.run(lambda tr: tr.install_module("acme_sales"))
+            accepted(db, "definition", CUSTOMER, {"en": MEANING})
+        with pytest.raises(ProtoValidationError, match="R263"):
+            db.run(lambda tr: semantic(tr).catalog())
+    finally:
+        space.close()
+
+
+def test_a_stored_supersession_of_an_unknown_statement_is_corruption():
+    item = {"id": "stmt#" + "1" * 32, "kind": "definition", "subject": CUSTOMER, "value": {"en": "x"},
+            "status": "accepted", "supersedes": "stmt#" + "2" * 32, "transaction": 3, "sequence": 0}
+    with pytest.raises(ProtoCorruptionError, match="supersedes"):
+        statements.check_supersessions([item])
