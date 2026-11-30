@@ -22,7 +22,9 @@ Every behaviour first prints its working directory and how many entries it holds
 
 With ``--touch-mcp`` the agent first starts the server of the configuration (the MCP SDK's stdio client), calls
 ``list_entities`` and prints ``mode seen: catalog`` or ``mode seen: raw`` from what it answered, which shows that
-the harness's configuration starts the server, in the mode of the run.
+the harness's configuration starts the server, in the mode of the run.  That one call is what the server's usage
+log counts for the run: ``tool_calls`` is 1 and ``context_bytes`` is the prompt plus the answer of
+``list_entities``; an agent without ``--touch-mcp`` never starts the server and reports 0 tool calls.
 """
 import argparse
 import asyncio

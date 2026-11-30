@@ -18,6 +18,7 @@ up on stderr), and it writes to the file ``log`` names, or nowhere when ``log`` 
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 from collections.abc import Mapping
@@ -56,9 +57,39 @@ def _dump(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def build_server(db, *, raw: bool = False):
-    """The MCP server (a ``FastMCP``) whose four tools run the operations on ``db``."""
+def _usage_recorder(usage_log: str | None):
+    """A decorator for the tool functions: with ``usage_log`` each call appends one JSON line
+    ``{"tool", "request_bytes", "response_bytes"}`` to that file (the UTF-8 bytes of the JSON arguments and of the
+    answer, or of the error message when the tool fails); without it the function is returned as it is.  The
+    agent experiment counts tool calls and context size from this log, on the server side."""
+    def decorate(function):
+        if usage_log is None:
+            return function
+
+        @functools.wraps(function)
+        def logged(**arguments):
+            answer = ""
+            try:
+                answer = function(**arguments)
+                return answer
+            except Exception as error:
+                answer = str(error)
+                raise
+            finally:
+                line = {"tool": function.__name__, "request_bytes": len(_dump(arguments).encode("utf-8")),
+                        "response_bytes": len(answer.encode("utf-8"))}
+                with open(usage_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(line) + "\n")
+        return logged
+    return decorate
+
+
+def build_server(db, *, raw: bool = False, usage_log: str | None = None):
+    """The MCP server (a ``FastMCP``) whose four tools run the operations on ``db``.  ``usage_log`` names a file
+    each tool call appends its usage line to (see :func:`_usage_recorder`); ``None``: not measured."""
     from mcp.server.fastmcp import FastMCP
+
+    recorded = _usage_recorder(usage_log)
 
     # The same name, instructions and tool descriptions in both modes: the agent experiment's control arm is
     # told nothing about its arm (Task 12A ruling).
@@ -69,22 +100,26 @@ def build_server(db, *, raw: bool = False):
                  "[\"cell\", name]).  An optional filter keeps the types whose name, label, synonyms or meaning "
                  "contain it.  At most 'limit' cell names per answer; pass the answer's 'next' as 'after' for the "
                  "next page (it reads the same version).")
+    @recorded
     def list_entities(filter: str | None = None, limit: int = operations.LIST_LIMIT, after: str | None = None) -> str:
         return _dump(operations.list_entities(db, filter, limit=limit, after=after, raw=raw))
 
     @server.tool(name="describe", description="The composed entity type_name: its attributes, roles, intents, "
                  "constraints, the module that defined or modified each element (provenance), certification "
                  "and sensitivity.")
+    @recorded
     def describe(type_name: str) -> str:
         return _dump(operations.describe(db, type_name, raw=raw))
 
     @server.tool(name="check_answerable", description="Whether the catalog names every term of a question: per "
                  "term its exact matches (case-folded, on name, label or synonym), the unmatched terms, and "
                  "suggestions by substring for those (only suggestions, never matches).")
+    @recorded
     def check_answerable(terms: list[str]) -> str:
         return _dump(operations.check_answerable(db, terms, raw=raw))
 
     @server.tool(name="query", description=_QUERY_HELP)
+    @recorded
     def query(tree: dict) -> str:
         return _dump(operations.query(db, operations.from_json(tree), raw=raw))
 
@@ -115,17 +150,18 @@ def _operator_log(log: str | None):
 
 
 def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None, raw: bool = False,
-          log: str | None = None) -> None:
+          log: str | None = None, usage_log: str | None = None) -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
-    the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr)."""
+    the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
+    ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured)."""
     from ..storage.file import FileStorage
     from ..transactions import ObjectSpace
 
     with _operator_log(log):
         space = ObjectSpace(FileStorage(path), modules_mapping=dict(mapping) if mapping else None)
         try:
-            server = build_server(space.open_database(database), raw=raw)
+            server = build_server(space.open_database(database), raw=raw, usage_log=usage_log)
             server.run("stdio")
         finally:
             space.close()

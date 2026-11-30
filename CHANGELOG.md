@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Agent experiment: an ERP schema of 26 types and questions that depend on meaning (spec section 9)
   (`examples/tutorial/erp_sales.py`, `docs/kit/semantic/erp_experiment.py`, `benchmarks/semantic/questions-erp.json`).
+- Agent experiment: `--schema`, `--repetitions` (default 5), `--combine`, and `python -m proto_db.agent --usage-log`
+  (tool calls and context bytes counted on the server side).
 
 ## [2.0.0rc5] - 2026-11-26
 

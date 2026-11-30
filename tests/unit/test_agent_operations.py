@@ -1250,7 +1250,7 @@ def test_serve_restores_the_operator_log_after_it_returns(tmp_path, monkeypatch,
     class Server:
         def run(self, transport):
             seen.append((logger.propagate, len(logger.handlers)))
-    monkeypatch.setattr(mcp_server, "build_server", lambda db, raw=False: Server())
+    monkeypatch.setattr(mcp_server, "build_server", lambda db, raw=False, usage_log=None: Server())
     mcp_server.serve(path, "acme", log=str(tmp_path / "operator.log") if log else None)
     assert seen == [(False, len(before[2]) + 1)]
     assert (logger.propagate, logger.level, list(logger.handlers)) == before

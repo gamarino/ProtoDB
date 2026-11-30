@@ -41,6 +41,30 @@ model and the commit.
   (`NOT ANSWERABLE.`) is a malformed declaration, incorrect everywhere. A run whose agent exits with an error or
   times out is never correct. The summary counts the runs per verdict (correct, wrong, unparsable, no answer
   line, malformed declaration, agent failed, timed out...).
+- **Schemas** (`--schema acme|erp`, default `acme`). `acme` is the database above and its 24 questions. `erp` is
+  the ERP of the evolving semantic model's experiment (spec section 9): 26 types
+  (`examples/tutorial/erp_model.py`, `erp_sales.py`) built by `docs/kit/semantic/erp_experiment.py`, with the
+  questions of `benchmarks/semantic/questions-erp.json`, whose answers depend on meaning the stored structure does
+  not say (the price agreed at a sale against the current price, what "sales" counts in each business unit, the
+  codes of an order's state, a currency or weight unit absent from the field name).
+- **Two axes.** Each ERP question carries its *complexity* (1: one hop; 2: a filter or aggregate over one hop; 3:
+  a path of several roles) and the *meaning* it depends on; the schema is the second axis, schema complexity
+  (the demo's 7 types against the ERP's 26).
+- **Three modes.** Raw and catalog are the modes above; mode C (catalog with `check_query`) arrives with
+  phase 2 (Task 7) and is not a mode of the harness yet.
+- **Repetitions and models.** `--repetitions N` asks each question N times per mode (the CLI's default is 5, the
+  protocol of spec section 9; the API's `run_experiment` defaults to 1). The protocol asks for at least five
+  repetitions and at least two language models; each model is one report, and `--combine OUT FILE FILE...`
+  merges verified reports into one (`models`, the least `repetitions`, `meets_protocol`, each model's summary).
+  A transcript is `<mode>-<id>-r<k>.json`.
+- **Cost measures**, counted on the server side, never reported by the agent: the server of each run is started
+  with `--usage-log FILE` (`python -m proto_db.agent`) and appends one JSON line per tool call,
+  `{"tool", "request_bytes", "response_bytes"}` (the UTF-8 bytes of the JSON arguments, as the server validated
+  them, and of the answer, or of the error message). A run's `tool_calls` is the number of lines and its
+  `context_bytes` the UTF-8 bytes of the prompt plus every `response_bytes`: the part of the agent's context the
+  database fills. Both are `null` when not measured, and 0 tool calls is a measurement (the agent never asked the
+  server). The usage lines are kept in the transcript and `--verify` recounts both; the summary gives, per
+  question, the correct runs and the mean tool calls and context bytes.
 - **Self-check.** Every run's transcript is kept; the harness re-scores every run from its transcript and
   recounts the summary before it writes the results, and `--verify FILE` repeats it. The harness is validated
   by planted agents (`tests/support/planted_agent.py`, `tests/unit/test_semantic_agent_experiment.py`): one that
@@ -94,7 +118,14 @@ python -m benchmarks.semantic.agent_experiment \
 `{mcp_config}` is replaced by the path of an MCP client configuration (`mcpServers` form) that starts the server
 in the run's mode, and `{question}` by the prompt; each stays one argument. The results name the model and the
 commit (and whether the tree was dirty); the transcripts are in `results/agent-experiment.transcripts/`. It needs
-the optional extra `agent` (`pip install -e .[agent]`).
+the optional extra `agent` (`pip install -e .[agent]`). Add `--schema erp` for the ERP and `--repetitions N`
+(default 5); to combine the reports of several models:
+`python -m benchmarks.semantic.agent_experiment --combine results/combined.json results/model-a.json results/model-b.json`.
+
+### Phase 0 run
+
+Not made (scope change of 2026-11-30): a real run is the maintainer's call; the gate decision is recorded here
+when it is made.
 
 ## Results
 

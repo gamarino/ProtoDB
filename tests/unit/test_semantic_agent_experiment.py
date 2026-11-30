@@ -56,6 +56,13 @@ def world(tmp_path_factory):
             "agents": str(tmp_path_factory.mktemp("agents"))}
 
 
+@pytest.fixture(scope="module")
+def erp_world(tmp_path_factory):
+    """The ERP database of the experiment's second schema, built once, with the directories the runs need."""
+    return {"workdir": str(tmp_path_factory.mktemp("agent-experiment-erp")),
+            "agents": str(tmp_path_factory.mktemp("agents-erp"))}
+
+
 def _refused(space_path: str) -> set:
     """The demo's step-4 orders that are not in the database: the one the credit rule refused.  Which of
     Fabrikam's two orders it is depends on the replay order, so the recomputation reads it."""
@@ -308,16 +315,29 @@ def test_the_prompt_asks_for_one_answer_line_and_allows_not_answerable():
 
 # -- the harness, end to end with the planted agents (no MCP: the server is not started) ----------------------
 
-def _run(world, tmp_path, behaviour, *, touch=False, modes=experiment.MODES, ids=None):
+def _run(world, tmp_path, behaviour, *, touch=False, modes=experiment.MODES, ids=None, repetitions=1,
+         schema="acme", model=None):
+    """One experiment with a planted agent; the report, with the ``path`` it was written to."""
+    os.makedirs(tmp_path, exist_ok=True)
     truth = str(tmp_path / "truth.json")
     out = str(tmp_path / f"{behaviour}.json")
-    report = experiment.run_experiment(_template(behaviour, truth, touch=touch), out, model=f"planted-{behaviour}",
-                                       workdir=world["workdir"], modes=modes, ids=ids, timeout=120,
-                                       truth_out=truth, agent_dir=world["agents"])
+    report = experiment.run_experiment(_template(behaviour, truth, touch=touch), out,
+                                       model=model or f"planted-{behaviour}", workdir=world["workdir"],
+                                       modes=modes, ids=ids, timeout=120, truth_out=truth,
+                                       agent_dir=world["agents"], repetitions=repetitions, schema=schema)
     assert experiment.verify(out) == []
     with open(out, encoding="utf-8") as f:
         assert json.load(f) == report
-    return report
+    return {**report, "path": out}
+
+
+def drop_one_run(path: str, qid="q04", mode="catalog", repetition=2) -> None:
+    """Remove one run from the written report ``path``."""
+    with open(path, encoding="utf-8") as f:
+        report = json.load(f)
+    report["runs"] = [r for r in report["runs"] if (r["id"], r["mode"], r["repetition"]) != (qid, mode, repetition)]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f)
 
 
 def _incorrect(report) -> set:
@@ -329,6 +349,7 @@ def test_the_echo_agent_is_scored_all_correct(world, tmp_path):
     assert report["model"] == "planted-echo" and report["commit"]["sha"]
     assert len(report["runs"]) == 48 and _incorrect(report) == set()
     for mode in experiment.MODES:
+        assert report["summary"][mode].pop("by_question").keys() == {q["id"] for q in world["questions"]}
         assert report["summary"][mode] == {"runs": 24, "correct": 24, "failed_runs": 0, "not_answerable": 4,
                                            "not_answerable_detected": 4, "verdicts": {"correct": 24}}
     assert report["verified"] is True
@@ -459,7 +480,7 @@ def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):
     truth, out = str(tmp_path / "truth.json"), str(tmp_path / "cli.json")
     code = experiment.main(["--agent-cmd", _template("echo", truth), "--out", out, "--model", "planted-echo",
                             "--workdir", world["workdir"], "--modes", "catalog", "--questions", "q01,q02,q21",
-                            "--truth-out", truth, "--agent-dir", world["agents"]])
+                            "--repetitions", "1", "--truth-out", truth, "--agent-dir", world["agents"]])
     assert code == 0
     with open(out, encoding="utf-8") as f:
         report = json.load(f)
@@ -467,3 +488,116 @@ def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):
     assert [run["id"] for run in report["runs"]] == ["q01", "q02", "q21"]
     assert all(run["correct"] for run in report["runs"]) and report["verified"] is True
     assert experiment.main(["--verify", out]) == 0
+
+
+# -- repetitions, the usage log, the schema axis and combined reports (Task 4) --------------------------------------
+
+def test_each_question_runs_once_per_repetition(world, tmp_path):
+    report = _run(world, tmp_path, "echo", repetitions=2, ids=["q01", "q21"])
+    assert sorted((r["id"], r["mode"], r["repetition"]) for r in report["runs"]) == \
+        [(q, m, k) for q in ("q01", "q21") for m in ("catalog", "raw") for k in (1, 2)]
+    assert all(r["correct"] for r in report["runs"])
+    assert report["repetitions"] == 2 and report["schema"] == "acme"
+    assert report["summary"]["catalog"]["by_question"]["q01"]["runs"] == 2
+    assert all(r["transcript"].endswith(f"-r{r['repetition']}.json") for r in report["runs"])
+
+
+def test_the_usage_log_counts_tool_calls_and_context(world, tmp_path):
+    pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK)")
+    report = _run(world, tmp_path, "echo", touch=True, ids=["q04"], repetitions=1)
+    assert {r["tool_calls"] for r in report["runs"]} == {1}
+    assert all(r["context_bytes"] > len(experiment.prompt(r["question"]).encode()) for r in report["runs"])
+    by_question = report["summary"]["catalog"]["by_question"]["q04"]
+    assert by_question["mean_tool_calls"] == 1 and by_question["mean_context_bytes"] > 0
+
+
+def test_an_agent_that_calls_nothing_reports_zero_tool_calls(world, tmp_path):
+    report = _run(world, tmp_path, "echo", ids=["q04"], repetitions=1)
+    assert {r["tool_calls"] for r in report["runs"]} == {0}
+    assert {r["context_bytes"] for r in report["runs"]} == {len(experiment.prompt(r["question"]).encode())
+                                                           for r in report["runs"]}
+
+
+def test_the_server_logs_one_line_per_tool_call(world, tmp_path):
+    pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK)")
+    from proto_db import FileStorage, ObjectSpace
+    from proto_db.agent import mcp_server
+    log = str(tmp_path / "usage.jsonl")
+    space = ObjectSpace(FileStorage(world["space"]), modules_mapping=queries.MAPPING)
+    try:
+        server = mcp_server.build_server(space.open_database(queries.DATABASE), usage_log=log)
+        import asyncio
+        asyncio.run(server.call_tool("list_entities", {"limit": 1}))
+        with pytest.raises(Exception):
+            asyncio.run(server.call_tool("describe", {"type_name": "no.such.Type"}))
+    finally:
+        space.close()
+    with open(log, encoding="utf-8") as f:
+        lines = [json.loads(line) for line in f]
+    assert [line["tool"] for line in lines] == ["list_entities", "describe"]
+    # the arguments as the server validated them (the optional ones the agent left out are filled in)
+    assert lines[0]["request_bytes"] >= len(json.dumps({"limit": 1}).encode()) and lines[0]["response_bytes"] > 0
+    assert all(set(line) == {"tool", "request_bytes", "response_bytes"} for line in lines)
+
+
+def test_the_mcp_configuration_carries_the_schema_and_the_usage_log(tmp_path):
+    plain = experiment.write_mcp_config(str(tmp_path / "a"), "/data/space", "catalog")
+    with open(plain, encoding="utf-8") as f:
+        assert "--usage-log" not in json.load(f)["mcpServers"]["proto_db"]["args"]
+    path = experiment.write_mcp_config(str(tmp_path / "b"), "/data/space", "raw", schema="erp",
+                                       usage_log="/data/usage.jsonl")
+    with open(path, encoding="utf-8") as f:
+        server = json.load(f)["mcpServers"]["proto_db"]
+    args = server["args"]
+    assert args[args.index("--usage-log") + 1] == "/data/usage.jsonl" and args[args.index("--database") + 1] == "erp"
+    paths = server["env"]["PYTHONPATH"].split(os.pathsep)
+    assert paths[0] == experiment.REPO and os.path.join(experiment.REPO, "examples", "tutorial") in paths
+
+
+def test_combine_reports_the_models_and_the_protocol(world, tmp_path):
+    a = _run(world, tmp_path / "a", "echo", ids=["q04"], repetitions=5, model="model-a")
+    b = _run(world, tmp_path / "b", "echo", ids=["q04"], repetitions=5, model="model-b")
+    combined = experiment.combine([a["path"], b["path"]], str(tmp_path / "c.json"))
+    assert combined["meets_protocol"] is True and combined["models"] == ["model-a", "model-b"]
+    assert combined["repetitions"] == 5 and set(combined["summary"]) == {"model-a", "model-b"}
+    assert combined["summary"]["model-a"]["catalog"]["correct"] == 5
+    assert experiment.combine([a["path"]], str(tmp_path / "d.json"))["meets_protocol"] is False
+    short = _run(world, tmp_path / "s", "echo", ids=["q04"], repetitions=4, model="model-c")
+    assert experiment.combine([a["path"], short["path"]], str(tmp_path / "e.json"))["meets_protocol"] is False
+    assert experiment.main(["--combine", str(tmp_path / "f.json"), a["path"], b["path"]]) == 0
+    with open(tmp_path / "f.json", encoding="utf-8") as f:
+        assert json.load(f)["meets_protocol"] is True
+
+
+def test_combine_refuses_a_report_that_does_not_verify(world, tmp_path):
+    a = _run(world, tmp_path / "a", "echo", ids=["q04"], repetitions=2)
+    drop_one_run(a["path"])
+    with pytest.raises(experiment.ExperimentError):
+        experiment.combine([a["path"]], str(tmp_path / "c.json"))
+
+
+def test_verify_refuses_a_missing_repetition(world, tmp_path):
+    report = _run(world, tmp_path, "echo", ids=["q04"], repetitions=2)
+    drop_one_run(report["path"])
+    assert "run q04 (catalog) repetition 2 is missing" in experiment.verify(report["path"])
+
+
+def test_verify_finds_a_usage_count_the_transcript_contradicts(world, tmp_path):
+    report = _run(world, tmp_path, "echo", ids=["q04"], modes=("catalog",))
+    report["runs"][0]["tool_calls"] = 7
+    with open(report["path"], "w", encoding="utf-8") as f:
+        json.dump({k: v for k, v in report.items() if k != "path"}, f)
+    assert any("tool_calls" in p for p in experiment.verify(report["path"]))
+
+
+def test_the_repetitions_must_be_at_least_one(tmp_path):
+    with pytest.raises(SystemExit):
+        experiment.main(["--agent-cmd", "x {mcp_config} {question}", "--out", str(tmp_path / "o.json"),
+                         "--model", "m", "--repetitions", "0"])
+
+
+def test_the_erp_schema_runs_with_the_echo_agent(erp_world, tmp_path):
+    report = _run(erp_world, tmp_path, "echo", schema="erp", repetitions=1)
+    assert report["schema"] == "erp"
+    assert report["summary"]["catalog"]["correct"] == report["summary"]["catalog"]["runs"]
+    assert report["summary"]["raw"]["correct"] == report["summary"]["raw"]["runs"] > 0
