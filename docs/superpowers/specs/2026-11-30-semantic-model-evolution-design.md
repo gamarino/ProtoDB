@@ -303,9 +303,17 @@ Two properties make this safe:
   outside the entity record.)* The inputs also include the entity's stored notes at the same version as the
   stored entity version; they are stored history like the record, so the function stays pure.
 - **The writing catalog is known.** An entity version belongs to a commit, and that commit's version has its own
-  catalog. No per-entity model tag is stored. **To verify before phase 5:** that the version which wrote an entity
-  version is reachable from it without scanning history. If it is not, the alternative is to record the catalog
-  version in the entity record (a format change, D78), and this section is amended before building.
+  catalog. No per-entity model tag is stored. **Verified 2026-11-30:** the version is not reachable (the record
+  envelope and its pointer carry none). **Amendment:** a migration applies to a stored record exactly when the
+  record is in the migration's `from` shape (table of Task 15); every semantic write converts first, so a converted
+  record is never in the `from` shape. The conversion is a function of the stored record, the entity's stored notes
+  at the record's version (read by `promote_note` only) and the migration records; no per-record stamp and no
+  format change (D78). The `from` shape of a stored record `r` of the migration's type, per op: `rename` (`from.name`
+  = a, `to.name` = b), `r` holds a; `change_type` (`from.value_type` = X, `to.value_type` = Y, X != Y), `r`'s value
+  of the attribute has kind X; `attribute_to_role`, `r` holds the attribute and not the role;
+  `relation_to_relationship`, `r` holds the old end; `promote_note`, the entity has the note (read at `r`'s version)
+  and `r` lacks the field; `retire`, `relax`, `tighten`, `reclassify`, no record conversion. E3 makes the rule sound:
+  a name is never reused, so a record that holds an old name holds it from before the migration.
 
 ### 7.4 Backfill
 
