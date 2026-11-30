@@ -744,8 +744,10 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     (:func:`~proto_db.semantic.constraints.unenforced_reason`).
 
     With ``notes`` (``{subject: {kind: value}}``, the statements in force that do not compose, spec section 4.2),
-    the entity gains ``notes``: those about the type itself, and about an element it holds, declared by it or by
-    one of its supertypes (an element's value, ``Type.attr=value``, included).  With ``conflicts``
+    the entity gains ``notes``, when there are any (absent means none, so a type without notes is described as
+    before them): those about the type itself, and about an element of it or of one of its supertypes (an
+    element's value, ``Type.attr=value``, included; an element a conflict keeps out of the composition, such as
+    a defined concept, too).  With ``conflicts``
     (``[{"subject", "kind", "statements"}]``, spec section 4.6), it gains ``conflicts``, the ones about the same
     subjects, when there are any."""
     composed = _entity(model, type_name)
@@ -758,16 +760,16 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     if notes is None and not conflicts:
         return entity
     lin = linearization(model, type_name)
-    held = {e["name"] for field in ("attributes", "roles", "intents", "constraints") for e in composed.get(field, ())}
 
     def about(subject: str) -> bool:
         path = subject.partition("=")[0]
         if path == type_name:
             return True
-        owner, dot, name = path.rpartition(".")
-        return bool(dot) and owner in lin and name in held
-    if notes is not None:
-        entity["notes"] = {subject: _neutral(kinds) for subject, kinds in notes.items() if about(subject)}
+        owner, dot, _ = path.rpartition(".")
+        return bool(dot) and owner in lin and path not in model["entities"]
+    found_notes = {subject: _neutral(kinds) for subject, kinds in (notes or {}).items() if about(subject)}
+    if found_notes:
+        entity["notes"] = found_notes
     found = [_neutral(conflict) for conflict in conflicts or () if about(conflict["subject"])]
     if found:
         entity["conflicts"] = found

@@ -71,7 +71,7 @@ from ..purity import check_not_holding_root
 
 __all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS", "ORIGINS", "COMPOSED_KINDS",
            "NOTE_KINDS", "MULTI_VALUED_KINDS", "STATEMENT_FIELDS", "new_statement_id", "check_statement", "in_force",
-           "applicable", "view", "is_defined_concept", "plain", "coverage",
+           "applicable", "view", "same_value", "is_defined_concept", "plain", "coverage",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
            "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL"]
 
@@ -369,8 +369,9 @@ def applicable(items: Iterable[Mapping], qualifiers: Mapping | None = None) -> t
     since a superseded one is not in force) of one subject, one kind and one specificity that state different
     values are a **conflict**, whether they share a scope (both unqualified, say) or are different scopes of equal
     specificity: none of the statements of that subject, kind and specificity applies, and the conflict is
-    reported as ``{"subject", "kind", "statements": [ids]}`` (in commit order) unless a statement of a higher
-    specificity for the same subject and kind settles it.  Commit order decides only among statements that do not
+    reported as ``{"subject", "kind", "statements": [ids]}`` (in commit order) unless a higher specificity for the
+    same subject and kind settles it (its statements agree, so a value applies); a conflict at every level is
+    reported at every level, from the most specific.  Values are compared by :func:`same_value`.  Commit order decides only among statements that do not
     conflict: the values of a multi-valued kind accumulate in it, and a replacement composes after what it
     supersedes because it retires it.  A new value is stated with ``replace``, never by a second statement
     (E1)."""
@@ -386,13 +387,36 @@ def applicable(items: Iterable[Mapping], qualifiers: Mapping | None = None) -> t
             groups.setdefault((item["subject"], item["kind"]), {}).setdefault(level, []).append(item)
     dropped, conflicts = set(), []
     for (subject, kind), levels in groups.items():
-        for level, members in levels.items():
-            if len({repr(plain(item["value"])) for item in members}) > 1:
-                dropped.update(item["id"] for item in members)
-                if level == max(levels):
-                    conflicts.append({"subject": subject, "kind": kind,
-                                      "statements": [item["id"] for item in members]})
+        settled = False                         # a higher specificity applies a value: lower conflicts are moot
+        for level in sorted(levels, reverse=True):
+            members = levels[level]
+            if not any(not same_value(members[0]["value"], item["value"]) for item in members[1:]):
+                settled = True
+                continue
+            dropped.update(item["id"] for item in members)
+            if not settled:
+                conflicts.append({"subject": subject, "kind": kind, "statements": [item["id"] for item in members]})
     return [item for item in scoped if item["id"] not in dropped], conflicts
+
+
+def same_value(one, other) -> bool:
+    """Whether two statement values are the same value: maps by their keys and the values under them, whatever the
+    key order; sequences element by element (a tuple and a list alike, as stored and given values differ in that
+    only); a bool only equals a bool; other scalars by the engine's value equality (D28,
+    :func:`~proto_db.values.values_equal`), so ``1`` and ``Decimal("1")`` are the same value."""
+    from ..values import values_equal
+    if isinstance(one, Mapping) or isinstance(other, Mapping):
+        return (isinstance(one, Mapping) and isinstance(other, Mapping) and one.keys() == other.keys()
+                and all(same_value(one[key], other[key]) for key in one))
+    if isinstance(one, (list, tuple)) or isinstance(other, (list, tuple)):
+        return (isinstance(one, (list, tuple)) and isinstance(other, (list, tuple)) and len(one) == len(other)
+                and all(same_value(a, b) for a, b in zip(one, other)))
+    if isinstance(one, bool) or isinstance(other, bool):
+        return type(one) is type(other) and one == other
+    try:
+        return values_equal(one, other)
+    except ProtoValidationError:
+        return one == other
 
 
 def view(items: Iterable[Mapping], qualifiers: Mapping | None = None, *, code_model: Mapping | None = None) -> dict:
@@ -413,7 +437,7 @@ def view(items: Iterable[Mapping], qualifiers: Mapping | None = None, *, code_mo
             kinds = notes.setdefault(statement["subject"], {})
             if kind in MULTI_VALUED_KINDS:
                 values = kinds.setdefault(kind, [])
-                if value not in values:
+                if not any(same_value(value, kept) for kept in values):
                     values.append(value)
             else:
                 kinds[kind] = value
@@ -746,7 +770,9 @@ def coverage(db, type_name: str, *, at=None) -> dict:
     their current version: the attribution (its ``source``, else its ``agent``; ``None`` when unknown) of the newest
     version whose value of the entity's cell differs from the previous version's.  That is a walk of the history
     per entity: O(versions x entities x log n), n the number of cells, so this is a report to run on demand, never
-    on a hot path."""
+    on a hot path.  A computed attribute, an aggregate or a defined concept is evaluated through the session (outside
+    every lock) to decide whether it has a value.  The ``None`` key of ``sources`` makes the answer a Python value,
+    not a JSON object: an agent-facing form would name the unknown source otherwise."""
     from ..values import MutableObject
     from .compose import subtypes
     from .session import semantic

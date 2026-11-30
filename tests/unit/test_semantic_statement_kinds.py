@@ -171,7 +171,7 @@ def test_the_conflict_names_both_statements(db):
     two = accepted(db, "scope_note", ORDER, {"en": "B"}, qualifiers={"country": "AR"})
     d = described(db, ORDER, qualifiers={"unit": "u1", "country": "AR"})
     assert d["conflicts"] == [{"subject": ORDER, "kind": "scope_note", "statements": [one, two]}]
-    assert "scope_note" not in d["notes"].get(ORDER, {})
+    assert "scope_note" not in d.get("notes", {}).get(ORDER, {})
 
 
 def test_notes_hold_the_kinds_that_do_not_compose(db):
@@ -274,3 +274,62 @@ def test_a_defined_concept_is_retracted_and_its_attribute_leaves(db, cells):
     sid = accepted(db, "defined_concept", "acme.sales.Order.big", [">", ["attr", "total"], ["const", 50]])
     db.run(lambda tr: semantic(tr).retract(sid, reason="unused"), attribution={"agent": "ann"})
     assert all(a["name"] != "big" for a in described(db, ORDER)["attributes"])
+
+
+# -- fix round 1 ------------------------------------------------------------------------------------------------
+
+def test_equal_maps_in_another_key_order_are_the_same_value(db):
+    accepted(db, "definition", CUSTOMER, {"en": "x", "fr": "y"})
+    accepted(db, "definition", CUSTOMER, {"fr": "y", "en": "x"})
+    d = described(db, CUSTOMER)
+    assert "conflicts" not in d and d["meaning"] == "x"
+
+
+def test_equal_maps_stored_and_pending_are_the_same_value(db):
+    accepted(db, "definition", CUSTOMER, {"en": "x", "fr": "y"})
+    tr = db.new_transaction(attribution={"agent": "ann"})
+    s = semantic(tr)
+    s.accept(s.propose("definition", CUSTOMER, {"fr": "y", "en": "x"}))
+    d = s.describe(CUSTOMER)
+    tr.abort()
+    assert "conflicts" not in d and d["meaning"] == "x"
+
+
+def test_a_true_and_a_one_are_different_values():
+    assert not statements.same_value(["const", True], ["const", 1])
+    assert statements.same_value(["const", Decimal("1")], ("const", 1))
+
+
+def test_a_type_without_notes_is_described_without_the_key(db):
+    assert "notes" not in described(db, CUSTOMER) and "notes" not in operations.describe(db, CUSTOMER)
+
+
+def test_conflicting_defined_concepts_leave_the_attribute_absent(db):
+    accepted(db, "defined_concept", "acme.sales.Order.big", [">", ["attr", "total"], ["const", 50]])
+    accepted(db, "defined_concept", "acme.sales.Order.big", [">", ["attr", "total"], ["const", 40]])
+    d = described(db, ORDER)
+    assert all(a["name"] != "big" for a in d["attributes"])
+    assert [c["subject"] for c in d["conflicts"]] == ["acme.sales.Order.big"]
+
+
+def test_a_defined_concept_reads_no_cell(db, cells):
+    with pytest.raises(ProtoValidationError, match="cell"):
+        proposing(db, "defined_concept", "acme.sales.Order.big", ["via", ["cell", cells["company"]], "orders"])
+
+
+def test_a_parent_pref_label_does_not_overwrite_a_subtype_code_label():
+    import copy as _copy
+    from proto_db.registry import Registry
+    from proto_db.semantic.compose import compose
+    from tests.unit.semantic_modules import MAPPING
+    model = _copy.deepcopy(compose(Registry.build(("base", "acme_sales", "acme_rush"), mapping=MAPPING)))
+    rush = "acme.sales.RushOrder"
+    # A module that redefines the label of the inherited ``number`` on the subtype (in the code layer).
+    model["modules"]["zz_labels"] = {"name": "zz_labels", "version": "1", "extensions": [
+        {"module": "zz_labels", "extends": rush, "elements": [{"name": "number", "label": {"und": "Rush number"}}]}]}
+    next(e for e in model["entities"][rush]["attributes"] if e["name"] == "number")["label"] = {"und": "Rush number"}
+    item = {"id": "stmt#" + "a" * 32, "kind": "pref_label", "subject": ORDER + ".number",
+            "value": {"und": "Order no."}, "status": "accepted", "transaction": 1, "sequence": 0}
+    composed = statements.compose_statements(model, [item])["entities"]
+    assert next(e for e in composed[rush]["attributes"] if e["name"] == "number")["label"] == {"und": "Rush number"}
+    assert next(e for e in composed[ORDER]["attributes"] if e["name"] == "number")["label"] == {"und": "Order no."}

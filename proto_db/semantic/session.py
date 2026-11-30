@@ -173,9 +173,9 @@ class SemanticSession:
 
     def describe(self, type_name: str, *, qualifiers: Mapping | None = None) -> dict:
         """The composed entity ``type_name`` of the version: its fields, attributes, roles, intents,
-        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``) and ``notes``
-        (``{subject: {kind: value}}``: the statements in force about the type and its elements whose kinds do not
-        compose, spec section 4.2; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
+        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``) and, when there
+        are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
+        whose kinds do not compose, spec section 4.2; absent means none; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
         view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
         unqualified ones, most specific last.  Two statements in force of one subject and kind and equal specificity
         (unqualified ones included) that disagree are reported under ``conflicts`` and neither applies
@@ -193,6 +193,13 @@ class SemanticSession:
         source = self._source
         at = source if isinstance(source, Snapshot) else source.snapshot_ref
         return _statements.coverage(source._database, type_name, at=at)
+
+    def statement_view(self, qualifiers: Mapping | None = None) -> dict:
+        """What the statements in force say in the view ``qualifiers`` (``None``: unqualified), beyond the composed
+        catalog: ``{"notes", "conflicts", "hidden_labels"}`` (:func:`~proto_db.semantic.statements.view`), every
+        subject included.  ``hidden_labels`` holds texts never shown to an agent: the agent interface uses it to
+        match terms only."""
+        return self._view(qualifiers)[1]
 
     def _view(self, qualifiers: Mapping | None = None) -> tuple:
         """``(model, view)``: the catalog model of the view ``qualifiers`` (the verified catalog when there are

@@ -2236,7 +2236,10 @@ a withdrawal supersedes it). So retracting a replacement restores the statement 
 along a chain of replacements (spec section 4.7): accept "one", replace it with "two", replace that with
 "three": only "three" is in force; retract "three" and "two" is in force again, retract "two" and "one"
 is. A stored ``supersedes`` naming no statement written before it in commit order is
-``ProtoCorruptionError``. A writer stores a commit's statements with ``transaction`` the version the
+``ProtoCorruptionError``. The rule is a function of the stored set as it is: a set no writer of this revision
+produces (a retraction of a statement that was not in force when it was written, such as the middle of a chain
+whose replacement is in force) is read by the same rule, so both ends of such a chain are in force; for a
+single-valued kind they are then a conflict (below), for a multi-valued kind both values accumulate. A writer stores a commit's statements with ``transaction`` the version the
 commit produces and ``sequence`` 0, 1, ... in the order the transaction wrote them. A commit that
 changes the in-force set (an acceptance, a replacement, a retraction) also rewrites
 ``__semanticCatalog``; a proposal (``proposed``) and a withdrawal (``superseded`` of a proposal) do not
@@ -2251,7 +2254,9 @@ its id is appended to the composed element's ``provenance`` after the modules (o
 non-empty ``qualifiers`` composes into no unqualified composition: ``entities`` holds the unqualified
 one. **Conflicts** (spec section 4.6): for a kind of which a subject holds one value (every kind but
 ``alt_label``, ``hidden_label``, ``example``, ``not_to_confuse_with``, ``mapping`` and ``verified_query``),
-two unqualified statements in force with the same subject and kind and different values are a conflict:
+two unqualified statements in force with the same subject and kind and different values (compared as
+values: a map by its keys whatever their order, a sequence element by element, a bool only equal to a bool,
+numbers by D28 equality) are a conflict:
 **none** of the unqualified statements of that subject and kind composes (the values of a multi-valued
 kind accumulate in commit order instead). The composing kinds of this revision (the others are read from
 the statements, never composed; D74): ``definition`` (``value`` a ``@map`` from language tag to non-empty

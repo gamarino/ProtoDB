@@ -828,7 +828,8 @@ def check_answerable(db, terms: list, *, raw: bool = False) -> dict:
         return scrubbed("check_answerable", _answerable, snapshot, None, None, terms, log=_LOG)
     session = semantic(snapshot)
     model = _verified_catalog(session, "check_answerable")
-    return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session._view()[1], terms), log=_LOG)
+    return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session.statement_view(), terms),
+                    log=_LOG)
 
 
 def _answerable(snapshot, model: Mapping | None, said: Mapping | None, terms) -> dict:
