@@ -1131,6 +1131,85 @@ def gen_rules_database(manifest):
     manifest["rules_database"] = entry
 
 
+#: The audit reports of the reports vector (D77): what ``__semanticReports`` holds at version 2 (a Dictionary from
+#: the rule to its latest report), each a ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``audit``, and the
+#: report that version 3 stores in place of the first one (the next audit of that rule).
+REPORTS_AUDITS = {
+    "conformance.sales.Customer.limit_cap": {
+        "rule": "conformance.sales.Customer.limit_cap", "kind": "audit", "version": 1, "checked": 3, "conforming": 2,
+        "exempted": 0, "violators": ["conformance.sales.Customer#" + "1" * 32]},
+    "conformance.sales.Product.positive_price": {
+        "rule": "conformance.sales.Product.positive_price", "kind": "audit", "version": 1, "checked": 2,
+        "conforming": 2, "exempted": 0, "violators": []},
+}
+REPORTS_REPLACED = {"conformance.sales.Customer.limit_cap": {
+    "rule": "conformance.sales.Customer.limit_cap", "kind": "audit", "version": 2, "checked": 4, "conforming": 4,
+    "exempted": 1, "violators": []}}
+#: The Constraint of the examples vector: it states ``examples_conforming`` and ``examples_violating`` (maps from an
+#: attribute name to a value), so it uses ``semantic_evolution`` beside ``catalog`` (D77).
+CONSTRAINT_EXAMPLES_OID = bytes.fromhex("5eed000000004000800000000000a102")
+
+
+def _reports_table(tx, reports: dict):
+    from proto_db.catalog.atoms import ValidationReport
+    table = Dictionary(context=tx)
+    for rule, report in sorted(reports.items()):
+        table = table.set_at(rule, ValidationReport(context=tx, **{**report, "violators": tuple(report["violators"])}
+                                                    if report["violators"] else
+                                                    {k: v for k, v in report.items() if k != "violators"}))
+    return table
+
+
+def _fill_reports_first(tx):
+    tx.set_root_object("plain", DBObject(n=1))
+
+
+def _fill_reports_second(tx):
+    """The audit reports of :data:`REPORTS_AUDITS`, written through the transaction's internal write set (the engine
+    writes them from an audit; applications cannot write a ``__`` root)."""
+    from proto_db.catalog.atoms import REPORTS_ROOT
+    tx.set_root_object("plain", DBObject(n=2))
+    tx._writes[REPORTS_ROOT] = _reports_table(tx, REPORTS_AUDITS)
+
+
+def _fill_reports_third(tx):
+    """The next audit of ``limit_cap`` replaces its report; the other rule's stays."""
+    from proto_db.catalog.atoms import REPORTS_ROOT
+    tx.set_root_object("plain", DBObject(n=3))
+    tx._writes[REPORTS_ROOT] = _reports_table(tx, {**REPORTS_AUDITS, **REPORTS_REPLACED})
+
+
+def gen_reports_database(manifest):
+    """A space holding the audit reports of the rules (D77): a format-4 segment, then the format-8 segment the first
+    ``ValidationReport`` (alias 37) opened, holding ``__semanticReports`` at version 2 (a Dictionary of two reports)
+    and its replacement at version 3.  ``vectors/catalog/constraint-examples.msgpack`` is the atom envelope of a
+    ``proto_db.catalog.Constraint`` that carries ``examples_conforming`` and ``examples_violating``: its features are
+    ``catalog`` and ``semantic_evolution``, so its record is version 8."""
+    from proto_db.catalog.atoms import Constraint
+    from proto_db.core.atom import AtomPointer, type_tag
+    with _Deterministic(0xA100):
+        entry = _write_space("reports/space", [_fill_reports_first, _fill_reports_second, _fill_reports_third],
+                             segments_expected=2)
+    entry["audit_reports"] = {"version": 2, "reports": REPORTS_AUDITS, "replaced_at": 3,
+                              "replaced": {**REPORTS_AUDITS, **REPORTS_REPLACED}}
+    expression = stub(AtomPointer(PTR_SEGMENT, CONSTRAINT_LEVEL_EXPRESSION_OFFSET), "proto_db.catalog.Expression")
+    record = Constraint(name="positive_price", scope="entity", expression=expression, enforced=False,
+                        level="audited", meaning="A product has a positive list price",
+                        examples_conforming=({"list_price": Decimal("5")},),
+                        examples_violating=({"list_price": Decimal("0")}, {"list_price": Decimal("-1")}))
+    payload_map = {"t": type_tag(Constraint.__type_name__), "oid": CONSTRAINT_EXAMPLES_OID,
+                   "s": codec.encode_state(record._state(), saved_pointer)}
+    payload = _pack(payload_map)
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["constraint_examples"] = {"file": _write("catalog/constraint-examples.msgpack", payload),
+                                    "tag": type_tag(Constraint.__type_name__), "type": Constraint.__type_name__,
+                                    "oid": CONSTRAINT_EXAMPLES_OID.hex(),
+                                    "features": sorted(fmt.payload_features(payload_map)),
+                                    "version": fmt.atom_version(payload_map, fmt.payload_features(payload_map)),
+                                    "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["reports_database"] = entry
+
+
 def _expression_cases() -> list:
     """``(id, ast, element, extra)`` of the expression vectors; ``extra`` may hold ``cells`` (cell name ->
     record, what identity handles designate) and ``defaults`` (attribute -> the catalogued default of
@@ -1634,6 +1713,7 @@ def main():
     gen_attribution_database(manifest)
     gen_statements(manifest)
     gen_rules_database(manifest)
+    gen_reports_database(manifest)
     gen_expressions(manifest)
     gen_cluster(manifest)
     MANIFEST.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")

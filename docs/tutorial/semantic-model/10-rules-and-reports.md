@@ -1,8 +1,8 @@
 # 10. Rules and reports
 
-> **Draft.** The samples of this chapter that run (levels, exceptions and commit reports) are generated into the
-> chapter's script. The others, marked `python-pending`, show the API as designed: they are not run yet, and the
-> outputs under `Output (pending):` are what the design says they print. Each names the task of the
+> **Draft.** The samples of this chapter that run (levels, exceptions, commit reports, audits and caveats) are
+> generated into the chapter's script. The last one, marked `python-pending`, shows the API as designed: it is not
+> run yet, and the output under `Output (pending):` is what the design says it prints. It names the task of the
 > [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
 > (`# pending: Task N`); the module `erp_unknown` is written by its task. The prose is complete.
 
@@ -161,8 +161,7 @@ An audit runs the rule over everything stored and writes a **validation report**
 checked, how many entities it checked, how many conform, how many are exempted, and a bounded sample of the
 violators.
 
-```python-pending
-# pending: Task 13
+```python
 def audit(tr):
     return semantic(tr).audit("erp.Opportunity.positive_amount")
 
@@ -171,15 +170,15 @@ print(report["rule"], "at version", report["version"], "|", report["checked"], "
       report["conforming"], "conform,", len(report["violators"]), "violate")
 ```
 
-Output (pending):
+Output:
 
 ```text
-erp.Opportunity.positive_amount at version 6 | 4 checked, 2 conform, 2 violate
+erp.Opportunity.positive_amount at version 7 | 4 checked, 2 conform, 2 violate
 ```
 
 The tempting way to present this is "the rule's compliance": a percentage that `describe` shows beside the
 rule. It would be wrong the day after, and no one would know when it stopped being true. A report is
-instead **about one version and never becomes stale**: it states that at version 6 the rule had two
+instead **about one version and never becomes stale**: it states that at version 7 the rule had two
 violators, and that sentence is as true in a year as today. `describe` shows the latest report of each rule
 *with the version it refers to*, so a reader sees both the finding and how old the world it describes is.
 
@@ -188,8 +187,7 @@ This is what makes reports reproducible. Because every version of the database c
 report that is a function of a named version can be re-derived and argued with; a "current compliance score"
 cannot.
 
-```python-pending
-# pending: Task 13
+```python
 tr = db.new_transaction()
 s = semantic(tr)
 latest = s.describe("erp.Opportunity")["reports"]["positive_amount"]
@@ -197,10 +195,10 @@ print("describe shows the report of version", latest["version"], "| the same one
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
-describe shows the report of version 6 | the same one: True
+describe shows the report of version 7 | the same one: True
 ```
 
 ## Caveats with the rows
@@ -215,8 +213,7 @@ rule's expression reads, the answer carries a `caveats` list: the rule, its leve
 paths in the tree of the terms that read the attribute. The agent receives the caveat in the same message as the rows, so it
 cannot answer without having been told.
 
-```python-pending
-# pending: Task 13
+```python
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
                              "aggregate": ["sum", ["attr", "amount"]]})
@@ -227,7 +224,7 @@ for caveat in answer["caveats"]:
 tr.abort()
 ```
 
-Output (pending):
+Output:
 
 ```text
 [{'sum': Decimal('72000')}]

@@ -533,6 +533,14 @@ class _Withholding:
         the catalog does not describe may be any of its types)."""
         return self.path(frozenset({type_name}) if type_name in self.entities else None, steps)[0] is not None
 
+    def rule_withheld(self, rule: str) -> bool:
+        """Whether the rule ``Type.constraint`` reads a withheld attribute, at any depth.  A rule this model does not
+        hold is withheld (fail closed): what it reads cannot be checked."""
+        type_name, _, name = rule.rpartition(".")
+        constraint = next((c for c in self.entities.get(type_name, {}).get("constraints", ())
+                           if c["name"] == name and "inherited_from" not in c), None)
+        return constraint is None or self.tree(constraint["expression"]["ast"], frozenset({type_name})) is not None
+
     def refuse(self, part: str, finding) -> None:
         if finding is not None and self.raw:
             raise ProtoValidationError(f"The query's {part} reads an attribute that is not available")
@@ -702,7 +710,8 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
                                        f"the types it describes")
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
             return scrubbed("describe", lambda: _without_query_notes(
-                to_json(session.describe(type_name, qualifiers=qualifiers))), log=_LOG)
+                {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
+                 if k != "reports"}), log=_LOG)
         return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:
@@ -714,12 +723,27 @@ def _described(session, model: Mapping, type_name: str, qualifiers) -> dict:
     """The description of ``type_name`` an agent receives: the session's, plus the verbalization of its relations
     and rules (derived, spec section 8.4) and, when there are any, the verified queries it may run."""
     answer = to_json(session.describe(type_name, qualifiers=qualifiers))
+    _screen_reports(answer, _Strictest(_Withholding(model)), type_name)
     answer["verbalization"] = session.verbalization(type_name, qualifiers=qualifiers)
     answer = _without_query_notes(answer)
     found = _readable(session.verified_queries(type_name), _Strictest(_Withholding(model)))
     if found:
         answer["verified_queries"] = found
     return answer
+
+
+def _screen_reports(answer: dict, policy: "_Strictest", type_name: str) -> None:
+    """Drop from the description ``answer`` the audit reports of the rules that read a withheld attribute: the sample
+    of a report names the entities whose values break a rule, which says something about those values."""
+    reports = answer.get("reports")
+    if reports is None:
+        return
+    names = {c["name"]: f"{c.get('inherited_from', type_name)}.{c['name']}" for c in answer.get("constraints", ())}
+    kept = {name: report for name, report in reports.items() if not policy.rule_withheld(names.get(name, name))}
+    if kept:
+        answer["reports"] = kept
+    else:
+        del answer["reports"]
 
 
 def _without_query_notes(answer: dict) -> dict:
@@ -1046,6 +1070,13 @@ class _Strictest:
     def withheld(self, type_name: str, steps) -> bool:
         return any(policy.withheld(type_name, steps) for policy in self.policies)
 
+    def rule_withheld(self, rule: str) -> bool:
+        """Whether the rule reads a withheld attribute under the policy of the version read, or under the current
+        one, which also withholds a rule it no longer holds only when it holds it (a rule added since is not read)."""
+        type_name = rule.rpartition(".")[0]
+        return self.read.rule_withheld(rule) or any(
+            type_name in policy.entities and policy.rule_withheld(rule) for policy in self.policies[1:])
+
     def check_member(self, holder, step: str, member) -> None:
         """Each policy's :meth:`_Withholding.check_member`: a member must have a type every policy assumed."""
         for policy in self.policies:
@@ -1210,5 +1241,15 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:
                          "type_name": type_name,
                          "values": {name: _value(value, policy) for name, value in values.items()}})
     terms = [policy.term(term) for term in answer["terms"]]
-    return {"rows": rows, "explain": to_json(answer["explain"]), "version": to_json(answer["version"]),
-            "query": to_json(dict(tree)), "terms": to_json(terms)}
+    out = {"rows": rows, "explain": to_json(answer["explain"]), "version": to_json(answer["version"]),
+           "query": to_json(dict(tree)), "terms": to_json(terms)}
+    caveats = _caveats(answer.get("caveats", ()), policy)
+    return {**out, "caveats": caveats} if caveats else out
+
+
+def _caveats(found, policy: "_Strictest") -> list:
+    """The rule caveats of an answer an agent may read: one whose rule reads a withheld attribute is left out, as
+    its report (the violators, the counts) would say something about the value of an attribute the agent may not
+    read.  The rule's name and level say nothing of a value, but a caveat the agent could not have been given for
+    the attributes it may read is no caveat of its."""
+    return [to_json(caveat) for caveat in found if not policy.rule_withheld(caveat["rule"])]

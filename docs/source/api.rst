@@ -296,7 +296,7 @@ proto_db.semantic.rules
 
 .. automodule:: proto_db.semantic.rules
    :members: LEVELS, CHECKED_LEVELS, REPORT_SAMPLE, effective_level, rule_name, exempted, unchecked_reason,
-             evaluate_rule, commit_reports
+             evaluate_rule, commit_reports, audit, audit_at, verify_model, query_caveats
 
 proto_db.semantic.verbalize
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

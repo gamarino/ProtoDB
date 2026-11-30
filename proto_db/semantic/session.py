@@ -37,12 +37,14 @@ import copy
 import uuid
 from collections.abc import Mapping, Sequence
 
-from ..catalog.atoms import (COMMIT_REPORT_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, commit_report_root,
-                             commit_report_value, commit_reports, semantic_catalog_value, statements_root,
+from ..catalog.atoms import (COMMIT_REPORT_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT,
+                             audit_reports, commit_report_root, commit_report_value, commit_reports,
+                             reports_root, reports_value, semantic_catalog_value, statements_root,
                              statements_value)
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import canonical
 from . import compose as _compose
+from . import rules as _rules
 from . import statements as _statements
 from .classes import _RUNNING
 from . import entities as _entities
@@ -184,7 +186,14 @@ class SemanticSession:
         (:func:`~proto_db.semantic.statements.applicable`).  A type the catalog does not describe is
         ``ProtoValidationError``."""
         model, found = self._view(qualifiers)
-        return _compose.describe(model, type_name, notes=found["notes"], conflicts=found["conflicts"])
+        described = _compose.describe(model, type_name, notes=found["notes"], conflicts=found["conflicts"])
+        latest = self.reports()
+        shown = {constraint["name"]: latest[_rules.rule_name(type_name, constraint)]
+                 for constraint in described.get("constraints", ())
+                 if _rules.rule_name(type_name, constraint) in latest}
+        if shown:
+            described["reports"] = shown
+        return described
 
     def coverage(self, type_name: str) -> dict:
         """How much of ``type_name``'s data has values in the session's version, and the source of each entity's
@@ -251,6 +260,32 @@ class SemanticSession:
             source._check_active()
             objects = source._objects
         return commit_reports(commit_report_root(objects))
+
+    def reports(self) -> dict:
+        """The latest audit report of each rule in the session's version (decision D77): ``{rule: {"rule", "kind":
+        "audit", "version", "checked", "conforming", "exempted", "violators"}}``, ``version`` being the version the
+        audit read (a report is about one version and never becomes stale).  A transaction's session reads the version
+        it started from, without entering a read set (its own pending audit is the next version's)."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return audit_reports(reports_value(source.get_root_object(REPORTS_ROOT)))
+        with source._lock:
+            source._check_active()
+            objects = source._objects
+        return audit_reports(reports_root(objects))
+
+    def audit(self, rule: str) -> dict:
+        """Audit the operational rule ``rule`` (``Type.constraint``) over every stored entity of its type, in the
+        session's transaction, and return its report (:func:`~proto_db.semantic.rules.audit`); the commit stores
+        it.  A session over a snapshot is read-only (``ProtoUserError``)."""
+        return _rules.audit(self, rule)
+
+    def verify_model(self) -> list:
+        """The examples of the catalog's rules that do not behave as the rule states, ``[{"rule", "example",
+        "expected": "conforming" | "violating", "got": bool}]`` (:func:`~proto_db.semantic.rules.verify_model`);
+        empty when every example does."""
+        return _rules.verify_model(self._verified())
 
     def _verified_items(self) -> list:
         stored, own = self._statement_items()

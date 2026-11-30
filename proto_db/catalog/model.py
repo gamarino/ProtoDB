@@ -277,6 +277,11 @@ def _check_field(cls, name: str, kind: str, value, path: str) -> None:
             raise _invalid(path, "a dict from str to a value")
         for k, v in value.items():
             _check_value(f"{path}[{k!r}]", v)
+    elif kind == _a.MAPS:
+        if type(value) not in (list, tuple):
+            raise _invalid(path, f"a list of dicts from str to a value, not a {type(value).__name__}")
+        for i, one in enumerate(value):
+            _check_field(cls, name, _a.MAP, one, f"{path}[{i}]")
     elif kind == _a.EXPRESSION:
         _check_record(_a.Expression, value, path)
     elif kind == _a.AST:
@@ -373,6 +378,8 @@ def _build(cls, item: dict, context):
 def _record_value(cls, name: str, kind: str, value, context):
     if kind in (_a.NAMES, _a.VALUES):
         return tuple(value)
+    if kind == _a.MAPS:
+        return tuple(dict(one) for one in value)
     if kind in (_a.LANGUAGE_MAP, _a.EXT, _a.MAP):
         return dict(value)
     if kind == _a.PARAMETERS:
@@ -452,9 +459,13 @@ def _read(record, types: tuple, path: str) -> dict:
 
 
 def _read_value(cls, name: str, kind: str, value, path: str):
-    if kind in (_a.NAMES, _a.VALUES, _a.ELEMENTS, _a.PARAMETERS):
+    if kind in (_a.NAMES, _a.VALUES, _a.ELEMENTS, _a.PARAMETERS, _a.MAPS):
         if type(value) is not tuple:
             raise _malformed(path, f"a tuple, not a {type(value).__name__}")
+        if kind == _a.MAPS:
+            if any(not isinstance(one, dict) for one in value):
+                raise _malformed(path, "a tuple of maps")
+            return [dict(one) for one in value]
         if kind == _a.ELEMENTS:
             allowed = _element_types(cls, name)
             return [_read(record, allowed, f"{path}[{i}]") for i, record in enumerate(value)]
@@ -521,6 +532,8 @@ def _expand(cls, item: dict) -> dict:
 def _expanded_value(cls, name: str, kind: str, value):
     if kind in (_a.NAMES, _a.VALUES):
         return tuple(value)
+    if kind == _a.MAPS:
+        return tuple(dict(sorted(one.items())) for one in value)
     if kind in (_a.LANGUAGE_MAP, _a.EXT, _a.MAP):
         return dict(sorted(value.items()))
     if kind == _a.PARAMETERS:

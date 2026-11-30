@@ -234,3 +234,20 @@ def test_refused_intents():
         return None
     with pytest.raises(ProtoValidationError, match="'more'"):
         intent(meaning="m")(args)
+
+
+# -- model examples (Task 13; D77) ------------------------------------------------------------------------------
+
+def test_an_invariant_keeps_its_examples_as_canonical_maps():
+    rule = Invariant("list_price > 0", meaning="Positive", enforced=False,
+                     examples_conforming=[{"list_price": 5}], examples_violating=({"list_price": Decimal("0")},))
+    element = rule.element("entity")
+    assert element["examples_conforming"] == [{"list_price": 5}]
+    assert element["examples_violating"] == [{"list_price": Decimal("0")}]
+    assert "examples_conforming" not in Invariant("list_price > 0", meaning="Positive").element("entity")
+
+
+@pytest.mark.parametrize("bad", ["list_price", [["list_price", 1]], [{1: 2}], [{"": 2}], 3])
+def test_an_invariant_refuses_examples_that_are_not_maps_from_an_attribute_name(bad):
+    with pytest.raises(ProtoValidationError, match="examples_violating"):
+        Invariant("list_price > 0", meaning="Positive", examples_violating=bad)

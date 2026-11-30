@@ -167,6 +167,15 @@ def test_a_later_module_changes_the_level_freely(db):
     assert rule["level"] == "audited" and rule["provenance"] == ["acme_rules", "acme_rules_variant"]
 
 
+def test_a_later_module_changes_the_examples_freely(db):
+    model = install_variant(db, "acme_rules", CUSTOMER, "limit_cap", examples_conforming=[{"credit_limit": 100}],
+                            examples_violating=[{"credit_limit": 9000}])
+    [rule] = [c for c in model["entities"][CUSTOMER]["constraints"] if c["name"] == "limit_cap"]
+    assert rule["examples_conforming"] == [{"credit_limit": 100}] and rule["examples_violating"] == [
+        {"credit_limit": 9000}]
+    assert rule["level"] == "warned"
+
+
 def test_a_rule_level_statement_sets_the_level_and_its_retraction_restores_it(db, cells):
     sid = accepted(db, "rule_level", LIMIT_CAP, "audited")
     tr = db.new_transaction()

@@ -102,6 +102,9 @@ SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35, "proto_db.catalo
 #: format 6 or 7 refuses it instead of reading the rule without its level.  One without it is a ``catalog`` record,
 #: byte for byte as before.
 _CONSTRAINT_TAGS = frozenset({"proto_db.catalog.Constraint", 32})
+#: The Constraint fields that put its record in the feature ``semantic_evolution`` (the same list as
+#: ``proto_db.catalog.atoms.LEVELLED_CONSTRAINT_FIELDS``; a test keeps them in step).
+_LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violating")
 
 
 def write_version(features=()) -> int:
@@ -120,7 +123,7 @@ def payload_features(payload: dict) -> frozenset:
     tag = payload.get("t")
     used = _TAG_FEATURES.get(tag, _NONE) if type(tag) in (int, str) else _NONE
     if type(tag) in (int, str) and tag in _CONSTRAINT_TAGS and isinstance(payload.get("s"), dict) \
-            and "level" in payload["s"]:
+            and any(name in payload["s"] for name in _LEVELLED_CONSTRAINT_FIELDS):
         used = used | _SEMANTIC_EVOLUTION
     return used | _PARENTS if "p" in payload else used
 

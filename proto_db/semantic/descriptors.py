@@ -582,9 +582,21 @@ def invariant_name(tree) -> str:
     return "invariant_" + hashlib.sha256(encoded).hexdigest()[:8]
 
 
+def _examples(where: str, value) -> tuple:
+    """``value`` (a sequence of maps from an attribute name to a canonical value) as a tuple of dicts."""
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise _invalid(where, f"a list of maps from an attribute name to a value, not {value!r}")
+    out = []
+    for position, example in enumerate(value):
+        if not isinstance(example, dict) or any(type(name) is not str or not name for name in example):
+            raise _invalid(f"{where}[{position}]", f"a map from an attribute name to a value, not {example!r}")
+        out.append({name: canonical(item) for name, item in example.items()})
+    return tuple(out)
+
+
 class Invariant:
     """An entity-level constraint: ``Invariant(expression, *, meaning, enforced=True, message="",
-    name=None, level=None)``, declared in ``__constraints__``.  Without ``name`` it is named by
+    name=None, level=None, examples_conforming=(), examples_violating=())``, declared in ``__constraints__``.  Without ``name`` it is named by
     :func:`invariant_name` (R279).  Its scope is inferred where the declaration is composed:
     ``aggregate`` when the expression reads a maintained aggregate, else ``entity``.
 
@@ -592,12 +604,17 @@ class Invariant:
     ``level`` (spec section 6.1, D77) is ``described`` (the default: catalogued and verbalized), ``warned``
     (checked on each write of an entity it concerns, a violation reported, never refused) or ``audited`` (as
     ``warned``, and checked over every stored entity by an audit).  A ``level`` with ``enforced=True`` is
-    ``ProtoValidationError``: a rule that refuses has no other level."""
+    ``ProtoValidationError``: a rule that refuses has no other level.
 
-    __slots__ = ("tree", "meaning", "enforced", "message", "name", "level")
+    ``examples_conforming`` and ``examples_violating`` (D77) are sequences of records, each a map from an attribute
+    name to a value, that the rule must accept and must refuse; ``SemanticSession.verify_model`` evaluates them
+    without the database and reports the ones that do not behave as stated.  A rule of any kind may carry them."""
+
+    __slots__ = ("tree", "meaning", "enforced", "message", "name", "level", "examples_conforming",
+                 "examples_violating")
 
     def __init__(self, expression, *, meaning: str, enforced: bool = True, message: str = "",
-                 name: str | None = None, level: str | None = None):
+                 name: str | None = None, level: str | None = None, examples_conforming=(), examples_violating=()):
         where = "Invariant" + (f" {name!r}" if name else "")
         self.tree = expression_tree(f"{where}, expression", expression)
         self.meaning = _text(f"{where}, meaning", meaning)
@@ -615,6 +632,8 @@ class Invariant:
             raise _invalid(f"{where}, message", f"a str, not {message!r}")
         self.message = message
         self.name = invariant_name(self.tree) if name is None else _text(f"{where}, name", name)
+        self.examples_conforming = _examples(f"{where}, examples_conforming", examples_conforming)
+        self.examples_violating = _examples(f"{where}, examples_violating", examples_violating)
 
     def element(self, scope: str) -> dict:
         """The Constraint item, with the ``scope`` the composition inferred."""
@@ -626,6 +645,10 @@ class Invariant:
         out["meaning"] = self.meaning
         if self.message:
             out["message"] = self.message
+        if self.examples_conforming:
+            out["examples_conforming"] = [dict(example) for example in self.examples_conforming]
+        if self.examples_violating:
+            out["examples_violating"] = [dict(example) for example in self.examples_violating]
         return out
 
     def reads(self) -> frozenset:

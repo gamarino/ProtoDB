@@ -148,6 +148,7 @@ from ..query.terms import Term
 from ..values import MISSING, MutableObject, canonical, is_atom, is_orderable, order_key, values_equal
 from . import compose as _compose
 from . import constraints as _constraints
+from . import rules as _rules
 from .classes import IntentContext
 from .descriptors import RegistryReader
 from .statements import is_defined_concept
@@ -1481,6 +1482,10 @@ class Operations:
         terms = [] if self.schema is None else self._terms(used, types, reads)
         answer = {"rows": rows, "explain": explain, "version": version, "query": copy.deepcopy(dict(tree)),
                   "terms": terms}
+        caveats = [] if self.schema is None or self.session is None else \
+            _rules.query_caveats(self.schema.model, types, tree, self.session.reports)
+        if caveats:
+            answer["caveats"] = caveats
         if with_members and aggregate is None:
             answer["members"] = [self._row_version(raw, member) for raw, member in members]
         return answer

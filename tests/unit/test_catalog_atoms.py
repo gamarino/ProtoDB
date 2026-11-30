@@ -141,6 +141,11 @@ def test_catalog_types_are_appended_aliases_24_to_34():
     for tag in (32, "proto_db.catalog.Constraint"):
         assert fmt.payload_features({"t": tag, "oid": b"\0" * 16, "s": {"level": "warned"}}) == {
             "catalog", "semantic_evolution"}
+    # So does one that carries examples (D77), whichever of the two fields it carries.
+    for field in ("examples_conforming", "examples_violating"):
+        assert fmt.payload_features({"t": 32, "oid": b"\0" * 16, "s": {field: ({"a": 1},)}}) == {
+            "catalog", "semantic_evolution"}
+    assert fmt.payload_features({"t": 32, "oid": b"\0" * 16, "s": {"meaning": "m"}}) == {"catalog"}
     assert fmt.payload_features({"t": True, "oid": b"\0" * 16, "s": {}}) == frozenset()
 
 

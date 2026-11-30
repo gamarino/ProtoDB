@@ -102,4 +102,40 @@ _expect("""
 [(True, 'approved by the board, 2026-11-20')]
 """)
 
+# -- 10-rules-and-reports.md, line 164 ----------------------------------------
+def audit(tr):
+    return semantic(tr).audit("erp.Opportunity.positive_amount")
+
+report = db.run(audit, attribution={"agent": "ann", "activity": "audit"})
+print(report["rule"], "at version", report["version"], "|", report["checked"], "checked,",
+      report["conforming"], "conform,", len(report["violators"]), "violate")
+_expect("""
+erp.Opportunity.positive_amount at version 7 | 4 checked, 2 conform, 2 violate
+""")
+
+# -- 10-rules-and-reports.md, line 190 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+latest = s.describe("erp.Opportunity")["reports"]["positive_amount"]
+print("describe shows the report of version", latest["version"], "| the same one:", latest["version"] == report["version"])
+tr.abort()
+_expect("""
+describe shows the report of version 7 | the same one: True
+""")
+
+# -- 10-rules-and-reports.md, line 216 ----------------------------------------
+tr = db.new_transaction()
+answer = semantic(tr).query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
+                             "aggregate": ["sum", ["attr", "amount"]]})
+print(answer["rows"])
+for caveat in answer["caveats"]:
+    report = caveat["report"]
+    print(caveat["rule"], caveat["level"], caveat["paths"], "violators:", len(report["violators"]) if report else "no audit yet")
+tr.abort()
+_expect("""
+[{'sum': Decimal('72000')}]
+erp.Opportunity.amount_cap warned ['/aggregate/1'] violators: no audit yet
+erp.Opportunity.positive_amount audited ['/aggregate/1'] violators: 2
+""")
+
 print("10_rules_and_reports: OK")

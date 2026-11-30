@@ -7,6 +7,7 @@ no longer refused.  The vectors are the contract of other implementations (proto
 test checks the committed files and never regenerates them (``generate.py`` does, on purpose).
 """
 import json
+from decimal import Decimal
 import shutil
 import uuid
 from pathlib import Path
@@ -574,6 +575,58 @@ def test_constraint_level_vector():
     assert again == data
 
 
+def test_reports_database_segments():
+    """README step 18 (D77): a format-4 segment, then the format-8 segment the first ValidationReport (alias 37) of the
+    audit reports opened; the root is version 8."""
+    db = MANIFEST["reports_database"]
+    assert [s["format"] for s in db["segments"]] == [4, 8]
+    for segment in db["segments"]:
+        _check_segment(f"{db['dir']}/{segment['segment']}", segment["records"])
+        assert all(r["canonical"] for r in segment["records"])
+    reports = [r for r in db["segments"][1]["records"] if r.get("type") == "proto_db.catalog.ValidationReport"]
+    assert db["segments"][1]["records"][0] is reports[0] and len(reports) == 2 + 2       # versions 2 and 3
+    assert all(r["tag"] == 37 and "parents" not in r for r in reports)
+    root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+    assert root.version == 8 == db["root"]["version"]
+
+
+def test_reports_database_audit_reports_through_the_public_api(tmp_path):
+    """README step 18: the version ``audit_reports.version`` holds the audit report of each rule; the version
+    ``replaced_at`` holds the next audit of one rule in its place."""
+    from proto_db.semantic import semantic
+    db = MANIFEST["reports_database"]
+    work = tmp_path / "db"
+    shutil.copytree(HERE / "vectors" / db["dir"], work)
+    space = ObjectSpace(FileStorage(str(work)))
+    try:
+        database = space.open_database("db")
+        assert database.run(describe_database) == db["contents"]
+        history = {entry.version: entry for entry in database.history()}
+        expected = db["audit_reports"]
+        assert semantic(database.snapshot_at(history[expected["version"]])).reports() == expected["reports"]
+        assert semantic(database.snapshot_at(history[expected["replaced_at"]])).reports() == expected["replaced"]
+    finally:
+        space.close()
+
+
+def test_constraint_examples_vector():
+    """README step 18: a Constraint (alias 32) that carries ``examples_conforming`` and ``examples_violating`` uses the
+    features ``catalog`` and ``semantic_evolution``, so its record is version 8; it decodes to the listed state and
+    re-encodes byte for byte."""
+    entry = MANIFEST["reports_database"]["constraint_examples"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 32 and type_name_of(payload["t"]) == entry["type"]
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == ["catalog", "semantic_evolution"]
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert state["examples_conforming"] == ({"list_price": Decimal("5")},)
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
 def test_declared_fixture_composes_to_the_catalog_vector():
     """The catalog vector's model declared in Python (``catalog_fixture.py``, the brief's spelling)
     composes, through the registry, to the vector's canonical form byte for byte (R258; Task 4): the
@@ -627,6 +680,7 @@ def test_every_persistable_builtin_type_appears():
     seen |= {r["type"] for r in MANIFEST["catalog_database"]["segments"][1]["records"]}
     seen |= {r["type"] for r in MANIFEST["attribution_database"]["segments"][1]["records"]}
     seen |= {r["type"] for r in MANIFEST["rules_database"]["segments"][1]["records"]}
+    seen |= {r["type"] for r in MANIFEST["reports_database"]["segments"][1]["records"]}
     seen.add(MANIFEST["statements"]["record_value"]["type"])
     abstract = {"proto_db.collections.IndexedCollection", "proto_db.collections.sets._HashBuckets",
                 "proto_db.indexing.Index", "proto_db.indexing.keyed.KeyGroupIndex", "proto_db.avl._Node"}

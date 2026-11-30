@@ -193,8 +193,8 @@ from _weakref import _remove_dead_weakref
 from collections.abc import Mapping
 from typing import Any, Callable, Iterator, Optional
 
-from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, SEMANTIC_CATALOG_ROOT, Attribution, ValidationReport,
-                            attribution_problem)
+from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, Attribution,
+                            ValidationReport, attribution_problem, reports_value)
 from .collections import diff as _diff
 from .collections.base import IntentionConflict, _Immutable
 from .collections.linking import (NOT_A_UNIT, Link, engine_reads, fine_grained, link_of, linked_copy, lookup_key,
@@ -3031,6 +3031,8 @@ class Transaction:
         # The commit report (D77): the warned rules this transaction's semantic writes violate, computed by
         # _check_semantic_commit outside the root lock, without the version, which the build adds.
         self._commit_reports: list = []
+        # The audit reports this transaction writes (D77), rule -> report: the build stores them in __semanticReports.
+        self._audit_reports: dict = {}
         self._committed_version: Optional[int] = None    # the version the last build produced
         self._committed_key: Optional[tuple] = None      # its (label, version), for the rebind
         self._committed_origin: Optional[tuple] = None   # its root's (label, cluster epoch), cluster mode
@@ -3887,6 +3889,39 @@ class Transaction:
             if changes:
                 self._statements_change = True
 
+    def _add_audit_report(self, rule: str, report: dict) -> None:
+        """Add the audit ``report`` of ``rule`` (``Type.constraint``) to the commit, which stores it under ``rule`` in
+        ``__semanticReports`` (D77), replacing the rule's earlier one.  Records ``Unit(KEY, "__semanticReports",
+        rule)`` with the base value, so a concurrent audit of the same rule conflicts this commit; when the root does
+        not exist yet, ``Unit(ROOT)`` with the absent base (a first report conflicts with another first report).
+        Reports are about the version the audit read, never recomputed here."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            base = reports_value(self._objects.get_at(REPORTS_ROOT, None))
+            if base is None:
+                unit, expected = Unit(UnitKind.ROOT, REPORTS_ROOT), _token(_ABSENT)
+            else:
+                unit, expected = Unit(UnitKind.KEY, REPORTS_ROOT, key=unit_key(rule)), base._unit_token(UnitKind.KEY, rule)
+            if unit not in self._read_log:
+                self._read_log.record(unit, expected)
+            self._audit_reports[rule] = dict(report)
+
+    def _audit_table(self, current_objects: Dictionary) -> Dictionary:
+        """Under the root lock: the ``__semanticReports`` table of ``current_objects`` with this transaction's audit
+        reports set under their rules.  Engine code only (P-C): no rule is evaluated here."""
+        table = reports_value(current_objects.get_at(REPORTS_ROOT, None))
+        if table is None:
+            table = Dictionary(context=self)
+        for rule, report in sorted(self._audit_reports.items()):
+            table = table.set_at(rule, ValidationReport(
+                context=self, rule=rule, kind="audit", version=report["version"], checked=report["checked"],
+                conforming=report["conforming"], exempted=report["exempted"],
+                **({"violators": tuple(report["violators"])} if report["violators"] else {})))
+        return table
+
     def _record_statement_roots(self, changes: bool) -> None:
         """Under the lock: record the roots a statement write depends on, whole (spec section 4.5 as amended):
         ``__semanticStatements`` always, ``__semanticCatalog`` when the statement changes the in-force set.  A
@@ -4117,7 +4152,7 @@ class Transaction:
         pre-pass (:meth:`_prepass`, without the space root), publication (:meth:`_build_root`
         under the space root: the candidate when the root did not change, else delta validation
         and reapplication), after (the links end with the transaction, R47)."""
-        if not self._writes and not self._mwrites and not self._registry_pending():
+        if not self._writes and not self._mwrites and not self._audit_reports and not self._registry_pending():
             return
         self._prepare_commit()
         space = self._database.space
@@ -4534,6 +4569,8 @@ class Transaction:
         if INTENT_LOG_ROOT not in self._writes and current_objects.has(INTENT_LOG_ROOT):
             # R55: a leftover __intentLog of an older release is dropped by this commit (a reserved-root write).
             objects = objects.remove_at(INTENT_LOG_ROOT)
+        if self._audit_reports:
+            objects = objects.set_at(REPORTS_ROOT, self._audit_table(current_objects))
         if self._commit_reports:
             objects = objects.set_at(COMMIT_REPORT_ROOT, self._commit_report(db_root.version + 1))
         elif COMMIT_REPORT_ROOT not in self._writes and current_objects.has(COMMIT_REPORT_ROOT):

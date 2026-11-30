@@ -165,7 +165,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``c0ea95d640b4d0cbceb142ae3e7b0d1a654cedda4b06f3deea29e2371dc8bb95``. ``test_conformance.py`` checks that the committed files
+of that list file is ``d026c292876d2187c96483bc2bdd5f4854cc91ba779f1d81baddc4d0e5098507``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1747,7 +1747,10 @@ parents (no ``p``).
        ``expression`` (a ref to an Expression); ``enforced``; ``level`` (D77: the level of an operational
        rule, ``described``, ``warned`` or ``audited``, stated only when ``enforced`` is false; a record that
        carries it uses the feature ``semantic_evolution`` beside ``catalog`` and is version 8, `Evolving
-       semantic model (format 8)`_); ``meaning``; ``message``;
+       semantic model (format 8)`_); ``meaning``; ``message``; ``examples_conforming`` and
+       ``examples_violating`` (D77: each a ``@tup`` of ``@map`` from an attribute name to a canonical value, the
+       records the rule must accept and must refuse; like ``level`` they put the record in the feature
+       ``semantic_evolution``, version 8);
        ``provenance``. A constraint declared without a name **MUST** be named ``invariant_`` followed by
        the first 8 lower-case hex digits of the SHA-256 of the MessagePack bytes of its tree's canonical
        encoding (`Canonical values`_), so that every language gives it the same name (R279).
@@ -2198,10 +2201,10 @@ of them (alias or name) is version 8, lands in a segment of version 8 or later, 
 root of the space version 8 (`Format stability`_). A reader that knows format 6 or 7 but not these
 aliases therefore refuses the segment or root with ``ProtoNotSupportedError``; it never meets an alias
 it cannot decode. Data that uses none of them keeps its version, byte for byte. None carries parents (no
-``p``). A catalog ``Constraint`` (alias 32) that carries ``level`` (D77) also uses ``semantic_evolution``
-beside ``catalog``, decided from its bytes (the key ``level`` in its state), so it is version 8 too and a reader
-of format 6 or 7 refuses it instead of reading an operational rule without its level; a Constraint without
-``level`` is a version-6 record as before (`Rule levels and commit reports`_; the type of alias 37 is listed
+``p``). A catalog ``Constraint`` (alias 32) that carries ``level``, ``examples_conforming`` or
+``examples_violating`` (D77) also uses ``semantic_evolution`` beside ``catalog``, decided from its bytes (one of
+those keys in its state), so it is version 8 too and a reader of format 6 or 7 refuses it instead of reading a rule
+without its level or its examples; a Constraint without them is a version-6 record as before (`Rule levels and commit reports`_; the type of alias 37 is listed
 there). The types of this revision:
 
 .. list-table::
@@ -2350,6 +2353,26 @@ its version. A value of another type, or an element that is not a ValidationRepo
        hold on, in code-point order (omitted when empty); and ``ext``. Required: every field but
        ``violators`` and ``ext``. The counts are non-negative ``int``. A report is about one version and
        never becomes stale.
+
+Reports
+~~~~~~~
+
+The root ``__semanticReports`` holds the latest **audit report** of each rule: a Dictionary from the rule name
+(``Type.constraint``) to a ``ValidationReport`` of kind ``audit`` stored under its own ``rule``. An audit runs a rule
+over every stored entity of its type and subtypes (the cells named ``<type>#...``), the entities exempted by a
+``rule_exception`` in force counted under ``exempted`` and not evaluated; its report's ``version`` is the version
+the audit read, and the commit that stores it replaces the rule's earlier report and no other. A report is about
+that one version: the same audit over the snapshot of that version gives the same report (a report is a function of
+its version, never a current compliance). A value of another type, or an entry that is not a ValidationReport of kind
+``audit`` under its own rule, is ``ProtoCorruptionError``. A writer's audit reads the set of cell names and each cell
+of the type, so a concurrent new or changed entity conflicts the audit's commit; two audits of one rule conflict, and
+audits of two rules do not.
+
+The vector space ``reports/space`` (manifest key ``reports_database``) holds a format-4 segment, then the format-8
+segment opened by the first ValidationReport of ``__semanticReports`` at version 2 (a Dictionary of two audit
+reports); version 3 holds the next audit of one rule in its place. ``catalog/constraint-examples.msgpack`` is the
+envelope of a Constraint that carries ``examples_conforming`` and ``examples_violating``: its features are
+``catalog`` and ``semantic_evolution`` (version 8).
 
 The vector space ``rules/space`` (manifest key ``rules_database``) holds a format-4 segment, then the
 format-8 segment opened by the first ValidationReport of the commit report of version 2; version 3, written by a
@@ -2780,8 +2803,8 @@ Every change since format 1 and how a reader of this revision treats data writte
      - The feature ``semantic_evolution``: built-in types from alias 35, for the optional
        ``DatabaseRoot.attribution`` (alias 35, ``Attribution``) and the root
        ``__semanticStatements`` (alias 36, ``Statement``; ``SemanticCatalog.code_entities``), the root
-       ``__commitReport`` (alias 37, ``ValidationReport``) and a ``Constraint`` that carries ``level``
-       (`Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       ``__commitReport`` and ``__semanticReports`` (alias 37, ``ValidationReport``) and a ``Constraint`` that carries
+       ``level``, ``examples_conforming`` or ``examples_violating`` (`Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it

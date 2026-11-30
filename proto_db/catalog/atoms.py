@@ -43,7 +43,7 @@ __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Modul
            "Relationship", "Attribute", "Role", "Intent", "Constraint", "Expression", "IntentRecord",
            "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "Statement", "STATEMENTS_ROOT",
            "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value",
-           "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "validation_report_problem", "commit_report_root",
+           "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports", "LEVELLED_CONSTRAINT_FIELDS", "MAPS", "validation_report_problem", "commit_report_root",
            "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES"]
@@ -59,11 +59,17 @@ STATEMENTS_ROOT = "__semanticStatements"
 #: of kind ``commit``; decision D77): the warned rules that commit's semantic writes violated.  Absent when there
 #: are none; the next commit that has none removes it.
 COMMIT_REPORT_ROOT = "__commitReport"
+#: The root holding the latest audit report of each operational rule (a ``Dictionary`` from the rule name,
+#: ``Type.constraint``, to its :class:`ValidationReport` of kind ``audit``; D77).  Each report is about the one version
+#: it names, so it never becomes stale; the next audit of the rule replaces it.
+REPORTS_ROOT = "__semanticReports"
 #: The operations an :class:`IntentRecord` names beside the intents: no intent is named like one (an
 #: ``IntentRecord.intent`` pair would read alike).
 RESERVED_INTENT_NAMES = frozenset({"create", "update", "link", "unlink", "relate"})
 _CATALOG_FEATURE = frozenset({"catalog"})
 _LEVELLED_FEATURES = frozenset({"catalog", "semantic_evolution"})
+#: The fields of a Constraint that put its record in the feature ``semantic_evolution`` (D77).
+LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violating")
 
 # -- value kinds of the fields (format-spec, "Field encodings") ------------------------------------
 #: A ``str``.
@@ -94,6 +100,8 @@ ENTITY_MAP = "entity_map"
 EXT = "ext"
 #: A ``@map`` from ``str`` to a canonical value.
 MAP = "map"
+#: A ``@tup`` of ``@map`` from ``str`` to a canonical value (the model holds a list of dicts).
+MAPS = "maps"
 #: A ref to a ``Dictionary`` from ``str`` to a ref to a record (the model holds a dict of items).
 DICTIONARY = "dictionary"
 #: A ``@tup`` of two ``str``.
@@ -103,7 +111,7 @@ NAME_PAIR = "name_pair"
 VALUE_OR_RECORD = "value_or_record"
 
 #: The kinds whose empty value is the default (omitted unless the field is required).
-COLLECTION_KINDS = frozenset({NAMES, ELEMENTS, LANGUAGE_MAP, VALUES, PARAMETERS, ENTITY_MAP, EXT, MAP})
+COLLECTION_KINDS = frozenset({NAMES, ELEMENTS, LANGUAGE_MAP, VALUES, PARAMETERS, ENTITY_MAP, EXT, MAP, MAPS})
 #: The fields that have a default other than "absent" or "empty" ("Omission").
 FIELD_DEFAULTS = {"required": False, "indexed": False, "ordered": False, "deprecated": False, "enforced": True,
                   "participant": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
@@ -241,17 +249,21 @@ class Intent(_CatalogRecord, _Immutable, Atom):
 
 class Constraint(_CatalogRecord, _Immutable, Atom):
     """A rule the data must keep.  ``level`` (decision D77) is the level of an operational rule (``enforced``
-    false): ``described``, ``warned`` or ``audited``.  A record that carries it uses the feature
-    ``semantic_evolution`` beside ``catalog`` (version 8); one without it is written as before it."""
+    false): ``described``, ``warned`` or ``audited``.  ``examples_conforming`` and ``examples_violating`` (D77) are
+    records (attribute name -> canonical value) the rule must accept and must refuse (``verify_model``).  A record
+    that carries any of the three uses the feature ``semantic_evolution`` beside ``catalog`` (version 8); one without
+    them is written as before."""
 
     __type_name__ = "proto_db.catalog.Constraint"
     _fields = dict((("name", TEXT), ("inherited_from", TEXT), ("scope", TEXT), ("expression", EXPRESSION),
                     ("enforced", BOOL), ("level", TEXT),
-                    ("meaning", TEXT), ("message", TEXT), ("provenance", NAMES), ("ext", EXT)))
+                    ("meaning", TEXT), ("message", TEXT), ("examples_conforming", MAPS), ("examples_violating", MAPS),
+                    ("provenance", NAMES), ("ext", EXT)))
     _required_fields = ("name", "scope", "expression")
 
     def _record_features(self, state: dict | None = None) -> frozenset:
-        return _LEVELLED_FEATURES if "level" in (self._state() if state is None else state) else _CATALOG_FEATURE
+        state = self._state() if state is None else state
+        return _LEVELLED_FEATURES if any(name in state for name in LEVELLED_CONSTRAINT_FIELDS) else _CATALOG_FEATURE
 
 
 class Expression(_CatalogRecord, _Immutable, Atom):
@@ -525,6 +537,45 @@ def statements_value(value) -> Dictionary | None:
     if value is not None and type(value) is not Dictionary:
         raise _corrupt(STATEMENTS_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
     return value
+
+
+def reports_root(objects) -> Dictionary | None:
+    """The value of :data:`REPORTS_ROOT` in the roots dictionary ``objects``, or ``None`` when absent; a value that
+    is not a ``Dictionary`` is ``ProtoCorruptionError``.  Its entries are checked when they are read
+    (:func:`audit_reports`)."""
+    return reports_value(objects.get_at(REPORTS_ROOT, None))
+
+
+def reports_value(value) -> Dictionary | None:
+    """``value``, the value of :data:`REPORTS_ROOT` read from a version (``None``: absent), checked."""
+    if value is not None and type(value) is not Dictionary:
+        raise _corrupt(REPORTS_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
+    return value
+
+
+def audit_reports(table: Dictionary | None) -> dict:
+    """The audit reports of ``table`` (``None``: none) as ``{rule: report}``, each report a dict of its fields
+    (``violators`` a list, ``ext`` left out).  An entry that is not a :class:`ValidationReport` of kind ``audit``
+    stored under its own rule name, or a malformed one, is ``ProtoCorruptionError`` naming the rule."""
+    if table is None:
+        return {}
+    out = {}
+    for rule, record in table.items():
+        if not isinstance(record, ValidationReport):
+            raise _corrupt(REPORTS_ROOT, f"entry {rule!r} is a {type(record).__name__}, not a "
+                                         f"{ValidationReport.__type_name__}")
+        state = record._state()
+        problem = validation_report_problem(state)
+        if problem is None and state["kind"] != "audit":
+            problem = f"kind is {state['kind']!r}, not 'audit'"
+        if problem is None and state["rule"] != rule:
+            problem = f"it is stored under {rule!r} but reports {state['rule']!r}"
+        if problem is not None:
+            raise _corrupt(REPORTS_ROOT, f"entry {rule!r}: {problem}")
+        report = {name: state[name] for name in ValidationReport._required_fields}
+        report["violators"] = list(state.get("violators", ()))
+        out[rule] = report
+    return out
 
 
 def commit_report_root(objects) -> List | None:

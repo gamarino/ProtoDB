@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rule that reads another entity cannot be checked at commit: a module or a `rule_level` statement giving it that
   level is refused, and `describe` marks one held by another writer's catalog `not_checked`, at level `described`. A `Constraint` that carries `level` is a version-8 record (feature `semantic_evolution`); data without
   levels or reports is unchanged. Conformance: new `vectors/rules/space/` and `vectors/catalog/constraint-level.msgpack`.
+- Audits, reports and caveats (decision D77, completed; **format addition**): `SemanticSession.audit(rule)` runs an
+  operational rule over every stored entity of its type and subtypes and stores the report (`ValidationReport` of kind
+  `audit`, about the version the audit read) under the rule in the new root `__semanticReports`; `rules.audit_at(
+  snapshot, rule)` reproduces it from that version, `SemanticSession.reports()` reads the latest of each rule and
+  `describe` shows them in `reports` with their versions. A query answer carries `caveats` (the rule, its level, its
+  latest report and the paths of the terms) when it reads an attribute an operational rule reads; the agent
+  interface drops what concerns a rule that reads a withheld attribute. `Invariant(..., examples_conforming=(),
+  examples_violating=())` states records the rule must accept and refuse, which `SemanticSession.verify_model()`
+  checks without the database; a `Constraint` that carries them is a version-8 record. Conformance: new
+  `vectors/reports/space/` and `vectors/catalog/constraint-examples.msgpack` (additive).
 - Agents write only proposals (decision D81): the MCP tool `propose` (`operations.propose`) writes a statement
   `proposed` under the attribution the server was started with (`python -m proto_db.agent --agent-name
   --on-behalf-of`), so an agent can never accept; `verified_queries(type)` lists the verified queries in force and

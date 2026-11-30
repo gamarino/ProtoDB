@@ -3,16 +3,19 @@
 ``ann`` is the attribution of a person acting for herself, which the default acceptance policy accepts;
 ``MEANING`` a definition of ``acme.sales.Customer`` that differs from the demo's; :func:`accepted` proposes a
 statement and accepts it in a second commit; :func:`spy_on_evaluation` records, for each evaluation of an
-operational rule, whether the space root was held (phase 4, Task 12).  Later tasks add their own helpers to this
+operational rule, whether the space root was held (phase 4, Task 12); :func:`zero_priced` stores products that break
+``acme.catalog.Product.positive_price`` (Task 13).  Later tasks add their own helpers to this
 module.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal
 
 from proto_db.semantic import semantic
+from proto_db.values import MutableObject
 
-__all__ = ["ann", "MEANING", "accepted", "spy_on_evaluation"]
+__all__ = ["ann", "MEANING", "accepted", "spy_on_evaluation", "zero_priced"]
 
 #: The attribution of a person acting for herself: the default acceptance policy accepts her statements.
 ann = {"agent": "ann"}
@@ -44,3 +47,15 @@ def spy_on_evaluation(monkeypatch) -> list:
 
     monkeypatch.setattr(rules, "evaluate_rule", spied)
     return seen
+
+
+def zero_priced(db, n: int) -> list:
+    """Create ``n`` products with a ``list_price`` of 0 in one commit (they break ``acme.catalog.Product.positive_price``)
+    and return their cell names.  They belong to the first company the database holds (one is created when it holds none)."""
+    def build(tr):
+        s = semantic(tr)
+        names = [name for name in tr.mutable_names() if name.startswith("acme.core.Company#")]
+        company = MutableObject(names[0]) if names else s.create("acme.core.Company", name="ACME")
+        return [s.create("acme.catalog.Product", name=f"free {i}", list_price=Decimal("0"), company=company).name
+                for i in range(n)]
+    return db.run(build)

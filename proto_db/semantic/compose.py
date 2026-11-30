@@ -76,7 +76,7 @@ MODULE_VERSION = "1"
 _FREE = frozenset({"label", "help", "group", "order", "meaning", "synonyms", "caveats", "examples", "default",
                    "sensitivity", "deprecated", "certification", "ext"})
 #: Constraint fields that are not structural; ``enforced`` is structural (spec section 6.1 as amended, D77).
-_FREE_CONSTRAINT = frozenset({"level", "meaning", "message", "ext"})
+_FREE_CONSTRAINT = frozenset({"level", "meaning", "message", "examples_conforming", "examples_violating", "ext"})
 #: Entity-level fields any module may redefine.
 _FREE_ENTITY = frozenset({"meaning", "label", "help", "synonyms", "certification"})
 #: The Extension.entity keys and the Entity fields they give, in the order of the catalog.
@@ -248,7 +248,8 @@ def _slotted_copy(value, engine, slots: tuple, where: str):
 
 
 _INTENT_SLOTS = ("meaning", "requires", "commutes_with", "parameters")
-_INVARIANT_SLOTS = ("tree", "meaning", "enforced", "message", "name", "level")
+_INVARIANT_SLOTS = ("tree", "meaning", "enforced", "message", "name", "level", "examples_conforming",
+                    "examples_violating")
 
 
 def _intent_element(fn, name: str) -> dict:

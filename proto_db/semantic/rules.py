@@ -41,6 +41,23 @@ Why a report computed before the lock is the report of the version the commit pr
     as ``described``), so it is never presented as checked.  The evaluation records no precondition: the report never widens the conflict surface of
     its commit beyond what the structural check reads.
 
+Audits and reports (spec section 6.3)
+    :func:`audit` runs one operational rule over every stored entity of its type (and subtypes) and writes the
+    report ``{"rule", "kind": "audit", "version", "checked", "conforming", "exempted", "violators"}`` under the rule
+    in ``__semanticReports``, replacing the rule's earlier report.  A report is **about one version**: ``version`` is
+    the version the transaction read, the report states what was true there and never becomes stale, and
+    :func:`audit_at` over the snapshot of that version gives the same report (the report is a function of the
+    version).  The audit reads the set of cell names and each cell of the type through the transaction, so a
+    concurrent new entity (or a changed one) conflicts its commit and the audit reruns; its rule expressions are
+    evaluated outside every lock, over a read-only snapshot of the version read, so evaluating records no
+    precondition beyond those reads.  A rule an audit cannot check (it reads another entity) is refused, as for a
+    commit check: an audit never presents an unchecked rule as checked.
+
+    :func:`query_caveats` names, for a query, the operational rules that read an attribute it reads, so the
+    answer carries the rule, its level and its latest report with the rows.  :func:`verify_model` evaluates the
+    examples a rule states about itself (``examples_conforming`` and ``examples_violating``) and reports the
+    ones that do not behave as stated.
+
 An evaluation that does not give ``True`` (``False``, ``MISSING``, another value, or a refusal of the expression
 language or of the reader) is a violation: an operational rule never raises into the commit.  Only a failure of the
 store itself (a closed store, a dangling reference) propagates.
@@ -56,7 +73,8 @@ from ..purity import check_not_holding_root
 from .expressions import evaluate
 
 __all__ = ["LEVELS", "CHECKED_LEVELS", "REPORT_SAMPLE", "effective_level", "rule_name", "exempted",
-           "unchecked_reason", "evaluate_rule", "commit_reports"]
+           "unchecked_reason", "evaluate_rule", "commit_reports", "audit", "audit_at", "verify_model",
+           "query_caveats"]
 
 #: The levels of an operational rule, in increasing cost (spec section 6.1).
 LEVELS = RULE_LEVELS
@@ -159,3 +177,183 @@ def commit_reports(model: Mapping, touched: Mapping, items: Iterable[Mapping], r
     return [{"rule": rule, "kind": "commit", "checked": tally["checked"], "conforming": tally["conforming"],
              "exempted": tally["exempted"], "violators": sorted(tally["violators"])[:REPORT_SAMPLE]}
             for rule, tally in sorted(tallies.items()) if tally["violators"]]
+
+
+# -- audits ---------------------------------------------------------------------------------------------------
+
+def _find_rule(model: Mapping, rule: str) -> tuple:
+    """``(declaring type name, constraint)`` of the operational rule ``rule`` (``Type.constraint``) of ``model``.  A
+    rule the catalog does not hold, a structural one (it refuses at commit, so there is nothing to audit) or one that
+    cannot be checked is ``ProtoValidationError``."""
+    type_name, _, name = rule.rpartition(".")
+    entity = model["entities"].get(type_name)
+    constraint = None if entity is None or "roles" in entity else next(
+        (c for c in entity.get("constraints", ()) if c["name"] == name and "inherited_from" not in c), None)
+    if constraint is None:
+        raise ProtoValidationError(f"The semantic catalog holds no rule {rule!r} (Type.constraint)")
+    if effective_level(constraint) == "structural":
+        raise ProtoValidationError(f"{rule!r} is a structural rule: the commit refuses what violates it, so there is "
+                                   f"nothing to audit")
+    reason = unchecked_reason(entity, {**constraint, "level": "audited"})
+    if reason is not None:
+        raise ProtoValidationError(f"{rule!r} cannot be audited: {reason.replace('checked at commit', 'audited')}")
+    return type_name, constraint
+
+
+def _tally(rule: str, constraint: Mapping, version: int, cells, exempt: frozenset, reader) -> dict:
+    """The audit report of ``rule`` over ``cells`` (``(cell name, record)`` pairs in code-point order of the name)."""
+    checked = conforming = exempted = 0
+    violators: list = []
+    for cell, record in cells:
+        if cell in exempt:
+            exempted += 1
+            continue
+        checked += 1
+        if evaluate_rule(constraint, record, reader):
+            conforming += 1
+        else:
+            violators.append(cell)
+    return {"rule": rule, "kind": "audit", "version": version, "checked": checked, "conforming": conforming,
+            "exempted": exempted, "violators": violators[:REPORT_SAMPLE]}
+
+
+def _of_type(model: Mapping, type_name: str, names) -> list:
+    """The cell names among ``names`` named ``<type>#...`` of ``type_name`` or a subtype, in code-point order."""
+    from .compose import subtypes
+    types = subtypes(model, type_name)
+    return sorted(name for name in names if name.rsplit("#", 1)[0] in types)
+
+
+def audit(session, rule: str) -> dict:
+    """Audit ``rule`` (``Type.constraint``) over every stored entity of its type and subtypes, in the transaction of
+    ``session``: the report (see the module docstring) is written under ``rule`` when the transaction commits, and
+    returned.  ``version`` is the version the transaction read.  Reads ``mutable_names()`` and each cell of the type
+    through the transaction (``CELL_NAMES`` and ``CELL`` preconditions), so a write that lands between the audit and
+    the commit conflicts it; the rule is evaluated outside every lock over a read-only snapshot of that version."""
+    transaction = session._transaction()
+    model = session._verified()
+    type_name, constraint = _find_rule(model, rule)
+    stored, own = session._statement_items()
+    exempt = exempted(stored + own, rule)
+    names = _of_type(model, type_name, transaction.mutable_names())
+    cells = [(name, transaction.get_mutable(name)) for name in names]
+    probe = _unrecorded(session)
+    operations = probe._operations()
+    with operations.reading():
+        report = _tally(rule, constraint, session.version()["number"],
+                        [(name, record) for name, record in cells if record is not None], exempt, operations.reader)
+    transaction._add_audit_report(rule, report)
+    return report
+
+
+def audit_at(snapshot, rule: str) -> dict:
+    """The audit report of ``rule`` over ``snapshot`` (a ``Snapshot``), the same counts :func:`audit` gives in a
+    transaction that reads that version; nothing is written."""
+    from .session import semantic
+    session = semantic(snapshot)
+    model = session._verified()
+    type_name, constraint = _find_rule(model, rule)
+    stored, own = session._statement_items()
+    exempt = exempted(stored + own, rule)
+    names = _of_type(model, type_name, snapshot.iter_mutable_names())
+    operations = session._operations()
+    with operations.reading():
+        return _tally(rule, constraint, snapshot.version, [(name, snapshot.get_mutable(name)) for name in names],
+                      exempt, operations.reader)
+
+
+def _unrecorded(session):
+    """A session over a read-only snapshot of ``session``'s version (the session itself when it is one): what an
+    evaluation reads through records no precondition (D73)."""
+    from ..transactions import Snapshot
+    from .session import semantic
+    source = session._source
+    if isinstance(source, Snapshot):
+        return session
+    return semantic(source.database.snapshot_at(source.snapshot_ref))
+
+
+# -- model examples ---------------------------------------------------------------------------------------------
+
+def verify_model(model: Mapping) -> list:
+    """The examples of the rules of ``model`` that do not behave as the rule states, one ``{"rule", "example",
+    "expected": "conforming" | "violating", "got": bool}`` each, in rule order, the conforming examples first.  Each
+    example (an attribute name -> value map) is evaluated as a record of the rule's type, without the database: a
+    rule that reads beyond the record's own attributes judges an example as ``False``, as :func:`evaluate_rule`
+    does for any refusal."""
+    from .expressions import Reader
+    found = []
+    for type_name, entity in sorted(model["entities"].items()):
+        if "roles" in entity:
+            continue
+        for constraint in entity.get("constraints", ()):
+            if "inherited_from" in constraint:
+                continue
+            for expected, examples in (("conforming", constraint.get("examples_conforming", ())),
+                                       ("violating", constraint.get("examples_violating", ()))):
+                for example in examples:
+                    got = evaluate_rule(constraint, dict(example), Reader())
+                    if got != (expected == "conforming"):
+                        found.append({"rule": rule_name(type_name, constraint), "example": dict(example),
+                                      "expected": expected, "got": got})
+    return sorted(found, key=lambda item: (item["rule"], item["expected"] != "conforming"))
+
+
+# -- query caveats ----------------------------------------------------------------------------------------------
+
+#: The operators whose operands belong to the members of another element: an ``attr`` below one is not a read of
+#: the queried members' own attribute.
+_OTHER_MEMBERS = frozenset({"via", "sum", "count", "min", "max", "avg", "exists", "all"})
+
+
+def _reads(path: str, node, names: frozenset, out: list) -> None:
+    """Append to ``out`` the slash path of every ``attr`` of ``node`` (found at ``path``) whose first step is in
+    ``names``, not descending into what belongs to the members of another element."""
+    if not isinstance(node, list) or not node or not isinstance(node[0], str):
+        return
+    if node[0] == "attr":
+        if len(node) > 1 and node[1] in names:
+            out.append(path)
+        return
+    if node[0] in ("const", "root") or node[0] in _OTHER_MEMBERS:
+        return
+    for index, child in enumerate(node[1:], start=1):
+        _reads(f"{path}/{index}", child, names, out)
+
+
+def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
+    """The rule caveats of the query ``tree`` over members of ``types`` (type names): for each operational rule
+    (``Type.constraint``) of those types whose expression reads an attribute that the ``where``, ``aggregate``,
+    ``group_by`` or ``order_by`` of the tree reads, ``{"kind": "rule", "rule", "level", "report": the rule's latest
+    audit report or None, "paths": [the slash paths of the terms that read it]}``, in rule-name order.  ``reports`` is a
+    callable giving ``{rule: latest report}``, called only when a rule is found."""
+    from .expressions import dependencies
+    parts: list = []
+    if tree.get("where") is not None:
+        parts.append(("/where", tree["where"]))
+    aggregate = tree.get("aggregate")
+    if aggregate and len(aggregate) > 1:
+        parts.append(("/aggregate/1", aggregate[1]))
+    parts += [(f"/group_by/{i}", term) for i, term in enumerate(tree.get("group_by") or ())]
+    parts += [(f"/order_by/{i}/0", term) for i, (term, _) in enumerate(tree.get("order_by") or ())
+              if term != "aggregate"]
+    caveats: dict = {}
+    for type_name in sorted(types):
+        entity = model["entities"].get(type_name)
+        if entity is None or "roles" in entity:
+            continue
+        for constraint in entity.get("constraints", ()):
+            level = effective_level(constraint)
+            rule = rule_name(type_name, constraint)
+            if level == "structural" or rule in caveats:
+                continue
+            names = dependencies(constraint["expression"]["ast"])
+            paths: list = []
+            for path, term in parts:
+                _reads(path, term, names, paths)
+            if paths:
+                caveats[rule] = {"kind": "rule", "rule": rule, "level": level, "report": None, "paths": paths}
+    if not caveats:
+        return []
+    latest = reports()
+    return [{**caveats[rule], "report": latest.get(rule)} for rule in sorted(caveats)]

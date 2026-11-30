@@ -79,14 +79,18 @@ Rules
 
 Status: partly implemented (decision D77): rule levels (``Invariant(..., enforced=False, level=...)``,
 ``rules.effective_level``), the statements ``rule_level`` and ``rule_exception``, ``enforced`` as a structural
-field, and commit reports (``ValidationReport``, alias 37, in the root ``__commitReport``;
-``SemanticSession.commit_report``). Audit runs, ``describe``'s latest reports and query caveats land in Task 13;
-promotion in Task 17.
+field, commit reports (``ValidationReport``, alias 37, in the root ``__commitReport``;
+``SemanticSession.commit_report``), audit runs (``SemanticSession.audit``, ``rules.audit_at``, the root
+``__semanticReports``; ``describe`` shows the latest report of each rule in ``reports``), query ``caveats``, and the
+model examples of a rule (``examples_conforming``, ``examples_violating``, ``SemanticSession.verify_model``).
+Promotion lands in Task 17.
 
 Structural rules refuse a commit; operational rules are described, warned or audited and never refuse. An
 exception exempts one entity from one operational rule. A commit evaluates its warned and audited rules on the
 entities it writes, outside the root lock, and stores what they violated as that version's commit report, which
-the next commit replaces. An audit run writes a report about one version, which never becomes stale. Promoting an
+the next commit replaces. An audit run writes a report about one version, which never becomes stale: the same audit
+over the snapshot of that version gives the same report. A query that reads an attribute an operational rule reads
+carries the rule, its level and its latest report as a caveat of its answer. Promoting an
 operational rule to structural is a migration, accepted only when an audit in the accepting transaction finds no
 violation.
 

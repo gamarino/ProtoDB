@@ -205,6 +205,18 @@ A reader passes when, for every entry of `manifest.json`:
     `features` (`catalog` and `semantic_evolution`, decided from the key `level` in its state), so its record is
     version `version` (8); decoding it gives `state`, and encoding that state gives its bytes.
 
+18. `reports_database`: as `rules_database`, for its `segments` (format 4, then format 8), whose format-8 segment
+    is opened by the first of the `proto_db.catalog.ValidationReport` records (kind `audit`) the root
+    `__semanticReports` of version `audit_reports.version` holds: a Dictionary from a rule name to its latest audit
+    report, whose fields are `audit_reports.reports` (a report's `violators` is a tuple of cell names, absent when
+    none; read as a list here). The version `audit_reports.replaced_at` holds `audit_reports.replaced`: the next audit
+    of one rule replaced its report and the other stayed. `constraint_examples` is a file holding the atom envelope
+    of a `proto_db.catalog.Constraint` (alias 32) that carries `examples_conforming` and `examples_violating`
+    (each a tuple of maps from an attribute name to a value): its features are `features` (`catalog` and
+    `semantic_evolution`, decided from the presence of any of the keys `level`, `examples_conforming` and
+    `examples_violating` in its state), so its record is version `version` (8); decoding it gives `state`, and
+    encoding that state gives its bytes.
+
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`
 does the ProtoBase side in one command (exit 0, and the content dumped in this notation).
