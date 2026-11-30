@@ -163,7 +163,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``9a0cc6def86aaa299b8591df1fbfec96971f785df089b63f1e10196d9a73bfea``. ``test_conformance.py`` checks that the committed files
+of that list file is ``670c2d1c40ba490b36b10c126bfe1c286310d8226099a9a738abbf4d3ce7fa97``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1898,7 +1898,7 @@ operators:
     field's catalogued ``default`` when it has one, else MISSING. It never yields a language's
     own ``None`` for an absent value.
 
-Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``
+Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``, ``["/", a, b]``
     ``int`` with ``int`` gives ``int``; when either operand is a ``decimal`` the result is a
     ``decimal``, computed exactly (never rounded) by the operation of the General Decimal
     Arithmetic: an ``int`` operand is the decimal of that value with exponent 0; the exponent of the
@@ -1907,7 +1907,21 @@ Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``
     ``0.00``, ``1E+1 + 2`` is ``12``, ``1E+1 * 1E+1`` is ``1E+2``). Both operands are checked first:
     a ``bool``, a ``float``, a string, nil, a non-finite decimal (NaN, an infinity) or any other kind
     raises ``ProtoValidationError``, even when the other operand is MISSING. Then MISSING in gives
-    MISSING. Division is not specified.
+    MISSING. ``/`` gives a ``decimal`` always (``int`` divided by ``int`` too): the quotient of the
+    General Decimal Arithmetic ``divide`` at a precision of 28 significant digits, rounded half-even
+    (``29 / 3`` is ``9.666666666666666666666666667``, ``6 / 3`` is ``2``, ``1 / 8`` is ``0.125``); an
+    inexact quotient is not an error. A divisor equal to zero (``0``, ``0.00``, ``-0``), the other
+    operand being present, raises ``ProtoValidationError`` with the message ``division by zero in '/'``,
+    which names no operand value; the result is never an infinity or a NaN.
+
+Membership ``["in", a, b]``
+    ``b`` evaluates to a list or a tuple; the result is true when some item of ``b`` equals ``a`` by
+    the equality of `Order, equality and hashing`_ (``1`` is in ``[1.0 as a decimal, 2]``), else false. A
+    MISSING ``a`` is in nothing (false). A ``b`` of any other kind, MISSING included, raises
+    ``ProtoValidationError``.
+
+Absence ``["is_missing", a]``
+    True exactly when ``a`` evaluates to MISSING; a stored nil is a value, so it is not missing.
 
 Comparison ``["==", a, b]`` and ``"!="``, ``"<"``, ``"<="``, ``">"``, ``">="``
     The semantics of `Order, equality and hashing`_ (equality, type ranks, order keys). A
@@ -1918,7 +1932,7 @@ Logic ``["and", a, ...]``, ``["or", a, ...]``, ``["not", a]``
     true. A MISSING operand counts as false (as in a comparison), so ``not`` of MISSING is true. Any other
     non-boolean operand that is reached raises ``ProtoValidationError``.
 
-Aggregates ``["sum", over, term, where?]`` and ``["count", over, where?]``
+Aggregates ``["sum", over, term, where?]``, ``["min" | "max" | "avg", over, term, where?]`` and ``["count", over, where?]``
     ``over`` is a role name of the current element (the members of ``["via", ["self"], over]``), a
     ``via`` expression or, in a query, a bare root. ``term`` and ``where`` are evaluated with each
     member as the current element, in the members' order. A member for which ``where`` is not true
@@ -1927,7 +1941,14 @@ Aggregates ``["sum", over, term, where?]`` and ``["count", over, where?]``
     ``+`` from the int 0 over the members' terms: a member whose ``term`` is MISSING contributes
     nothing, a term of any other kind than int or decimal raises as ``+`` does, so a ``sum`` of no
     members is the int 0, and decimal terms give the exponent ``+`` gives from 0 (``1E+1`` and
-    ``2E+1`` sum to ``30``).
+    ``2E+1`` sum to ``30``). ``min``, ``max`` and ``avg`` take their members and ``where`` as ``sum``
+    does, and a member whose ``term`` is MISSING contributes nothing; when no member contributes, the
+    result is MISSING. ``min`` and ``max`` give the least and the greatest term by the order keys of
+    `Order, equality and hashing`_ (of terms that compare equal, the first in the members' order); a
+    term that has no order key (a list, a map, NaN) raises ``ProtoValidationError``, and in an agent
+    query a comparison between terms of different type ranks is refused as any comparison is. ``avg`` is
+    the ``/`` division of the ``sum`` by the int number of contributing members, with the terms of
+    ``sum`` (an int or decimal term; any other kind raises as ``+`` does).
 
 Traversal ``["via", origin, role, role...]``
     The set reached through each end's own collection; a ``via`` names one role or more. The origin
@@ -1953,8 +1974,7 @@ Traversal ``["via", origin, role, role...]``
     ``key`` (its key, absent when the key is MISSING); the hop takes the ``member``, so a traversal
     yields members, never entries.
 
-Reserved, not specified by this revision: ``in``, ``is_missing``, ``min``, ``max``, ``exists``,
-``all``, ``reach`` and ``valid_at``. A reader that meets an operator it does not implement
+Reserved, not specified by this revision: ``exists``, ``all``, ``reach`` and ``valid_at``. A reader that meets an operator it does not implement
 **MUST** raise ``ProtoNotSupportedError``. A text form (``"committed <= credit_limit"``) is a
 convenience of one language that is parsed into this tree; it is never stored.
 
@@ -2679,11 +2699,13 @@ JSON description of what every file means, in a language-neutral notation), the 
 - the evaluation of the expression language (`The expression language`_; manifest key
   ``expressions``): each operator, int and decimal arithmetic (exact), MISSING through arithmetic,
   comparison and logic, the exponents of decimal results, absent values and catalogued defaults,
-  ``sum`` (a left fold from 0) and ``count`` (of no members, with a ``where``, a MISSING ``where``),
+  ``sum`` (a left fold from 0), ``count`` (of no members, with a ``where``, a MISSING ``where``), ``min``,
+  ``max`` and ``avg`` (of no members, with a ``where``), division (exact, rounded at 28 digits, by zero),
+  ``in`` and ``is_missing``,
   ``via`` over several hops, through identity handles (repeated, absent) and version-bound
   references, a tree at ``MAX_EXPRESSION_DEPTH``, and the refusals (a float, a bool, a string, nil
   or a non-finite decimal in arithmetic, also beside MISSING, a sum term or a ``where`` of the wrong
-  kind, a non-role value as a member, division, a tree past the depth limit, ``root`` and ``cell``
+  kind, a non-role value as a member, division by zero, a tree past the depth limit, ``root`` and ``cell``
   outside a query, an unknown operator, a reserved one). These vectors are manifest entries only,
   with no file.
 

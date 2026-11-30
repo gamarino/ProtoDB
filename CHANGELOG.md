@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Expressions: `/` (exact decimal, division by zero is an error), `in`, `is_missing`, and the aggregates `min`, `max`, `avg`
+  (conformance case `reserved-operator-not-supported` now uses `exists`; `division-refused` became `division-int-by-int`).
 - Agent experiment: an ERP schema of 26 types and questions that depend on meaning (spec section 9)
   (`examples/tutorial/erp_sales.py`, `docs/kit/semantic/erp_experiment.py`, `benchmarks/semantic/questions-erp.json`).
 - Agent experiment: `--schema`, `--repetitions` (default 5), `--combine`, and `python -m proto_db.agent --usage-log`

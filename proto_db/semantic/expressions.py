@@ -31,7 +31,7 @@ import contextlib
 import contextvars
 import keyword
 from collections.abc import Collection
-from decimal import Context, Decimal, DecimalException, Inexact, InvalidOperation, MAX_EMAX, MAX_PREC, MIN_EMIN, \
+from decimal import ROUND_HALF_EVEN, Context, Decimal, DecimalException, Inexact, InvalidOperation, MAX_EMAX, MAX_PREC, MIN_EMIN, \
     Overflow, Rounded
 
 from ..collections.base import IndexedCollection
@@ -42,19 +42,23 @@ from ..errors import ProtoNotSupportedError, ProtoUserError, ProtoValidationErro
 from ..indexing.keyspec import _step as _stored_step
 from ..query.expressions import And, Expression, Not, Or
 from ..query.terms import MIRRORED, Term, compare
-from ..values import MISSING, MutableObject, canonical, is_atom, is_orderable, order_key
+from ..values import MISSING, MutableObject, canonical, is_atom, is_orderable, order_key, values_equal
 
 __all__ = ["Reader", "checking", "checking_reached", "reached", "agent_rules", "total_rules", "refusing",
            "check_kinds", "check_ast", "evaluate", "to_planner", "dependencies", "parse", "unwrap_entry", "describe_operand",
-           "ARITHMETIC", "COMPARISONS", "RESERVED", "MAX_EXPRESSION_DEPTH"]
+           "ARITHMETIC", "COMPARISONS", "AGGREGATES", "RESERVED", "DIVISION_PRECISION", "MAX_EXPRESSION_DEPTH"]
 
-#: The arithmetic operators (R264); division is not specified.
-ARITHMETIC = frozenset({"+", "-", "*"})
+#: The arithmetic operators (R264).
+ARITHMETIC = frozenset({"+", "-", "*", "/"})
+#: The significant digits of a division's result (rounded half-even).
+DIVISION_PRECISION = 28
+#: The aggregate operators; ``count`` takes no term.
+AGGREGATES = frozenset({"sum", "count", "min", "max", "avg"})
 #: The comparison operators (D28 semantics).
 COMPARISONS = frozenset({"==", "!=", "<", "<=", ">", ">="})
 #: Operators the format reserves and this revision does not specify: a reader that meets one raises
 #: ``ProtoNotSupportedError``.
-RESERVED = frozenset({"in", "is_missing", "min", "max", "exists", "all", "reach", "valid_at"})
+RESERVED = frozenset({"exists", "all", "reach", "valid_at"})
 #: The deepest nesting of operator lists an expression may have (the root node is at depth 1).
 MAX_EXPRESSION_DEPTH = 128
 
@@ -65,6 +69,9 @@ _QUERY_ORIGINS = frozenset({"root", "cell"})
 #: precision, and any signal that would lose a digit is trapped.
 _EXACT = Context(prec=MAX_PREC, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[InvalidOperation, Overflow, Inexact, Rounded])
 _DECIMAL_OPS = {"+": _EXACT.add, "-": _EXACT.subtract, "*": _EXACT.multiply}
+#: Division: the quotient at :data:`DIVISION_PRECISION` digits, rounded half-even (an inexact result is not an error).
+_DIVIDE = Context(prec=DIVISION_PRECISION, rounding=ROUND_HALF_EVEN, Emax=MAX_EMAX, Emin=MIN_EMIN,
+                  traps=[InvalidOperation, Overflow])
 
 
 # -- reading what the element does not hold ---------------------------------------------------------
@@ -276,8 +283,11 @@ def _children(node, in_query: bool) -> list:
         for step in args:
             _name(step, "every path step", op)
         return []
-    if op in ARITHMETIC or op in COMPARISONS:
+    if op in ARITHMETIC or op in COMPARISONS or op == "in":
         _arity(op, args, 2, 2)
+        return args
+    if op == "is_missing":
+        _arity(op, args, 1, 1)
         return args
     if op in ("and", "or"):
         _arity(op, args, 1, None)
@@ -285,11 +295,11 @@ def _children(node, in_query: bool) -> list:
     if op == "not":
         _arity(op, args, 1, 1)
         return args
-    if op in ("sum", "count"):
-        if op == "sum":
-            _arity(op, args, 2, 3)
-        else:
+    if op in AGGREGATES:
+        if op == "count":
             _arity(op, args, 1, 2)
+        else:
+            _arity(op, args, 2, 3)
         over = args[0]
         if isinstance(over, str):
             _name(over, "a role name, a via expression or a root as 'over'", op)
@@ -321,8 +331,8 @@ def check_ast(ast, *, in_query: bool = False) -> None:
     must be non-empty strings, and no node is deeper than :data:`MAX_EXPRESSION_DEPTH` (the root node
     is at depth 1, an operand one deeper than its operator; a ``via`` origin is part of its ``via``).
     ``root`` (an origin, or a bare root) and ``cell`` (an origin) are refused unless ``in_query``.
-    ``ProtoValidationError`` names the offending operator; a reserved operator (``in``, ``min``,
-    ...) raises ``ProtoNotSupportedError``.  Kinds of values (a float in arithmetic, a non-boolean
+    ``ProtoValidationError`` names the offending operator; a reserved operator (``exists``,
+    ``all``, ...) raises ``ProtoNotSupportedError``.  Kinds of values (a float in arithmetic, a non-boolean
     in logic) are checked by :func:`evaluate`, where the values are known.
     """
     stack = [(ast, 1)]
@@ -375,6 +385,10 @@ def _eval(node, element, reader: Reader, depth: int):
         return any(_truth(op, _eval(operand, element, reader, below)) for operand in operands)
     if op == "not":
         return not _truth(op, _eval(operands[0], element, reader, below))
+    if op == "is_missing":
+        return _eval(operands[0], element, reader, below) is MISSING
+    if op == "in":
+        return _contains(_eval(operands[0], element, reader, below), _eval(operands[1], element, reader, below))
     if op in ("via", "root"):
         return _members_of(node, element, reader)
     return _aggregate(op, node[1:], element, reader, depth)
@@ -437,12 +451,26 @@ def _number(op: str, value):
     raise _operand_error(f"Operator {op!r} takes int and decimal operands only, not {describe_operand(value)}", value)
 
 
+def _divide(left, right):
+    """``left / right`` for two present numbers: the decimal quotient at :data:`DIVISION_PRECISION` digits,
+    rounded half-even (an int divided by an int gives a decimal); a zero divisor raises, naming no value."""
+    if right == 0:
+        raise ProtoValidationError("division by zero in '/'")
+    try:
+        return _DIVIDE.divide(Decimal(left), Decimal(right))
+    except DecimalException as e:
+        raise ProtoValidationError("Operator '/' cannot give its result: it is outside the range of decimals") from e
+
+
 def _arithmetic(op: str, left, right):
-    """``+``, ``-`` or ``*`` (R264): exact over int and decimal; MISSING in gives MISSING.  An operand of
-    any other kind raises even when the other is MISSING, so a wrong kind is never masked."""
+    """``+``, ``-``, ``*`` or ``/`` (R264): ``+``, ``-`` and ``*`` are exact over int and decimal, ``/`` is the
+    decimal quotient of :func:`_divide`; MISSING in gives MISSING.  An operand of any other kind raises even
+    when the other is MISSING, so a wrong kind is never masked."""
     left, right = _number(op, left), _number(op, right)
     if left is MISSING or right is MISSING:
         return MISSING
+    if op == "/":
+        return _divide(left, right)
     if isinstance(left, int) and isinstance(right, int):
         return left + right if op == "+" else left - right if op == "-" else left * right
     try:
@@ -450,6 +478,15 @@ def _arithmetic(op: str, left, right):
     except DecimalException as e:
         raise ProtoValidationError(f"Operator {op!r} cannot give its result exactly: it needs more digits than "
                                    f"exact decimal arithmetic keeps") from e
+
+
+def _contains(value, collection) -> bool:
+    """``["in", a, b]``: whether some item of the list or tuple ``b`` equals ``a`` (:func:`values_equal`); a
+    MISSING ``a`` is in nothing.  Any other ``b`` (MISSING included) raises."""
+    if not isinstance(collection, (list, tuple)):
+        raise _operand_error(f"Operator 'in' needs a list or a tuple as its second operand, not "
+                             f"{describe_operand(collection)}", collection)
+    return value is not MISSING and any(values_equal(value, item) for item in collection)
 
 
 def _truth(op: str, value, what: str = "an operand") -> bool:
@@ -528,9 +565,13 @@ def unwrap_entry(raw):
 
 
 def _aggregate(op: str, args, element, reader: Reader, depth: int):
-    """``["sum", over, term, where?]`` and ``["count", over, where?]``: a sum is a left fold of ``+`` from
-    the int 0 over the contributing terms (so the int 0 over none); a member whose term is MISSING
-    contributes nothing; a member for which ``where`` is not true is not a member."""
+    """``["sum", over, term, where?]``, ``["count", over, where?]`` and ``["min" | "max" | "avg", over, term,
+    where?]``: a sum is a left fold of ``+`` from the int 0 over the contributing terms (so the int 0 over
+    none); a member whose term is MISSING contributes nothing; a member for which ``where`` is not true is not
+    a member.  ``min`` and ``max`` give the least or greatest contributing term by :func:`order_key` (the first
+    of equal ones; under :func:`agent_rules` a comparison across type ranks is refused, :func:`check_kinds`),
+    ``avg`` the :func:`_divide` quotient of the sum by the number of contributing terms; with none, each is
+    MISSING."""
     over, below = args[0], depth + 1
     if isinstance(over, str):
         members = _members_of(["via", ["self"], over], element, reader)
@@ -539,18 +580,39 @@ def _aggregate(op: str, args, element, reader: Reader, depth: int):
             raise _too_deep()
         _children(over, True)
         members = _members_of(over, element, reader)
-    term, where = (args[1], args[2] if len(args) > 2 else None) if op == "sum" else \
+    term, where = (args[1], args[2] if len(args) > 2 else None) if op != "count" else \
         (None, args[1] if len(args) > 1 else None)
-    total, count = 0, 0
+    total, count, best = 0, 0, MISSING
     for member in members:
         if where is not None and not _truth(op, _eval(where, member, reader, below), "its where"):
             continue
-        count += 1
-        if term is not None:
-            value = _number(op, _eval(term, member, reader, below))
+        if term is None:
+            count += 1
+            continue
+        value = _eval(term, member, reader, below)
+        if op in ("min", "max"):
             if value is not MISSING:
-                total = _arithmetic("+", total, value)
-    return count if op == "count" else total
+                best = value if best is MISSING else _extreme(op, best, value)
+            continue
+        value = _number(op, value)
+        if value is not MISSING:
+            count += 1
+            total = _arithmetic("+", total, value)
+    if op == "count":
+        return count
+    if op == "avg":
+        return MISSING if count == 0 else _divide(total, count)
+    return best if op in ("min", "max") else total
+
+
+def _extreme(op: str, best, value):
+    """The one of ``best`` and ``value`` that ``min`` or ``max`` keeps: ``value`` only when it orders strictly
+    before (``min``) or after (``max``) ``best``, so the first of equal terms stays."""
+    check_kinds(op, best, value)
+    if not is_orderable(value):
+        raise _operand_error(f"Operator {op!r} needs terms that have an order, not {describe_operand(value)}", value)
+    low, high = order_key(value), order_key(best)
+    return value if (low < high if op == "min" else low > high) else best
 
 
 # -- translation to the planner ---------------------------------------------------------------------
@@ -620,7 +682,7 @@ def dependencies(ast) -> frozenset:
         op = node[0]
         if op == "attr":
             names.add(node[1])
-        elif op in ("sum", "count"):
+        elif op in AGGREGATES:
             over = node[1]
             if isinstance(over, str):
                 names.add(over)
@@ -704,18 +766,16 @@ def _tokens(text: str):
         elif text.startswith(_COMPARISON_TOKENS[:4], i):
             yield "op", text[i:i + 2], column
             i += 2
-        elif ch in "<>+-*().":
+        elif ch in "<>+-*/().":
             yield "op", ch, column
             i += 1
-        elif ch == "/":
-            _refuse(column, "division ('/') is not in the expression subset")
         else:
             _refuse(column, f"{ch!r} is not in the expression subset")
     yield "end", None, n + 1
 
 
 #: Binding power of the operators, lowest first; the prefix ``not`` binds between ``and`` and the comparisons.
-_PRECEDENCE = {"or": 1, "and": 2, "not": 3, **{op: 4 for op in _COMPARISON_TOKENS}, "+": 5, "-": 5, "*": 6}
+_PRECEDENCE = {"or": 1, "and": 2, "not": 3, **{op: 4 for op in _COMPARISON_TOKENS}, "+": 5, "-": 5, "*": 6, "/": 6}
 _OPEN = "("
 
 
@@ -741,7 +801,7 @@ class _Parser:
         not_expr   := "not" not_expr | comparison
         comparison := sum [cmp sum]                  (no chained comparison)
         sum        := product (("+" | "-") product)*
-        product    := operand ("*" operand)*
+        product    := operand (("*" | "/") operand)*
         operand    := "(" or_expr ")" | literal | "-" number | name ("." name)*
 
     It is iterative (an operand stack and an operator stack), so no text can exhaust Python's
@@ -876,8 +936,8 @@ def parse(text: str) -> list:
 
     The subset: names and dotted paths (``attr``), literals (``'text'`` or ``"text"`` with the escapes
     ``\\\\``, ``\\'`` and ``\\"``; integers; decimals ``digits.digits``, exact; a ``-`` before a
-    number), ``+ - *``, the six comparisons (not chained), ``and``/``or``/``not`` and parentheses.
-    Anything else -- ``in``, ``is``, function calls, ``/``, other keywords such as ``None`` -- raises
+    number), ``+ - * /``, the six comparisons (not chained), ``and``/``or``/``not`` and parentheses.
+    Anything else -- ``in``, ``is``, function calls, ``//``, other keywords such as ``None`` -- raises
     ``ProtoValidationError`` naming its column (1-based).  The text is a convenience: the tree is the
     normative form, and it is what is stored.
     """

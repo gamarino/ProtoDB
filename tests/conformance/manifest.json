@@ -39829,7 +39829,7 @@
    }
   },
   {
-   "id": "division-refused",
+   "id": "division-int-by-int",
    "ast": [
     "/",
     [
@@ -39890,6 +39890,1750 @@
      ],
      [
       "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "decimal": "3.5"
+   }
+  },
+  {
+   "id": "division-exact-quotient",
+   "ast": [
+    "/",
+    [
+     "const",
+     {
+      "decimal": "1"
+     }
+    ],
+    [
+     "const",
+     {
+      "decimal": "8"
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "decimal": "0.125"
+   }
+  },
+  {
+   "id": "division-rounds-to-28-digits-half-even",
+   "ast": [
+    "/",
+    [
+     "const",
+     {
+      "int": "29"
+     }
+    ],
+    [
+     "const",
+     {
+      "int": "3"
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "decimal": "9.666666666666666666666666667"
+   }
+  },
+  {
+   "id": "division-by-zero-refused",
+   "ast": [
+    "/",
+    [
+     "attr",
+     "i"
+    ],
+    [
+     "const",
+     {
+      "int": "0"
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "error": "validation"
+   }
+  },
+  {
+   "id": "division-by-decimal-zero-refused",
+   "ast": [
+    "/",
+    [
+     "attr",
+     "i"
+    ],
+    [
+     "const",
+     {
+      "decimal": "0.00"
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "error": "validation"
+   }
+  },
+  {
+   "id": "division-missing",
+   "ast": [
+    "/",
+    [
+     "attr",
+     "absent"
+    ],
+    [
+     "attr",
+     "i"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "missing": true
+   }
+  },
+  {
+   "id": "division-float-refused",
+   "ast": [
+    "/",
+    [
+     "attr",
+     "f"
+    ],
+    [
+     "const",
+     {
+      "int": "1"
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "error": "validation"
+   }
+  },
+  {
+   "id": "in-found-by-value-equality",
+   "ast": [
+    "in",
+    [
+     "const",
+     {
+      "int": "1"
+     }
+    ],
+    [
+     "const",
+     {
+      "list": [
+       {
+        "decimal": "1.0"
+       },
+       {
+        "int": "2"
+       }
+      ]
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "bool": true
+   }
+  },
+  {
+   "id": "in-not-found",
+   "ast": [
+    "in",
+    [
+     "attr",
+     "s"
+    ],
+    [
+     "const",
+     {
+      "list": [
+       {
+        "str": "closed"
+       },
+       {
+        "str": "done"
+       }
+      ]
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "bool": false
+   }
+  },
+  {
+   "id": "in-missing-is-in-nothing",
+   "ast": [
+    "in",
+    [
+     "attr",
+     "absent"
+    ],
+    [
+     "const",
+     {
+      "list": [
+       {
+        "int": "1"
+       }
+      ]
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "bool": false
+   }
+  },
+  {
+   "id": "in-non-list-refused",
+   "ast": [
+    "in",
+    [
+     "const",
+     {
+      "int": "1"
+     }
+    ],
+    [
+     "const",
+     {
+      "int": "1"
+     }
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "error": "validation"
+   }
+  },
+  {
+   "id": "is-missing-of-an-absent-attribute",
+   "ast": [
+    "is_missing",
+    [
+     "attr",
+     "absent"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "bool": true
+   }
+  },
+  {
+   "id": "is-missing-of-a-nil-is-false",
+   "ast": [
+    "is_missing",
+    [
+     "attr",
+     "nil"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "d",
+      {
+       "decimal": "1.50"
+      }
+     ],
+     [
+      "f",
+      {
+       "float": "0x1.8000000000000p+0"
+      }
+     ],
+     [
+      "flag",
+      {
+       "bool": true
+      }
+     ],
+     [
+      "i",
+      {
+       "int": "7"
+      }
+     ],
+     [
+      "j",
+      {
+       "int": "2"
+      }
+     ],
+     [
+      "nil",
+      {
+       "nil": null
+      }
+     ],
+     [
+      "off",
+      {
+       "bool": false
+      }
+     ],
+     [
+      "s",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "bool": false
+   }
+  },
+  {
+   "id": "min",
+   "ast": [
+    "min",
+    "lines",
+    [
+     "attr",
+     "quantity"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "2.50"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "2"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "4"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "1"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "cancelled"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "1.25"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "state",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "int": "1"
+   }
+  },
+  {
+   "id": "max",
+   "ast": [
+    "max",
+    "lines",
+    [
+     "attr",
+     "quantity"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "2.50"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "2"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "4"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "1"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "cancelled"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "1.25"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "state",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "int": "2"
+   }
+  },
+  {
+   "id": "avg",
+   "ast": [
+    "avg",
+    "lines",
+    [
+     "attr",
+     "quantity"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "2.50"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "2"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "4"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "1"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "cancelled"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "1.25"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "state",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "decimal": "1.5"
+   }
+  },
+  {
+   "id": "avg-decimal-quotient",
+   "ast": [
+    "avg",
+    "lines",
+    [
+     "*",
+     [
+      "attr",
+      "quantity"
+     ],
+     [
+      "attr",
+      "price"
+     ]
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "2.50"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "2"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "4"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "1"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "cancelled"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "1.25"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "state",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "decimal": "4.50"
+   }
+  },
+  {
+   "id": "max-where",
+   "ast": [
+    "max",
+    "lines",
+    [
+     "*",
+     [
+      "attr",
+      "quantity"
+     ],
+     [
+      "attr",
+      "price"
+     ]
+    ],
+    [
+     "==",
+     [
+      "attr",
+      "state"
+     ],
+     [
+      "const",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "2.50"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "2"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "4"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "1"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "cancelled"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "1.25"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "state",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "decimal": "5.00"
+   }
+  },
+  {
+   "id": "min-of-nothing-is-missing",
+   "ast": [
+    "min",
+    "lines",
+    [
+     "*",
+     [
+      "attr",
+      "quantity"
+     ],
+     [
+      "attr",
+      "price"
+     ]
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "name",
+      {
+       "str": "ACME"
+      }
+     ],
+     [
+      "orders",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "lines",
+           {
+            "collection": "proto_db.collections.List",
+            "elements": [
+             {
+              "object": "proto_db.core.dbobject.DBObject",
+              "attrs": [
+               [
+                "price",
+                {
+                 "decimal": "2.50"
+                }
+               ],
+               [
+                "quantity",
+                {
+                 "int": "2"
+                }
+               ],
+               [
+                "state",
+                {
+                 "str": "open"
+                }
+               ]
+              ]
+             },
+             {
+              "object": "proto_db.core.dbobject.DBObject",
+              "attrs": [
+               [
+                "price",
+                {
+                 "decimal": "4"
+                }
+               ],
+               [
+                "quantity",
+                {
+                 "int": "1"
+                }
+               ],
+               [
+                "state",
+                {
+                 "str": "cancelled"
+                }
+               ]
+              ]
+             },
+             {
+              "object": "proto_db.core.dbobject.DBObject",
+              "attrs": [
+               [
+                "price",
+                {
+                 "decimal": "1.25"
+                }
+               ],
+               [
+                "state",
+                {
+                 "str": "open"
+                }
+               ]
+              ]
+             }
+            ]
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "lines",
+           {
+            "collection": "proto_db.collections.List",
+            "elements": [
+             {
+              "object": "proto_db.core.dbobject.DBObject",
+              "attrs": [
+               [
+                "price",
+                {
+                 "decimal": "1"
+                }
+               ],
+               [
+                "quantity",
+                {
+                 "int": "5"
+                }
+               ]
+              ]
+             }
+            ]
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "missing": true
+   }
+  },
+  {
+   "id": "avg-of-nothing-is-missing",
+   "ast": [
+    "avg",
+    "lines",
+    [
+     "attr",
+     "absent"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "2.50"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "2"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "4"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "1"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "cancelled"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "1.25"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "state",
+      {
+       "str": "open"
+      }
+     ]
+    ]
+   },
+   "expected": {
+    "missing": true
+   }
+  },
+  {
+   "id": "avg-term-wrong-kind-refused",
+   "ast": [
+    "avg",
+    "lines",
+    [
+     "attr",
+     "state"
+    ]
+   ],
+   "element": {
+    "object": "proto_db.core.dbobject.DBObject",
+    "attrs": [
+     [
+      "lines",
+      {
+       "collection": "proto_db.collections.List",
+       "elements": [
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "2.50"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "2"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "4"
+           }
+          ],
+          [
+           "quantity",
+           {
+            "int": "1"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "cancelled"
+           }
+          ]
+         ]
+        },
+        {
+         "object": "proto_db.core.dbobject.DBObject",
+         "attrs": [
+          [
+           "price",
+           {
+            "decimal": "1.25"
+           }
+          ],
+          [
+           "state",
+           {
+            "str": "open"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "state",
       {
        "str": "open"
       }
@@ -41006,23 +42750,10 @@
   {
    "id": "reserved-operator-not-supported",
    "ast": [
-    "in",
+    "exists",
     [
      "attr",
      "s"
-    ],
-    [
-     "const",
-     {
-      "tuple": [
-       {
-        "str": "open"
-       },
-       {
-        "str": "closed"
-       }
-      ]
-     }
     ]
    ],
    "element": {
