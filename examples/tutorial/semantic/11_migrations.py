@@ -148,7 +148,7 @@ stored as amount: False
 ['complete', 'declared']
 """)
 
-# -- 11-migrations.md, line 261 ----------------------------------------
+# -- 11-migrations.md, line 264 ----------------------------------------
 from proto_db.semantic.migrations import dry_run
 
 def retype(tr):
@@ -165,7 +165,7 @@ _expect("""
 a value of the kind 'decimal', not a 'int'
 """)
 
-# -- 11-migrations.md, line 302 ----------------------------------------
+# -- 11-migrations.md, line 305 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_sales"))
 globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
 db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})

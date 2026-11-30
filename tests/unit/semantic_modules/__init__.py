@@ -43,6 +43,7 @@ MAPPING = {
     "acme_qty_leaf": f"{_PACKAGE}.acme_qty",
     "acme_qty_base": f"{_PACKAGE}.acme_qty",
     "acme_migrate": f"{_PACKAGE}.acme_migrate",
+    "acme_reclass": f"{_PACKAGE}.acme_reclass",
     **{name: f"{_PACKAGE}.acme_constraints" for name in ("acme_informative", "acme_far_invariant",
                                                           "acme_favourites")},
     **{f"r282_{field}": f"{_PACKAGE}.acme_r282" for field in ("value_type", "cardinality", "target", "binding",

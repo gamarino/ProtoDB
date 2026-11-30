@@ -378,8 +378,9 @@ class Schema:
     refused after.  A record stores an element under its storage key (:meth:`key`), which a migration may have
     moved off its name; :meth:`moved` maps a name (current or alias) to it."""
 
-    def __init__(self, model: Mapping, closed: frozenset = frozenset()):
+    def __init__(self, model: Mapping, closed: frozenset = frozenset(), retired_by: Mapping | None = None):
         self.model = model
+        self._retired_by = {} if retired_by is None else retired_by    # (owner, name) -> the op that retired it
         self._elements = {name: {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", [])
                                  if not e.get("retired")}
                           for name, entity in model["entities"].items()}
@@ -440,7 +441,8 @@ class Schema:
         element = self._retired.get(type_name, {}).get(name)
         if element is not None:
             owner = element.get("inherited_from", type_name)
-            raise _invalid(f"{where}: {name!r} of {type_name!r} is retired (the 'retire' migration of "
+            op = self._retired_by.get((owner, element["name"]), "retire")
+            raise _invalid(f"{where}: {name!r} of {type_name!r} is retired (the {op!r} migration of "
                            f"{owner}.{element['name']}); a current read or write refuses it, it is not an absent "
                            f"attribute (a snapshot of an earlier version still reads it)")
 
@@ -1471,11 +1473,62 @@ class Operations:
             if back is not None and not self.schema.is_a(type_name, back["target"]):
                 raise _invalid(f"{where}: the end {name!r} is the inverse of {element['target']}.{inverse}, which "
                                f"links a {back['target']!r}; {type_name!r} is not one")
+        if not self.schema.is_a(type_name, current):
+            self._check_inbound(handle, current, type_name, where)
         new = cls._from_state(state, record.context)._carry(legacy)
         parents = record._persisted_parents()
         if parents:
             object.__setattr__(new, "_parents", parents)
         self.session._store().set_mutable(handle.name, new)
+
+    def _check_inbound(self, handle: MutableObject, current: str, type_name: str, where: str) -> None:
+        """Refuse a reclassification of ``handle`` from ``current`` to ``type_name`` (not a subtype of ``current``)
+        while a link without an inverse designates it through an end or a role whose declared target ``current``
+        satisfies and ``type_name`` does not (the links with an inverse are checked through the entity's own ends).
+        Only the cells that can hold such a link are read, each through the source (a CELL precondition), with the
+        cell names (CELL_NAMES): a link committed concurrently conflicts the reclassification (P5)."""
+        model = self.schema.model["entities"]
+        broken = []             # (holder type, end name, the role of the atoms it holds or None, declared target)
+        for owner, entity in model.items():
+            if entity.get("retired") or "roles" in entity:
+                continue
+            for element in self.schema.elements(owner).values():
+                if "target" not in element or element.get("inherited_from"):
+                    continue
+                target = element["target"]
+                if self.schema.is_relationship(target):
+                    for role in model[target].get("roles", ()):
+                        if role.get("inverse") or role["name"] == element.get("inverse"):
+                            continue
+                        if self._stops(current, type_name, role["target"]):
+                            broken.append((owner, element["name"], role["name"], role["target"]))
+                elif not element.get("inverse") and self._stops(current, type_name, target):
+                    broken.append((owner, element["name"], None, target))
+        if not broken:
+            return
+        tr = self.session._store()
+        names = tr.mutable_names()
+        for owner, end, role, target in broken:
+            holders = self.schema.subtypes(owner)
+            prefixes = set()
+            for kind in holders:
+                prefixes.update(_compose.linearization(self.schema.model, kind))
+            for name in names:
+                if name.rpartition("#")[0] not in prefixes:
+                    continue
+                stored = tr.get_mutable(name)
+                if getattr(type(stored), "__type_name__", None) not in holders:
+                    continue
+                record = self._convert(stored, MutableObject(name))
+                if any(found == handle for found in _linked(_stored_step(record, self.schema.key(owner, end)), role)):
+                    raise _invalid(f"{where}: {name!r} links it through {owner}.{end}"
+                                   f"{'.' + role if role else ''}, which designates a {target!r}, and "
+                                   f"{type_name!r} is not one; unlink it first")
+
+    def _stops(self, current: str, type_name: str, target: str) -> bool:
+        """Whether an entity of ``current`` satisfies the declared target ``target`` and one of ``type_name`` does
+        not."""
+        return self.schema.is_a(current, target) and not self.schema.is_a(type_name, target)
 
     # -- intents (spec sections 4 and 9; R278) -----------------------------------------------------------
 
@@ -1968,6 +2021,20 @@ def _check_planned_kinds(elements, kinds) -> None:
             stored, rank = ranks[name]
             if rank is not None and rank != value_rank:
                 check_kinds(op, stored, value) if attr_left else check_kinds(op, value, stored)
+
+
+def _linked(value, role: str | None) -> list:
+    """The handles a stored end value designates: the handle of a ``one`` end (bound or not), the members of a
+    collection (entries unwrapped); with ``role``, the value of that role of each relationship atom it holds."""
+    if _unset(value):
+        return []
+    if hasattr(value, "elements") and not isinstance(value, DBObject):
+        members = [unwrap_entry(element) for element in value.elements()]
+    else:
+        members = [value]
+    if role is not None:
+        members = [_stored_step(member, role) for member in members if isinstance(member, DBObject)]
+    return [handle for handle in (_handle_of(member) for member in members) if handle is not None]
 
 
 def _as_key(value):

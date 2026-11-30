@@ -374,3 +374,119 @@ def test_reclassify_back_to_the_cell_type_drops_nothing_held(erp_db, erp_cells):
     not declare: moving it back would lose that value, so it is refused."""
     with pytest.raises(ProtoValidationError, match="account_manager"):
         erp_db.run(lambda tr: semantic(tr).reclassify(MutableObject(erp_cells["key_account"]), "erp.Company"))
+
+
+# -- review fixes (fix round 1) ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def rc(space):
+    database = space.new_database("rc")
+    database.run(lambda tr: tr.install_module("acme_reclass"))
+    return database
+
+
+def still_to_convert(db, statement_id: str) -> list:
+    """The cells of the current version the migration still converts, found by reading every cell (no family
+    computation): what ``complete`` must never be set over."""
+    from proto_db.semantic import migrations as m
+    tr = db.new_transaction()
+    try:
+        s = semantic(tr)
+        item = m.in_force_migration(s._statement_items()[0], statement_id)
+        names = [n for n in tr.mutable_names() if "#" in n]
+        out = []
+        for name in names:
+            record = tr.get_mutable(name)
+            type_name = getattr(type(record), "__type_name__", None)
+            if type_name is None or type_name not in s._verified()["entities"]:
+                continue
+            found = s._migrations(type_name)
+            if any(m._same_migration(x, item["value"]) for x in found) and m.pending(
+                    record, found, item["value"], s._conversion_reader(MutableObject(name))):
+                out.append(name)
+        return out
+    finally:
+        tr.abort()
+
+
+def test_complete_is_never_set_over_a_record_in_a_cell_of_another_supertype(rc):
+    """A ``U`` reclassified as ``S(T, U)`` lives in a ``U`` cell: a migration of ``T.label`` reaches it (Critical 1)."""
+    u = rc.run(lambda tr: semantic(tr).create("acme.rc.U", x=1))
+    rc.run(lambda tr: semantic(tr).reclassify(u, "acme.rc.S"))
+    rc.run(lambda tr: semantic(tr).update(u, label="hi"))
+    t = rc.run(lambda tr: semantic(tr).create("acme.rc.T", label="t1"))
+    sid = renamed(rc, "acme.rc.T.label", "title")
+    assert sorted(still_to_convert(rc, sid)) == sorted([u.name, t.name])
+    assert migrations.dry_run(rc, sid)["converted"] == 2
+    assert migrations.backfill(rc, sid, attribution=ann) == {"converted": 2, "remaining": 0, "state": "complete"}
+    assert still_to_convert(rc, sid) == []
+    assert raw(rc, u).title == "hi" and not raw(rc, u).has_defined_attr("label")
+
+
+def test_complete_is_never_set_while_a_record_still_needs_conversion(db, items):
+    sid = renamed(db, "acme.inv.Item.label", "title")
+    migrations.backfill(db, sid, attribution=ann, batch=1, on_batch=lambda n: None)
+    assert in_force(db, sid)["state"] == "complete" and still_to_convert(db, sid) == []
+
+
+def test_a_record_written_in_the_old_shape_during_the_completing_batch_conflicts_it(db, items):
+    """The completing batch read the cell names: a cell created before its commit conflicts it, and the retry
+    converts the new record too."""
+    sid = renamed(db, "acme.inv.Item.label", "title")
+    template = raw(db, items[1])
+
+    def before_commit(done=[]):
+        if not done:
+            done.append(True)
+            db.run(lambda tr: tr.new_mutable(f"{ITEM}#{'f' * 32}", template.with_(label="late")))
+    assert migrations.backfill(db, sid, attribution=ann, batch=20, _before_commit=before_commit)["converted"] == 3
+    assert still_to_convert(db, sid) == [] and raw(db, f"{ITEM}#{'f' * 32}").title == "late"
+
+
+def test_batches_visit_each_cell_once(db, many_items, monkeypatch):
+    """A backfill is linear: each batch resumes after the last cell it processed (Important 2)."""
+    seen: dict = {}
+    original = migrations.pending
+
+    def counted(record, found, target, reader):
+        name = getattr(reader, "entity", None)
+        seen[name.name] = seen.get(name.name, 0) + 1
+        return original(record, found, target, reader)
+    monkeypatch.setattr(migrations, "pending", counted)
+    sid = renamed(db, "acme.inv.Item.label", "title")
+    migrations.backfill(db, sid, attribution=ann, batch=1)
+    # selection at most twice (the look-ahead of the batch before), then the completing transaction's checks
+    assert max(seen.values()) <= 4 and sum(seen.values()) <= 4 * len(many_items)
+
+
+def test_reclassify_refuses_when_a_link_into_the_entity_would_break_its_target(rc):
+    co = rc.run(lambda tr: semantic(tr).create("acme.rc.Co", nm="c"))
+    rc.run(lambda tr: semantic(tr).reclassify(co, "acme.rc.Key"))
+    holder = rc.run(lambda tr: semantic(tr).create("acme.rc.Holder"))
+    rc.run(lambda tr: semantic(tr).link(holder, "acct", co))
+    with pytest.raises(ProtoValidationError, match="acct"):
+        rc.run(lambda tr: semantic(tr).reclassify(co, "acme.rc.Co"))
+    rc.run(lambda tr: semantic(tr).unlink(holder, "acct", co))
+    rc.run(lambda tr: semantic(tr).reclassify(co, "acme.rc.Co"))
+    assert type_name_of(raw(rc, co)) == "acme.rc.Co"
+
+
+def test_a_link_racing_a_reclassification_conflicts_it(rc):
+    """The reclassification read every holder cell (and their names): a link committed before it conflicts it."""
+    co = rc.run(lambda tr: semantic(tr).create("acme.rc.Co", nm="c"))
+    rc.run(lambda tr: semantic(tr).reclassify(co, "acme.rc.Key"))
+    holder = rc.run(lambda tr: semantic(tr).create("acme.rc.Holder"))
+    up = rc.new_transaction()
+    semantic(up).reclassify(co, "acme.rc.Co")
+    rc.run(lambda tr: semantic(tr).link(holder, "acct", co))
+    with pytest.raises(ProtoConflictError):
+        up.commit()
+    assert type_name_of(raw(rc, co)) == "acme.rc.Key"
+
+
+def test_a_field_turned_into_a_role_is_refused_naming_its_migration(db, items_with_owner_names):
+    item, _ = items_with_owner_names[0]
+    role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
+                  conversion=["attr", "owner_name"])
+    with pytest.raises(ProtoValidationError, match="'attribute_to_role' migration of acme.inv.Item.owner_name"):
+        semantic(db.new_transaction()).get(item).owner_name

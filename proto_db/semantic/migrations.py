@@ -190,8 +190,8 @@ def _own(record, name: str):
 def applies(migration: Mapping, record, reader: Reader) -> bool:
     """Whether the migration ``migration`` (the item of a Migration record) applies to the stored record
     ``record``: whether the record holds the migration's ``from`` storage key and the migration moves it (see the
-    module docstring); for a ``relation_to_relationship``, whether the end holds handles (after the migration it
-    holds relationship atoms only).  ``reader`` reads at the stored record's version (notes, for ``promote_note``; a
+    module docstring); for a ``relation_to_relationship``, whether the end holds anything but atoms of the
+    relationship (after the migration it holds those only).  ``reader`` reads at the stored record's version (notes, for ``promote_note``; a
     later phase); the other operations read the record alone."""
     op = migration["op"]
     if op in _NO_CONVERSION:
@@ -203,7 +203,8 @@ def applies(migration: Mapping, record, reader: Reader) -> bool:
         held = _own(record, old)
         if held is MISSING or held is None or not hasattr(held, "elements"):
             return False
-        return any(isinstance(member, MutableObject) for member in held.elements())
+        relationship = migration["to"]["target"]
+        return any(getattr(type(member), "__type_name__", None) != relationship for member in held.elements())
     return old is not None and old != new and record.has_defined_attr(old)
 
 
@@ -296,7 +297,8 @@ def _as_atoms(migration: Mapping, collection, record, reader: Reader):
     """The end ``collection`` (members: handles) as the ``relation_to_relationship`` ``migration`` reads it: a new
     collection of the same kind whose members are transient relationship atoms (identity-less, unsaved), each with
     the holder role (the entity's handle, when ``reader`` knows it), the member role (the old member) and the fields
-    of the conversion (constants).  A member already an atom is kept."""
+    of the conversion (constants).  A member already an atom of the relationship is kept; any other member (an
+    embedded record a raw write left) is ``ProtoValidationError``: a role links an entity."""
     cls = _relationship_class(migration["to"]["target"])
     holder = migration["to"]["inverse"]
     parts = [(name, tree) for name, tree in migration["conversion"]["ast"][1:]]
@@ -308,6 +310,11 @@ def _as_atoms(migration: Mapping, collection, record, reader: Reader):
             for name, tree in parts:
                 state[name] = member if list(tree) == ["self"] else canonical(tree[1])
             member = cls._from_state(state, record.context)
+        elif getattr(type(member), "__type_name__", None) != migration["to"]["target"]:
+            raise ProtoValidationError(
+                f"The 'relation_to_relationship' migration of {migration['from']['name']!r} reads a member that is "
+                f"neither an entity handle nor an atom of {migration['to']['target']!r} (a "
+                f"{type(member).__name__}) in a {type(record).__type_name__!r} record: a role links an entity")
         out = out.append_last(member) if hasattr(out, "append_last") else out.add(member)
     return out
 
@@ -875,11 +882,16 @@ def in_force_migration(items: Sequence[Mapping], statement_id: str, *, proposed:
 
 
 def _family(model: Mapping, type_name: str) -> tuple:
-    """``(cell prefixes, record types)`` of the migration's type ``type_name``: a record of the type or a subtype
-    lives in a cell named for its type, a supertype or a subtype of it (R260, reclassification)."""
+    """``(cell prefixes, record types)`` of the migration's type ``type_name``: the record types are the type and
+    its subtypes, and a record of one of them lives in a cell named for its own type or any supertype of it (R260;
+    a reclassification moves a record down from its cell's type), so the prefixes are every supertype of every
+    record type, under multiple inheritance too (``S(T, U)`` in a cell of ``U``)."""
     from .compose import linearization, subtypes
     kinds = frozenset(subtypes(model, type_name)) | {type_name}
-    return tuple(sorted(set(linearization(model, type_name)) | kinds)), kinds
+    prefixes = set()
+    for kind in kinds:
+        prefixes.update(linearization(model, kind))
+    return tuple(sorted(prefixes)), kinds
 
 
 def family_cells(names, prefixes: Sequence[str]):
@@ -890,15 +902,19 @@ def family_cells(names, prefixes: Sequence[str]):
             yield name
 
 
-def _snapshot_names(snapshot, prefixes: Sequence[str]) -> list:
-    """The cells of ``snapshot`` of the type prefixes ``prefixes``, in name order, read without a precondition."""
-    out = []
-    for prefix in prefixes:
-        for name in snapshot.iter_mutable_names(after=prefix + "#"):
-            if not name.startswith(prefix + "#"):
-                break
-            out.append(name)
-    return sorted(out)
+def _snapshot_names(snapshot, prefixes: Sequence[str], after: str | None = None):
+    """The cells of ``snapshot`` of the type prefixes ``prefixes`` strictly after ``after`` (all with ``None``), in
+    name order, lazily and without a precondition: one cursor per prefix, merged, so a scan that stops early reads no
+    more names than it consumes."""
+    import heapq
+
+    def of(prefix):
+        start = prefix + "#"
+        for name in snapshot.iter_mutable_names(after=max(start, after) if after is not None else start):
+            if not name.startswith(start):
+                return
+            yield name
+    return heapq.merge(*(of(prefix) for prefix in prefixes))
 
 
 def left_to_convert(session, item: Mapping, names, read, *, limit: int | None = None) -> list:
@@ -951,32 +967,40 @@ def _snapshot_of(db, as_of=None):
     return db.snapshot_at(ref)
 
 
-def backfill_batch(tr, statement_id: str, *, batch: int = 100) -> tuple:
+def backfill_batch(tr, statement_id: str, *, batch: int = 100, after: str | None = None) -> tuple:
     """One batch of :func:`backfill` in the transaction ``tr``: rewrite up to ``batch`` records still in the ``from``
-    shape of the migration whose chain starts at ``statement_id``, in cell-name order, each read through ``tr`` (a
-    CELL precondition) and written converted; then advance the migration's state by a replacement (``backfilling``,
-    or ``complete`` when no record is left).  Returns ``(converted, state)``.  A migration already ``complete`` is
-    left as it is: ``(0, "complete")``."""
+    shape of the migration whose chain starts at ``statement_id``, in cell-name order after the cell ``after`` (the
+    cursor of the calling backfill; ``None`` from the start), each read through ``tr`` (a CELL precondition) and
+    written converted; then advance the migration's state by a replacement: ``backfilling`` while records are left,
+    ``complete`` when none is left after the cursor and a scan of the whole family through ``tr`` (the completion
+    check, :func:`check_nothing_left`) finds none before it either.  Returns ``(converted, state, cursor)``: the
+    cursor is the last cell the batch rewrote (``None`` when the next batch starts over).  A migration already
+    ``complete`` is left as it is: ``(0, "complete", None)``."""
     from .session import semantic
     s = semantic(tr)
     stored, own = s._statement_items()
     item = in_force_migration(stored + own, statement_id)
     state = item["value"]["state"]
     if state == "complete":
-        return 0, "complete"
+        return 0, "complete", None
     snapshot = tr._database.snapshot_at(tr.snapshot_ref)       # the transaction's base, read unrecorded
     model = s._verified()
     type_name = subject_type(model["entities"], item["subject"])
-    names = [] if type_name is None else _snapshot_names(snapshot, _family(model, type_name)[0])
+    names = () if type_name is None else _snapshot_names(snapshot, _family(model, type_name)[0], after)
     chosen = left_to_convert(s, item, names, snapshot.get_mutable, limit=batch + 1)
     operations = s._operations()
     for name in chosen[:batch]:
         operations.rewrite(MutableObject(name))
-    new = "complete" if len(chosen) <= batch else "backfilling"
+    cursor = chosen[batch - 1] if len(chosen) > batch else (chosen[-1] if chosen else after)
+    new = "backfilling"
+    if len(chosen) <= batch and (after is None or not left_to_convert(s, item, tr.mutable_names(), tr.get_mutable)):
+        new = "complete"
+    elif len(chosen) <= batch:
+        cursor = None                   # records before the cursor need converting again (a late raw write)
     if new != state:
         s.replace(item["id"], {**item["value"], "state": new},
                   reason="backfill: every record is converted" if new == "complete" else "backfill started")
-    return min(len(chosen), batch), new
+    return min(len(chosen), batch), new, cursor
 
 
 def backfill(db, statement_id: str, *, attribution: Mapping[str, str], batch: int = 100,
@@ -984,29 +1008,34 @@ def backfill(db, statement_id: str, *, attribution: Mapping[str, str], batch: in
     """Rewrite the records the migration whose chain starts at ``statement_id`` still converts, as ordinary commits
     of up to ``batch`` records each (:func:`backfill_batch`, one ``db.run`` each, attributed with ``attribution``:
     the state changes are replacements of an accepted statement, which the acceptance policy evaluates), until none
-    is left and the migration is ``complete``.  ``on_batch(converted)`` is called after each committed batch that
-    converted any; ``_before_commit`` (tests only) inside each batch's transaction just before it commits.
-    Resumable from any point (it recomputes what remains) and idempotent (a converted record converts to itself; a
-    ``complete`` migration writes nothing).  Returns ``{"converted": this call's count, "remaining": 0, "state":
-    "complete"}``."""
+    is left and the migration is ``complete``.  Each batch resumes after the last cell the previous one rewrote (a
+    cursor held by this call only), so a backfill reads each record of the family once, plus the completing
+    transaction's scan of the whole family.  ``on_batch(converted)`` is called after each committed batch;
+    ``_before_commit`` (tests only) inside each batch's transaction just before it commits.  Resumable from any
+    point (a new call starts from the first cell and recomputes what remains) and idempotent (a converted record
+    converts to itself; a ``complete`` migration writes nothing).  Returns ``{"converted": this call's count,
+    "remaining": 0, "state": "complete"}``.  Completing reads every cell of the family, so under a steady stream of
+    writes to the type the completing batch conflicts and retries like any commit that reads them (``db.run``'s
+    retries bound it)."""
     if type(batch) is not int or batch < 1:
         raise _invalid(f"a backfill batch is a positive int, not {batch!r}")
     from .session import semantic
     current = semantic(_snapshot_of(db))
     if in_force_migration(current._statement_items()[0], statement_id)["value"]["state"] == "complete":
         return {"converted": 0, "remaining": 0, "state": "complete"}
+    cursor = None
 
     def run(tr):
-        result = backfill_batch(tr, statement_id, batch=batch)
+        result = backfill_batch(tr, statement_id, batch=batch, after=cursor)
         if _before_commit is not None:
             _before_commit()
         return result
 
     total = 0
     while True:
-        converted, state = db.run(run, attribution=attribution)
+        converted, state, cursor = db.run(run, attribution=attribution)
         total += converted
-        if converted and on_batch is not None:
+        if on_batch is not None:
             on_batch(converted)
         if state == "complete":
             return {"converted": total, "remaining": 0, "state": state}

@@ -173,7 +173,7 @@ class SemanticSession:
         model = self._verified()
         memo = self._schema
         if memo is None or memo[0] is not model:
-            memo = self._schema = (model, _entities.Schema(model, self._closed_aliases()))
+            memo = self._schema = (model, _entities.Schema(model, self._closed_aliases(), self._retirements()))
         return _entities.Operations(self, self._source, memo[1])
 
     # -- migrations (phase 5; :mod:`proto_db.semantic.migrations`) ---------------------------------------------
@@ -209,6 +209,14 @@ class SemanticSession:
         return frozenset((_migrations.subject_type(entities, item["subject"]), item["value"]["from"]["name"])
                          for item in self._migration_items()
                          if item["value"]["op"] == "rename" and item["value"]["state"] == "complete")
+
+    def _retirements(self) -> dict:
+        """``(type, name) -> op`` of every element a migration retired (a ``retire``, or the field an
+        ``attribute_to_role`` replaced), by the element's name where it was declared: what a refused read names."""
+        entities = self._verified()["entities"]
+        return {(_migrations.subject_type(entities, item["subject"]), item["value"]["from"]["name"]): item["value"]["op"]
+                for item in self._migration_items()
+                if item["value"]["op"] in ("retire", "attribute_to_role") and "name" in item["value"]["from"]}
 
     def _conversion_reader(self, entity=None, model: Mapping | None = None) -> "_migrations.ConversionReader":
         """What a conversion reads beyond the stored record (:class:`~proto_db.semantic.migrations.ConversionReader`):

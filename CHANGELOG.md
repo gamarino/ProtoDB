@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (a text field of cell names becomes an optional role; the field is retired) and `relation_to_relationship` (a
   `many` end of entities becomes the end of a relationship; its old members read as transient relationship atoms
   until a write or a backfill stores them). `SemanticSession.reclassify(handle, type_name)` changes an entity's type
-  in its cell, keeping its identity, history and links, to the cell's type or a subtype of it (R260). Declaring a
+  in its cell, keeping its identity, history and links, to the cell's type or a subtype of it (R260); a move that
+  is not to a subtype is refused while a link designates the entity through a role that requires the narrower type. Declaring a
   `reclassify` migration is refused: a reclassification is a data write of one entity.
 - Declared migrations, first part (decision D78, **format addition**): `SemanticSession.declare_migration(op,
   subject, *, to=None, conversion=None)` proposes a statement of the new kind `migration`, whose value is the new

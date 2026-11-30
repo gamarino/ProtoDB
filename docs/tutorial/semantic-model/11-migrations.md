@@ -246,7 +246,10 @@ nothing.
 unless its own transaction reads every cell of the type and finds no record still in the old shape; those reads are
 preconditions, so a record written in the old shape while the check runs conflicts the commit. The claim is about
 the current version only. History is never rewritten: a snapshot of a version before the backfill still holds the
-records that say `amount`, and they are still converted when that snapshot is read, whatever the migration's state.
+records that say `amount`, and they are still converted when that snapshot is read, whatever the migration's state. The
+price of a check that cannot be fooled is that it conflicts with every write to the type that lands while it runs:
+on a type under a steady stream of writes, the completing commit retries like any commit that reads what others
+write.
 
 ## Dry run
 
@@ -324,7 +327,10 @@ refused: the cell is named for 'erp.Company', and holds an entity of that type o
 
 The one limit is the cell's name. A cell is named for the type it was created as (`erp.Company#...`), and a reader
 that sees the name must be able to trust it: the entity in it is of that type or one of its subtypes. So an entity
-moves down from the type of its cell and back, never above it. A reclassification is also a data write of one
+moves down from the type of its cell and back, never above it. Moving back up has a second condition: no link may still
+designate the entity through a role that requires the narrower type (an end declared to hold a `KeyAccount`
+refuses a plain `Company`), so the reclassification reads the cells that could hold such a link and is refused
+while one does; a link committed meanwhile conflicts it. A reclassification is also a data write of one
 entity, not a statement about the model: it is attributed, conflicts like any write, and the invariants of the new
 type are checked when it commits.
 
