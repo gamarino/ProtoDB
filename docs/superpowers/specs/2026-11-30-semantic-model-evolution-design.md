@@ -372,6 +372,21 @@ design says so as a strength.
 
 The reads these keys record are those of the scan they perform (WHOLE), as D73 requires for scans.
 
+*(amended 2026-12-01, Task 22e: type-wide queries)* A query's `from` may also be a type's **extent**,
+`["extent", <type name>]`: every current entity of the type and of its subtypes, in cell name order. Its cells are
+found by the type family's cell prefixes (a record lives in a cell named for its own type or any supertype of it,
+R260, under reclassification and multiple inheritance), the family the audits read. It is an origin of the `from`
+only (never a term, never the start of a `via`), and it needs the catalog: raw mode refuses it. `of_type`, `where`,
+`select`, the aggregates, `group_by`, `order_by`, `limit` and `as_of` apply as for any origin; a term the type
+(subtypes included) does not declare is refused before anything is read; `explain` answers
+`{"from": ["extent", T], "plan": null, "indexed": [], "residual": [...]}` (an extent is a scan). Through a
+transaction it reads the cell names (`CELL_NAMES`) and every cell of the family (`CELL`), as an audit of the family
+does, so a concurrent creation of an entity of the type, or a change of a member, conflicts a commit that relied on
+it (P5). The agent interface screens it as any origin: the member types are the type and its subtypes, a withheld
+attribute is never read, and an extent of a type the catalog of the version read (or the current one) does not
+describe as a current type is refused. Without it, every question of "all X" had to start at some entity that
+happened to reach every X (D79, Task 22e).
+
 ### 8.2 Query validation (phase 2)
 
 A new operation `check_query(tree)` returns either `ok` or a list of diagnostics, each with the path in the tree,

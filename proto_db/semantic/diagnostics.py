@@ -128,6 +128,11 @@ class _Diagnosis:
     def _origin_type(self):
         """The type of the members the ``from`` reaches, diagnosing its steps, or ``None`` when not known."""
         origin = self.tree["from"]
+        of_type = self.tree.get("of_type")
+        if origin[0] == "extent":
+            if not self.schema.has(origin[1]):
+                return None
+            return of_type if isinstance(of_type, str) and self.schema.has(of_type) else origin[1]
         if origin[0] != "via" or origin[1][0] != "cell":
             return None
         type_name = origin[1][1].rsplit("#", 1)[0]
@@ -142,7 +147,6 @@ class _Diagnosis:
             if "target" not in element or not self.schema.has(element["target"]):
                 return None
             type_name = element["target"]
-        of_type = self.tree.get("of_type")
         return of_type if isinstance(of_type, str) and self.schema.has(of_type) else type_name
 
     # -- paths ------------------------------------------------------------------------------------------------

@@ -270,6 +270,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Type-wide queries (Task 22e, decision D79): a query's `from` may be `["extent", "erp.Opportunity"]`, every
+  current entity of the type and of its subtypes, in cell name order (an entity reclassified into a subtype is
+  found in its supertype's cell). `of_type`, `where`, `select`, the aggregates, `group_by`, `order_by`, `limit` and
+  `as_of` apply as for any origin: "total revenue across all opportunities" is
+  `{"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]}`. A term the type does not
+  declare is refused before reading; `check_query`, the diagnostics and `explain` know the origin. Inside a
+  transaction the extent reads the cell names and every cell of the type family, so a concurrent creation of an
+  entity, or a change of one, conflicts a commit that relied on it. The agent interface screens it as any origin
+  (withheld attributes are never read; an extent of a type the catalog does not describe is refused) and the MCP
+  `query` description names it; raw mode refuses it (no catalog says what a type's family is).
 - `SemanticSession.unrelate(atom)` and `unrelate(type_name, **roles_and_fields)` (also `intent_context().unrelate`):
   remove one relationship atom from every end that holds it, as an ordinary semantic write (the owners are
   preconditions; the commit checks lower bounds such as `1..*`). The repair path of a duplicate under a relationship

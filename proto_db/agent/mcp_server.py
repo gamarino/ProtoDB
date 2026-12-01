@@ -70,8 +70,11 @@ _BASELINE_QUERY_HELP = (
     "\"withheld\": true and 'withheld_because': {\"reads\": {type_name, name, sensitivity}} or "
     "{\"python_only\": true}.")
 
-#: The description of the query tool: the baseline's, with the value kinds of D83.
+#: The description of the query tool: the baseline's, with the type extents (Task 22e) and the value kinds of D83.
 _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
+    "[\"root\", <name>], \"of_type\"",
+    "[\"root\", <name>] or [\"extent\", <type name>] (every current entity of the type and its subtypes, in cell "
+    "name order: \"all the orders\"), \"of_type\"").replace(
     "[\"and\", ...], [\"or\", ...], [\"not\", a].  ",
     "[\"is_unknown\", a], [\"has_no_value\", a], [\"and\", ...], [\"or\", ...], [\"not\", a].  "
     "A field that opts in may hold {\"unknown\": true} (exists, not known) or {\"no_value\": true} (known not to "

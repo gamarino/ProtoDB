@@ -100,7 +100,10 @@ Versions and navigation
 
 The query engine (preflight F17, F18)
     :meth:`Operations.query` is the session's single query engine.  The tree is spec section 11's
-    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?}``.  When ``from`` ends in a ``many``
+    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?}``.  A
+    ``from`` is a ``via`` from a cell or a root, a bare root, or a type's extent (``["extent", type name]``, every
+    current entity of the type and its subtypes in cell name order, :meth:`Operations._extent`; catalog mode only,
+    Task 22e).  When ``from`` ends in a ``many``
     end of one element (``["via", ["cell", name], ..., role]``), the conjuncts of ``where`` that the planner
     can answer exactly go to it over that end's stored collection, so its indexes answer them: over a
     maintained-key end, a conjunct on the key's path is rewritten to ``["attr", "key"]`` over the entries
@@ -1842,6 +1845,10 @@ class Operations:
                                  "Database.snapshot_at(<ref>) and query it")
         origin, where, select, aggregate = tree["from"], tree.get("where"), tree.get("select"), tree.get("aggregate")
         of_type = tree.get("of_type")
+        if origin[0] == "extent" and self.schema is None:
+            raise _plain(_invalid("A query's 'from' extent needs the semantic catalog: the catalog says which types "
+                                  "are the subtypes of a type and where their entities are; over stored structure "
+                                  "alone, start at a cell or a root"))
         if self.schema is not None:
             self.check_declared(tree)
         session_reader = self.reader
@@ -1909,6 +1916,8 @@ class Operations:
         of_type = tree.get("of_type")
         if of_type is not None:
             self.schema.entity(of_type)
+        if tree["from"][0] == "extent":
+            self.schema.entity(tree["from"][1])
         self._check_declared(tree["from"], of_type, tree)
 
     def _check_declared(self, origin, of_type, tree) -> None:
@@ -1977,6 +1986,27 @@ class Operations:
             current = out
         return current
 
+    def _extent(self, type_name: str) -> list:
+        """The members ``(handle, record)`` of the extent of ``type_name``: every current entity of the type or of
+        a subtype, in cell name order.  Its cells are found by the type family's cell prefixes
+        (:func:`~proto_db.semantic.migrations._family`, the family the audits read: a record lives in a cell named
+        for its own type or any supertype of it, under reclassification and multiple inheritance), and each is read
+        through the reader, which converts it (D78).  Through a transaction the reads are those of the audits of a
+        family (D73): the cell names (``CELL_NAMES``, so a concurrent creation or removal of a cell conflicts) and
+        every cell of the family (``CELL``, so a concurrent change conflicts)."""
+        from .migrations import _family, family_cells
+        prefixes, kinds = _family(self.schema.model, type_name)
+        names = self.source.mutable_names
+        names = names() if callable(names) else names
+        out = []
+        for name in family_cells(names, prefixes):
+            record = self.reader.cell(name)
+            if record is None or getattr(type(record), "__type_name__", None) not in kinds:
+                continue
+            reached(None, name, record)
+            out.append((MutableObject(name), record))
+        return out
+
     def _reached(self, raws, holder=None, step=None, out=None, seen=None) -> list:
         """Append to ``out`` each ``(stored value, member)`` of ``raws`` not yet ``seen``, followed; with a
         ``holder``, every member is reported as reached through its ``step``
@@ -1997,7 +2027,10 @@ class Operations:
 
     def _static_types(self, origin) -> tuple:
         """The roles a ``via`` from a cell crosses, ``[(owner type, role)]``, and its members' type, as the
-        catalog declares them (``None`` when not known: a root origin)."""
+        catalog declares them (``None`` when not known: a root origin); an extent crosses none and its members are
+        of its type (subtypes included)."""
+        if self.schema is not None and origin[0] == "extent":
+            return [], origin[1]
         if self.schema is None or origin[0] != "via" or origin[1][0] != "cell":
             return [], None
         type_name = origin[1][1].rsplit("#", 1)[0]
@@ -2033,6 +2066,8 @@ class Operations:
                                                source, record, last),
                                 member_type or info.member_type, used)
             pairs = _tagged(_FROM, self._traverse, origin[1], origin[2:])
+        elif origin[0] == "extent":
+            pairs = _tagged(_FROM, self._extent, origin[1])
         else:
             pairs = _tagged(_FROM, self._traverse, origin, ())
         kept = _tagged(_WHERE, self._satisfying, [(raw, m) for raw, m in pairs if is_atom(m)], conjuncts)
@@ -2368,7 +2403,7 @@ def _checked_order(clause: str, value) -> None:
 
 def check_query(tree) -> None:
     """Check the shape of a query tree (spec section 11), before anything is read: its keys, a ``from`` that
-    is a ``via`` from a root or a cell or a bare root, a ``where`` and an ``aggregate`` term that are
+    is a ``via`` from a root or a cell, a bare root or a type's extent (``["extent", type name]``), a ``where`` and an ``aggregate`` term that are
     expressions of the language, an ``aggregate`` that is ``["count"]`` or ``[op, term]``, ``group_by``, ``order_by`` and ``limit``, a ``select``
     that is a list of attribute paths.  ``ProtoValidationError`` names what is wrong."""
     if not isinstance(tree, Mapping):
@@ -2377,9 +2412,13 @@ def check_query(tree) -> None:
     if unknown:
         raise _invalid(f"A query has the keys {sorted(_QUERY_KEYS)}; unknown keys {unknown}")
     origin = tree.get("from")
-    if not isinstance(origin, list) or not origin or origin[0] not in ("via", "root"):
-        raise _invalid(f"A query's 'from' is a via expression or a bare root, not {origin!r}")
-    check_ast(origin, in_query=True)
+    if not isinstance(origin, list) or not origin or origin[0] not in ("via", "root", "extent"):
+        raise _invalid(f"A query's 'from' is a via expression, a bare root or a type's extent, not {origin!r}")
+    if origin[0] == "extent":
+        if len(origin) != 2 or not isinstance(origin[1], str) or not origin[1]:
+            raise _invalid(f"A query's 'from' extent is [\"extent\", <type name>], not {origin!r}")
+    else:
+        check_ast(origin, in_query=True)
     if origin[0] == "via" and origin[1][0] == "self":
         raise _invalid("A query has no current element: its 'from' starts at a root or a cell")
     if tree.get("where") is not None:

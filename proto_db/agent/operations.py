@@ -60,7 +60,9 @@ Sensitivity (spec section 11; ``describe`` lists every attribute, ``query`` omit
 
     - A ``from``, ``where``, ``aggregate``, ``group_by`` or ``order_by`` that reads a withheld attribute is refused before anything is
       read (``ProtoValidationError`` naming it): a filter or a sum over a personal value discloses it.  The
-      check is static and conservative: where the members' type is not known (a ``root`` origin), every type
+      check is static and conservative (an ``extent`` origin's members are of its type or a subtype, and an extent
+      of a type the catalog does not describe as current is refused; raw mode refuses an extent, since no catalog
+      says what a type's family is): where the members' type is not known (a ``root`` origin), every type
       of the catalog is a candidate, and a step is withheld when it is withheld in any candidate type (a
       subtype included).  A step reaches known types only when every candidate declares it as a role to a
       catalogued type; after any other step (one the catalog does not declare, as on an uncatalogued record,
@@ -500,6 +502,16 @@ class _Withholding:
         if found is not None or not seen:
             self._computed[key] = found     # a None below a cycle cut is not this element's whole answer
         return found
+
+    def extent_types(self, type_name: str) -> frozenset:
+        """The member types of the extent of ``type_name`` (the type and its subtypes); a type this catalog does not
+        describe, or describes as retired, is refused (fail closed: an agent never enumerates a type the catalog does
+        not let it read)."""
+        entity = self.entities.get(type_name)
+        if entity is None or entity.get("retired"):
+            raise ProtoValidationError(f"The query's 'from': the semantic catalog describes no type {type_name!r}"
+                                       f"{'' if entity is None else ' that is current: it is retired'}")
+        return self.subtypes(type_name)
 
     def via_types(self, origin, types, seen):
         """``(finding, member types)`` of a ``via`` origin and its roles, or a bare root."""
@@ -1075,11 +1087,22 @@ def _check_origins(snapshot, tree: Mapping, version: str) -> None:
                                        f"R283)")
 
 
+def _check_raw_origin(tree: Mapping, raw: bool) -> None:
+    """Refuse an extent origin in raw mode: no catalog says which types are a type's subtypes, so no extent can be
+    read there (fail closed); a raw query starts at a cell or a root."""
+    if raw and tree["from"][0] == "extent":
+        raise ProtoValidationError("Raw mode has no semantic catalog, so no type extent: a query's 'from' starts at "
+                                   "a cell or a root")
+
+
 def _screen(policy: _Withholding, tree) -> frozenset | None:
     """Refuse a ``from``, ``where``, ``aggregate``, ``group_by`` or ``order_by`` that reads an attribute ``policy`` withholds (see
     "Sensitivity"); return the types the members may have (``None``: any), for the default selection."""
     origin = tree["from"]
-    finding, types = (None, None) if origin[0] == "root" else policy.via_types(origin, None, frozenset())
+    if origin[0] == "extent":
+        finding, types = None, policy.extent_types(origin[1])
+    else:
+        finding, types = (None, None) if origin[0] == "root" else policy.via_types(origin, None, frozenset())
     policy.refuse("'from'", finding)
     policy.refuse("'where'", None if tree.get("where") is None else policy.tree(tree["where"], types))
     aggregate = tree.get("aggregate")
@@ -1164,6 +1187,7 @@ def _screened(db, tree: Mapping, operation: str, raw: bool):
     ``(snapshot, run tree, session, policy, member types)``; a tree that touches a withheld attribute is refused
     here, the same way for every operation."""
     check_shape(tree)
+    _check_raw_origin(tree, raw)
     reserved = _reserved_root(tree) if raw else None
     if reserved is not None:
         raise ProtoValidationError(f"The root {reserved!r} is not available")
@@ -1232,6 +1256,7 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
     with no diagnostics."""
     tree = _referenced(db, tree, raw)
     check_shape(tree)
+    _check_raw_origin(tree, raw)
     if raw:
         return {"ok": True, "diagnostics": []}
     _, run, session, policy, _ = _screened(db, tree, "check_query", raw)
