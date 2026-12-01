@@ -22,7 +22,8 @@ quotes), declared in `examples/tutorial/erp_model.py` and extended by the module
 `erp_regions.py`, `erp_regions_required.py`, `erp_positive.py`, `erp_positive_warned.py`, `erp_labels.py`, `erp_crm.py`, `erp_rules.py`, `erp_unknown.py`
 and `erp_sales.py` in the same directory.
 
-It assumes chapters 1 and 3 of the complete tutorial; chapter 3 here also relies on its chapter 5 (concurrency),
+Chapter 1a uses a domain of its own, a small lending library, written by the reader. The tutorial assumes chapters 1
+and 3 of the complete tutorial; chapter 3 here also relies on its chapter 5 (concurrency),
 and chapters 5 and 7 on its chapter 8 (the runtime registry). Every chapter is executed by the test suite, and
 every output shown is the one it printed. Each chapter also exists as a self-checking script in
 `examples/tutorial/semantic/`:
@@ -49,8 +50,13 @@ it fails.
 
 1. [Declaring a model](01-declaring-a-model.md): registry modules, type names, the descriptors, installing,
    and what the catalog says (and what it does not enforce).
-2. [Entities and relations](02-entities-and-relations.md): cells and versions, both ends of a relation,
+   * 1a. [Your first model](01a-your-first-model.md), hands-on: write a complete module for a small library, install
+     it, ask it `describe`, the verbalization and a query, see it refuse a write, and see an agent get the same
+     answers from the model.
+2. [Entities and relations](02-entities-and-relations.md): cells and versions, handles, both ends of a relation,
    relationships that carry data, binding to a version, and query trees.
+   * 2a. [Query reference](02a-query-reference.md): every part of a query tree (origins, conditions, projections,
+     aggregates, groups, order, limits, versions, missing values, checks), each with an example that runs.
 3. [Computed attributes and aggregates](03-computed-and-aggregates.md): the expression language, maintained
    aggregates moved by deltas, and the contention they create.
 4. [Validation and intents](04-validation-and-intents.md): what an operation refuses, what a commit refuses,
@@ -88,6 +94,19 @@ stated, and models that change without a rewrite.
     verbalization, audits, commit reports), a structural rule over the definition that every change of it is
     audited against, and history answering what it was before, who changed it and why; with a checklist, "is my
     model the source of truth?".
+15. [An agent over the model](15-agent-over-the-model.md): the real MCP server, started with a fixed attribution;
+    what a language model receives; a round trip from `check_answerable` to `propose`; screening, propose-only
+    and attribution as the boundary; verified queries; `describe` in a context window; a retry loop fed by
+    diagnostics and caveats.
+
+## Reading paths
+
+* **A Python developer starting a model:** 0, 1, 1a, 2, 2a, 3, 4, then 8 to 14 in order. Chapters 5 to 7 when your
+  model has several modules or history to keep.
+* **A builder of AI agents or data products** ("one definition everyone uses"): 0 (with its comparison with semantic
+  layers and knowledge graphs), 1, 1a, 2a, 3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports,
+  caveats), 14 and 15.
+* **A course:** every chapter in order; each ends with exercises and worked solutions.
 
 ## Reference
 

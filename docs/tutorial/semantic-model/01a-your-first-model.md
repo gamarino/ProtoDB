@@ -1,0 +1,392 @@
+# 1a. Your first model
+
+[Chapter 1](01-declaring-a-model.md) read a model someone else wrote. This page is the hands-on companion: you
+write a complete model of your own, for a small domain that has nothing to do with the ERP, install it, and ask it
+the four questions every later chapter asks: what is this ([`describe`](glossary.md#describe)), what must be true
+([verbalization](glossary.md#verbalization)), what is stored ([a query](glossary.md#query-tree)), and what is
+refused (a [structural rule](glossary.md#structural-rule)). At the end you will see that all four answers came
+from one place, the declaration you wrote, and that a second consumer (an AI agent's interface) gets the same
+answers without reading your code. That is the whole idea of the tutorial at the size of one page.
+
+## The domain
+
+A small lending library. It has **members** (a card number and a name), **books** (one physical copy each, with a
+barcode and a title) and **loans** (a book lent to a member for some days, out or returned). One rule matters: a
+loan lasts from 1 to 28 days. A librarian also asks one number all the time: how many books a member has out.
+
+Before writing code, say each of those in one sentence, because each sentence becomes one declaration:
+
+| The business says | The model declares |
+|---|---|
+| A member is a person registered to borrow books; also called a reader or a patron | a type `library.Member` with a meaning and synonyms |
+| A member is identified by the card number; the name is personal data | `card = Field(int, required=True)`, `name = Field(str, sensitivity="personal")`, `__key__ = ("card",)` |
+| A loan is of one book, to one member; a member and a book have any number of loans | two `Relation`s, each declared once with its inverse |
+| A loan lasts from 1 to 28 days | an `Invariant` with a meaning and a message |
+| How many books a member has out | an `Aggregate` that counts the member's loans that are out |
+
+## The module
+
+A model is a Python module, called a [registry module](glossary.md#module-registry-module). In a project of your
+own it is one file beside your code; the database will store only its name, `library_model`, which is why the name
+must be the module's import path:
+
+```text
+my_library/
+    library_model.py      # the model: the code below
+    app.py                # your program: opens the database, installs the model, reads and writes
+```
+
+The complete file. Every line is either an import, the module's name, or one sentence of the table above:
+
+```python
+LIBRARY_MODEL = '''
+from proto_db import DBObject
+from proto_db.registry import module
+from proto_db.semantic import Aggregate, Enum, Field, Invariant, Relation
+
+library = module("library_model")
+
+
+class Member(DBObject):
+    __type_name__ = "library.Member"
+    __meaning__ = "A person registered to borrow books"
+    __label__ = "Member"
+    __synonyms__ = ["reader", "patron"]
+    __key__ = ("card",)
+    card = Field(int, required=True, label="Card number")
+    name = Field(str, required=True, label="Name", sensitivity="personal")
+    loans = Relation("library.Loan", cardinality="one-to-many", inverse="member")
+    on_loan = Aggregate(over="loans", count=True, where="state == 'out'", maintained=True,
+                        meaning="How many books the member has borrowed and not returned")
+
+
+class Book(DBObject):
+    __type_name__ = "library.Book"
+    __meaning__ = "One physical copy of a title on the library's shelves"
+    __label__ = "Book"
+    __key__ = ("barcode",)
+    barcode = Field(str, required=True, label="Barcode")
+    title = Field(str, required=True, label="Title")
+    loans = Relation("library.Loan", cardinality="one-to-many", inverse="book")
+
+
+class Loan(DBObject):
+    __type_name__ = "library.Loan"
+    __meaning__ = "A book lent to a member for a number of days"
+    __label__ = "Loan"
+    member = Relation("library.Member", cardinality="many-to-one", inverse="loans")
+    book = Relation("library.Book", cardinality="many-to-one", inverse="loans")
+    days = Field(int, required=True, unit="day", meaning="How long the member may keep the book")
+    state = Field(Enum("out", "returned"), default="out", meaning="Whether the book is still with the member")
+
+    __constraints__ = [
+        Invariant("days >= 1 and days <= 28", name="loan_length", meaning="A loan lasts from 1 to 28 days",
+                  message="A loan of {days} days is not between 1 and 28"),
+    ]
+'''
+```
+
+So that this page runs anywhere, it writes that text into a temporary folder and puts the folder on `sys.path`. In
+your project you save it as `library_model.py` and skip this step:
+
+```python
+import pathlib
+import sys
+import tempfile
+
+project = tempfile.TemporaryDirectory(prefix="my-library-")
+pathlib.Path(project.name, "library_model.py").write_text(LIBRARY_MODEL, encoding="utf-8")
+sys.path.insert(0, project.name)
+```
+
+Three things in the file are worth a second look, because they are where a first model usually goes wrong:
+
+* **`__type_name__` is the name the database stores** (`library.Member`), not the Python class name. Choose it as
+  you would choose a table name: it is perennial (chapter 11), so it never changes meaning.
+* **A relation is declared on both types, once each, naming each other as `inverse`.** `Member.loans` and
+  `Loan.member` are the two ends of one relation, and the cardinality reads `<the other end>-to-<this end>`:
+  `Loan.member` is `many-to-one` because a member has many loans and a loan has one member (chapter 2 explains
+  the four end values).
+* **The rule has a meaning and a message.** The meaning is the sentence a person reads; the message is what a
+  refused write says. Both are stored in the catalog, so neither lives in your program.
+
+## Install it and ask it
+
+Installing writes the description, the [catalog](glossary.md#catalog), into the database. From then on the
+database answers questions about the model without your file being read again for them:
+
+```python
+from proto_db import MemoryStorage, ObjectSpace
+from proto_db.semantic import semantic
+
+space = ObjectSpace(MemoryStorage())
+db = space.new_database("library")
+db.run(lambda tr: tr.install_module("library_model"))
+
+tr = db.new_transaction()
+s = semantic(tr)
+loan = s.describe("library.Loan")
+print(loan["meaning"])
+for attribute in loan["attributes"]:
+    print(f"  {attribute['name']:7} {attribute.get('kind') or 'relation to ' + attribute['target']:28}",
+          attribute.get("meaning", ""))
+for sentence in s.verbalization("library.Loan"):
+    print(sentence)
+tr.abort()
+```
+
+Output:
+
+```text
+A book lent to a member for a number of days
+  member  relation to library.Member
+  book    relation to library.Book
+  days    field                        How long the member may keep the book
+  state   field                        Whether the book is still with the member
+Each Loan has exactly one member: a Member.
+Each Loan has exactly one book: a Book.
+Rule loan_length (structural): A loan lasts from 1 to 28 days.
+```
+
+The first block is `describe`, the model as data: the meaning of the type and of each attribute. The sentences are
+the verbalization, generated from the same catalog every time you ask: nobody wrote "Each Loan has exactly one
+member: a Member.", and nobody can forget to update it.
+
+## Store something and query it
+
+The semantic session writes entities. `create` returns a *handle*, the identity of the new entity (chapter 2 says
+more about handles and versions):
+
+```python
+def lend(tr):
+    s = semantic(tr)
+    ada = s.create("library.Member", card=1, name="Ada Byron")
+    ben = s.create("library.Member", card=2, name="Ben Okri")
+    books = [s.create("library.Book", barcode=code, title=title)
+             for code, title in (("B-001", "Dune"), ("B-002", "Emma"), ("B-003", "Ulysses"))]
+    s.create("library.Loan", member=ada, book=books[0], days=14)
+    s.create("library.Loan", member=ada, book=books[1], days=7, state="returned")
+    s.create("library.Loan", member=ben, book=books[2], days=21)
+    return ada, ben, books
+
+ada, ben, books = db.run(lend)
+```
+
+A question about the data is a **query tree**: a small JSON-shaped dictionary that says where to start, what to
+keep and what to return. "Which books are out, and for how long?" starts from every loan (`["extent",
+"library.Loan"]`, all the entities of a type), keeps those whose `state` is `out`, and returns two values per loan,
+one of them read through the `book` relation. The [query reference](02a-query-reference.md) lists every part of a
+tree, with an example of each.
+
+```python
+OUT = {"from": ["extent", "library.Loan"],
+       "where": ["==", ["attr", "state"], ["const", "out"]],
+       "select": ["book.title", "days"],
+       "order_by": [[["attr", "days"], "asc"]]}
+
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.query(OUT)["rows"])
+print("Ada has", s.get(ada).on_loan, "book(s) out; Ben has", s.get(ben).on_loan)
+tr.abort()
+```
+
+Output:
+
+```text
+[{'book.title': 'Dune', 'days': 14}, {'book.title': 'Ulysses', 'days': 21}]
+Ada has 1 book(s) out; Ben has 1
+```
+
+`on_loan` was never written by the program: it is the `Aggregate` you declared, kept up to date by the database on
+every loan that is created or changes state.
+
+## A write the model refuses
+
+A librarian, or a script, tries to lend a book for 60 days:
+
+```python
+from proto_db import ProtoConstraintError
+
+def long_loan(tr):
+    s = semantic(tr)
+    book = s.create("library.Book", barcode="B-004", title="Middlemarch")
+    s.create("library.Loan", member=ben, book=book, days=60)
+
+try:
+    db.run(long_loan)
+except ProtoConstraintError as error:
+    print("refused:", error.constraint, "|", error)
+```
+
+Output:
+
+```text
+refused: loan_length | A loan of 60 days is not between 1 and 28
+```
+
+The commit is refused, so nothing of it is stored, not even the new book. The program that wrote it never checked
+the rule. It did not need to: the rule is in the model, and the database applies it to every write, whoever wrote
+the program.
+
+## The same answers, from the model
+
+Every answer on this page came from your declaration, through the catalog:
+
+* the meanings and the sentences came from `__meaning__`, `meaning=` and the relations' declarations;
+* the query was checked against the declared attributes (`book.title`, `days`, `state`) before it ran;
+* `on_loan` came from the `Aggregate`;
+* the refusal's sentence is the invariant's `message`, and its name is the rule's.
+
+A second consumer proves it. The **agent interface** (`proto_db.agent.operations`, the operations an AI agent is
+given, [chapter 15](15-agent-over-the-model.md)) never imports `library_model.py`'s classes to answer; it reads the
+catalog. Asked the same questions, it gives the same answers, and it withholds the member's name, because the model
+says that name is personal:
+
+```python
+from proto_db.agent import operations
+
+known = operations.check_answerable(db, ["patron", "loan", "fine"])
+print("knows:", sorted(term for term, found in known["matches"].items() if found), "| unknown:", known["unmatched"])
+print("rule:", [c["meaning"] for c in operations.describe(db, "library.Loan")["constraints"]])
+print("out: ", [row["values"] for row in operations.query(db, OUT)["rows"]])
+members = operations.query(db, {"from": ["extent", "library.Member"], "select": ["card", "name", "on_loan"],
+                                "order_by": [[["attr", "card"], "asc"]]})
+print("members:", [row["values"] for row in members["rows"]])
+```
+
+Output:
+
+```text
+knows: ['loan', 'patron'] | unknown: ['fine']
+rule: ['A loan lasts from 1 to 28 days']
+out:  [{'book.title': 'Dune', 'days': 14}, {'book.title': 'Ulysses', 'days': 21}]
+members: [{'card': 1, 'on_loan': 1}, {'card': 2, 'on_loan': 1}]
+```
+
+"Patron" is found (a synonym you declared), "fine" is not (your model has no fines, so the honest answer to "what
+is Ada's fine?" is that the model does not say). The rows are the program's rows in JSON form, and `name` is missing
+from the members' rows because `sensitivity="personal"` told every agent-facing consumer to withhold it. You wrote
+each of these facts once.
+
+> **The copy that drifts.** The tempting next step is to repeat the rule where it is convenient: a check in the
+> lending form (`if days > 28: ...`), a line in the help page, a sentence in an assistant's prompt. Each is a copy of
+> the invariant, and when the library moves to 21-day loans each one must be found and changed. The copies are not
+> needed: a form that wants a friendly message reads the rule's meaning from the model (`describe`), and the
+> database refuses the write anyway. Compare a hard-coded copy with the model:
+
+```python
+FORM_LIMIT_TEXT = "Loans last up to 30 days."            # typed into the form's help text, once
+
+tr = db.new_transaction()
+rule = next(c for c in semantic(tr).describe("library.Loan")["constraints"] if c["name"] == "loan_length")
+tr.abort()
+print("the form says: ", FORM_LIMIT_TEXT)
+print("the model says:", rule["meaning"], "| the form agrees:", "28" in FORM_LIMIT_TEXT)
+```
+
+Output:
+
+```text
+the form says:  Loans last up to 30 days.
+the model says: A loan lasts from 1 to 28 days | the form agrees: False
+```
+
+> The help text was wrong on the day it was typed, and nothing would have told anyone. Read from the model, it
+> cannot be.
+
+## Exercises
+
+**1.** Before trying it, ask the model: may a loan's `days` be written as the text `"14"`? Which of the loan's
+fields does the model enforce the type of?
+
+<details>
+<summary>Solution</summary>
+
+`describe` states, per stored field, whether its value type is enforced; then the write confirms it:
+
+```python
+tr = db.new_transaction()
+for attribute in semantic(tr).describe("library.Loan")["attributes"]:
+    if "value_type" in attribute:
+        print(f"{attribute['name']:6} {attribute['value_type']:4} enforced: {attribute['value_type_enforced']}")
+tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).create("library.Loan", member=ada, book=books[2], days="14"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+```
+
+Output:
+
+```text
+days   int  enforced: True
+state  str  enforced: True
+refused: library.Loan.days.value_type
+```
+
+Every field declared with a type is enforced: the text `"14"` is refused for its kind, before the rule on its value
+is even evaluated. Chapter 1 shows the one conversion the model makes for you (an `int` into a `decimal` field).
+
+</details>
+
+**2.** Ada returns *Dune*. Predict `on_loan` for Ada, and the rows of the `OUT` query, then check.
+
+<details>
+<summary>Solution</summary>
+
+The loan's `state` becomes `returned`, so the `where` of the aggregate no longer counts it (Ada: 0), and the query
+keeps only Ben's loan:
+
+```python
+def give_back(tr):
+    s = semantic(tr)
+    [loan] = [loan for loan in s.get(ada).loans if loan.state == "out"]
+    s.update(loan.entity, state="returned")
+
+db.run(give_back)
+tr = db.new_transaction()
+s = semantic(tr)
+print("Ada:", s.get(ada).on_loan, "| out:", s.query(OUT)["rows"])
+tr.abort()
+```
+
+Output:
+
+```text
+Ada: 0 | out: [{'book.title': 'Ulysses', 'days': 21}]
+```
+
+`loan.entity` is the handle of the loan whose version the loop read: `update` changes an entity through its handle.
+
+</details>
+
+**3.** Your library's model has no fines. Where would the rule "a loan returned late costs 10 cents a day" go, and
+what should a program that needs fines do until it is there?
+
+<details>
+<summary>Solution</summary>
+
+Into the model, as a declaration (a field for the return date, a `Computed` fine over it, perhaps a rule), so that
+every consumer reads one definition. Until then, `check_answerable` keeps saying "fine" is unknown, which is the
+honest answer: a program that computes fines on its own is the copy that drifts of the box above, before it has even
+been written down once. The rest of the tutorial shows how a model grows (chapters 5, 6 and 9) without rewriting what
+is stored.
+
+```python
+print(operations.check_answerable(db, ["fine"])["unmatched"])
+space.close()
+sys.path.remove(project.name)
+project.cleanup()
+```
+
+Output:
+
+```text
+['fine']
+```
+
+</details>
+
+Next: [2. Entities and relations](02-entities-and-relations.md), or back to [1. Declaring a
+model](01-declaring-a-model.md)

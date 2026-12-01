@@ -22,6 +22,9 @@ How a chapter is read:
   ends what the next ``Output`` is compared with;
 * any other ``text`` block is prose (a diagram, a command, a file layout).
 
+A chapter number may carry one letter (``01a-your-first-model.md``): a companion page of the chapter it follows (a
+hands-on exercise, a reference), run and checked like any chapter, whose script is ``01a_your_first_model.py``.
+
 The generated script is the chapter's python blocks, verbatim and in order, with a call after the blocks of each
 ``Output`` that compares what they printed with it, and a call after each ``Sample output`` that drops what it
 shows: the script checks every figure the chapter shows, exits with status 1 on the first difference, and
@@ -56,7 +59,7 @@ TUTORIALS = {
     os.path.join("docs", "tutorial", "queries"): os.path.join("examples", "tutorial", "queries"),
     os.path.join("docs", "tutorial", "semantic-model"): os.path.join("examples", "tutorial", "semantic"),
 }
-CHAPTER = re.compile(r"^(\d\d)-([a-z0-9-]+)\.md$")
+CHAPTER = re.compile(r"^(\d\d[a-z]?)-([a-z0-9-]+)\.md$")
 FENCE_OPEN = re.compile(r"^```(\S*)\s*$")
 FENCE_CLOSE = re.compile(r"^```\s*$")
 
@@ -289,7 +292,7 @@ def test_every_script_has_its_chapter():
     expected = {script_for(c) for c in CODE_CHAPTERS}
     found = set()
     for scripts in TUTORIALS.values():
-        found |= {os.path.join(scripts, n) for n in os.listdir(os.path.join(REPO, scripts)) if re.match(r"^\d\d_", n)}
+        found |= {os.path.join(scripts, n) for n in os.listdir(os.path.join(REPO, scripts)) if re.match(r"^\d\d[a-z]?_", n)}
     assert found == expected
 
 
@@ -361,8 +364,12 @@ if __name__ == "__main__":
     _main(sys.argv[1:])
 
 
-def test_the_semantic_model_chapters_are_numbered_00_to_14():
-    """The semantic model tutorial is chapter 0 (why a model), 1 to 7 (building it), 8 to 13 (evolving it) and the
-    capstone, 14, with no gap and no duplicate number: the README and the glossary cite them by number."""
+def test_the_semantic_model_chapters_are_numbered_00_to_15():
+    """The semantic model tutorial is chapter 0 (why a model), 1 to 7 (building it), 8 to 13 (evolving it), the
+    capstone, 14, and the agent over the model, 15, with no gap and no duplicate number: the README and the glossary
+    cite them by number.  A lettered page (``01a``, ``02a``) is a companion of the numbered chapter it follows."""
     names = sorted(n for n in os.listdir(os.path.join(REPO, "docs", "tutorial", "semantic-model")) if CHAPTER.match(n))
-    assert [n[:2] for n in names] == [f"{number:02d}" for number in range(15)]
+    numbers = [CHAPTER.match(n).group(1) for n in names]
+    assert [n for n in numbers if n.isdigit()] == [f"{number:02d}" for number in range(16)]
+    companions = [n for n in numbers if not n.isdigit()]
+    assert companions == ["01a", "02a"], companions

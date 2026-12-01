@@ -561,5 +561,5 @@ new statements: 0
 
 </details>
 
-This is the end of the tutorial. The [glossary](glossary.md) collects every term it used, and the
-[README](README.md) lists the chapters again.
+Next: [15. An agent over the model](15-agent-over-the-model.md), the same model seen from outside the process,
+through the real tool server an AI agent uses.

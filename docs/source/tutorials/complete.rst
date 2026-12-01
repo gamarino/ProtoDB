@@ -14,7 +14,7 @@ Tutorial                                        Where
 ==============================================  ==================================================================
 The complete tutorial (11 chapters)             ``docs/tutorial/README.md``
 The queries tutorial (7 chapters)               ``docs/tutorial/queries/README.md``
-The semantic model tutorial (chapters 0 to 14)  ``docs/tutorial/semantic-model/README.md``
+The semantic model tutorial (chapters 0 to 15)  ``docs/tutorial/semantic-model/README.md``
 ==============================================  ==================================================================
 
 They are also browsable online, in the repository at

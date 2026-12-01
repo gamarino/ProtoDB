@@ -62,7 +62,7 @@ def tutorial_scripts():
     found = []
     for directory in ("", "queries", "semantic"):
         names = os.listdir(os.path.join(TUTORIAL, directory))
-        found += [os.path.join(directory, name) for name in names if re.match(r"\d\d_.*\.py$", name)]
+        found += [os.path.join(directory, name) for name in names if re.match(r"\d\d[a-z]?_.*\.py$", name)]
     return sorted(found)
 
 
