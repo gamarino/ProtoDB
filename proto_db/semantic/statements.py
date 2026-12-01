@@ -466,11 +466,7 @@ def bind_parameters(query: Mapping, values) -> dict:
     bound = {}
     for name, kind in declared.items():
         value, element = values[name], {"value_type": kind}
-        try:
-            ok = not _absent(value) and accepts_value(element, value)
-        except Exception:      # noqa: BLE001 -- a value no kind accepts is refused, whatever it is
-            ok = False
-        if not ok:
+        if _absent(value) or not accepts_value(element, value):
             raise ProtoValidationError(f"The parameter {name!r} takes a value of the kind {kind!r}; the value given "
                                        f"is not one")
         bound[name] = canonical(stored_form(element, value))
