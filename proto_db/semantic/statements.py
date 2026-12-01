@@ -809,15 +809,24 @@ def _scope_applies(scope: Mapping, given: Mapping) -> bool:
     return all(key in given and plain(given[key]) == plain(value) for key, value in scope.items())
 
 
+#: The kinds whose replacement composes at the place of the first acceptance of its chain: a ``migration`` (a replacement
+#: moves it to another state, D78) and a ``defined_concept`` (a replacement changes the expression of the element the
+#: chain introduced; the statements that describe that element are about the element, so they keep composing onto it,
+#: Task 22d).
+_COMPOSED_IN_PLACE = ("migration", "defined_concept")
+
+
 def _first_acceptances(items: list) -> dict:
-    """For each accepted ``migration`` statement of ``items``, the commit order of the first acceptance of its chain:
-    the earliest accepted statement reached by following ``supersedes`` back through accepted statements (a
-    replacement that moves a migration to another state composes at the place the migration was first accepted;
-    D78)."""
+    """For each accepted statement of ``items`` of a kind of :data:`_COMPOSED_IN_PLACE`, the commit order of the first
+    acceptance of its chain: the earliest accepted statement reached by following ``supersedes`` back through accepted
+    statements.  A replacement of a migration (to another state, D78) or of a defined concept (a new expression)
+    composes at the place the chain was first accepted, so an element a defined concept introduced exists, with its
+    current expression, for every statement committed after it that describes it (a ``definition``, a label, a rule
+    reading it), however often it is replaced since."""
     by_id = {item["id"]: item for item in items}
     out = {}
     for item in items:
-        if item["kind"] != "migration" or item["status"] != "accepted":
+        if item["kind"] not in _COMPOSED_IN_PLACE or item["status"] != "accepted":
             continue
         first = item
         while True:
@@ -843,7 +852,8 @@ def applicable(items: Iterable[Mapping], qualifiers: Mapping | None = None) -> t
     same subject and kind settles it (its statements agree, so a value applies); a conflict at every level is
     reported at every level, from the most specific.  Values are compared by :func:`same_value`.  Commit order decides only among statements that do not
     conflict: the values of a multi-valued kind accumulate in it, and a replacement composes after what it
-    supersedes because it retires it.  A new value is stated with ``replace``, never by a second statement
+    supersedes because it retires it, except a replacement of a migration or of a defined concept, which composes at
+    the place its chain was first accepted (:func:`_first_acceptances`).  A new value is stated with ``replace``, never by a second statement
     (E1)."""
     items = list(items)
     forced = in_force(items)

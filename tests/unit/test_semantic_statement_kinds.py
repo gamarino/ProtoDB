@@ -333,3 +333,64 @@ def test_a_parent_pref_label_does_not_overwrite_a_subtype_code_label():
     composed = statements.compose_statements(model, [item])["entities"]
     assert next(e for e in composed[rush]["attributes"] if e["name"] == "number")["label"] == {"und": "Rush number"}
     assert next(e for e in composed[ORDER]["attributes"] if e["name"] == "number")["label"] == {"und": "Order no."}
+
+
+# -- Task 22d: statements describing a defined concept are about the element -----------------------------------
+
+BIG = ORDER + ".big"
+
+
+def _big(db) -> dict:
+    return element(described(db, ORDER), "big")
+
+
+def test_a_described_defined_concept_is_replaced_and_its_description_stays(db, cells):
+    sid = accepted(db, "defined_concept", BIG, [">", ["attr", "total"], ["const", 50]])
+    accepted(db, "definition", BIG, {"en": "A large order"})
+    accepted(db, "alt_label", BIG, {"en": "large"})
+    before = db.history()[0]
+    rid = db.run(lambda tr: semantic(tr).replace(sid, [">", ["attr", "total"], ["const", 40]], reason="lower"),
+                 attribution={"agent": "ann"})
+    big = _big(db)
+    assert big["expression"]["ast"] == [">", ["attr", "total"], ["const", 40]]
+    assert big["meaning"] == "A large order" and big["synonyms"] == ["large"]
+    assert big["provenance"][0] == rid
+    rows = semantic(db.new_transaction()).query({"from": ["via", ["cell", cells["company"]], "orders"],
+                                                 "where": ["attr", "big"], "select": ["number"]})["rows"]
+    assert sorted(r["number"] for r in rows) == [1, 2, 3]
+    old = element(semantic(db.snapshot_at(before)).describe(ORDER), "big")    # the past keeps the old definition
+    assert old["expression"]["ast"] == [">", ["attr", "total"], ["const", 50]] and old["meaning"] == "A large order"
+
+
+def test_a_described_defined_concept_is_replaced_twice_and_retracting_the_last_restores_the_first(db):
+    sid = accepted(db, "defined_concept", BIG, [">", ["attr", "total"], ["const", 50]])
+    accepted(db, "definition", BIG, {"en": "A large order"})
+    two = db.run(lambda tr: semantic(tr).replace(sid, [">", ["attr", "total"], ["const", 40]], reason="lower"),
+                 attribution={"agent": "ann"})
+    three = db.run(lambda tr: semantic(tr).replace(two, [">", ["attr", "total"], ["const", 30]], reason="lower"),
+                   attribution={"agent": "ann"})
+    assert _big(db)["expression"]["ast"][2] == ["const", 30] and _big(db)["meaning"] == "A large order"
+    db.run(lambda tr: semantic(tr).retract(three, reason="too low"), attribution={"agent": "ann"})
+    assert _big(db)["expression"]["ast"][2] == ["const", 40] and _big(db)["meaning"] == "A large order"
+
+
+def test_a_described_defined_concept_is_retracted_only_with_what_describes_it(db):
+    sid = accepted(db, "defined_concept", BIG, [">", ["attr", "total"], ["const", 50]])
+    did = accepted(db, "definition", BIG, {"en": "A large order"})
+    with pytest.raises(ProtoValidationError, match="describe"):
+        db.run(lambda tr: semantic(tr).retract(sid, reason="unused"), attribution={"agent": "ann"})
+
+    def both(tr):
+        semantic(tr).retract(did, reason="unused")
+        semantic(tr).retract(sid, reason="unused")
+    db.run(both, attribution={"agent": "ann"})
+    assert all(a["name"] != "big" for a in described(db, ORDER)["attributes"])
+
+
+def test_a_replaced_defined_concept_keeps_its_place_among_the_attributes(db):
+    sid = accepted(db, "defined_concept", BIG, [">", ["attr", "total"], ["const", 50]])
+    accepted(db, "defined_concept", ORDER + ".small", ["<", ["attr", "total"], ["const", 30]])
+    db.run(lambda tr: semantic(tr).replace(sid, [">", ["attr", "total"], ["const", 40]], reason="lower"),
+           attribution={"agent": "ann"})
+    names = [a["name"] for a in described(db, ORDER)["attributes"]]
+    assert names.index("big") < names.index("small")

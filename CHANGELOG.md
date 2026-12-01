@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Defined concepts (Task 22d, decision D74): a `defined_concept` that other statements describe (a `definition`, a
+  label) is replaced with one `replace`: the replacement composes at the place the concept was first accepted, so the
+  statements about the element keep composing onto it with the new expression (before, the composition refused the
+  replacement as "not an element of the model"). A version read before the replacement still shows the old
+  expression. Retracting a defined concept while statements in force describe it is refused, naming them; retract
+  them first. A replaced defined concept keeps its place among the type's attributes.
 - ER and UML additions (decision D84; spec section 11; format 8, feature `semantic_evolution`):
   - Multiplicity bounds: an end's cardinality may be `n..m` or `n..*` (`Relation(..., cardinality="one-to-1..20")`,
     a pair spelled `<inverse end>-to-<this end>`; `RelationTo(..., cardinality="1..*")`;

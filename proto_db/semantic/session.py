@@ -797,7 +797,27 @@ class SemanticSession:
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "retracted", "supersedes": statement_id,
                      "reason": reason})
+        if target["kind"] == "defined_concept":
+            self._check_undescribed(item)
         return self._write_statement(item, changes=True)
+
+    def _check_undescribed(self, retraction: Mapping) -> None:
+        """Refuse (``ProtoValidationError``) the retraction ``retraction`` of a defined concept when it removes the
+        element (no defined concept of its subject stays in force: retracting a replacement restores the statement it
+        replaced, and the element stays) while a statement in force in the transaction's view describes that element
+        (its subject is the element, or a value of it): such a statement is about the element, which would be gone.
+        Retracting them first, in this transaction or before, retracts the concept cleanly."""
+        stored, own = self._statement_items()
+        path = retraction["subject"]
+        after = _statements.in_force(stored + own + [dict(retraction, transaction=None, sequence=len(own))])
+        if any(item["kind"] == "defined_concept" and item["subject"] == path for item in after):
+            return
+        describing = [item["id"] for item in after
+                      if item["subject"] == path or item["subject"].startswith(path + "=")]
+        if describing:
+            raise ProtoValidationError(f"The defined concept {path!r} is retracted only with the statements in force "
+                                       f"that describe it: {', '.join(describing)}; retract them first, in this "
+                                       f"transaction or before")
 
     def withdraw(self, statement_id: str, *, reason: str) -> str:
         """Close the open proposal ``statement_id`` without accepting it: write a statement ``superseded`` that
