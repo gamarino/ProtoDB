@@ -44,6 +44,13 @@ Subtypes (R280-R282)
     naming R282.  Of the entity-level fields only ``key`` is inherited, and a subtype may not redefine
     it; its ``meaning``, ``label``, ``help``, ``synonyms`` and ``certification`` are its own.
 
+Relationship keys and lifecycles (spec section 11, D84, Task 21)
+    A relationship's ``key`` names its roles and stored fields, each once, the first a role with an inverse: the key
+    is unique among the atoms of the type that the end of that role (on its target) holds, enforced at commit.  An
+    entity's key is rendered in messages and enforced by nothing (R279, F27).  A field's ``transitions`` (its
+    lifecycle) is structural, like its ``values``: a later module that restates the field states the same one, or adds
+    it where the field had none (a rule on changes, never on stored states).
+
 Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
     only neutral declarations (fields, roles, computed attributes with an expression, other maintained
@@ -750,6 +757,32 @@ def _declared(entity: Mapping, name: str):
     return next((e for e in entity.get("attributes", []) + entity.get("roles", []) if e["name"] == name), None)
 
 
+def _check_relationship_keys(entities: Mapping) -> None:
+    """A relationship's key (see "Relationship keys and lifecycles") names its roles and stored fields, each once, the
+    first a role with an inverse: the end that holds the atoms among which the key is unique."""
+    for type_name, entity in entities.items():
+        key = entity.get("key")
+        if "roles" not in entity or not key:
+            continue
+        where = f"type {type_name!r}, key {list(key)!r}"
+        for name in key:
+            if list(key).count(name) > 1:
+                raise _invalid(f"{where}: it names {name!r} twice in its key")
+            element = _declared(entity, name)
+            if element is None:
+                raise _invalid(f"{where}: {name!r} is not a role or a field of the relationship")
+            if _element_type(element) != "role" and element.get("kind") != "field":
+                raise _invalid(f"{where}: {name!r} is computed; a key names the roles and stored fields an atom "
+                               f"holds")
+        first = _declared(entity, key[0])
+        if _element_type(first) != "role" or not first.get("participant"):
+            raise _invalid(f"{where}: its first name {key[0]!r} is not a role of the relationship; the key is unique "
+                           f"among the atoms the end of its first role holds")
+        if not first.get("inverse"):
+            raise _invalid(f"{where}: its first role {key[0]!r} names no inverse, so no end holds the atoms the key "
+                           f"is unique among")
+
+
 def _python_only_read(entities: Mapping, type_name: str, tree, seen: set):
     """The path of reads from the tree ``tree`` of an element of ``type_name`` to a Python-only computed
     attribute, through computed attributes and aggregates of any depth and across roles, or ``None``
@@ -829,6 +862,7 @@ def compose_modules(modules: Mapping) -> dict:
     entities = {name: _compose_type(name, owns, lins, rank) for name in sorted(owns, key=lambda n: owns[n].first)}
     _check_agreement(entities, owns)
     _check_aggregates(entities)
+    _check_relationship_keys(entities)
     _compose_disjointness(entities, owns, lins)
     enumerations = _compose_enumerations(modules, order, entities)
     model = {"module_set": list(names), "modules": {name: copy.deepcopy(dict(modules[name])) for name in names},

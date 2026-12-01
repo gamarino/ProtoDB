@@ -635,3 +635,298 @@ def test_the_baseline_describe_shows_none_of_the_additions(erp_db):
     order = operations.describe(erp_db, "erp.SalesOrder", baseline=True)
     assert all("enumeration" not in a for a in order["attributes"])
     assert operations.describe(erp_db, "erp.Party")["abstract"] is True
+
+
+# == relationship keys and lifecycles (Task 21) =====================================================================
+
+def line(tr, cells, product: str):
+    """A line of the ERP's first order for the product ``cells[product]``, in the transaction ``tr``."""
+    return semantic(tr).relate("erp.OrderLine", order=MutableObject(cells["order"]),
+                               product=MutableObject(cells[product]), quantity=Decimal(1),
+                               agreed_price=Decimal("9.50"))
+
+
+def two_lines_same_product(tr, cells):
+    line(tr, cells, "widget")
+    line(tr, cells, "widget")
+
+
+# -- the brief's tests ---------------------------------------------------------------------------------------------
+
+def test_a_relationship_key_refuses_a_second_line_for_one_product(erp_db, erp_cells):
+    with pytest.raises(ProtoConstraintError, match="order, product"):
+        erp_db.run(lambda tr: two_lines_same_product(tr, erp_cells))
+
+
+def test_a_lifecycle_refuses_an_undeclared_transition(erp_db, erp_cells):
+    order = MutableObject(erp_cells["order"])
+    erp_db.run(lambda tr: semantic(tr).update(order, state="X"))
+    with pytest.raises(ProtoConstraintError, match="X -> A"):
+        erp_db.run(lambda tr: semantic(tr).update(order, state="A"))
+
+
+def test_a_lifecycle_allows_a_declared_transition(erp_db, erp_cells):
+    order = MutableObject(erp_cells["order"])
+    erp_db.run(lambda tr: semantic(tr).update(order, state="H"))
+    assert semantic(erp_db.new_transaction()).get(order).state == "H"
+
+
+# -- relationship keys -----------------------------------------------------------------------------------------------
+
+def test_a_relationship_key_refuses_a_line_for_a_product_the_order_holds(erp_db, erp_cells):
+    with pytest.raises(ProtoConstraintError) as caught:
+        erp_db.run(lambda tr: line(tr, erp_cells, "gadget"))         # order 1 holds a gadget line already
+    error = caught.value
+    assert (error.constraint, error.entity) == ("erp.OrderLine.key", erp_cells["order"])
+    assert "sales order 1" in str(error) and "gadget" not in str(error)
+
+
+def test_a_relationship_key_is_unique_per_owner_only(erp_db, erp_cells):
+    erp_db.run(lambda tr: line(tr, erp_cells, "widget"))
+    lines = semantic(erp_db.new_transaction()).get(MutableObject(erp_cells["order"])).lines
+    assert sorted(line.product.name for line in lines) == ["gadget", "gizmo", "widget"]
+
+
+def test_a_new_order_with_two_lines_for_one_product_is_refused(erp_db, erp_cells):
+    def order(tr):
+        s = semantic(tr)
+        first = s.get(MutableObject(erp_cells["order"]))
+        new = s.create("erp.SalesOrder", number=901, **{end: getattr(first, end).entity for end in (
+            "customer", "contact", "opportunity", "business_unit")})
+        for _ in range(2):
+            s.relate("erp.OrderLine", order=new, product=MutableObject(erp_cells["widget"]), quantity=Decimal(1),
+                     agreed_price=Decimal(1))
+    with pytest.raises(ProtoConstraintError, match="order, product"):
+        erp_db.run(order)
+
+
+@pytest.fixture
+def lc(space):
+    database = space.new_database("lc")
+    database.run(lambda tr: tr.install_module("acme_lc"))
+    return database
+
+
+def basket_with(db, kind: str, fruits: list, **fields):
+    """A basket with one ``kind`` atom (``acme.lc.Item`` or ``acme.lc.Slot``) per fruit name of ``fruits``; each Slot
+    at the position its index gives unless ``fields`` names one."""
+    def build(tr):
+        s = semantic(tr)
+        basket = s.create("acme.lc.Basket", label="b")
+        for i, name in enumerate(fruits):
+            fruit = s.create("acme.lc.Fruit", name=name)
+            extra = {"position": fields.get("position", i)} if kind == "acme.lc.Slot" else {}
+            s.relate(kind, basket=basket, fruit=fruit, **extra)
+        return basket
+    return db.run(build)
+
+
+def test_a_key_with_a_field_refuses_one_position_twice(lc):
+    basket_with(lc, "acme.lc.Slot", ["apple", "pear"])
+    with pytest.raises(ProtoConstraintError, match="basket, position") as caught:
+        basket_with(lc, "acme.lc.Slot", ["apple", "pear"], position=3)
+    assert caught.value.constraint == "acme.lc.Slot.key"
+
+
+def test_a_relationship_without_a_key_takes_duplicates(lc):
+    basket = basket_with(lc, "acme.lc.Item", ["apple"])
+    fruit = next(iter(semantic(lc.new_transaction()).get(basket).items)).fruit.entity
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+    assert len(list(semantic(lc.new_transaction()).get(basket).items)) == 2
+
+
+def module_items(**slot) -> dict:
+    """The Module items of a relationship ``x.Slot`` (roles ``basket``, with the inverse ``slots`` on ``x.Basket``,
+    and ``fruit``; fields ``position`` and the computed ``twice``) with the entity-level fields ``slot``."""
+    basket = {"module": "m", "extends": "x.Basket",
+              "elements": [{"name": "label", "kind": "field", "value_type": "str"}]}
+    fruit = {"module": "m", "extends": "x.Fruit", "elements": [{"name": "name", "kind": "field", "value_type": "str"}]}
+    relationship = {"module": "m", "extends": "x.Slot", "entity": {"kind": "relationship", **slot}, "elements": [
+        {"name": "basket", "target": "x.Basket", "inverse": "slots", "cardinality": "one",
+         "inverse_cardinality": "many", "participant": True},
+        {"name": "fruit", "target": "x.Fruit", "cardinality": "one", "participant": True},
+        {"name": "position", "kind": "field", "value_type": "int"},
+        {"name": "twice", "kind": "computed", "expression": {"ast": ["*", ["attr", "position"], ["const", 2]]}}]}
+    return {"base": {"name": "base", "version": "1"},
+            "m": {"name": "m", "version": "1", "extensions": [basket, fruit, relationship]}}
+
+
+@pytest.mark.parametrize("key, problem", [
+    (["position", "basket"], "first"), (["fruit", "basket"], "inverse"), (["basket", "colour"], "colour"),
+    (["basket", "twice"], "twice"), (["basket", "basket"], "twice in")])
+def test_a_malformed_relationship_key_is_refused_by_the_composition(key, problem):
+    from proto_db.semantic.compose import compose_modules
+    with pytest.raises(ProtoValidationError, match=problem):
+        compose_modules(module_items(key=key))
+
+
+def test_a_relationship_key_composes():
+    from proto_db.semantic.compose import compose_modules
+    assert compose_modules(module_items(key=["basket", "position"]))["entities"]["x.Slot"]["key"] == [
+        "basket", "position"]
+
+
+def test_an_install_adding_a_key_is_refused_over_stored_duplicates(lc):
+    basket = basket_with(lc, "acme.lc.Item", ["apple"])
+    fruit = next(iter(semantic(lc.new_transaction()).get(basket).items)).fruit.entity
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+    with pytest.raises(ProtoValidationError, match="1 stored entity"):
+        lc.run(lambda tr: tr.install_module("acme_lc_key"))
+
+
+def test_an_install_adding_a_key_is_accepted_over_unique_atoms_and_then_enforced(lc):
+    basket = basket_with(lc, "acme.lc.Item", ["apple", "pear"])
+    lc.run(lambda tr: tr.install_module("acme_lc_key"))
+    fruit = next(iter(semantic(lc.new_transaction()).get(basket).items)).fruit.entity
+    with pytest.raises(ProtoConstraintError, match="basket, fruit"):
+        lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+
+
+def test_a_concurrent_duplicate_conflicts_the_install_adding_the_key(lc):
+    basket = basket_with(lc, "acme.lc.Item", ["apple"])
+    fruit = next(iter(semantic(lc.new_transaction()).get(basket).items)).fruit.entity
+    installing = lc.new_transaction()
+    installing.install_module("acme_lc_key")
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+    with pytest.raises(ProtoConflictError):
+        installing.commit()
+    with pytest.raises(ProtoValidationError, match="1 stored entity"):
+        lc.run(lambda tr: tr.install_module("acme_lc_key"))
+
+
+def test_a_duplicate_written_in_the_installing_transaction_is_refused_at_commit(lc):
+    basket = basket_with(lc, "acme.lc.Item", ["apple"])
+    fruit = next(iter(semantic(lc.new_transaction()).get(basket).items)).fruit.entity
+
+    def install_and_duplicate(tr):
+        tr.install_module("acme_lc_key")
+        semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit)
+    with pytest.raises(ProtoConstraintError, match="basket, fruit"):
+        lc.run(install_and_duplicate)
+
+
+def test_a_change_of_type_of_a_key_field_is_refused(lc):
+    with pytest.raises(ProtoValidationError, match="key"):
+        lc.run(lambda tr: semantic(tr).declare_migration("change_type", "acme.lc.Slot.position",
+                                                         to={"value_type": "decimal"},
+                                                         conversion=["attr", "position"]), attribution=ann)
+
+
+def test_a_renamed_key_field_keeps_the_key(lc):
+    basket = basket_with(lc, "acme.lc.Slot", ["apple"])
+    proposal = lc.run(lambda tr: semantic(tr).declare_migration("rename", "acme.lc.Slot.position",
+                                                                to={"name": "place"}), attribution=ann)
+    lc.run(lambda tr: semantic(tr).accept(proposal), attribution=ann)
+    fruit = next(iter(semantic(lc.new_transaction()).get(basket).slots)).fruit.entity
+    with pytest.raises(ProtoConstraintError, match=r"\(basket, place\)") as caught:
+        lc.run(lambda tr: semantic(tr).relate("acme.lc.Slot", basket=basket, fruit=fruit, place=0))
+    assert caught.value.constraint == "acme.lc.Slot.key" and caught.value.values["place"] == 0
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Slot", basket=basket, fruit=fruit, place=1))
+
+
+# -- lifecycles ------------------------------------------------------------------------------------------------------
+
+def test_a_final_state_is_left_by_no_write(erp_db, erp_cells):
+    order = MutableObject(erp_cells["order"])
+    erp_db.run(lambda tr: semantic(tr).update(order, state="C"))
+    for state in ("A", "X", None):
+        with pytest.raises(ProtoConstraintError) as caught:
+            erp_db.run(lambda tr: semantic(tr).update(order, state=state))
+        assert caught.value.constraint == "erp.SalesOrder.state.transitions"
+
+
+def test_writing_the_same_state_is_no_transition(erp_db, erp_cells):
+    order = MutableObject(erp_cells["order"])
+    erp_db.run(lambda tr: semantic(tr).update(order, state="X"))
+    erp_db.run(lambda tr: semantic(tr).update(order, state="X"))
+
+
+def test_creation_may_set_any_declared_state(lc):
+    door = lc.run(lambda tr: semantic(tr).create("acme.lc.Door", state="locked"))
+    with pytest.raises(ProtoConstraintError, match="locked -> open"):
+        lc.run(lambda tr: semantic(tr).update(door, state="open"))
+    lc.run(lambda tr: semantic(tr).update(door, state="closed"))
+
+
+def test_an_intent_meets_the_lifecycle(lc):
+    door = lc.run(lambda tr: semantic(tr).create("acme.lc.Door", state="locked"))
+    with pytest.raises(ProtoConstraintError, match="locked -> open"):
+        lc.run(lambda tr: semantic(tr).invoke(door, "force_open"))
+
+
+def test_a_lifecycle_is_stored_with_the_field_and_described(lc):
+    state = element(lc, "acme.lc.Door", "state")
+    assert state["transitions"] == {"open": ["closed"], "closed": ["open", "locked"], "locked": ["closed"]}
+
+
+def test_a_lifecycle_is_verbalized(erp_db):
+    assert "Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final." in \
+        operations.describe(erp_db, "erp.SalesOrder")["verbalization"]
+
+
+@pytest.mark.parametrize("transitions, problem", [
+    ({"A": ["Z"]}, "'Z'"), ({"Z": ["A"]}, "'Z'"), ({"A": []}, "final"), ({"A": ["H", "H"]}, "twice"),
+    ({"A": "H"}, "list")])
+def test_a_malformed_lifecycle_is_refused(transitions, problem):
+    with pytest.raises(ProtoValidationError, match=problem):
+        Field(Enum("A", "H"), transitions=transitions)
+
+
+def test_a_lifecycle_needs_declared_values():
+    with pytest.raises(ProtoValidationError, match="Enum"):
+        Field(str, transitions={"a": ["b"]})
+
+
+def test_a_lifecycle_lists_its_states_in_the_order_of_the_values():
+    found = Field(Enum("A", "H", "X"), transitions={"H": ["X", "A"], "A": ["H"]}).element("state")["transitions"]
+    assert list(found.items()) == [("A", ["H"]), ("H", ["A", "X"])]
+
+
+def test_an_install_adding_a_lifecycle_over_stored_states_is_accepted_and_enforced(lc):
+    gate = lc.run(lambda tr: semantic(tr).create("acme.lc.Gate", state="shut"))
+    lc.run(lambda tr: tr.install_module("acme_lc_flow"))
+    with pytest.raises(ProtoConstraintError, match="shut -> open"):
+        lc.run(lambda tr: semantic(tr).update(gate, state="open"))
+
+
+def test_a_data_module_cannot_declare_a_lifecycle(lc):
+    flow = {"name": "mood", "kind": "field", "value_type": "str", "values": ["a", "b"], "transitions": {"a": ["b"]}}
+    with pytest.raises(ProtoValidationError, match="lifecycle"):
+        lc.run(lambda tr: semantic(tr).extend("acme.lc.Gate", elements=[flow]), attribution=ann)
+
+
+def test_the_baseline_describe_shows_no_lifecycle_and_no_relationship_key(erp_db):
+    order = operations.describe(erp_db, "erp.SalesOrder", baseline=True)
+    assert all("transitions" not in a for a in order["attributes"])
+    assert "key" not in operations.describe(erp_db, "erp.OrderLine", baseline=True)
+    assert operations.describe(erp_db, "erp.OrderLine")["key"] == ["order", "product"]
+
+
+# -- the format of keys and lifecycles -------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("tag, state", [
+    (29, {"transitions": {"@map": [["A", {"@tup": ["H"]}]]}}), (28, {"key": ("order", "product")}),
+    (26, {"entity": {"@map": [["kind", "relationship"], ["key", {"@tup": ["order"]}]]}})])
+def test_a_record_that_carries_a_key_or_a_lifecycle_is_version_8(tag, state):
+    assert "semantic_evolution" in fmt.payload_features({"t": tag, "s": state})
+
+
+@pytest.mark.parametrize("tag, state", [(27, {"key": ("name",)}),
+                                        (26, {"entity": {"@map": [["key", {"@tup": ["n"]}]]}})])
+def test_an_entity_key_keeps_its_feature(tag, state):
+    assert fmt.payload_features({"t": tag, "s": state}) == {"catalog"}
+
+
+def test_the_key_and_lifecycle_records_agree_with_the_format(lc):
+    from proto_db.catalog import atoms
+    tr = lc.new_transaction()
+    stored = tr.get_root_object(SEMANTIC_CATALOG_ROOT)
+    for type_name, record in stored.entities.items():
+        records = [record, *getattr(record, "attributes", ()), *getattr(record, "roles", ())]
+        for one in records:
+            payload = one.context.storage.get_atom(one.atom_pointer)
+            assert fmt.payload_features(payload) == one._record_features(), (type_name, type(one).__name__)
+    slot, item = stored.entities.get_at("acme.lc.Slot"), stored.entities.get_at("acme.lc.Item")
+    assert slot._record_features() == {"catalog", "semantic_evolution"} and item._record_features() == {"catalog"}
+    assert isinstance(slot, atoms.Relationship)
+    tr.abort()

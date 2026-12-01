@@ -36112,6 +36112,92 @@
    ]
   }
  },
+ "keys_lifecycles": {
+  "model": "keys_lifecycles_model.json",
+  "canonical": "catalog/keys-lifecycles-canonical.msgpack",
+  "record": {
+   "file": "catalog/lifecycle-attribute-record.msgpack",
+   "tag": 29,
+   "type": "proto_db.catalog.Attribute",
+   "oid": "5eed000000004000800000000000d021",
+   "state": [
+    [
+     "name",
+     {
+      "str": "state"
+     }
+    ],
+    [
+     "kind",
+     {
+      "str": "field"
+     }
+    ],
+    [
+     "value_type",
+     {
+      "str": "str"
+     }
+    ],
+    [
+     "values",
+     {
+      "tuple": [
+       {
+        "str": "free"
+       },
+       {
+        "str": "booked"
+       },
+       {
+        "str": "closed"
+       }
+      ]
+     }
+    ],
+    [
+     "transitions",
+     {
+      "map": [
+       [
+        {
+         "str": "booked"
+        },
+        {
+         "tuple": [
+          {
+           "str": "free"
+          }
+         ]
+        }
+       ],
+       [
+        {
+         "str": "free"
+        },
+        {
+         "tuple": [
+          {
+           "str": "booked"
+          },
+          {
+           "str": "closed"
+          }
+         ]
+        }
+       ]
+      ]
+     }
+    ],
+    [
+     "default",
+     {
+      "str": "free"
+     }
+    ]
+   ]
+  }
+ },
  "rules_database": {
   "dir": "rules/space",
   "segments": [

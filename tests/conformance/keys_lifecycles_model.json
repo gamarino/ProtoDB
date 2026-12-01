@@ -1,0 +1,36 @@
+{
+ "about": "The relationship keys and lifecycles (spec section 11, decision D84, Task 21): Module items whose composition (compose_modules, in module_set order) is the vector catalog/keys-lifecycles-canonical.msgpack. A Booking (a relationship of a Room and a Guest on a night) is keyed by its room and its night, unique among the bookings one room holds; a Room's state has the lifecycle free -> booked -> free or closed (closed is final), declared by the first module and restated identically by the second, which adds the key to the relationship it extends.",
+ "module_set": ["base", "conformance.keys", "conformance.keys_more"],
+ "modules": {
+  "base": {"name": "base", "version": "1"},
+  "conformance.keys": {
+   "name": "conformance.keys",
+   "version": "1",
+   "extensions": [
+    {"module": "conformance.keys", "extends": "conformance.keys.Room",
+     "elements": [{"name": "number", "kind": "field", "value_type": "int"},
+                  {"name": "state", "kind": "field", "value_type": "str", "values": ["free", "booked", "closed"],
+                   "transitions": {"free": ["booked", "closed"], "booked": ["free"]}, "default": "free"}]},
+    {"module": "conformance.keys", "extends": "conformance.keys.Guest",
+     "elements": [{"name": "name", "kind": "field", "value_type": "str"}]},
+    {"module": "conformance.keys", "extends": "conformance.keys.Booking", "entity": {"kind": "relationship"},
+     "elements": [{"name": "room", "target": "conformance.keys.Room", "inverse": "bookings", "cardinality": "one",
+                   "inverse_cardinality": "many", "participant": true},
+                  {"name": "guest", "target": "conformance.keys.Guest", "cardinality": "one", "participant": true},
+                  {"name": "night", "kind": "field", "value_type": "date"}]}
+   ]
+  },
+  "conformance.keys_more": {
+   "name": "conformance.keys_more",
+   "version": "1",
+   "depends": ["conformance.keys"],
+   "extensions": [
+    {"module": "conformance.keys_more", "extends": "conformance.keys.Booking",
+     "entity": {"kind": "relationship", "key": ["room", "night"]}},
+    {"module": "conformance.keys_more", "extends": "conformance.keys.Room",
+     "elements": [{"name": "state", "kind": "field", "value_type": "str", "values": ["free", "booked", "closed"],
+                   "transitions": {"free": ["booked", "closed"], "booked": ["free"]}}]}
+   ]
+  }
+ }
+}

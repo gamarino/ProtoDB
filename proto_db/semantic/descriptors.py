@@ -381,6 +381,25 @@ class Enum:
         return f"Enum{self.values!r}" if self.name is None else f"Enum({self.name!r}, {list(self.values)!r})"
 
 
+def _lifecycle(where: str, transitions, values) -> dict:
+    """The lifecycle ``transitions`` of a field whose declared values are ``values`` (``None`` without an ``Enum``),
+    checked (:func:`proto_db.catalog.model.transitions_problem`) and in the order of the values: the states, then each
+    state's transitions."""
+    from ..catalog.model import transitions_problem
+    if isinstance(transitions, Mapping):
+        given = {_exact_str(state): (list(successors) if isinstance(successors, (list, tuple)) else successors)
+                 for state, successors in transitions.items()}
+        given = {state: ([_exact_str(v) for v in successors] if type(successors) is list else successors)
+                 for state, successors in given.items()}
+    else:
+        given = transitions
+    problem = transitions_problem(given, values)
+    if problem is not None:
+        raise _invalid(where, problem)
+    rank = {value: i for i, value in enumerate(values)}
+    return {state: sorted(given[state], key=rank.__getitem__) for state in sorted(given, key=rank.__getitem__)}
+
+
 def value_kind(where: str, value_type) -> str:
     """The catalog's ``value_type`` of a Python type (R268)."""
     found = VALUE_TYPES.get(value_type) if isinstance(value_type, type) else None
@@ -392,14 +411,18 @@ def value_kind(where: str, value_type) -> str:
 
 class Field(_Descriptor):
     """A stored attribute: ``Field(value_type, *, required=False, default=MISSING, unit=None,
-    indexed=False, unknown_allowed=False, **semantic)``.  An instance that does not hold it resolves to its
-    ``default``, or, when this declaration states none, to the previous declaration's (``None`` when no
+    indexed=False, unknown_allowed=False, transitions=None, **semantic)``.  An instance that does not hold it
+    resolves to its ``default``, or, when this declaration states none, to the previous declaration's (``None`` when no
     declaration states one, R150).  ``unknown_allowed=True`` (D83) lets a writer store ``UNKNOWN`` and
     ``NO_VALUE`` in it, read back as themselves; it is structural (a later module cannot change it) and stated
-    only when true."""
+    only when true.  ``transitions`` (Task 21, D84) declares the field's lifecycle: a mapping from a state (a value of
+    its ``Enum``) to the states an update may move it to; a value that is not a key is final.  An update from a state to
+    another value outside its transitions is ``ProtoConstraintError``; a creation may set any declared value.  It is
+    stored with the states and their transitions in the order of the values, so one lifecycle has one spelling, and
+    it is structural."""
 
     def __init__(self, value_type, *, required: bool = False, default=MISSING, unit: str | None = None,
-                 indexed: bool = False, unknown_allowed: bool = False, **semantic):
+                 indexed: bool = False, unknown_allowed: bool = False, transitions=None, **semantic):
         super().__init__(semantic)
         where = self._where()
         self.enumeration = None
@@ -418,6 +441,8 @@ class Field(_Descriptor):
                 and self.default not in self.values:
             raise _invalid(f"{where}, default", f"{self.default!r} is not a value of the enforced enumeration "
                                                 f"{self.enumeration['name']!r} {list(self.values)}")
+        self.transitions = None if transitions is None else _lifecycle(f"{where}, transitions", transitions,
+                                                                        self.values)
 
     def _fields(self) -> dict:
         out = {"kind": "field", "value_type": self.value_type}
@@ -425,6 +450,8 @@ class Field(_Descriptor):
             out["values"] = list(self.values)
         if self.enumeration is not None:
             out["enumeration"] = self.enumeration["name"]
+        if self.transitions is not None:
+            out["transitions"] = {state: list(successors) for state, successors in self.transitions.items()}
         if self.required:
             out["required"] = True
         if self.default is not MISSING:

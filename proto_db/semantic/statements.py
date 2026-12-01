@@ -557,6 +557,9 @@ def _check_data_value(code_entities: Mapping, statement_id, value: Mapping, earl
                                                      f"declared by code, and one that is enforced makes the model "
                                                      f"stricter on stored data, which only an audited tighten does "
                                                      f"(D84)")
+        if "transitions" in element:
+            raise _data_refusal(statement_id, value, f"{name!r} states a lifecycle (transitions): a lifecycle is a "
+                                                     f"structural rule on writes, declared by code (Task 21, D84)")
         bounded = [key for key in ("cardinality", "inverse_cardinality")
                    if key in element and element[key] not in LEGACY_CARDINALITIES]
         if bounded:

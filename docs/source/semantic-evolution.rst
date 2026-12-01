@@ -172,8 +172,8 @@ declared, a record that lacks it reads the note's value, converted on read like 
 ER and UML additions
 --------------------
 
-Status: partly implemented (decision D84): multiplicity bounds, named enumerations and generalization are
-implemented; relationship keys and lifecycles are designed and land in Task 21 of the implementation plan.
+Status: implemented (decision D84): multiplicity bounds, named enumerations, generalization, relationship keys and
+lifecycles.
 
 Multiplicity bounds, named enumerations, abstract types with disjoint and complete generalization, relationship
 keys and lifecycles, each added because the example model uses it. A bound (``n..m``, ``n..*``; a relation states
@@ -186,7 +186,14 @@ field, a ``one`` or ``1..*`` end, a bound) to a type with stored entities audits
 violate it; an abstract or complete type, a narrower bound and the enforcement of a described enumeration are
 ``tighten`` promotions
 (``SemanticSession.promote(subject, to=..., reason=...)``), audited over the stored data; a data module declares
-none of them. All of it uses the format-8 feature ``semantic_evolution``.
+none of them. A relationship key (``__key__`` of a relationship, its first name a role with an inverse) is unique among
+the atoms one owner's end holds, checked at commit by reading the owner the commit writes, so two concurrent atoms of
+one key conflict; a key given to a stored relationship is audited at install, a rename of a key field keeps the key and
+a change of type of one is refused. A lifecycle (``Field(Enum(...), transitions={state: [states]})``) refuses an
+update from a state to a value outside its transitions, on every write path; a state that is not a key is final, a
+creation may set any declared value, and a lifecycle given later needs no audit (it constrains changes, not stored
+states). All of it uses the format-8 feature ``semantic_evolution`` (an entity's key, which messages render and
+nothing enforces, keeps its feature).
 
 What is out of scope
 --------------------

@@ -1332,6 +1332,9 @@ class Operations:
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is {what}; it is never written")
             _check_absence(element, changes[name], type_name, where)
             _check_enumeration(self.schema.model, element, changes[name], type_name, where, cell=handle.name)
+            if element.get("transitions"):
+                _check_transition(element, self._evaluate(["attr", name], old), changes[name], type_name, where,
+                                  handle.name)
         if not changes:
             return
         new = old.with_(**self.schema.keys(type_name, changes))
@@ -2195,6 +2198,26 @@ def _check_enumeration(model: Mapping, element: Mapping, value, type_name: str, 
                                f"{type_name}.{element['name']}: {list(found['values'])}",
                                constraint=rule, meaning=found.get("meaning") or f"A value of {name}", entity=cell,
                                values={element["name"]: value})
+
+
+def _check_transition(element: Mapping, old, new, type_name: str, where: str, cell: str) -> None:
+    """Refuse the update of the field ``element`` of ``type_name`` from ``old`` (its current value, the default when it
+    holds none) to ``new`` when ``old`` is a state of its lifecycle (a declared value; Task 21, D84) and ``new`` is
+    not one of the states ``old`` moves to: ``ProtoConstraintError`` named ``<type>.<field>.transitions``.  A state that
+    is not a key of the lifecycle is final.  Writing the current value again is no transition; a field without a state
+    (nil, unset without a default, ``UNKNOWN``, ``NO_VALUE``) may take any value, as at creation."""
+    if type(old) is not str or old not in element.get("values", ()) or (type(new) is str and new == old):
+        return
+    allowed = element["transitions"].get(old, ())
+    if type(new) is str and new in allowed:
+        return
+    name = element["name"]
+    shown = "nil" if new is None else new if type(new) is str else describe_operand(new)
+    successors = ", ".join(allowed) if allowed else f"none, {old} is a final state"
+    raise ProtoConstraintError(f"{where}: {old} -> {shown} is not a transition of the lifecycle of {type_name}.{name} "
+                               f"(from {old}: {successors})",
+                               constraint=f"{type_name}.{name}.transitions",
+                               meaning=f"The lifecycle of {type_name}.{name}", entity=cell, values={name: new})
 
 
 def _check_absence(element: Mapping, value, type_name: str, where: str) -> None:

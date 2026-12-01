@@ -49,10 +49,10 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 13-richer-models.md, line 28 ----------------------------------------
+# -- 13-richer-models.md, line 24 ----------------------------------------
 from decimal import Decimal
 
-from proto_db import MemoryStorage, ObjectSpace, ProtoConstraintError, ProtoValidationError
+from proto_db import MemoryStorage, ObjectSpace, ProtoConflictError, ProtoConstraintError, ProtoValidationError
 from proto_db.semantic import semantic
 
 space = ObjectSpace(MemoryStorage())
@@ -69,18 +69,18 @@ def setup(tr):
             "globex": s.create("erp.Company", name="Globex"), "pat": pat,
             "deal": s.create("erp.Opportunity", number=1, title="Globex supply", amount=Decimal(5000),
                              owner=ann, contact=pat),
-            "widget": s.create("erp.Product", name="Widget"),
+            "widget": s.create("erp.Product", name="Widget"), "gadget": s.create("erp.Product", name="Gadget"),
             "rosario": s.create("erp.Warehouse", name="Rosario", country=argentina)}
 
 erp = db.run(setup)
 
-# -- 13-richer-models.md, line 73 ----------------------------------------
+# -- 13-richer-models.md, line 69 ----------------------------------------
 def order(tr, number, lines):
     s = semantic(tr)
     new = s.create("erp.SalesOrder", number=number, customer=erp["globex"], contact=erp["pat"],
                    opportunity=erp["deal"], business_unit=erp["unit"])
-    for _ in range(lines):
-        s.relate("erp.OrderLine", order=new, product=erp["widget"], quantity=Decimal(1),
+    for product in [erp["widget"], erp["gadget"]][:lines]:
+        s.relate("erp.OrderLine", order=new, product=product, quantity=Decimal(1),
                  agreed_price=Decimal("9.50"))
     return new
 
@@ -95,7 +95,7 @@ refused: erp.SalesOrder.lines.cardinality
 order 1 has 2 lines
 """)
 
-# -- 13-richer-models.md, line 100 ----------------------------------------
+# -- 13-richer-models.md, line 96 ----------------------------------------
 def delivery(tr, packages):
     s = semantic(tr)
     new = s.create("erp.Delivery", order=first, warehouse=erp["rosario"])
@@ -114,7 +114,7 @@ refused: erp.Delivery.packages.cardinality {'packages': 21}
 shipped in 3 packages
 """)
 
-# -- 13-richer-models.md, line 126 ----------------------------------------
+# -- 13-richer-models.md, line 122 ----------------------------------------
 s = semantic(db.new_transaction())
 print([line for line in s.verbalization("erp.Delivery") if "packages" in line])
 print([line for line in s.verbalization("erp.SalesOrder") if "lines" in line])
@@ -125,14 +125,14 @@ _expect("""
 [('packages', '1..20')]
 """)
 
-# -- 13-richer-models.md, line 156 ----------------------------------------
+# -- 13-richer-models.md, line 152 ----------------------------------------
 s = semantic(db.new_transaction())
 print(s.describe_enumeration("erp.OrderState"))
 _expect("""
 {'name': 'erp.OrderState', 'values': ['A', 'H', 'X', 'C'], 'enforced': True, 'level': 'structural', 'fields': ['erp.SalesOrder.state']}
 """)
 
-# -- 13-richer-models.md, line 169 ----------------------------------------
+# -- 13-richer-models.md, line 165 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).update(first, state="Z"))
 except ProtoConstraintError as error:
@@ -144,7 +144,7 @@ refused: erp.SalesOrder.state.enumeration {'state': 'Z'}
 state: H
 """)
 
-# -- 13-richer-models.md, line 191 ----------------------------------------
+# -- 13-richer-models.md, line 187 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(shipped, carrier="ship"))
 s = semantic(db.new_transaction())
 print(s.describe_enumeration("erp.Carrier"))
@@ -154,7 +154,7 @@ _expect("""
 carrier: ship
 """)
 
-# -- 13-richer-models.md, line 222 ----------------------------------------
+# -- 13-richer-models.md, line 218 ----------------------------------------
 s = semantic(db.new_transaction())
 party = s.describe("erp.Party")
 print("Party:", "abstract" if party.get("abstract") else "concrete", "complete" if party.get("complete") else "")
@@ -172,7 +172,7 @@ Distributor is disjoint with ['erp.KeyAccount']
 refused: 'erp.Party' is abstract: no entity is of the type itself; an entity is of one of its subtypes ['erp.Company', 'erp.Distributor', 'erp.Individual', 'erp.KeyAccount'] (D84)
 """)
 
-# -- 13-richer-models.md, line 248 ----------------------------------------
+# -- 13-richer-models.md, line 244 ----------------------------------------
 db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.KeyAccount"))
 try:
     db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.Distributor"))
@@ -184,7 +184,7 @@ refused: 'erp.KeyAccount' and 'erp.Distributor' are disjoint: no entity of one b
 Globex is now erp.KeyAccount
 """)
 
-# -- 13-richer-models.md, line 280 ----------------------------------------
+# -- 13-richer-models.md, line 276 ----------------------------------------
 def narrow(bound):
     def promote(tr):
         semantic(tr).promote("erp.Delivery.packages", to={"cardinality": bound}, reason="Smaller trucks")
@@ -202,7 +202,7 @@ refused: at version 8, 1 violator(s) and 0 exception(s) in force
 ['Each Delivery has from 1 to 10 packages: a Package.']
 """)
 
-# -- 13-richer-models.md, line 307 ----------------------------------------
+# -- 13-richer-models.md, line 303 ----------------------------------------
 def enforce_carrier(tr):
     semantic(tr).promote("erp.Delivery.carrier", to={"enforced": True}, reason="Carriers are audited")
 
@@ -217,11 +217,78 @@ try:
     db.run(lambda tr: semantic(tr).update(shipped, carrier="ship"))
 except ProtoConstraintError as error:
     print("refused:", error.constraint, error.values)
-space.close()
 _expect("""
 refused: at version 9, 1 violator(s) and 0 exception(s) in force
 structural
 refused: erp.Delivery.carrier.enumeration {'carrier': 'ship'}
+""")
+
+# -- 13-richer-models.md, line 346 ----------------------------------------
+def second_widget(tr):
+    semantic(tr).relate("erp.OrderLine", order=first, product=erp["widget"], quantity=Decimal(3),
+                        agreed_price=Decimal("9.00"))
+
+try:
+    db.run(second_widget)
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+    print(str(error))
+print("key:", semantic(db.new_transaction()).describe("erp.OrderLine")["key"])
+_expect("""
+refused: erp.OrderLine.key
+The sales order 1 holds 2 erp.OrderLine with one value of the key (order, product); the key of erp.OrderLine is unique among the atoms one order holds
+key: ['order', 'product']
+""")
+
+# -- 13-richer-models.md, line 374 ----------------------------------------
+second = db.run(lambda tr: order(tr, 2, 1))                 # a widget line
+
+def gadget_line(tr):
+    semantic(tr).relate("erp.OrderLine", order=second, product=erp["gadget"], quantity=Decimal(1),
+                        agreed_price=Decimal("8.00"))
+
+late = db.new_transaction()
+gadget_line(late)
+db.run(gadget_line)                                         # another writer commits first
+try:
+    late.commit()
+except ProtoConflictError:
+    print("the late writer conflicts")
+try:
+    db.run(gadget_line)                                     # its retry
+except ProtoConstraintError as error:
+    print("its retry is refused:", error.constraint)
+_expect("""
+the late writer conflicts
+its retry is refused: erp.OrderLine.key
+""")
+
+# -- 13-richer-models.md, line 419 ----------------------------------------
+from proto_db.semantic import Enum, Field
+
+state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A",
+              transitions={"A": ["H", "X", "C"], "H": ["A", "X"]})        # X and C are final
+print(state.element("state")["transitions"])
+_expect("""
+{'A': ['H', 'X', 'C'], 'H': ['A', 'X']}
+""")
+
+# -- 13-richer-models.md, line 438 ----------------------------------------
+s = semantic(db.new_transaction())
+print([line for line in s.verbalization("erp.SalesOrder") if "state" in line])
+db.run(lambda tr: semantic(tr).update(first, state="X"))
+try:
+    db.run(lambda tr: semantic(tr).update(first, state="A"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+    print(str(error).split(": ", 1)[-1])
+print("state:", semantic(db.new_transaction()).get(first).state)
+space.close()
+_expect("""
+["Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final."]
+refused: erp.SalesOrder.state.transitions
+X -> A is not a transition of the lifecycle of erp.SalesOrder.state (from X: none, X is a final state)
+state: X
 """)
 
 print("13_richer_models: OK")

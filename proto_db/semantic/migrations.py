@@ -679,21 +679,85 @@ def check_installed(transaction, model: Mapping, touched: Mapping) -> None:
                 meaning=f"Every {type_name} satisfies {what}", entity=handle.name, values={element["name"]: MISSING})
 
 
+def _added_keys(stored: Mapping, model: Mapping) -> list:
+    """``(relationship, key, owner type, end)`` of each key the composition ``model`` gives a relationship of the
+    ``stored`` composition that had none (Task 21, D84): the owner type is the target of the key's first role, whose
+    end ``end`` holds the atoms among which the key is unique.  A key is structural, so a stored one never changes."""
+    out = []
+    for type_name, before in sorted(stored["entities"].items()):
+        after = model["entities"].get(type_name)
+        if after is None or "roles" not in after or not after.get("key") or before.get("key") or is_retired(before):
+            continue
+        key = list(after["key"])
+        role = next(r for r in after["roles"] if r["name"] == key[0])
+        out.append((type_name, key, role["target"], role["inverse"]))
+    return out
+
+
+def _moved_key_parts(model: Mapping, relationship: str, key: list) -> list:
+    """The fields of ``key`` (of ``relationship`` in ``model``) that a change of type moved to another storage key:
+    their stored values are of two kinds, which no key compares."""
+    entity = model["entities"][relationship]
+    return [e["name"] for e in entity.get("attributes", ())
+            if e["name"] in key and KEY_SEPARATOR in e.get("storage", "")
+            and not e.get("storage", "").endswith("~retired")]
+
+
+def _audit_keys(transaction, stored: Mapping, model: Mapping, found: list, families: dict, snapshot) -> None:
+    """The install audit of the keys ``found`` (:func:`_added_keys`) over ``snapshot``, the version the transaction read
+    (the families it reads go to ``families``, for the caller to read through the transaction): refused
+    while an owner's end holds two atoms with one value of a key.  Each owner record is converted as the session reads
+    it (a migration's shape included) and the key is read as the commit check reads it
+    (:func:`proto_db.semantic.constraints.key_counts`): engine code, no user expression."""
+    from .constraints import key_counts
+    from .rules import _unrecorded
+    from .session import SemanticSession
+    session = _unrecorded(SemanticSession(transaction))
+    operations = session._operations()
+    for relationship, key, owner, end in found:
+        moved = _moved_key_parts(model, relationship, key)
+        if moved:
+            raise _invalid(f"The install gives the stored relationship {relationship!r} the key {key}, whose fields "
+                           f"{moved} a change of type moved: their stored values are of two kinds, and a key over "
+                           f"them is not built by this revision")
+        if owner not in families:
+            families[owner] = family_records(stored, owner, snapshot)
+        names, records = families[owner]
+        element = next(e for e in model["entities"][owner].get("attributes", ()) if e["name"] == end)
+        violators = []
+        with operations.reading():
+            for cell, record in records:
+                converted = operations._convert(record, MutableObject(cell))
+                counts = key_counts(model, relationship, key, converted, element, operations.reader)[0]
+                if any(count > 1 for count in counts.values()):
+                    violators.append(cell)
+        if violators:
+            raise ProtoValidationError(
+                f"The install gives the stored relationship {relationship!r} the key ({', '.join(key)}), which "
+                f"{len(violators)} stored entit{'y does' if len(violators) == 1 else 'ies do'} not satisfy (first: "
+                f"{violators[0]}, whose end {end!r} holds two atoms with one value of the key): nothing stricter "
+                f"takes effect over stored data without an audit (D84).  Remove the duplicates first, then install")
+
+
 def audit_install(transaction, stored: Mapping | None, model: Mapping | None) -> None:
     """At ``install_module`` call time, outside every lock: refuse (``ProtoValidationError``) an install whose
     composition ``model`` adds to a type of the ``stored`` catalog a requirement some stored entity of the type family
     does not satisfy (:func:`_added_requirements`: nothing stricter takes effect over stored data without an audit,
     D84).  The entities are read from a snapshot of the version ``transaction`` read (no precondition while
     evaluating), then the family's cell names and cells are read through ``transaction`` (D73 preconditions), so a
-    write that lands before its commit conflicts it.  A type without stored entities is unaffected."""
+    write that lands before its commit conflicts it.  A type without stored entities is unaffected.  A key given to a
+    stored relationship (Task 21) is audited alike over the owners whose end holds its atoms (:func:`_audit_keys`);
+    the commit checks the transaction's own atoms, as it checks every key (no ``check_installed`` part is needed)."""
     if stored is None or model is None:
         return
     found = _added_requirements(stored, model)
-    if not found:
+    keys = _added_keys(stored, model)
+    if not found and not keys:
         return
     from .rules import _read_through
     snapshot = transaction.database.snapshot_at(transaction.snapshot_ref)
     families: dict = {}
+    _audit_keys(transaction, stored, model, keys, families, snapshot)
     for type_name, element, what in found:
         if type_name not in families:
             families[type_name] = family_records(stored, type_name, snapshot)
@@ -931,6 +995,10 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
             raise _invalid(f"{subject!r} is read by the catalog's own declarations (an expression, a key, an index "
                            f"path, an inverse, a role target or a supertype names {name!r}): after the {op!r} the "
                            f"name holds no value of its kind, so they would read nothing")
+    if op == "change_type" and collection == "attributes" and name in entities[type_name].get("key", ()) \
+            and "roles" in entities[type_name]:
+        raise _invalid(f"{subject!r} is a part of the key of the relationship {type_name!r}: a conversion may give two "
+                       f"atoms of one owner one value, and the key would no longer be unique (Task 21)")
     if op == "change_type" and name in filed_names(model, keys=True):
         raise _invalid(f"{subject!r} files records in a persisted index (an index path or a maintained key reads "
                        f"it): its stored entries hold values of the old kind, and re-filing them is not built by "

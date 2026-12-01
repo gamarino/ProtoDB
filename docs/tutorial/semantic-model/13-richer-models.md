@@ -1,11 +1,7 @@
 # 13. Richer models
 
-> **Draft.** The prose is complete. The samples of the bounds, the enumerations, the generalization and the audited
-> tightening run: they are generated into the chapter's script, `examples/tutorial/semantic/13_richer_models.py`,
-> with their outputs. The lifecycle sample is marked `python-pending`: it shows the API as designed and is not run
-> yet, and its `Output (pending):` is what the design says it prints; it names the task of the
-> [implementation plan](../../superpowers/plans/2026-11-30-semantic-model-evolution.md) that makes it run
-> (`# pending: Task 21`).
+> **Draft.** The prose is complete and every sample runs: the samples are generated into the chapter's script,
+> `examples/tutorial/semantic/13_richer_models.py`, with their outputs.
 
 The models of chapters 1 to 7 say what an entity has and how entities relate, in four cardinalities. Anyone
 who has drawn an entity-relationship or UML diagram will miss things the diagram says and the catalog does not.
@@ -23,12 +19,12 @@ tomorrow. A rule in the model is known to all of them, and enforced on every pat
 starts from a rule the ERP needs, shows where the obvious place for it fails, and puts it in the model.
 
 The examples use the sales side of the ERP, the module `erp_sales` beside `erp_model`. The setup creates what an
-order needs, a customer, a contact, an opportunity, a business unit and a product, and a warehouse to ship from:
+order needs, a customer, a contact, an opportunity, a business unit and two products, and a warehouse to ship from:
 
 ```python
 from decimal import Decimal
 
-from proto_db import MemoryStorage, ObjectSpace, ProtoConstraintError, ProtoValidationError
+from proto_db import MemoryStorage, ObjectSpace, ProtoConflictError, ProtoConstraintError, ProtoValidationError
 from proto_db.semantic import semantic
 
 space = ObjectSpace(MemoryStorage())
@@ -45,7 +41,7 @@ def setup(tr):
             "globex": s.create("erp.Company", name="Globex"), "pat": pat,
             "deal": s.create("erp.Opportunity", number=1, title="Globex supply", amount=Decimal(5000),
                              owner=ann, contact=pat),
-            "widget": s.create("erp.Product", name="Widget"),
+            "widget": s.create("erp.Product", name="Widget"), "gadget": s.create("erp.Product", name="Gadget"),
             "rosario": s.create("erp.Warehouse", name="Rosario", country=argentina)}
 
 erp = db.run(setup)
@@ -75,8 +71,8 @@ def order(tr, number, lines):
     s = semantic(tr)
     new = s.create("erp.SalesOrder", number=number, customer=erp["globex"], contact=erp["pat"],
                    opportunity=erp["deal"], business_unit=erp["unit"])
-    for _ in range(lines):
-        s.relate("erp.OrderLine", order=new, product=erp["widget"], quantity=Decimal(1),
+    for product in [erp["widget"], erp["gadget"]][:lines]:
+        s.relate("erp.OrderLine", order=new, product=product, quantity=Decimal(1),
                  agreed_price=Decimal("9.50"))
     return new
 
@@ -319,7 +315,6 @@ try:
     db.run(lambda tr: semantic(tr).update(shipped, carrier="ship"))
 except ProtoConstraintError as error:
     print("refused:", error.constraint, error.values)
-space.close()
 ```
 
 Output:
@@ -333,42 +328,137 @@ refused: erp.Delivery.carrier.enumeration {'carrier': 'ship'}
 ## Relationship keys
 
 Relationships that carry data (chapter 2) are atoms with no identity of their own: they are found by their
-ends. Two quote lines for the same product on the same quote are two atoms, and the model, as it was, could not
-call that wrong. The obvious fix, give every relationship an identity and a key, would be a format change of its
-own and a new kind of object.
+ends. Two lines for the same product on the same order are two atoms, and the model, as it was, could not call that
+wrong. The obvious fixes both fail. A check in the form that adds lines protects that form only; a script, an
+import or an intent written next year adds the second line anyway. Giving every relationship an identity and a
+unique index on it would be a format change of its own and a new kind of stored object, for a rule that is about
+the order, not about the line.
 
-The design is smaller. A relationship **may declare a key**: a set of its fields that must be unique among the
-relationships of one entity. The relationship atom stays identity-less, and the key is *enforced at commit*,
-as a structural rule, by the check that already reads the relationships it is about to write.
+The design is smaller. A relationship **may declare a key**, `__key__ = ("order", "product")`: its first name is
+a role, and the key is unique among the relationships that one entity of that role holds, here among the lines of
+one order. The atom stays identity-less, and the key is *enforced at commit*, as a structural rule, by reading the
+order whose lines the commit changed. The order is the unit: the key needs no index of its own, and it never
+compares the lines of two orders, so a widget on order 1 and a widget on order 2 are both fine.
+
+Order 1 already has a widget line; a second one is refused, naming the key and the order, and the model says what
+the key is:
+
+```python
+def second_widget(tr):
+    semantic(tr).relate("erp.OrderLine", order=first, product=erp["widget"], quantity=Decimal(3),
+                        agreed_price=Decimal("9.00"))
+
+try:
+    db.run(second_widget)
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+    print(str(error))
+print("key:", semantic(db.new_transaction()).describe("erp.OrderLine")["key"])
+```
+
+Output:
+
+```text
+refused: erp.OrderLine.key
+The sales order 1 holds 2 erp.OrderLine with one value of the key (order, product); the key of erp.OrderLine is unique among the atoms one order holds
+key: ['order', 'product']
+```
+
+The message names the key and the order's own key (its number), never the values of the line: a key is a rule
+about structure, and its refusal is not a way to read data.
+
+The check is safe under any schedule, without a lock or an index. The commit that adds a line writes the order (its
+`lines`), so two transactions that each add a gadget line to order 2 both write that order: the second to commit
+conflicts, and its retry reads the first one's line and is refused by the key. No timing decides it:
+
+```python
+second = db.run(lambda tr: order(tr, 2, 1))                 # a widget line
+
+def gadget_line(tr):
+    semantic(tr).relate("erp.OrderLine", order=second, product=erp["gadget"], quantity=Decimal(1),
+                        agreed_price=Decimal("8.00"))
+
+late = db.new_transaction()
+gadget_line(late)
+db.run(gadget_line)                                         # another writer commits first
+try:
+    late.commit()
+except ProtoConflictError:
+    print("the late writer conflicts")
+try:
+    db.run(gadget_line)                                     # its retry
+except ProtoConstraintError as error:
+    print("its retry is refused:", error.constraint)
+```
+
+Output:
+
+```text
+the late writer conflicts
+its retry is refused: erp.OrderLine.key
+```
+
+A key given later, by a module installed over a relationship that has atoms, is stricter on stored data, so the
+install audits it as it audits a bound (above): it reads every order that holds lines and is refused while one holds
+two lines of one key value. A migration may not break a key either: a rename of a key field keeps the key (it reads
+the field by its new name and its old one alike), and a change of type of a key field is refused, since a conversion
+could give two lines one value.
 
 ## Lifecycles
 
-A quote moves from `draft` to `sent` to `accepted` or `rejected`, and never from `accepted` back to `draft`.
-The obvious place for that is an intent (chapter 4): `send` checks that the quote is a draft. It protects the
-way in that the programmer remembered and not the way in that someone else took, an `update` that sets the
-stage directly.
+An order is active (`A`), on hold for credit (`H`), cancelled (`X`) or closed (`C`), and the codes are not free
+to change in any direction: an active order may be put on hold, cancelled or closed, an order on hold reactivated
+or cancelled, and a cancelled or a closed order stays as it is. The obvious place for that rule is an intent
+(chapter 4): `cancel` checks that the order is not closed. It protects the way in that the programmer remembered
+and not the way in that someone else took, an `update` that sets the state directly, from a script or a form.
 
-A **lifecycle** declares the states and the transitions of one field, and enforces them as a structural rule
-on writes: whichever path makes the write, the transition is checked against the declared ones.
+A **lifecycle** declares the transitions of one field, beside its values, and enforces them as a structural rule on
+every write that changes it, whichever path makes the write (an `update`, an intent, a script). The ERP's order
+declares it with its state; the catalog stores it with the field, the states in the order of the values:
 
-```python-pending
-# pending: Task 21
-def reopen(tr):
-    s = semantic(tr)
-    quote = s.create("erp.Quote", number=1, stage="accepted")
-    s.update(quote, stage="draft")
+```python
+from proto_db.semantic import Enum, Field
 
-try:
-    db.run(reopen)
-except ProtoValidationError as error:
-    print("refused:", str(error).split(": ", 1)[-1])
+state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A",
+              transitions={"A": ["H", "X", "C"], "H": ["A", "X"]})        # X and C are final
+print(state.element("state")["transitions"])
 ```
 
-Output (pending):
+Output:
 
 ```text
-refused: erp.Quote.stage cannot move from 'accepted' to 'draft'
+{'A': ['H', 'X', 'C'], 'H': ['A', 'X']}
 ```
+
+A state that is not a key of `transitions` is final. A creation may set any declared value (an order imported
+closed is closed), and writing the value a field already holds changes nothing, so it is no transition. Like every
+rule of this chapter, the lifecycle is in the model, so `describe` and an agent read it as a sentence. Order 1 is on
+hold since the enumeration's example; it is cancelled, and a cancelled order is never reactivated:
+
+```python
+s = semantic(db.new_transaction())
+print([line for line in s.verbalization("erp.SalesOrder") if "state" in line])
+db.run(lambda tr: semantic(tr).update(first, state="X"))
+try:
+    db.run(lambda tr: semantic(tr).update(first, state="A"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+    print(str(error).split(": ", 1)[-1])
+print("state:", semantic(db.new_transaction()).get(first).state)
+space.close()
+```
+
+Output:
+
+```text
+["Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final."]
+refused: erp.SalesOrder.state.transitions
+X -> A is not a transition of the lifecycle of erp.SalesOrder.state (from X: none, X is a final state)
+state: X
+```
+
+A lifecycle is a rule about changes, not about stored states: every state an entity holds is a valid starting point,
+so a lifecycle given later to a field that has data needs no audit, only the writes after it meet it.
 
 ## What is deferred, and why
 

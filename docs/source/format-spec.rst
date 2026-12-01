@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``91cae25b191a0ca4eec2dba32c33d9a8e79da626e4f23cea91896a517234712a``. ``test_conformance.py`` checks that the committed files
+of that list file is ``e38d831b08fdd0c415027c7de18f26d3b8c368f841659bb005c0eda71781e33e``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1750,7 +1750,9 @@ parents (no ``p``).
        it puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_).
    * - ``proto_db.catalog.Relationship``
      - The Entity fields plus ``roles``: refs to its Role records, two or more, each with
-       ``participant`` true. Its ``attributes`` hold its other elements.
+       ``participant`` true. Its ``attributes`` hold its other elements. A ``key`` on a Relationship (Task 21,
+       D84) is enforced and puts the record in the feature ``semantic_evolution``, version 8 (`Generalization and
+       enumerations`_).
    * - ``proto_db.catalog.Attribute``
      - ``name``; ``inherited_from``; ``kind`` (``field``, ``computed`` or ``computed_stored``);
        ``value_type``; ``values``; ``required``; ``default``; ``unit``; ``indexed``;
@@ -1760,7 +1762,8 @@ parents (no ``p``).
        ``group``; ``order``; ``synonyms``; ``examples``; ``caveats``; ``sensitivity``;
        ``certification``; ``deprecated``; ``provenance``; ``aliases``, ``retired`` and ``storage`` (D78:
        composed by migrations; any of them puts the record in the feature ``semantic_evolution``, version 8,
-       `Migrations`_).
+       `Migrations`_); ``enumeration`` and ``transitions`` (D84: a named enumeration and a lifecycle; either puts
+       the record in the feature ``semantic_evolution``, version 8, `Generalization and enumerations`_).
    * - ``proto_db.catalog.Role``
      - The Attribute fields plus ``target``, ``inverse``, ``cardinality``,
        ``inverse_cardinality``, ``participant``, ``ordered``, ``index_by``, ``binding`` and
@@ -1834,6 +1837,10 @@ refs):
   Entity or Relationship).
 
 - ``label`` and ``help`` are a ``@map`` from a language tag to ``str`` (a plain string is ``{"und": text}``).
+
+- ``transitions`` (an Attribute's lifecycle, D84) is a ``@map`` from a state (``str``) to a ``@tup`` of ``str``, the
+  states an update may move it to; a writer writes the states in code-point order (the canonical form sorts every
+  map), each ``@tup`` in the order of the field's ``values``.
 
 - ``examples`` is a ``@tup`` of canonical values. ``default`` is a canonical value; its absence means no default
   is declared (a declared default of nil is present as nil). ``order`` is an ``int``. ``parameters`` is a ``@tup``
@@ -2142,13 +2149,30 @@ published. Raw cell writes are not checked: these rules bind the semantic operat
   of an Entity of ``cardinality`` ``one`` **MUST** hold a target (absent and nil violate it); a ``1..*`` end
   **MUST** hold at least one member. A relationship atom holds every role by construction. ``0..1`` and
   ``many`` always hold. The rule is named ``<type name>.<role>.cardinality``.
+* **Relationship keys** (D84, Task 21), at commit, with the cardinality: for every entity the commit wrote that holds
+  the end of a relationship's first key role (the role's inverse), the atoms of the relationship that end holds
+  **MUST NOT** hold one value of the key more often than in the version the transaction read when more than once
+  (the commit refuses the atoms it added, never a duplicate already stored). A key part that is a role compares its
+  target's identity (the cell name; a version binding by its entity), a field its exact token; an atom one of whose
+  parts holds no value (absent, nil, unknown, no value) has no key. The owner is read through the transaction (a
+  ``CELL`` precondition), and the commit that relates an atom writes it, so two concurrent atoms of one key conflict.
+  The rule is named ``<relationship>.key``; its message names the key and the owner's key, never a key value.
+* **Lifecycles** (D84, Task 21), at the update: a write of a field with ``transitions`` from a state ``s`` (its
+  current value, a declared value) to another value ``t`` **MUST** be refused unless ``t`` is one of
+  ``transitions[s]``; a declared value that is not a key is final. A field without a state (nil, absent without a
+  default, unknown, no value) and a creation take any declared value; writing the current value is no transition.
+  The rule is named ``<type>.<field>.transitions``.
 * **Requirements an install adds** (D84). An install that adds to a type with stored entities a required field
   without a default, an end of cardinality ``one`` or ``1..*`` or a bound with a lower bound of at least one
   **MUST** first check every stored entity of the type and its subtypes, from each record's own state, against the
   version the installing transaction read, and **MUST** refuse the install (``ProtoValidationError``) while one
   violates it. The cells it reads are preconditions of the commit, and the commit **MUST** check the entities the
   installing transaction itself wrote of the type against the requirement. A type without stored entities is
-  unaffected.
+  unaffected. An install that gives a stored relationship a key **MUST** likewise check, over the same version, the
+  end of every stored entity of the key's owner type and its subtypes (each record converted as a reader reads it),
+  and refuse while one holds two atoms of one key value (and refuse a key over a field a change of type moved); the
+  commit's key check covers the transaction's own atoms. A lifecycle given later needs no audit: it constrains
+  changes, never stored states.
 * **Enforced invariants** (a Constraint whose ``enforced`` is true) are evaluated on every entity whose
   operands changed (an entity created counts as changed), when each operation is applied, on the transaction's
   view, the reads it makes recorded as preconditions validated at commit. The tree is evaluated on the entity's record (`The expression
@@ -2462,8 +2486,8 @@ state it converts to); ``catalog/migration-record.msgpack`` is a Migration whose
 Generalization and enumerations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The ER and UML additions (D84, spec section 11) add three entity-level fields, an end form and a record type, all
-under ``semantic_evolution``:
+The ER and UML additions (D84, spec section 11) add three entity-level fields, an end form and a record type, and
+(Task 21) the relationship key and the lifecycle of a field, all under ``semantic_evolution``:
 
 .. list-table::
    :header-rows: 1
@@ -2477,6 +2501,20 @@ under ``semantic_evolution``:
      - ``name`` (a dotted name, like a type's), ``values`` (distinct non-empty strings, in declaration order),
        ``enforced`` (bool, default false: omitted when false), ``meaning``, ``provenance`` and ``ext``. Required:
        ``name``, ``values``.
+
+**Relationship keys.** A ``Relationship``'s ``key`` (Task 21) names its roles and stored fields, each once, the first a
+role with an inverse; it is inherited and structural. The key is unique among the atoms of the relationship that the
+end of that role (on its target) holds, enforced at commit (`Constraints`_); the atom keeps no identity. A Relationship
+record that carries ``key``, and the ``entity`` map of an ``Extension`` that states ``key`` with ``kind``
+``relationship``, use ``semantic_evolution`` beside ``catalog`` (version 8), decided from the bytes; an ``Entity``'s
+``key``, which a message renders and nothing enforces, stays version 6. A ``change_type`` migration of a key field is
+refused; a rename keeps the key (a reader resolves the key's names through aliases).
+
+**Lifecycles.** An ``Attribute`` of kind ``field`` with ``values`` may carry ``transitions`` (Task 21): each key a
+declared value, each listing one or more distinct declared values (a state without transitions is final and is not a
+key). It is structural: a later module that restates the field states the same one, or adds it where the field had
+none. A record that carries it uses ``semantic_evolution`` beside ``catalog`` (version 8). A data module declares
+neither a relationship key nor a lifecycle.
 
 **Generalization.** An ``Entity`` or ``Relationship`` record (and the ``entity`` map of an ``Extension``) may carry
 ``abstract`` and ``complete`` (bool, default false, omitted when false) and ``disjoint_with`` (distinct type names).
@@ -2511,6 +2549,9 @@ sets ``enforced`` true on the Enumeration of ``enumerations`` (never of ``code_e
 
 The vector ``catalog/uml-canonical.msgpack`` is the canonical form of the composition of the Module items of
 ``uml_model.json``; ``catalog/enumeration-record.msgpack`` is an Enumeration record.
+``catalog/keys-lifecycles-canonical.msgpack`` is the canonical form of the composition of the Module items of
+``keys_lifecycles_model.json`` (a keyed relationship and a field with a lifecycle);
+``catalog/lifecycle-attribute-record.msgpack`` is an Attribute record that carries ``transitions``.
 
 Notes
 ~~~~~
@@ -3060,8 +3101,8 @@ Every change since format 1 and how a reader of this revision treats data writte
        ``level``, ``examples_conforming`` or ``examples_violating``, an ``Attribute`` or ``Role`` that carries
        ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML
        additions of D84: ``Enumeration`` (alias 39), the ``enumerations`` of a ``SemanticCatalog`` or ``Module``, an
-       ``Attribute``'s ``enumeration``, a type's ``abstract``, ``complete`` or ``disjoint_with`` and a ``Role``'s
-       bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       ``Attribute``'s ``enumeration`` or ``transitions``, a type's ``abstract``, ``complete`` or ``disjoint_with``, a
+       ``Relationship``'s ``key`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it

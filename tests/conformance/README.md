@@ -265,6 +265,13 @@ A reader passes when, for every entry of `manifest.json`:
     declaring modules in `provenance`. Its canonical form must be the bytes of `canonical`. `record` is an
     `Enumeration` atom (alias 39, feature `semantic_evolution`): decode it to the listed `state` and re-encode it
     byte for byte; a reader of format 7 refuses its version.
+23. `keys_lifecycles`: the relationship keys and lifecycles (format spec, "Generalization and enumerations",
+    "Constraints"; D84, Task 21). `model` (`keys_lifecycles_model.json`) holds Module items; compose them as in step
+    22: the relationship's `key`, added by the later module, and the field's `transitions`, restated identically,
+    are structural; `transitions` is a map sorted by state in the canonical form. Its canonical form must be the
+    bytes of `canonical`. `record` is an `Attribute` atom (alias 29) that carries `transitions`, so it uses
+    `semantic_evolution` beside `catalog`: decode it to the listed `state` and re-encode it byte for byte; a reader of
+    format 7 refuses its version.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

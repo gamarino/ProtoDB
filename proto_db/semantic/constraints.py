@@ -16,6 +16,15 @@ What is checked, and when
       records the violations in its commit report (:mod:`proto_db.semantic.rules`); at ``described`` it is
       published for agents only and never checked.
     - An intent's ``requires`` is checked on its target where the intent is applied (spec section 9).
+    - A **relationship key** (spec section 11, D84, Task 21) is checked at commit, with the cardinality, on every
+      entity the commit touched that holds the end of a keyed relationship's first role: among the atoms that end
+      holds, no two have one value of the key, counting only the values this commit added (each value held more
+      often than in the version the transaction read); :func:`check_relationship_keys`.  The owner is read through
+      the transaction (a CELL precondition) and written by the commit that relates the atom, so two concurrent
+      atoms of one key conflict.  A key part is a role (the target's identity) or a field (its exact token); an atom
+      one of whose parts holds no value (absent, nil, ``UNKNOWN``, ``NO_VALUE``) has no key and is never a duplicate.
+    - A **lifecycle** (``transitions`` of a field) is a structural rule on the update itself, refused at the
+      operation (:mod:`proto_db.semantic.entities`).
 
     A violation raises :class:`~proto_db.errors.ProtoConstraintError`, a ``ProtoValidationError`` that
     ``Database.run`` never retries (R273), and nothing of the operation or the commit it refuses is
@@ -68,7 +77,8 @@ from ..indexing.keyspec import _step as _stored_step
 from ..values import MISSING, MutableObject, exact_token, is_atom
 from .expressions import _arithmetic, dependencies, describe_operand, evaluate
 
-__all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced_reason", "requires_error"]
+__all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced_reason", "requires_error",
+           "check_relationship_keys", "keyed_ends", "key_token", "key_counts"]
 
 #: The ordering comparisons, whose operands render as ``{left}``, ``{right}`` and ``{excess}``.
 _ORDERING = frozenset({"<", "<=", ">", ">="})
@@ -135,6 +145,17 @@ def check_commit(tr) -> list:
     session = SemanticSession(tr)
     operations = session._operations()
     operations.check_constraints(touched, None, invariants=False)
+    snapshot = []
+
+    def before(name: str):
+        if not snapshot:
+            snapshot.append(tr.database.snapshot_at(tr.snapshot_ref))
+        record = snapshot[0].get_mutable(name)
+        return None if record is None else operations._convert(record, MutableObject(name))
+    with operations.reading():
+        check_relationship_keys(operations.schema.model,
+                                {handle: operations._convert(record, handle) for handle, record in touched.items()},
+                                operations.reader, before)
     check_tightened(session, touched)
     check_installed(tr, operations.schema.model, touched)
     stored, own = session._statement_items()
@@ -166,6 +187,121 @@ def _check_cardinality(model, type_name: str, entity: Mapping, handle, record, r
             f"The {_short(type_name)} {key} has no {name} (cardinality {cardinality})",
             constraint=f"{type_name}.{name}.cardinality", meaning=f"Every {type_name} has {what} {name}",
             entity=handle.name, values={name: MISSING})
+
+
+def keyed_ends(model: Mapping, type_name: str) -> list:
+    """``(end element, relationship type, key)`` of each end of the entity type ``type_name`` (its composed
+    ``attributes``, inherited ones included) that holds the atoms of a relationship whose key starts with the role the
+    end is the inverse of: the ends where a relationship key is unique (Task 21, D84)."""
+    entities = model["entities"]
+    out = []
+    for element in entities.get(type_name, {}).get("attributes", ()):
+        relationship = entities.get(element.get("target")) if "target" in element else None
+        key = None if relationship is None or "roles" not in relationship else relationship.get("key")
+        if key and key[0] == element.get("inverse"):
+            out.append((element, element["target"], list(key)))
+    return out
+
+
+def key_token(model: Mapping, relationship: str, key: list, atom, reader):
+    """The value of the relationship key ``key`` (of ``relationship``) on ``atom``, comparable by equality: per part,
+    a role's target cell name or a field's exact token; ``None`` when a part holds no value (absent, nil, ``UNKNOWN``,
+    ``NO_VALUE``: the atom has no key)."""
+    from ..values import NO_VALUE, UNKNOWN
+    entity = model["entities"][relationship]
+    token = []
+    for name in key:
+        value = evaluate(["attr", name], atom, reader=reader)
+        if value is MISSING or value is None or value is UNKNOWN or value is NO_VALUE:
+            return None
+        element = _declared(entity, name)
+        if element is not None and "target" in element:
+            cell = value.name if isinstance(value, MutableObject) else getattr(
+                value.get("entity"), "name", None) if isinstance(value, dict) else None
+            if cell is None:
+                return None
+            token.append(("cell", cell))
+        else:
+            token.append(("value", exact_token(value, _no_atom)))
+    return tuple(token)
+
+
+def _current_name(entity: Mapping, name: str) -> str:
+    """The current name of the element of ``entity`` that ``name`` names, by its name or an alias a rename left
+    (D78)."""
+    for element in list(entity.get("attributes", ())) + list(entity.get("roles", ())):
+        if element["name"] == name or name in element.get("aliases", ()):
+            return element["name"]
+    return name
+
+
+def _end_atoms(record, element) -> list:
+    """The relationship atoms the end ``element`` holds in ``record`` (entries unwrapped)."""
+    from .expressions import unwrap_entry
+    value = _stored_step(record, element.get("storage", element["name"]))
+    if not isinstance(value, (List, Set)):
+        return []
+    return [atom for atom in (unwrap_entry(raw) for raw in value.elements()) if is_atom(atom)]
+
+
+def key_counts(model: Mapping, relationship: str, key: list, record, element, reader) -> tuple:
+    """``(counts, samples)`` of the values of the relationship key ``key`` among the atoms the end ``element`` holds in
+    ``record``: how many atoms hold each value (:func:`key_token`), and the first atom that holds it."""
+    counts, samples = {}, {}
+    for atom in _end_atoms(record, element):
+        token = key_token(model, relationship, key, atom, reader)
+        if token is not None:
+            counts[token] = counts.get(token, 0) + 1
+            samples.setdefault(token, atom)
+    return counts, samples
+
+
+def check_relationship_keys(model: Mapping, touched: Mapping, reader, before=None) -> None:
+    """Check the relationship keys at the ends of the entities ``touched`` (handle -> the record the commit writes,
+    converted; see "What is checked, and when"): a value of a key that the end holds more than once, and more often
+    than in ``before(cell name)`` (the record in the version the transaction read, converted, or ``None``; without
+    ``before`` every repeated value counts), is ``ProtoConstraintError`` named ``<relationship>.key``, naming the key
+    and the owner's key.  ``reader`` as for :func:`check_constraints`."""
+    entities = model["entities"]
+    for handle, record in touched.items():
+        type_name = getattr(type(record), "__type_name__", None)
+        entity = entities.get(type_name) if isinstance(type_name, str) else None
+        if entity is None or "roles" in entity or not is_atom(record):
+            continue
+        for element, relationship, key in keyed_ends(model, type_name):
+            counts, samples = key_counts(model, relationship, key, record, element, reader)
+            repeated = [token for token, count in counts.items() if count > 1]
+            if not repeated:
+                continue
+            old = None if before is None else before(handle.name)
+            earlier = {} if old is None else key_counts(model, relationship, key, old, element, reader)[0]
+            added = [token for token in repeated if counts[token] > earlier.get(token, 0)]
+            if added:
+                raise _key_violation(model, relationship, key, handle.name, record, samples[added[0]],
+                                     counts[added[0]], reader)
+
+
+def _key_violation(model: Mapping, relationship: str, key: list, cell: str, record, atom, count: int,
+                   reader) -> ProtoConstraintError:
+    """The error of ``count`` atoms of ``relationship`` with the value of ``key`` that ``atom`` holds, at the end of the
+    owner ``record`` (in ``cell``): the message names the key and the owner's key, never a key value; ``values`` holds
+    the repeated value, a role part as its target's cell name."""
+    owner = getattr(type(record), "__type_name__", "")
+    label = model["entities"].get(owner, {}).get("label") or {}
+    shown = (label.get("und") or label.get("en") or _short(owner)).lower()
+    entity = model["entities"][relationship]
+    current = [_current_name(entity, name) for name in key]          # a renamed part by its name now (D78)
+    parts = ", ".join(current)
+    values = {}
+    for name, now in zip(key, current):
+        value = evaluate(["attr", name], atom, reader=reader)
+        handle = value if isinstance(value, MutableObject) else value.get("entity") if isinstance(value, dict) else None
+        values[now] = handle.name if isinstance(handle, MutableObject) else value
+    return ProtoConstraintError(
+        f"The {shown} {_key_text(model, record, cell, reader, 0)} holds {count} {relationship} with one value of the "
+        f"key ({parts}); the key of {relationship} is unique among the atoms one {current[0]} holds",
+        constraint=f"{relationship}.key", meaning=f"Each {relationship} is unique by ({parts}) within its {current[0]}",
+        entity=cell, values=values)
 
 
 def _check_bound(model, type_name: str, name: str, cardinality: str, handle, record, value, reader) -> None:

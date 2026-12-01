@@ -26,11 +26,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that names a described enumeration makes it structural once every stored value is a member. Accepting a declared
     `tighten` runs the same audit as `promote`. `1..*` is verbalized "one or more". Data modules declare none of the additions; the
     agent's baseline `describe` leaves them out.
+  - Relationship keys (Task 21): a relationship's `__key__` (its first name a role with an inverse, then roles and
+    stored fields) is unique among the atoms one owner's end holds, checked at commit on the atoms the commit adds
+    (`ProtoConstraintError` named `Relationship.key`, naming the key and the owner's key, never a key value); the
+    owner is read and written by the commit, so two concurrent atoms of one key conflict. An install that gives a
+    stored relationship a key audits the stored owners first (refused while one holds a duplicate); a `change_type`
+    of a key field is refused and a rename keeps the key. A Relationship record with `key` is version 8; an entity's
+    key (rendered only) is unchanged.
+  - Lifecycles (Task 21): `Field(Enum(...), transitions={state: [states]})` refuses, on every write path, an update
+    from a state to a value outside its transitions (`ProtoConstraintError` named `Type.field.transitions`); a state
+    that is not a key is final, a creation may set any declared value, and writing the current value is no
+    transition. The lifecycle is verbalized ("Each Sales order's state changes from A to H, X or C, and from H to A
+    or X; X and C are final.") and stored as the Attribute's `transitions` (version 8). A lifecycle given later needs
+    no audit (it constrains changes, not stored states). Data modules declare neither; the agent's baseline
+    `describe` leaves both out.
   - The ERP example (`examples/tutorial/erp_sales.py`) states them: `erp.Party` abstract and complete, disjoint
     companies and individuals, key accounts and distributors, the enforced `erp.OrderState`, an order's lines `1..*`
-    and a delivery's packages `1..20`. Chapter 13 of the semantic model tutorial runs its samples (but the lifecycle
-    one, Task 21). New conformance vectors `catalog/uml-canonical.msgpack` and `catalog/enumeration-record.msgpack`
-    (README step 22; added files).
+    and a delivery's packages `1..20`, one line per product (`erp.OrderLine.__key__ = ("order", "product")`) and the
+    order's lifecycle (`{"A": ["H", "X", "C"], "H": ["A", "X"]}`). Chapter 13 of the semantic model tutorial runs
+    every sample. New conformance vectors `catalog/uml-canonical.msgpack` and `catalog/enumeration-record.msgpack`
+    (README step 22), `catalog/keys-lifecycles-canonical.msgpack` and `catalog/lifecycle-attribute-record.msgpack`
+    (README step 23; added files).
 - Notes (decision D82; spec sections 10.2, 7.3 as amended): an entity may carry values under names its type does not
   declare, in a separate namespace. `SemanticSession.note(handle, name, value)` (or `version.note(name, value)`)
   writes one (`None` removes it), `SemanticSession.notes(handle)` (`version.notes()`) reads them, and

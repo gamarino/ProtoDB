@@ -24,7 +24,7 @@ A Role with ``participant`` true is a role of a relationship: it is listed in th
 - :func:`from_atoms` reads them back into the model (``ProtoCorruptionError`` for malformed records);
 - :func:`canonical_form` is the msgpack bytes of the canonical encoding of the expanded model: each item
   a map of its fields without the defaults, every map (the model, items, ``modules``, ``entities``,
-  ``code_entities``, ``label``, ``help``, ``entity`` and ``ext``) sorted by key in code-point order, no
+  ``code_entities``, ``label``, ``help``, ``entity``, ``transitions`` and ``ext``) sorted by key in code-point order, no
   atoms.  Two implementations
   conform when their canonical forms are equal byte for byte; record bytes are never compared.
 """
@@ -43,7 +43,7 @@ from . import atoms as _a
 
 __all__ = ["check_model", "to_atoms", "from_atoms", "canonical_form", "record_item", "migration_record",
            "check_migration_item", "check_extension_item", "extension_record", "VALUE_KINDS", "RULE_LEVELS",
-           "cardinality_bounds", "CARDINALITY_FORMS"]
+           "cardinality_bounds", "CARDINALITY_FORMS", "transitions_problem"]
 
 #: The canonical value kinds a ``value_type`` names (ruling R268).
 VALUE_KINDS = frozenset({"bool", "int", "decimal", "str", "bytes", "date", "time", "datetime", "timedelta",
@@ -281,6 +281,10 @@ def _check_record(cls, item, path: str) -> None:
             raise _invalid(f"{path}.enumeration", "a stored field names an enumeration with its values (D84)")
         if not TYPE_NAME_PATTERN.match(item["enumeration"]):
             raise _invalid(f"{path}.enumeration", f"{item['enumeration']!r} is not an enumeration name")
+    if cls is _a.Attribute and "transitions" in item:
+        problem = transitions_problem(item["transitions"], item.get("values") if item.get("kind") == "field" else None)
+        if problem is not None:
+            raise _invalid(f"{path}.transitions", problem)
     if cls in (_a.Entity, _a.Relationship) or cls is _a.Extension:
         names = item.get("disjoint_with", ()) if cls is not _a.Extension else item.get("entity", {}).get(
             "disjoint_with", ())
@@ -291,6 +295,29 @@ def _check_record(cls, item, path: str) -> None:
             if "kind" not in element and "target" in element and element.get("participant"):
                 raise _invalid(f"{path}.elements[{i}]", "a participant role belongs to an Extension whose "
                                                         "entity kind is relationship")
+
+
+def transitions_problem(transitions, values) -> str | None:
+    """What is wrong with ``transitions``, the lifecycle of a stored field whose declared values are ``values``
+    (Task 21, D84), or ``None``: a dict from a state to a list of the states an update may move it to, each a value of
+    ``values``, at least one per state and none twice (a state without transitions is final, and is not a key)."""
+    if not values:
+        return "a lifecycle belongs to a stored field that declares its values (Enum(...))"
+    if type(transitions) is not dict or not transitions:
+        return "a lifecycle is a non-empty dict from a state to the list of the states an update may move it to"
+    for state, successors in transitions.items():
+        if type(state) is not str or state not in values:
+            return f"the state {state!r} is not a declared value {list(values)}"
+        if type(successors) not in (list, tuple):
+            return f"the transitions of {state!r} are a list of states, not {successors!r}"
+        if not successors:
+            return f"{state!r} lists no transition: a final state is one that is not a key of the lifecycle"
+        for successor in successors:
+            if type(successor) is not str or successor not in values:
+                return f"{state!r} moves to {successor!r}, which is not a declared value {list(values)}"
+        if len(set(successors)) != len(successors):
+            return f"{state!r} lists a state twice"
+    return None
 
 
 def _check_names(path: str, value) -> None:
@@ -366,6 +393,10 @@ def _check_field(cls, name: str, kind: str, value, path: str) -> None:
             raise _invalid(path, f"a list of dicts from str to a value, not a {type(value).__name__}")
         for i, one in enumerate(value):
             _check_field(cls, name, _a.MAP, one, f"{path}[{i}]")
+    elif kind == _a.TRANSITIONS:
+        if type(value) is not dict or any(type(k) is not str for k in value) or any(
+                type(v) not in (list, tuple) or any(type(state) is not str for state in v) for v in value.values()):
+            raise _invalid(path, "a dict from a state to a list of states (str)")
     elif kind == _a.EXPRESSION:
         _check_record(_a.Expression, value, path)
     elif kind == _a.RECORD:
@@ -481,6 +512,8 @@ def _record_value(cls, name: str, kind: str, value, context):
         return tuple(dict(one) for one in value)
     if kind in (_a.LANGUAGE_MAP, _a.EXT, _a.MAP):
         return dict(value)
+    if kind == _a.TRANSITIONS:
+        return {state: tuple(value[state]) for state in sorted(value)}
     if kind == _a.PARAMETERS:
         return tuple((pair[0], pair[1]) for pair in value)
     if kind == _a.EXPRESSION:
@@ -634,6 +667,10 @@ def _read_value(cls, name: str, kind: str, value, path: str):
                     out[key] = v
             return out
         return dict(value)
+    if kind == _a.TRANSITIONS:
+        if not isinstance(value, dict) or any(type(v) is not tuple for v in value.values()):
+            raise _malformed(path, "a map from a state to a tuple of states")
+        return {state: list(successors) for state, successors in value.items()}
     if kind == _a.EXPRESSION:
         return _read(value, (_a.Expression,), path)
     if kind == _a.RECORD:
@@ -687,6 +724,8 @@ def _expanded_value(cls, name: str, kind: str, value):
         return tuple(dict(sorted(one.items())) for one in value)
     if kind in (_a.LANGUAGE_MAP, _a.EXT, _a.MAP):
         return dict(sorted(value.items()))
+    if kind == _a.TRANSITIONS:
+        return {state: tuple(value[state]) for state in sorted(value)}
     if kind == _a.PARAMETERS:
         return tuple((pair[0], pair[1]) for pair in value)
     if kind == _a.EXPRESSION:

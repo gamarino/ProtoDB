@@ -770,15 +770,18 @@ _BY_RULE = frozenset({"rule_exception"})
 
 
 #: The fields of the ER and UML additions (spec section 11, D84) that the 2026-11-18 interface did not have: the
-#: baseline description leaves them out (an entity's generalization, a field's enumeration name).
+#: baseline description leaves them out (an entity's generalization, a field's enumeration name and lifecycle, and a
+#: relationship's key, Task 21).
 _ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete")
-_ADDED_ELEMENT_FIELDS = ("enumeration",)
+_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions")
 
 
 def _without_additions(answer: dict) -> dict:
     """``answer`` (a description) without the fields the ER and UML additions brought (D84), for the baseline."""
     for field in _ADDED_ENTITY_FIELDS:
         answer.pop(field, None)
+    if "roles" in answer:
+        answer.pop("key", None)             # a relationship key (Task 21); an entity's key is the MVP's
     for collection in ("attributes", "roles"):
         for element in answer.get(collection, ()):
             for field in _ADDED_ELEMENT_FIELDS:

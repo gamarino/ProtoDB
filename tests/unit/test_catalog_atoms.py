@@ -153,7 +153,8 @@ def test_catalog_types_are_appended_aliases_24_to_34():
 
 
 def test_role_fields_are_the_attribute_fields_minus_the_value_ones_plus_its_own():
-    removed = {"kind", "value_type", "values", "default", "unit", "expression", "unknown_allowed", "enumeration"}
+    removed = {"kind", "value_type", "values", "default", "unit", "expression", "unknown_allowed", "enumeration",
+               "transitions"}
     own = {"target", "inverse", "cardinality", "inverse_cardinality", "participant", "ordered", "index_by",
            "binding", "on_delete"}
     assert set(Role._fields) == (set(Attribute._fields) - removed) | own

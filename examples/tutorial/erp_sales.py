@@ -20,7 +20,9 @@ of the semantic model tutorial): a ``Party`` is abstract and complete (every par
 and nothing is created as a bare party), a company is never an individual and a key account never a distributor
 (disjoint), an order's ``state`` is one of the codes of the enforced enumeration ``erp.OrderState``, a delivery's
 ``carrier`` one of the described enumeration ``erp.Carrier``, an order has one or more lines and a delivery from 1 to
-20 packages.
+20 packages.  An order holds at most one line per product (the relationship key of ``erp.OrderLine``), and its state
+follows a lifecycle: an active order may be put on hold, cancelled or closed, an order on hold reactivated or
+cancelled, and a cancelled or a closed order is final.
 
 The registry module name is the import path, ``erp_sales``: put ``examples/tutorial`` on ``sys.path``.
 """
@@ -155,7 +157,8 @@ class SalesOrder(DBObject):
     # The codes of the state: A active, H on hold for credit, X cancelled, C closed.  (A comment: the code does
     # not say it, which is what the experiment's questions on the state test; the experiment's database states it
     # with value_meaning statements, docs/kit/semantic/erp_experiment.py.)
-    state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A")
+    state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A",
+                  transitions={"A": ["H", "X", "C"], "H": ["A", "X"]})        # X and C are final
     customer = Relation("erp.Company", cardinality="many-to-one", inverse="orders")
     contact = Relation("erp.Person", cardinality="many-to-one", inverse="orders")
     opportunity = Relation("erp.Opportunity", cardinality="many-to-one", inverse="orders")
@@ -169,6 +172,7 @@ class SalesOrder(DBObject):
 class OrderLine(Relationship):
     __type_name__ = "erp.OrderLine"
     __meaning__ = "A product on an order, with the terms agreed at the sale"
+    __key__ = ("order", "product")          # one line per product on an order
     order = Role("erp.SalesOrder", inverse="lines", ordered=True, inverse_cardinality="1..*")
     product = Role("erp.Product", inverse="order_lines")
     quantity = Field(Decimal, required=True, unit="unit:product")

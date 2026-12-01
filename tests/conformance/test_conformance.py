@@ -661,6 +661,39 @@ def test_uml_canonical_form_vector():
     assert list(decoded) == ["entities", "enumerations", "module_set", "modules"]
 
 
+def test_keys_lifecycles_canonical_form_vector():
+    """README step 23 (D84, Task 21): the composition of the vector's Module items is the vector's bytes: a
+    relationship key added by a later module and a lifecycle restated identically."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.compose import compose_modules
+    entry = MANIFEST["keys_lifecycles"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    model = compose_modules(data["modules"])
+    assert canonical_form(model) == _bytes(entry["canonical"])
+    entities = model["entities"]
+    assert entities["conformance.keys.Booking"]["key"] == ["room", "night"]
+    state = next(a for a in entities["conformance.keys.Room"]["attributes"] if a["name"] == "state")
+    assert state["transitions"] == {"free": ["booked", "closed"], "booked": ["free"]}
+    assert state["provenance"] == ["conformance.keys", "conformance.keys_more"]
+
+
+def test_lifecycle_attribute_record_vector():
+    """README step 23 (D84, Task 21): an Attribute that carries ``transitions`` uses ``semantic_evolution`` beside
+    ``catalog`` (version 8), decodes to the listed state and re-encodes byte for byte."""
+    entry = MANIFEST["keys_lifecycles"]["record"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 29 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"catalog", "semantic_evolution"} and fmt.atom_version(
+        payload, {"catalog", "semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
 def test_enumeration_record_vector():
     """README step 22 (D84): an Enumeration (alias 39, feature ``semantic_evolution``) decodes to the listed state and
     re-encodes byte for byte; a reader of format 7 refuses its version."""
@@ -846,6 +879,7 @@ def test_every_persistable_builtin_type_appears():
     seen.add(MANIFEST["statements"]["record_value"]["type"])
     seen.add(MANIFEST["migrations"]["record"]["type"])
     seen.add(MANIFEST["uml"]["record"]["type"])
+    seen.add(MANIFEST["keys_lifecycles"]["record"]["type"])
     abstract = {"proto_db.collections.IndexedCollection", "proto_db.collections.sets._HashBuckets",
                 "proto_db.indexing.Index", "proto_db.indexing.keyed.KeyGroupIndex", "proto_db.avl._Node"}
     assert set(BUILTIN_TYPE_ALIASES) - abstract <= seen
