@@ -65,13 +65,38 @@ def test_a_sum_across_currencies_is_mixed_units(erp_db, erp_cells):
                      "group_by": [["attr", "currency"]]}) == []
 
 
-def test_a_unit_that_reaches_an_entity_warns_only_when_grouped_across_entities(db, cells):
+def test_a_unit_that_reaches_an_entity_is_not_checked_where_a_group_reaches_more_than_one(db, cells):
+    """The catalog does not state the unit of an entity (a company's currency): where the members of a group reach
+    more than one such entity, the unit is not checked, and the answer says so (Task 22f, ruling 7: never silent),
+    grouped or not; a group whose members reach one entity has one unit, which is a check."""
     order_lines = ["via", ["cell", cells["widget"]], "order_lines"]
-    assert diagnose(semantic(db.new_transaction()), {"from": order_lines, "aggregate": ["sum", ["attr", "amount"]]}) == []
-    grouped = {"from": order_lines, "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "order", "company"]]}
-    [d] = diagnose(semantic(db.new_transaction()), grouped)
-    assert (d["code"], d["severity"], d["element"]) == ("mixed_units", "warning", "acme.sales.OrderLine.amount")
-    assert "depends on order" in d["repair"]
+    for tree in ({"from": order_lines, "aggregate": ["sum", ["attr", "amount"]]},
+                 {"from": order_lines, "aggregate": ["sum", ["attr", "amount"]],
+                  "group_by": [["attr", "order", "customer"]]}):
+        [d] = diagnose(semantic(db.new_transaction()), tree)
+        assert (d["code"], d["severity"], d["element"]) == ("mixed_units", "warning", "acme.sales.OrderLine.amount")
+        assert d["repair"].startswith("unit not checked: ") and "depends on order" in d["repair"]
+    by_order = {"from": order_lines, "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "order"]]}
+    assert diagnose(semantic(db.new_transaction()), by_order) == []
+
+
+def test_a_unit_whose_source_is_not_a_path_is_stated_as_not_checked(erp_db):
+    """``erp.Opportunity.amount`` is in ``currency:company``, and ``company`` is no path of an opportunity: the
+    catalog cannot say which currency each amount is in, so check_query states the unit as not checked instead of
+    passing it in silence (Task 22f, ruling 7)."""
+    tree = {"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]}
+    answer = operations.check_query(erp_db, tree)
+    [d] = [d for d in answer["diagnostics"] if d["code"] == "mixed_units"]
+    assert answer["ok"] is True and d["severity"] == "warning" and d["element"] == "erp.Opportunity.amount"
+    assert d["path"] == "/aggregate/1" and d["catalog"]["unit"] == "currency:company"
+    assert d["repair"].startswith("unit not checked: ") and "'company'" in d["repair"]
+    checked = operations.query(erp_db, tree, checked=True)
+    assert "rows" in checked and any(d["code"] == "mixed_units" for d in checked["diagnostics"])
+
+
+def test_a_count_reads_no_unit(erp_db):
+    tree = {"from": ["extent", "erp.Opportunity"], "aggregate": ["count"]}
+    assert operations.check_query(erp_db, tree)["diagnostics"] == []
 
 
 def test_an_undeclared_enumeration_value(db, cells):
@@ -113,8 +138,9 @@ def test_a_caveat_warns_and_rows_still_come(caveat_db, cells):
     answer = operations.query(caveat_db, {"from": ["via", ["cell", cells["widget"]], "order_lines"],
                                           "aggregate": ["sum", ["attr", "amount"]]}, checked=True)
     assert answer["rows"] == [{"sum": "135"}]
-    assert [d["code"] for d in answer["diagnostics"]] == ["caveat"]
+    assert [d["code"] for d in answer["diagnostics"]] == ["caveat", "mixed_units"]   # the lines reach two orders
     assert answer["diagnostics"][0]["catalog"]["caveats"] == "Excludes taxes and discounts"
+    assert answer["diagnostics"][1]["repair"].startswith("unit not checked: ")
 
 
 def test_a_checked_query_answers_diagnostics_instead_of_rows(db, cells):

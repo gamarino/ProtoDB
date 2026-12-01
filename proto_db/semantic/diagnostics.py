@@ -12,14 +12,16 @@ answers a list of findings, each ``{"code", "severity", "path", "element", "cata
 
 The codes are :data:`DIAGNOSTIC_CODES`:
 
-``mixed_units`` (error)
+``mixed_units`` (error, or a warning that the unit is not checked)
     A ``sum``, ``min``, ``max`` or ``avg`` term reads an attribute whose ``unit`` is ``<dimension>:<path>``,
     where ``<path>`` reaches an attribute of the member, and within one group (the whole answer when the query
     is not grouped) that attribute takes more than one value.  The values are found by one probing query on
-    the session's version.  A ``<path>`` that reaches an entity, not an attribute, is a ``warning`` ("the unit
-    depends on <path>, which the catalog does not state"); it is given for a grouped query only, whose members
-    of a group reach more than one such entity (an ungrouped answer over many entities is the common case of a
-    total, and would warn on every sum).
+    the session's version.  A unit the catalog cannot check is never passed in silence (Task 22f, ruling 7): it
+    is a ``warning`` whose repair starts ``"unit not checked: "``, given when ``<path>`` reaches an entity, not an
+    attribute, and the members of a group reach more than one such entity (the catalog does not state an
+    entity's unit, such as a company's currency; members that reach one entity share its unit, which is a
+    check), when ``<path>`` is not a path of the attribute's type (the catalog cannot say what each value is
+    in), and when the probing query fails.
 ``undeclared_value`` (error)
     A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them.
 ``wrong_direction`` (error)
@@ -236,14 +238,15 @@ class _Diagnosis:
                 type_name = found["target"]
         return steps, "target" in found
 
-    def _distinct_per_group(self, group_by: list, term: list) -> bool:
-        """Whether, in some group of the probe, ``term`` takes more than one value."""
+    def _distinct_per_group(self, group_by: list, term: list):
+        """Whether, in some group of the probe, ``term`` takes more than one value; ``None`` when the probe
+        fails (the unit is then not checked)."""
         probe = {key: self.tree[key] for key in ("from", "of_type", "where") if key in self.tree}
         probe |= {"aggregate": ["count"], "group_by": [*group_by, term]}
         try:
             rows = self.probe_session.query(probe)["rows"]
         except ProtoDBError:
-            return False
+            return None
         values: dict = {}
         for row in rows:
             *group, value = row["group"]
@@ -256,25 +259,35 @@ class _Diagnosis:
             return
         group_by = list(self.tree.get("group_by") or ())
         for path, (owner, element, steps) in owners.items():
-            if not path.startswith("/aggregate"):
+            unit = element.get("unit")
+            if not path.startswith("/aggregate") or not isinstance(unit, str) or ":" not in unit:
                 continue
+            name = f"{owner}.{element['name']}"
             found = self._unit_path(owner, element)
             if found is None:
+                source = unit.split(":", 1)[1]
+                self.report("mixed_units", "warning", path, owner, element,
+                            f"unit not checked: {name} is in {unit!r}, and {source!r} is not a path of {owner}, so "
+                            f"the catalog does not say which unit each value is in: check that the values share "
+                            f"one, or filter to one")
                 continue
             unit_steps, entity = found
-            if entity and not group_by:
-                continue
-            term = ["attr", *steps[:-1], *unit_steps]
-            if not self._distinct_per_group(group_by, term):
-                continue
-            if entity:
+            source = ".".join(unit_steps)
+            mixed = self._distinct_per_group(group_by, ["attr", *steps[:-1], *unit_steps])
+            if mixed is None:
                 self.report("mixed_units", "warning", path, owner, element,
-                            f"the unit depends on {'.'.join(unit_steps)}, which the catalog does not state: "
+                            f"unit not checked: the values of {source} could not be read to check {name}'s unit "
+                            f"{unit!r}")
+            elif not mixed:
+                continue
+            elif entity:
+                self.report("mixed_units", "warning", path, owner, element,
+                            f"unit not checked: the unit depends on {source}, which the catalog does not state: "
                             f"check that every group's members share it, or group by it")
             else:
                 self.report("mixed_units", "error", path, owner, element,
-                            f"{owner}.{element['name']} is in {element['unit']!r}, and a group holds more than "
-                            f"one {'.'.join(unit_steps)}: group by {'.'.join(unit_steps)} (or filter to one)")
+                            f"{name} is in {unit!r}, and a group holds more than one {source}: group by {source} "
+                            f"(or filter to one)")
 
     # -- the tree ---------------------------------------------------------------------------------------------
 
