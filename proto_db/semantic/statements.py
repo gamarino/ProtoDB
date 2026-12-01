@@ -1093,8 +1093,9 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
     element takes the storage key the migration's ``to`` states (``storage``).  A ``relax`` makes the element the
     looser ``to``; a ``tighten`` (a promotion, spec section 6.4) makes a rule enforced (``enforced`` absent, its
     canonical form) with no ``level`` (a ``rule_level`` composed before it no longer applies: a structural rule has
-    no level), a field ``required``, an end's bound narrower (and its inverse end's ``inverse_cardinality``) or a type
-    ``abstract`` or ``complete`` (D84); an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the
+    no level), a field ``required``, an end's bound narrower (and its inverse end's ``inverse_cardinality``), a type
+    ``abstract`` or ``complete`` (D84) or a relationship's key enforced (``key_enforced``, on it and the subtypes that
+    inherit the key; Task 21); an ``attribute_to_role`` retires the attribute and adds the role ``to`` to the
     type (and an inherited copy to each subtype); a ``relation_to_relationship`` makes the end the relationship's
     (its ``target`` and ``inverse``) and the relationship's holder role the end's inverse; a ``promote_note`` changes
     no field of the element (D82).  The statement id joins the element's ``provenance``."""
@@ -1115,6 +1116,11 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
             for key in ("abstract", "complete"):        # the type's own fields (D84): never inherited
                 if value["to"].get(key) is True:
                     entities[type_name][key] = True
+            if value["to"].get("key_enforced") is True:  # the key is enforced, as its subtypes inherit it (Task 21)
+                from .compose import subtypes
+                for name in subtypes({"entities": entities}, type_name):
+                    if entities[name].get("key"):
+                        entities[name]["key_enforced"] = True
             return
         if op != "retire":
             raise ProtoValidationError(f"The statement {statement['id']} states a {op!r} of the type {type_name!r}")

@@ -24,9 +24,10 @@ named enumeration, a ``semantic_evolution`` type; a :class:`SemanticCatalog` or 
 that carries ``abstract``, ``disjoint_with`` or ``complete``, an :class:`Extension` whose ``entity`` states one of them,
 and a :class:`Role` whose ``cardinality`` or ``inverse_cardinality`` is a bound (``n..m``, ``n..*``; any value but the
 four of format 6, :data:`LEGACY_CARDINALITIES`) use ``semantic_evolution`` beside ``catalog``.  So do the relationship
-keys and lifecycles of Task 21: a :class:`Relationship` that carries ``key`` (the key is unique per owner, enforced at
-commit; an :class:`Entity`'s key, which a message renders and nothing enforces, keeps its feature), an
-:class:`Extension` of a relationship whose ``entity`` states ``key``, and an :class:`Attribute` that carries
+keys and lifecycles of Task 21: a :class:`Relationship` that carries ``key_enforced`` (its ``key`` is unique per owner,
+enforced at commit; a key without it, as a catalog stored before keys were enforced holds, is described and keeps the
+record's feature, as an :class:`Entity`'s key does), a :class:`Module` that carries ``keys_enforced`` (the install of
+this revision wrote it, so the relationship keys it states are enforced), and an :class:`Attribute` that carries
 ``transitions`` (a lifecycle).  A record without them is written as before, byte for byte.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
@@ -103,6 +104,9 @@ MIGRATED_FIELDS = {"proto_db.catalog.Attribute": ("aliases", "retired", "storage
 #: The entity-level fields of the generalization (spec section 11, D84): an Entity or a Relationship that carries one,
 #: or an Extension whose ``entity`` states one, uses the feature ``semantic_evolution`` beside ``catalog``.
 GENERALIZATION_FIELDS = ("abstract", "disjoint_with", "complete")
+#: The marker of an enforced relationship key (Task 21, D84): written by the installs and promotions of this revision
+#: only, so a key a catalog stored before keys were enforced stays described until an audit enforces it.
+KEY_ENFORCED = "key_enforced"
 #: The cardinalities of format 6: a Role whose ``cardinality`` or ``inverse_cardinality`` is another value (a bound,
 #: D84) uses the feature ``semantic_evolution`` beside ``catalog``.
 LEGACY_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
@@ -158,6 +162,7 @@ COLLECTION_KINDS = frozenset({NAMES, ELEMENTS, LANGUAGE_MAP, VALUES, PARAMETERS,
 #: The fields that have a default other than "absent" or "empty" ("Omission").
 FIELD_DEFAULTS = {"required": False, "indexed": False, "unknown_allowed": False, "ordered": False,
                   "deprecated": False, "enforced": True, "retired": False, "abstract": False, "complete": False,
+                  "key_enforced": False, "keys_enforced": False,
                   "participant": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
 #: The defaults of a record type that differ from :data:`FIELD_DEFAULTS` for a field of the same name: an
 #: :class:`Enumeration` is operational unless declared ``enforced`` (D84), where a Constraint is enforced unless
@@ -181,7 +186,7 @@ _ENTITY_FIELDS = (("type_name", TEXT), ("supertypes", NAMES), ("meaning", TEXT),
                   ("help", LANGUAGE_MAP), ("synonyms", NAMES), ("key", NAMES), ("attributes", ELEMENTS))
 _ENTITY_TAIL = (("intents", ELEMENTS), ("constraints", ELEMENTS), ("certification", TEXT),
                 ("provenance", NAMES), ("retired", BOOL), ("abstract", BOOL), ("disjoint_with", NAMES),
-                ("complete", BOOL), ("ext", EXT))
+                ("complete", BOOL), ("key_enforced", BOOL), ("ext", EXT))
 #: The Attribute fields a Role does not carry: a role is stored and holds entities, not a value of a kind.
 _NOT_ROLE_FIELDS = frozenset({"kind", "value_type", "values", "default", "unit", "expression", "unknown_allowed",
                               "enumeration", "transitions"})
@@ -232,27 +237,24 @@ def evolved_fields(type_name: str) -> tuple:
         out = UNKNOWN_ATTRIBUTE_FIELDS + out + ("enumeration", "transitions")
     elif type_name == "proto_db.catalog.Constraint":
         out = LEVELLED_CONSTRAINT_FIELDS
-    elif type_name == "proto_db.catalog.Entity":
-        out = out + GENERALIZATION_FIELDS
-    elif type_name == "proto_db.catalog.Relationship":
-        out = out + GENERALIZATION_FIELDS + ("key",)        # a relationship key is enforced (Task 21)
+    elif type_name in ("proto_db.catalog.Entity", "proto_db.catalog.Relationship"):
+        out = out + GENERALIZATION_FIELDS + (KEY_ENFORCED,)     # an enforced relationship key (Task 21)
     elif type_name == "proto_db.catalog.SemanticCatalog":
         out = ("enumerations", "code_enumerations")
     elif type_name == "proto_db.catalog.Module":
-        out = ("enumerations",)
+        out = ("enumerations", "keys_enforced")
     return out
 
 
 def _evolved(type_name: str, state: Mapping) -> bool:
     """Whether the record state ``state`` of the catalog type ``type_name`` uses ``semantic_evolution`` (see the module
     docstring): it carries a field of :func:`evolved_fields`, or, for an Extension, its ``entity`` states a
-    generalization field or, for a relationship, a key, or, for a Role, a cardinality is a bound."""
+    generalization field, or, for a Role, a cardinality is a bound."""
     if any(name in state for name in evolved_fields(type_name)):
         return True
     if type_name == "proto_db.catalog.Extension":
         entity = state.get("entity")
-        return isinstance(entity, Mapping) and (any(name in entity for name in GENERALIZATION_FIELDS) or (
-            "key" in entity and entity.get("kind") == "relationship"))
+        return isinstance(entity, Mapping) and any(name in entity for name in GENERALIZATION_FIELDS)
     if type_name == "proto_db.catalog.Role":
         return any(name in state and state[name] not in LEGACY_CARDINALITIES
                    for name in ("cardinality", "inverse_cardinality"))
@@ -291,11 +293,12 @@ class SemanticCatalog(_Migrated, _CatalogRecord, _Immutable, Atom):
 class Module(_Migrated, _CatalogRecord, _Immutable, Atom):
     """A module's contributions: ``name``, ``version``, ``depends``, its ``extensions`` in declaration
     order and the ``enumerations`` it declares (:class:`Enumeration` records in name order, D84; omitted when
-    none)."""
+    none).  ``keys_enforced`` (Task 21; omitted when false) marks a module the install of a revision that enforces
+    relationship keys wrote: the relationship keys it states are enforced."""
 
     __type_name__ = "proto_db.catalog.Module"
     _fields = dict((("name", TEXT), ("version", TEXT), ("depends", NAMES), ("extensions", ELEMENTS),
-                    ("enumerations", ELEMENTS), ("ext", EXT)))
+                    ("enumerations", ELEMENTS), ("keys_enforced", BOOL), ("ext", EXT)))
     _required_fields = ("name", "version")
 
 
@@ -325,8 +328,8 @@ class Entity(_Migrated, _CatalogRecord, _Immutable, Atom):
 class Relationship(_Migrated, _CatalogRecord, _Immutable, Atom):
     """A composed relationship type (an entity whose instances link others): the Entity fields plus
     ``roles``, its Role records (two or more).  Its ``key`` (Task 21, D84; its first name a role with an inverse) is
-    unique among the atoms of the type that the owner's end holds, enforced at commit, and puts the record in
-    ``semantic_evolution``."""
+    unique among the atoms of the type that the owner's end holds, enforced at commit when ``key_enforced`` is true
+    (omitted when false), which puts the record in ``semantic_evolution``; a key without it is described only."""
 
     __type_name__ = "proto_db.catalog.Relationship"
     _fields = dict(_ENTITY_FIELDS + (("roles", ELEMENTS),) + _ENTITY_TAIL)

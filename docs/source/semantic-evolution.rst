@@ -189,11 +189,13 @@ violate it; an abstract or complete type, a narrower bound and the enforcement o
 none of them. A relationship key (``__key__`` of a relationship, its first name a role with an inverse) is unique among
 the atoms one owner's end holds, checked at commit by reading the owner the commit writes, so two concurrent atoms of
 one key conflict; a key given to a stored relationship is audited at install, a rename of a key field keeps the key and
-a change of type of one is refused. A lifecycle (``Field(Enum(...), transitions={state: [states]})``) refuses an
+a change of type of one is refused. An upgrade never makes stored data stricter: a key a catalog stored before keys
+were enforced is described (``key_level`` ``not_enforced``, audited as ``Relationship.key``) until a ``tighten``
+promotion (``to={"key_enforced": True}``) audits and enforces it. A lifecycle (``Field(Enum(...), transitions={state: [states]})``) refuses an
 update from a state to a value outside its transitions, on every write path; a state that is not a key is final, a
 creation may set any declared value, and a lifecycle given later needs no audit (it constrains changes, not stored
-states). All of it uses the format-8 feature ``semantic_evolution`` (an entity's key, which messages render and
-nothing enforces, keeps its feature).
+states). All of it uses the format-8 feature ``semantic_evolution`` (a key alone, an entity's or a described
+relationship's, keeps its feature).
 
 What is out of scope
 --------------------

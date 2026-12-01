@@ -1,5 +1,5 @@
 {
- "about": "The relationship keys and lifecycles (spec section 11, decision D84, Task 21): Module items whose composition (compose_modules, in module_set order) is the vector catalog/keys-lifecycles-canonical.msgpack. A Booking (a relationship of a Room and a Guest on a night) is keyed by its room and its night, unique among the bookings one room holds; a Room's state has the lifecycle free -> booked -> free or closed (closed is final), declared by the first module and restated identically by the second, which adds the key to the relationship it extends.",
+ "about": "The relationship keys and lifecycles (spec section 11, decision D84, Task 21): Module items whose composition (compose_modules, in module_set order) is the vector catalog/keys-lifecycles-canonical.msgpack. A Booking (a relationship of a Room and a Guest on a night) is keyed by its room and its night, unique among the bookings one room holds; a Room's state has the lifecycle free -> booked -> free or closed (closed is final), declared by the first module and restated identically by the second, which adds the key to the relationship it extends; that module carries keys_enforced (written by an install of a revision that enforces relationship keys), so the composed Booking is key_enforced. A key stated by a module item without keys_enforced composes described only.",
  "module_set": ["base", "conformance.keys", "conformance.keys_more"],
  "modules": {
   "base": {"name": "base", "version": "1"},
@@ -24,6 +24,7 @@
    "name": "conformance.keys_more",
    "version": "1",
    "depends": ["conformance.keys"],
+   "keys_enforced": true,
    "extensions": [
     {"module": "conformance.keys_more", "extends": "conformance.keys.Booking",
      "entity": {"kind": "relationship", "key": ["room", "night"]}},

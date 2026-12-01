@@ -31,8 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`ProtoConstraintError` named `Relationship.key`, naming the key and the owner's key, never a key value); the
     owner is read and written by the commit, so two concurrent atoms of one key conflict. An install that gives a
     stored relationship a key audits the stored owners first (refused while one holds a duplicate); a `change_type`
-    of a key field is refused and a rename keeps the key. A Relationship record with `key` is version 8; an entity's
-    key (rendered only) is unchanged.
+    of a key field is refused and a rename keeps the key. An upgrade never makes stored data stricter: a relationship
+    key a catalog stored before this revision is described only (`describe(...)["key_level"] == "not_enforced"`,
+    `SemanticSession.audit("Relationship.key")` reports its duplicates) until
+    `SemanticSession.promote(relationship, to={"key_enforced": True}, reason=...)` audits and enforces it. New
+    fields `Relationship.key_enforced` and `Module.keys_enforced` (the install writes it on a module that states a
+    relationship key), each version 8; a key alone is unchanged.
   - Lifecycles (Task 21): `Field(Enum(...), transitions={state: [states]})` refuses, on every write path, an update
     from a state to a value outside its transitions (`ProtoConstraintError` named `Type.field.transitions`); a state
     that is not a key is final, a creation may set any declared value, and writing the current value is no

@@ -377,7 +377,9 @@ class SemanticSession:
         constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``), ``migrations``
         when there are any (``[{"id", "op", "state", "from", "to"}]``, the migrations in force about the type, a
         supertype or an element of one, in composition order; decision D78; a retired element or type is not
-        described) and, when there are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
+        described), ``key_level`` for a relationship with a key (``structural`` when it is enforced, ``key_enforced``;
+        ``not_enforced`` for a key a catalog stored before keys were enforced, until a promotion audits it; Task 21)
+        and, when there are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
         whose kinds do not compose, spec section 4.2; absent means none; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
         view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
         unqualified ones, most specific last.  Two statements in force of one subject and kind and equal specificity
@@ -393,6 +395,10 @@ class SemanticSession:
                       if _migrations.subject_type(model["entities"], item["subject"]) in lin]
         if migrations:
             described["migrations"] = migrations
+        if "roles" in described and described.get("key"):
+            # Task 21, D84: an enforced key refuses at commit; one a catalog stored before keys were enforced is
+            # described until a promotion audits it.
+            described["key_level"] = "structural" if described.get("key_enforced") else "not_enforced"
         latest = self.reports()
         shown = {constraint["name"]: latest[_rules.rule_name(type_name, constraint)]
                  for constraint in described.get("constraints", ())

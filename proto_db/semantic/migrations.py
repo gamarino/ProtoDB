@@ -680,18 +680,30 @@ def check_installed(transaction, model: Mapping, touched: Mapping) -> None:
 
 
 def _added_keys(stored: Mapping, model: Mapping) -> list:
-    """``(relationship, key, owner type, end)`` of each key the composition ``model`` gives a relationship of the
-    ``stored`` composition that had none (Task 21, D84): the owner type is the target of the key's first role, whose
-    end ``end`` holds the atoms among which the key is unique.  A key is structural, so a stored one never changes."""
+    """``(relationship, key, owner type, end)`` of each key the composition ``model`` enforces (``key_enforced``) on a
+    relationship of the ``stored`` composition whose key was not enforced (Task 21, D84): a new key, or a key a catalog
+    stored before keys were enforced that a module of this revision restates.  The owner type is the target of the
+    key's first role, whose end ``end`` holds the atoms among which the key is unique.  A key is structural, so a
+    stored one never changes; only its enforcement does."""
     out = []
     for type_name, before in sorted(stored["entities"].items()):
         after = model["entities"].get(type_name)
-        if after is None or "roles" not in after or not after.get("key") or before.get("key") or is_retired(before):
+        if after is None or "roles" not in after or not after.get("key_enforced") or before.get("key_enforced") \
+                or is_retired(before):
             continue
         key = list(after["key"])
         role = next(r for r in after["roles"] if r["name"] == key[0])
         out.append((type_name, key, role["target"], role["inverse"]))
     return out
+
+
+def _check_key_storage(model: Mapping, relationship: str, key: list, what: str) -> None:
+    """Refuse enforcing the key ``key`` of ``relationship`` over fields a change of type moved
+    (:func:`_moved_key_parts`); ``what`` opens the message."""
+    moved = _moved_key_parts(model, relationship, key)
+    if moved:
+        raise _invalid(f"{what} {relationship!r} the key {key}, whose fields {moved} a change of type moved: their "
+                       f"stored values are of two kinds, and a key over them is not built by this revision")
 
 
 def _moved_key_parts(model: Mapping, relationship: str, key: list) -> list:
@@ -709,28 +721,17 @@ def _audit_keys(transaction, stored: Mapping, model: Mapping, found: list, famil
     while an owner's end holds two atoms with one value of a key.  Each owner record is converted as the session reads
     it (a migration's shape included) and the key is read as the commit check reads it
     (:func:`proto_db.semantic.constraints.key_counts`): engine code, no user expression."""
-    from .constraints import key_counts
+    from .constraints import key_violators
     from .rules import _unrecorded
     from .session import SemanticSession
     session = _unrecorded(SemanticSession(transaction))
     operations = session._operations()
     for relationship, key, owner, end in found:
-        moved = _moved_key_parts(model, relationship, key)
-        if moved:
-            raise _invalid(f"The install gives the stored relationship {relationship!r} the key {key}, whose fields "
-                           f"{moved} a change of type moved: their stored values are of two kinds, and a key over "
-                           f"them is not built by this revision")
+        _check_key_storage(model, relationship, key, "The install gives the stored relationship")
         if owner not in families:
             families[owner] = family_records(stored, owner, snapshot)
         names, records = families[owner]
-        element = next(e for e in model["entities"][owner].get("attributes", ()) if e["name"] == end)
-        violators = []
-        with operations.reading():
-            for cell, record in records:
-                converted = operations._convert(record, MutableObject(cell))
-                counts = key_counts(model, relationship, key, converted, element, operations.reader)[0]
-                if any(count > 1 for count in counts.values()):
-                    violators.append(cell)
+        violators = key_violators(model, relationship, key, operations, records)
         if violators:
             raise ProtoValidationError(
                 f"The install gives the stored relationship {relationship!r} the key ({', '.join(key)}), which "
@@ -802,7 +803,7 @@ def _item(element: Mapping) -> dict:
 #: The change (``to`` as :func:`declared` takes it) each operation states.
 _CHANGE_KEYS = {"rename": ({"name"},), "change_type": ({"value_type"},), "retire": (set(),),
                 "relax": ({"required"}, {"cardinality"}, {"enforced", "level"}),
-                "tighten": ({"enforced"}, {"required"}, {"abstract"}, {"complete"}, {"cardinality"}),
+                "tighten": ({"enforced"}, {"required"}, {"abstract"}, {"complete"}, {"cardinality"}, {"key_enforced"}),
                 "attribute_to_role": ({"name", "target"},),
                 "relation_to_relationship": ({"relationship", "role", "member"},), "promote_note": (set(),)}
 
@@ -814,8 +815,9 @@ def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> d
     type moves it to a fresh key; a retirement to ``name~retired``.  A type's retirement moves nothing.  A
     ``relax`` states the looser element; an ``attribute_to_role`` the new role (stored under its name); a
     ``relation_to_relationship`` the end as the relationship's (its target the relationship, its inverse the holder
-    role).  A ``tighten`` of a type states it ``abstract`` or ``complete``; of an end, its narrower bound (D84)."""
-    if op == "tighten" and to is not None and ({"abstract", "complete", "cardinality"} & set(to)):
+    role).  A ``tighten`` of a type states it ``abstract`` or ``complete`` (of a relationship, ``key_enforced``: its
+    key enforced, Task 21); of an end, its narrower bound (D84)."""
+    if op == "tighten" and to is not None and ({"abstract", "complete", "cardinality", "key_enforced"} & set(to)):
         return {**before, **dict(to)}
     if "name" not in before:
         return {**before, "retired": True}
@@ -865,7 +867,7 @@ def _change_of(op: str, item: Mapping) -> dict | None:
             return {"cardinality": after.get("cardinality")}
         return {"enforced": after.get("enforced"), "level": after.get("level")}
     if op == "tighten":
-        for key in ("abstract", "complete"):
+        for key in ("abstract", "complete", "key_enforced"):
             if after.get(key) is True and not before.get(key):
                 return {key: True}
         if "target" in after and after.get("cardinality") != before.get("cardinality"):
@@ -939,8 +941,8 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
         raise _invalid(f"a {op!r} migration states {' or '.join(str(sorted(k)) for k in _CHANGE_KEYS[op])} in "
                        f"'to', not {to!r}")
     if op == "tighten" and any(value is not True for key, value in to.items() if key != "cardinality"):
-        raise _invalid(f"a tighten states a tighter element: 'enforced', 'required', 'abstract' or 'complete' true, "
-                       f"or a narrower 'cardinality', not {to!r}")
+        raise _invalid(f"a tighten states a tighter element: 'enforced', 'required', 'abstract', 'complete' or "
+                       f"'key_enforced' true, or a narrower 'cardinality', not {to!r}")
     item = {"op": op, "from": before, "to": _expected_to(model, op, before, to), "state": "declared"}
     if op == "relation_to_relationship":
         item["conversion"] = _atom_conversion({} if conversion is None else conversion, to["member"])
@@ -1086,6 +1088,12 @@ def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapp
     tighter = "a tighten states a tighter element"
     if collection is None:
         key = next(iter(change)) if len(change) == 1 else None
+        if key == "key_enforced":
+            if change[key] is not True or "roles" not in element or not element.get("key") or element.get(key):
+                raise _invalid(f"{tighter}: 'key_enforced' true of a relationship whose key is not enforced; "
+                               f"{subject!r} has no key, or its key is enforced already")
+            _check_key_storage(model, subject, list(element["key"]), "A promotion enforces on")
+            return
         if key not in ("abstract", "complete") or change[key] is not True or element.get(key):
             raise _invalid(f"{tighter}: 'abstract' or 'complete' true of a type that is not; {subject!r} is, or "
                            f"{change!r} is not that")
@@ -1556,7 +1564,11 @@ def check_promotable(session, subject: str, to: Mapping | None = None) -> dict:
         raise _invalid(f"a promotion takes an operational rule ('Type.constraint'), a field ('Type.attr'), an end "
                        f"('Type.end') or a type, not {subject!r}")
     type_name, collection, element = found
-    if collection is None:
+    if collection is None and to is not None and to.get("key_enforced"):
+        report = rules.audit_key(session, f"{type_name}.key", record=False)
+        exceptions = 0
+        what = "key of the relationship"
+    elif collection is None:
         report = rules.audit_direct(session, subject, type_name)
         exceptions = 0
         what = "type"
@@ -1605,7 +1617,9 @@ def promote(session, subject: str, *, reason: str, to: Mapping | None = None) ->
     (``Type.constraint``) becomes ``enforced``, a field (``Type.attr``) ``required``; with ``to``, the tighter
     element it states (D84): a type ``{"abstract": True}`` or ``{"complete": True}`` (the audit counts its direct
     entities), an end ``{"cardinality": "n..m"}`` narrower than its bound (the audit counts the entities whose end
-    holds a number of members outside it).  The ``tighten`` is checked as
+    holds a number of members outside it), a relationship ``{"key_enforced": True}`` whose key a catalog stored before
+    keys were enforced (Task 21; the audit counts the owners whose end holds two atoms with one value of the key).
+    The ``tighten`` is checked as
     a declaration (:func:`declared`), the promotion audit runs (:func:`check_promotable`; refused with
     ``ProtoValidationError`` naming the violators and exceptions), then a ``proposed`` migration statement and its
     acceptance, which supersedes it, are written at consecutive sequences of the same commit, with the audit
@@ -1695,6 +1709,8 @@ def check_tightened(session, touched: Mapping) -> None:
                     continue
                 entity = entities[record_type]
                 if name is None:
+                    if change.get("key_enforced"):
+                        continue            # the commit's key check counts the atoms this transaction adds
                     if record_type == type_name:
                         key = "abstract" if change.get("abstract") else "complete"
                         raise ProtoConstraintError(

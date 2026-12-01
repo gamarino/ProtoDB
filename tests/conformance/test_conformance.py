@@ -672,6 +672,10 @@ def test_keys_lifecycles_canonical_form_vector():
     assert canonical_form(model) == _bytes(entry["canonical"])
     entities = model["entities"]
     assert entities["conformance.keys.Booking"]["key"] == ["room", "night"]
+    assert entities["conformance.keys.Booking"]["key_enforced"] is True       # its module carries keys_enforced
+    described = {**data["modules"], "conformance.keys_more": {
+        k: v for k, v in data["modules"]["conformance.keys_more"].items() if k != "keys_enforced"}}
+    assert "key_enforced" not in compose_modules(described)["entities"]["conformance.keys.Booking"]
     state = next(a for a in entities["conformance.keys.Room"]["attributes"] if a["name"] == "state")
     assert state["transitions"] == {"free": ["booked", "closed"], "booked": ["free"]}
     assert state["provenance"] == ["conformance.keys", "conformance.keys_more"]

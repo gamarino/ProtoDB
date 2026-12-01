@@ -233,14 +233,15 @@ try:
 except ProtoConstraintError as error:
     print("refused:", error.constraint)
     print(str(error))
-print("key:", semantic(db.new_transaction()).describe("erp.OrderLine")["key"])
+line_type = semantic(db.new_transaction()).describe("erp.OrderLine")
+print("key:", line_type["key"], line_type["key_level"])
 _expect("""
 refused: erp.OrderLine.key
 The sales order 1 holds 2 erp.OrderLine with one value of the key (order, product); the key of erp.OrderLine is unique among the atoms one order holds
-key: ['order', 'product']
+key: ['order', 'product'] structural
 """)
 
-# -- 13-richer-models.md, line 374 ----------------------------------------
+# -- 13-richer-models.md, line 375 ----------------------------------------
 second = db.run(lambda tr: order(tr, 2, 1))                 # a widget line
 
 def gadget_line(tr):
@@ -263,7 +264,7 @@ the late writer conflicts
 its retry is refused: erp.OrderLine.key
 """)
 
-# -- 13-richer-models.md, line 419 ----------------------------------------
+# -- 13-richer-models.md, line 430 ----------------------------------------
 from proto_db.semantic import Enum, Field
 
 state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A",
@@ -273,7 +274,7 @@ _expect("""
 {'A': ['H', 'X', 'C'], 'H': ['A', 'X']}
 """)
 
-# -- 13-richer-models.md, line 438 ----------------------------------------
+# -- 13-richer-models.md, line 449 ----------------------------------------
 s = semantic(db.new_transaction())
 print([line for line in s.verbalization("erp.SalesOrder") if "state" in line])
 db.run(lambda tr: semantic(tr).update(first, state="X"))

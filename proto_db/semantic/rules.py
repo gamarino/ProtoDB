@@ -280,6 +280,57 @@ def audit_direct(session, label: str, type_name: str) -> dict:
             "conforming": len(records) - len(violators), "exempted": 0, "violators": violators[:REPORT_SAMPLE]}
 
 
+def key_rule(model: Mapping, rule: str):
+    """``(relationship, key)`` when ``rule`` is ``<relationship>.key`` of a relationship of ``model`` that has a key
+    (Task 21, D84), else ``None``."""
+    type_name, dot, name = rule.rpartition(".") if isinstance(rule, str) else ("", "", "")
+    entity = model["entities"].get(type_name) if dot and name == "key" else None
+    if entity is None or "roles" not in entity or not entity.get("key"):
+        return None
+    return type_name, list(entity["key"])
+
+
+def _key_audit_over(session, rule: str) -> tuple:
+    """``(report, the cell names read)`` of the key ``rule`` (``<relationship>.key``) in the version of ``session``, a
+    session over a snapshot: its violators are the owners (the entities of the type family of the target of the key's
+    first role) whose end holds two atoms with one value of the key
+    (:func:`proto_db.semantic.constraints.key_violators`)."""
+    from .constraints import key_violators
+    from .migrations import family_records
+    model = session._verified()
+    relationship, key = key_rule(model, rule)
+    owner = next(r for r in model["entities"][relationship]["roles"] if r["name"] == key[0])["target"]
+    snapshot = session._source
+    names, records = family_records(model, owner, snapshot)
+    violators = key_violators(model, relationship, key, session._operations(), records)
+    return ({"rule": rule, "kind": "audit", "version": snapshot.version, "checked": len(records),
+             "conforming": len(records) - len(violators), "exempted": 0, "violators": violators[:REPORT_SAMPLE]},
+            names)
+
+
+def audit_key(session, rule: str, *, record: bool = True) -> dict:
+    """Audit the key of a relationship (``rule`` ``<relationship>.key``; Task 21, D84) in the transaction of
+    ``session``, as :func:`audit` audits a rule: over the snapshot of the version the transaction read, outside every
+    lock, then the owners' cell names and cells read through the transaction (P5).  With ``record`` the commit stores
+    the report under ``rule``.  A key a catalog stored before keys were enforced is described (``not_enforced``) until
+    a promotion (``to={"key_enforced": True}``) audits it; an enforced key is structural and has nothing to audit
+    (``ProtoValidationError``), as a structural rule."""
+    unrecorded = _unrecorded(session)
+    model = unrecorded._verified()
+    found = key_rule(model, rule)
+    if found is None:
+        raise ProtoValidationError(f"The semantic catalog holds no relationship key {rule!r} (Relationship.key)")
+    if model["entities"][found[0]].get("key_enforced") and record:
+        raise ProtoValidationError(f"{rule!r} is an enforced key: the commit refuses what violates it, so there is "
+                                   f"nothing to audit")
+    report, names = _key_audit_over(unrecorded, rule)
+    transaction = session._transaction()
+    _read_through(transaction, names)
+    if record:
+        transaction._add_audit_report(rule, report)
+    return report
+
+
 def audit(session, rule: str) -> dict:
     """Audit ``rule`` (``Type.constraint``) over every stored entity of its type and subtypes, in the transaction of
     ``session``: the report (see the module docstring) is written under ``rule`` when the transaction commits, and
@@ -290,7 +341,10 @@ def audit(session, rule: str) -> dict:
     records no precondition; the transaction then reads ``mutable_names()`` and each cell of the type family
     (``CELL_NAMES`` and ``CELL`` preconditions), so a write that lands between the audit and the commit conflicts it.
     The entities audited are those of the rule's type or a subtype, wherever their cell is: one reclassified into the
-    type from a cell named for a supertype is audited too (Task 17)."""
+    type from a cell named for a supertype is audited too (Task 17).  ``<relationship>.key`` audits a relationship's
+    key that is not enforced (:func:`audit_key`)."""
+    if key_rule(_unrecorded(session)._verified(), rule) is not None:
+        return audit_key(session, rule)
     transaction = session._transaction()
     report, names = _audit_over(_unrecorded(session)._source, rule)
     _read_through(transaction, names)
@@ -301,6 +355,10 @@ def audit(session, rule: str) -> dict:
 def audit_at(snapshot, rule: str) -> dict:
     """The audit report of ``rule`` over ``snapshot`` (a ``Snapshot``), the same report :func:`audit` gives in a
     transaction that reads that version; nothing is written."""
+    from .session import semantic
+    session = semantic(snapshot)
+    if key_rule(session._verified(), rule) is not None:
+        return _key_audit_over(session, rule)[0]
     return _audit_over(snapshot, rule)[0]
 
 

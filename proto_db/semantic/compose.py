@@ -46,10 +46,17 @@ Subtypes (R280-R282)
 
 Relationship keys and lifecycles (spec section 11, D84, Task 21)
     A relationship's ``key`` names its roles and stored fields, each once, the first a role with an inverse: the key
-    is unique among the atoms of the type that the end of that role (on its target) holds, enforced at commit.  An
-    entity's key is rendered in messages and enforced by nothing (R279, F27).  A field's ``transitions`` (its
-    lifecycle) is structural, like its ``values``: a later module that restates the field states the same one, or adds
-    it where the field had none (a rule on changes, never on stored states).
+    is unique among the atoms of the type that the end of that role (on its target) holds, enforced at commit when
+    the relationship is ``key_enforced``.  A Module item that states a relationship's key and carries
+    ``keys_enforced`` (the install of this revision writes it, :func:`mark_enforcing`) enforces the key; a Module item
+    a catalog stored before keys were enforced does not carry it, so its key stays described (an upgrade never makes
+    stored data stricter) until a ``tighten`` promotion or a later module's install, each audited over the stored
+    atoms, enforces it.  ``key_enforced`` composes as information added (any enforcing module enforces the key), is
+    inherited with the key, and is refused on a type without a relationship key.  ``keys_enforced`` is the install's,
+    never the code's: :func:`module_contributions` never states it, and the loading rule compares a stored item
+    without it.  An entity's key is rendered in messages and enforced by nothing (R279, F27).  A field's
+    ``transitions`` (its lifecycle) is structural, like its ``values``: a later module that restates the field states
+    the same one, or adds it where the field had none (a rule on changes, never on stored states).
 
 Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
@@ -363,6 +370,21 @@ def module_contributions(registry: Registry, module_name: str) -> dict:
     return item
 
 
+def states_relationship_key(item: Mapping) -> bool:
+    """Whether the Module item ``item`` states the key of a relationship (an Extension whose ``entity`` states ``key``
+    with ``kind`` ``relationship``)."""
+    return any(extension.get("entity", {}).get("kind") == "relationship" and extension.get("entity", {}).get("key")
+               for extension in item.get("extensions", ()))
+
+
+def mark_enforcing(item: dict) -> dict:
+    """The Module item ``item`` as the install of this revision stores it: with ``keys_enforced`` true when it states a
+    relationship key, so the keys it states are enforced (Task 21, D84); unchanged otherwise (byte for byte)."""
+    if states_relationship_key(item):
+        item["keys_enforced"] = True
+    return item
+
+
 def compose(registry: Registry) -> dict:
     """The catalog model of ``registry`` (the neutral model of :mod:`proto_db.catalog.model`): every
     module's contributions and the entities composed from them.  The writer's composition: an enforced
@@ -491,7 +513,10 @@ def _own_folds(modules: Mapping, order: tuple) -> dict:
                 position += 1
             if module not in own.provenance:
                 own.provenance.append(module)
-            _fold_entity_fields(own, extension.get("entity", {}), module)
+            entity = extension.get("entity", {})
+            _fold_entity_fields(own, entity, module)
+            if modules[module].get("keys_enforced") and entity.get("kind") == "relationship" and entity.get("key"):
+                own.entity["key_enforced"] = True   # information added: any enforcing module enforces the key
             for item in extension.get("elements", ()):
                 target = own.constraints if _element_type(item) == "constraint" else own.elements
                 found = target.get(item["name"])
@@ -569,7 +594,7 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
     the fold order (format spec, "Composition and the canonical form")."""
     elements: dict = {}
     constraints: dict = {}
-    key, key_from = None, None
+    key, key_from, key_enforced = None, None, False
     lin = lins[type_name]
     own = owns[type_name]
     kind = own.entity.get("kind", "entity")
@@ -583,6 +608,7 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
                 raise _invalid(f"type {node!r}, field 'key': a subtype inherits the key {key!r} of {key_from!r} and "
                                f"may not redefine it (R282)")
             key, key_from = node_own.entity["key"], node
+        key_enforced = key_enforced or bool(node_own.entity.get("key_enforced"))
         for target, source in ((elements, node_own.elements), (constraints, node_own.constraints)):
             for name, item in source.items():
                 found = target.get(name)
@@ -606,6 +632,8 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
             entity[field] = copy.deepcopy(own.entity[field])
     if key:
         entity["key"] = list(key)
+    if key_enforced:
+        entity["key_enforced"] = True       # inherited with the key; refused without a relationship key
     for field in ("abstract", "complete"):
         if own.entity.get(field):
             entity[field] = True            # the type's own: a subtype of an abstract type is concrete
@@ -762,6 +790,8 @@ def _check_relationship_keys(entities: Mapping) -> None:
     first a role with an inverse: the end that holds the atoms among which the key is unique."""
     for type_name, entity in entities.items():
         key = entity.get("key")
+        if entity.get("key_enforced") and ("roles" not in entity or not key):
+            raise _invalid(f"type {type_name!r}: it states 'key_enforced' without a relationship key")
         if "roles" not in entity or not key:
             continue
         where = f"type {type_name!r}, key {list(key)!r}"

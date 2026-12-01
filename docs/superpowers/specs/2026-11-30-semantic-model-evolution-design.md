@@ -495,6 +495,20 @@ preconditions, and is refused while any would violate it; the way there is an op
 and a `promote`. Making a stored type abstract or complete, or a stored field's enumeration enforced, is only a
 `tighten` promotion, audited the same way.)*
 
+*(amended 2026-11-30, Task 21 fix round 1, ruled by the controller: an upgrade never makes stored data stricter. A
+relationship key is enforced only when the composed relationship carries `key_enforced`, which an install of this
+revision composes from the Module items it writes (`keys_enforced`, on a module that states a relationship key) and a
+`tighten` promotion (`to={"key_enforced": True}`) composes after auditing the stored atoms. A key a catalog stored
+before keys were enforced reads as described: `describe` reports it `not_enforced`, an audit (`Relationship.key`)
+counts its duplicates, and no commit is refused by it until the promotion, or the audited install of a module that
+restates it, enforces it. A key a new install declares on a relationship with stored atoms is audited at
+`install_module` call time, as a requirement is.)*
+
+*(amended 2026-11-30, Task 21 fix round 1, ratified by the controller: a lifecycle given to a stored field needs no
+install audit. It limits transitions, not states: every stored value is a valid starting point (a value outside the
+declared ones has no state and takes any value), so no stored entity can violate it; a writer that read the catalog
+before the install conflicts it, R37.)*
+
 ## 12. Absent, unknown and no value (phase 4, opt-in)
 
 The proposal's "unknown" and "no value" are adopted only per attribute, by declaring `unknown_allowed=True`:

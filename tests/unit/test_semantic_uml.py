@@ -824,6 +824,139 @@ def test_a_renamed_key_field_keeps_the_key(lc):
     lc.run(lambda tr: semantic(tr).relate("acme.lc.Slot", basket=basket, fruit=fruit, place=1))
 
 
+# -- a key a catalog stored before keys were enforced --------------------------------------------------------------
+
+def installed_by_an_earlier_writer(db, module: str) -> None:
+    """Install ``module`` as a writer of the revision before keys were enforced did: its Module item without
+    ``keys_enforced``, so the relationship keys it states are described only."""
+    from proto_db.semantic import store
+    with mock.patch.object(store, "mark_enforcing", lambda item: item):
+        db.run(lambda tr: tr.install_module(module))
+
+
+def stored_duplicate(lc):
+    """A basket whose ``items`` end holds two atoms of one fruit, written while the key of acme.lc.Item is described
+    only, and that fruit."""
+    installed_by_an_earlier_writer(lc, "acme_lc_key")
+    basket = basket_with(lc, "acme.lc.Item", ["apple"])
+    fruit = next(iter(semantic(lc.new_transaction()).get(basket).items)).fruit.entity
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+    return basket, fruit
+
+
+def drop_one_item(tr, basket) -> None:
+    """Remove one atom from the basket's ``items`` by a raw write (no semantic operation removes an atom): the
+    clean-up of a duplicate."""
+    record = tr.get_mutable(basket.name)
+    tr.set_mutable(basket.name, record.with_(items=record.items.remove(next(iter(record.items.elements())))))
+
+
+def test_an_upgrade_never_enforces_a_stored_key(lc):
+    basket, fruit = stored_duplicate(lc)
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))      # still accepted
+    lc.run(lambda tr: tr.install_module("acme_lc_flow"))     # an unrelated install keeps the key described
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+    s = semantic(lc.new_transaction())
+    item = s.describe("acme.lc.Item")
+    assert item["key"] == ["basket", "fruit"] and item["key_level"] == "not_enforced" and "key_enforced" not in item
+    assert len(list(s.get(basket).items)) == 4
+
+
+def test_a_stored_key_is_audited_as_not_enforced(lc):
+    basket, _ = stored_duplicate(lc)
+    report = lc.run(lambda tr: semantic(tr).audit("acme.lc.Item.key"))
+    assert (report["rule"], report["checked"], report["conforming"], report["violators"]) == (
+        "acme.lc.Item.key", 1, 0, [basket.name])
+    assert semantic(lc.new_transaction()).reports()["acme.lc.Item.key"]["violators"] == [basket.name]
+
+
+def test_a_stored_key_is_promoted_only_once_its_duplicates_are_resolved(lc):
+    basket, fruit = stored_duplicate(lc)
+
+    def promote(tr):
+        semantic(tr).promote("acme.lc.Item", reason="one item per fruit", to={"key_enforced": True})
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        lc.run(promote, attribution=ann)
+    lc.run(lambda tr: drop_one_item(tr, basket))
+    lc.run(promote, attribution=ann)
+    s = semantic(lc.new_transaction())
+    assert s.describe("acme.lc.Item")["key_level"] == "structural"
+    with pytest.raises(ProtoValidationError, match="enforced key"):
+        lc.run(lambda tr: semantic(tr).audit("acme.lc.Item.key"))
+    with pytest.raises(ProtoConstraintError, match="basket, fruit"):
+        lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+
+
+def test_a_concurrent_duplicate_conflicts_the_promotion_of_a_key(lc):
+    basket, fruit = stored_duplicate(lc)
+    lc.run(lambda tr: drop_one_item(tr, basket))
+    promoting = lc.new_transaction(attribution=ann)
+    semantic(promoting).promote("acme.lc.Item", reason="one item per fruit", to={"key_enforced": True})
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit))
+    with pytest.raises(ProtoConflictError):
+        promoting.commit()
+
+
+def test_a_later_module_that_restates_a_stored_key_is_audited(lc):
+    basket, _ = stored_duplicate(lc)
+    with pytest.raises(ProtoValidationError, match="1 stored entity"):
+        lc.run(lambda tr: tr.install_module("acme_lc_key_again"))
+    lc.run(lambda tr: drop_one_item(tr, basket))
+    lc.run(lambda tr: tr.install_module("acme_lc_key_again"))
+    assert semantic(lc.new_transaction()).describe("acme.lc.Item")["key_level"] == "structural"
+
+
+def test_an_install_of_this_revision_marks_its_module_and_enforces_its_keys(lc):
+    lc.run(lambda tr: tr.install_module("acme_lc_key"))
+    tr = lc.new_transaction()
+    stored = tr.get_root_object(SEMANTIC_CATALOG_ROOT)
+    module = stored.modules.get_at("acme_lc_key")
+    assert module.keys_enforced is True and module._record_features() == {"catalog", "semantic_evolution"}
+    assert stored.modules.get_at("acme_lc").keys_enforced is True            # it states the key of acme.lc.Slot
+    assert semantic(tr).describe("acme.lc.Item")["key_level"] == "structural"
+    tr.abort()
+
+
+# -- what the key check counts ---------------------------------------------------------------------------------------
+
+def raw_duplicate(lc):
+    """A basket whose ``items`` end holds two atoms of one fruit although the key of acme.lc.Item is enforced: the
+    second was added by a raw write (``set_mutable``), which the semantic layer does not check."""
+    lc.run(lambda tr: tr.install_module("acme_lc_key"))
+    basket = basket_with(lc, "acme.lc.Item", ["apple"])
+
+    def duplicate(tr):
+        record = tr.get_mutable(basket.name)
+        atom = next(iter(record.items.elements()))
+        tr.set_mutable(basket.name, record.with_(items=record.items.add(atom.with_(grade="b"))))
+    lc.run(duplicate)
+    return basket, next(iter(semantic(lc.new_transaction()).get(basket).items)).fruit.entity
+
+
+def test_a_stored_duplicate_refuses_no_unrelated_commit(lc):
+    basket, _ = raw_duplicate(lc)
+    pear = lc.run(lambda tr: semantic(tr).create("acme.lc.Fruit", name="pear"))
+    lc.run(lambda tr: semantic(tr).relate("acme.lc.Item", basket=basket, fruit=pear))
+    lc.run(lambda tr: semantic(tr).update(basket, label="c"))
+
+
+def test_an_atom_added_beside_a_stored_duplicate_is_refused_even_when_one_is_removed(lc):
+    basket, fruit = raw_duplicate(lc)
+
+    def swap(tr):
+        drop_one_item(tr, basket)               # the count of the value is back to one...
+        semantic(tr).relate("acme.lc.Item", basket=basket, fruit=fruit)    # ...and two again, with a new atom
+    with pytest.raises(ProtoConstraintError, match="basket, fruit"):
+        lc.run(swap)
+
+
+def test_an_end_the_commit_did_not_change_is_not_recounted(lc):
+    from proto_db.semantic import constraints
+    basket, _ = raw_duplicate(lc)
+    with mock.patch.object(constraints, "key_token", side_effect=AssertionError("recounted")):
+        lc.run(lambda tr: semantic(tr).update(basket, label="c"))
+
+
 # -- lifecycles ------------------------------------------------------------------------------------------------------
 
 def test_a_final_state_is_left_by_no_write(erp_db, erp_cells):
@@ -905,15 +1038,17 @@ def test_the_baseline_describe_shows_no_lifecycle_and_no_relationship_key(erp_db
 # -- the format of keys and lifecycles -------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("tag, state", [
-    (29, {"transitions": {"@map": [["A", {"@tup": ["H"]}]]}}), (28, {"key": ("order", "product")}),
-    (26, {"entity": {"@map": [["kind", "relationship"], ["key", {"@tup": ["order"]}]]}})])
-def test_a_record_that_carries_a_key_or_a_lifecycle_is_version_8(tag, state):
+    (29, {"transitions": {"@map": [["A", {"@tup": ["H"]}]]}}),
+    (28, {"key": ("order", "product"), "key_enforced": True}),
+    (25, {"name": "m", "version": "1", "keys_enforced": True})])
+def test_a_record_that_carries_an_enforced_key_or_a_lifecycle_is_version_8(tag, state):
     assert "semantic_evolution" in fmt.payload_features({"t": tag, "s": state})
 
 
-@pytest.mark.parametrize("tag, state", [(27, {"key": ("name",)}),
-                                        (26, {"entity": {"@map": [["key", {"@tup": ["n"]}]]}})])
-def test_an_entity_key_keeps_its_feature(tag, state):
+@pytest.mark.parametrize("tag, state", [(27, {"key": ("name",)}), (28, {"key": ("order", "product")}),
+                                        (26, {"entity": {"@map": [["kind", "relationship"],
+                                                                  ["key", {"@tup": ["n"]}]]}})])
+def test_a_described_key_keeps_its_feature(tag, state):
     assert fmt.payload_features({"t": tag, "s": state}) == {"catalog"}
 
 

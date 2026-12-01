@@ -353,7 +353,8 @@ try:
 except ProtoConstraintError as error:
     print("refused:", error.constraint)
     print(str(error))
-print("key:", semantic(db.new_transaction()).describe("erp.OrderLine")["key"])
+line_type = semantic(db.new_transaction()).describe("erp.OrderLine")
+print("key:", line_type["key"], line_type["key_level"])
 ```
 
 Output:
@@ -361,7 +362,7 @@ Output:
 ```text
 refused: erp.OrderLine.key
 The sales order 1 holds 2 erp.OrderLine with one value of the key (order, product); the key of erp.OrderLine is unique among the atoms one order holds
-key: ['order', 'product']
+key: ['order', 'product'] structural
 ```
 
 The message names the key and the order's own key (its number), never the values of the line: a key is a rule
@@ -404,6 +405,14 @@ two lines of one key value. A migration may not break a key either: a rename of 
 the field by its new name and its old one alike), and a change of type of a key field is refused, since a conversion
 could give two lines one value.
 
+The same rule holds across versions of `proto_db` itself. Earlier releases accepted a key on a relationship and did
+not enforce it, so a database they wrote may hold an order with two widget lines under that key. Enforcing it the day
+the program is upgraded would make the stored data wrong without anyone having looked at it, so an upgrade never
+does: the install of this release marks the modules it writes, and a key no marked module states is described only.
+`describe` gives its `key_level` as `not_enforced` (above, `structural`), `audit("erp.OrderLine.key")` lists the
+orders that hold duplicates, and `promote("erp.OrderLine", to={"key_enforced": True}, reason=...)` enforces it once
+the audit finds none, as a rule is promoted (chapter 11).
+
 ## Lifecycles
 
 An order is active (`A`), on hold for credit (`H`), cancelled (`X`) or closed (`C`), and the codes are not free
@@ -414,7 +423,9 @@ and not the way in that someone else took, an `update` that sets the state direc
 
 A **lifecycle** declares the transitions of one field, beside its values, and enforces them as a structural rule on
 every write that changes it, whichever path makes the write (an `update`, an intent, a script). The ERP's order
-declares it with its state; the catalog stores it with the field, the states in the order of the values:
+declares it with its state, in `examples/tutorial/erp_sales.py`; the sample below builds the same declaration on its
+own, outside any type, only to show what the catalog stores with the field (the states in the order of the values),
+and declares nothing:
 
 ```python
 from proto_db.semantic import Enum, Field

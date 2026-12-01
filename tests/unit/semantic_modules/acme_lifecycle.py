@@ -8,6 +8,8 @@
   whose intent ``force_open`` sets it to ``open`` directly; ``acme.lc.Gate``, whose ``state`` has no lifecycle;
 - ``acme_lc_key``: gives the stored relationship ``acme.lc.Item`` the key ``("basket", "fruit")`` (audited at
   install);
+- ``acme_lc_key_again``: restates that key (the module of a later revision over a key an earlier writer stored
+  without enforcing it: the install enforces it, audited);
 - ``acme_lc_flow``: gives the stored field ``acme.lc.Gate.state`` a lifecycle (a rule on changes, not on stored
   states: nothing stored can violate it).
 """
@@ -18,6 +20,7 @@ from proto_db.semantic import Enum, Extension, Field, RelationTo, Relationship, 
 lc = module("acme_lc")
 later_key = module("acme_lc_key", depends=("acme_lc",))
 later_flow = module("acme_lc_flow", depends=("acme_lc",))
+later_key_again = module("acme_lc_key_again", depends=("acme_lc_key",))
 
 DOOR = {"open": ["closed"], "closed": ["open", "locked"], "locked": ["closed"]}
 
@@ -74,6 +77,12 @@ class Gate(DBObject):
 class ItemKey(Extension):
     __extends__ = "acme.lc.Item"
     __registry_module__ = "acme_lc_key"
+    __key__ = ("basket", "fruit")
+
+
+class ItemKeyAgain(Extension):
+    __extends__ = "acme.lc.Item"
+    __registry_module__ = "acme_lc_key_again"
     __key__ = ("basket", "fruit")
 
 

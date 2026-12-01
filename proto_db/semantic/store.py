@@ -28,7 +28,8 @@ Reading (:func:`verified_model`; the loading rule of spec section 4.4)
     stored statements in force, which must equal ``entities``, the cache.  A failure is
     ``ProtoCorruptionError``; an operator this revision does not implement ``ProtoNotSupportedError``.  Then the catalog must cover the installed list
     (``ProtoNotSupportedError`` until the next install, F24), and each stored Module item must equal the
-    contributions of the code this process loaded: a difference is ``ProtoValidationError`` naming the
+    contributions of the code this process loaded (but ``keys_enforced``, which the install writes and no code
+    states: Task 21, D84): a difference is ``ProtoValidationError`` naming the
     module, the type, the element and the field (R263), never corrected silently.  Only the code layer is
     compared with the code: the statements, data extensions included, are read from the database and need no
     local code, so a database extended by data modules opens in a process with the code modules alone.
@@ -47,7 +48,7 @@ from ..catalog.atoms import semantic_catalog_root, statements_root
 from ..catalog.model import canonical_form, from_atoms, to_atoms
 from ..errors import ProtoCorruptionError, ProtoNotSupportedError, ProtoValidationError
 from ..registry import Registry
-from .compose import _semantic_extension, compose_modules, module_contributions
+from .compose import _semantic_extension, compose_modules, mark_enforcing, module_contributions
 from .constraints import check_enforceable
 from .expressions import check_ast
 from .statements import DataLayerRefusal, compose_statements, statement_items
@@ -122,7 +123,7 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     added = {}
     for name in names:
         if name not in items:
-            items[name] = added[name] = module_contributions(registry, name)
+            items[name] = added[name] = mark_enforcing(module_contributions(registry, name))
     model = compose_modules(items)
     if stored is not None:
         from .migrations import reused_enumeration_names, reused_names, stricter_on_stored
@@ -321,7 +322,7 @@ def verified_model(stored: dict | None, registry: Registry | None, listed: tuple
             f"The semantic catalog holds the contributions of module(s) the database does not list {extra}; its "
             f"semantic model is not supported until those modules are installed")
     for name in stored["module_set"]:
-        stored_item = _plain(stored["modules"][name])
+        stored_item = {k: v for k, v in _plain(stored["modules"][name]).items() if k != "keys_enforced"}
         code_item = _plain(module_contributions(registry, name))
         if stored_item != code_item:
             raise ProtoValidationError(
