@@ -7,6 +7,13 @@ answers the operation's JSON as text; an error answers the tool error with the o
 experiment; the catalog mode only).  With ``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
 server's name, instructions and tool descriptions are the same in every mode.
 
+A live server follows the database (Task 22h): each call reads the newest version and composes its catalog, so a
+module another process installs is described at once; when a call meets a module list the server's space is not
+bound to, or one whose code it could not import before, the server rebuilds its registry
+(``ObjectSpace.reload_registry``) and calls again, so proposing keeps working without a restart once the module's
+code is where the server imports from.  Without that code, every tool answers that the server's operator must make
+it importable (:func:`_following`).
+
 The MCP SDK is the optional extra ``agent`` (``pip install proto_db[agent]``); it is imported when the
 server is built, never when :mod:`proto_db.agent` is imported.
 
@@ -24,9 +31,16 @@ import json
 import logging
 from collections.abc import Mapping
 
+from ..errors import ProtoDBError, ProtoNotSupportedError
 from . import operations
 
 __all__ = ["serve", "build_server"]
+
+_LOG = logging.getLogger("proto_db.agent")
+
+#: How many times one call rebuilds the registry for a module list another process installed before giving up (each
+#: rebuild follows a newer install; more than this in one call is a pathological install storm).
+_FOLLOW_ATTEMPTS = 3
 
 _INSTRUCTIONS = (
     "A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, "
@@ -102,6 +116,35 @@ def _dump(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _following(db, call):
+    """``call()``, over the modules the database lists at the version it reads (Task 22h, ruling 6).  Each operation
+    reads the newest version, whose catalog it composes afresh, so reads follow an install by another process at
+    once; a commit (``propose``) resolves through the space's registry, which spec Q2 never rebuilds by itself (a
+    module-list mismatch), and a list whose code could not be imported is remembered.  The server holds no object
+    across calls, so on such an error (marked ``listed_modules``) it makes the explicit rebuild,
+    ``ObjectSpace.reload_registry``, and calls again: no restart is needed once the code is where the server imports
+    from.  When the code is not there, the agent is told what to do (tell the operator) and the original error goes
+    to the operator's log; the message names the modules the database lists, which ``describe`` shows anyway."""
+    for _ in range(_FOLLOW_ATTEMPTS):
+        try:
+            return call()
+        except ProtoDBError as error:
+            listed = getattr(error, "listed_modules", None)
+            if listed is None:
+                raise
+        try:
+            db.space.reload_registry(db.name)
+        except ProtoNotSupportedError as error:
+            _LOG.error("The server cannot load the modules database %r lists (%s); the agent was told to ask the "
+                       "operator", db.name, type(error).__name__, exc_info=error)
+            raise ProtoNotSupportedError(
+                f"The database {db.name!r} now lists the modules {list(listed)}, and this server cannot load the "
+                f"code of one of them, so it answers nothing about the database: ask the server's operator to make "
+                f"that code importable where the server runs (the server then loads it at its next call, without a "
+                f"restart), and try again after that") from None
+    return call()
+
+
 def _usage_recorder(usage_log: str | None):
     """A decorator for the tool functions: with ``usage_log`` each call appends one JSON line
     ``{"tool", "request_bytes", "response_bytes"}`` to that file (the UTF-8 bytes of the JSON arguments and of the
@@ -143,6 +186,8 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     from mcp.server.fastmcp import FastMCP
 
     recorded = _usage_recorder(usage_log)
+    # Raw mode reads the stored structure without the modules' code, so it has no registry to follow.
+    follow = (lambda call: call()) if raw else functools.partial(_following, db)
 
     # The same name, instructions and tool descriptions in every mode: the agent experiment's control arm is
     # told nothing about its arm (Task 12A ruling).
@@ -155,14 +200,14 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                  "next page (it reads the same version).")
     @recorded
     def list_entities(filter: str | None = None, limit: int = operations.LIST_LIMIT, after: str | None = None) -> str:
-        return _dump(operations.list_entities(db, filter, limit=limit, after=after, raw=raw))
+        return _dump(follow(lambda: operations.list_entities(db, filter, limit=limit, after=after, raw=raw)))
 
     @server.tool(name="describe", description="The composed entity type_name: its attributes, roles, intents, "
                  "constraints, the module that defined or modified each element (provenance), certification "
                  "and sensitivity.")
     @recorded
     def describe(type_name: str) -> str:
-        return _dump(operations.describe(db, type_name, raw=raw, baseline=baseline))
+        return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, baseline=baseline)))
 
     if not baseline:
         @server.tool(name="verified_queries", description="The questions a person verified about the entity type_name, "
@@ -172,7 +217,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "a value of its kind, spelled as in a query's constants).")
         @recorded
         def verified_queries(type_name: str) -> str:
-            return _dump(operations.verified_queries(db, type_name, raw=raw))
+            return _dump(follow(lambda: operations.verified_queries(db, type_name, raw=raw)))
 
         @server.tool(name="propose", description="Propose a statement for a person to accept; you cannot accept "
                      "one.  {\"kind\": definition | pref_label | alt_label | hidden_label | scope_note | example | "
@@ -183,26 +228,26 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "reads until accepted.")
         @recorded
         def propose(statement: dict) -> str:
-            return _dump(operations.propose(db, operations.from_json(statement), raw=raw, attribution={
-                "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"}))
+            return _dump(follow(lambda: operations.propose(db, operations.from_json(statement), raw=raw, attribution={
+                "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"})))
 
     @server.tool(name="check_answerable", description="Whether the catalog names every term of a question: per "
                  "term its exact matches (case-folded, on name, label or synonym), the unmatched terms, and "
                  "suggestions by substring for those (only suggestions, never matches).")
     @recorded
     def check_answerable(terms: list[str]) -> str:
-        return _dump(operations.check_answerable(db, terms, raw=raw))
+        return _dump(follow(lambda: operations.check_answerable(db, terms, raw=raw)))
 
     @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
     @recorded
     def query(tree: dict) -> str:
-        return _dump(operations.query(db, operations.from_json(tree), raw=raw, checked=checked))
+        return _dump(follow(lambda: operations.query(db, operations.from_json(tree), raw=raw, checked=checked)))
 
     if checked:
         @server.tool(name="check_query", description=_BASELINE_CHECK_QUERY_HELP if baseline else _CHECK_QUERY_HELP)
         @recorded
         def check_query(tree: dict) -> str:
-            return _dump(operations.check_query(db, operations.from_json(tree), raw=raw))
+            return _dump(follow(lambda: operations.check_query(db, operations.from_json(tree), raw=raw)))
 
     return server
 

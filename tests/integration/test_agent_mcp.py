@@ -238,3 +238,67 @@ def test_a_verified_query_whose_parameter_matches_nothing_answers_a_decimal_over
     found, empty = asyncio.run(_empty_calls(path, vid))
     assert not found.isError and json.loads(found.content[0].text)["rows"] == [{"sum": "10"}]
     assert not empty.isError and json.loads(empty.content[0].text)["rows"] == [{"sum": "0"}]
+
+
+# -- Task 22h, ruling 6: a live server follows a module another process installs -------------------------------------
+
+_NOTE = {"kind": "definition", "subject": "acme.sales.Order", "value": {"en": "A customer's order"}}
+
+
+async def _calls_around_an_install(path: str, install, *extra: str) -> list:
+    """One server session kept open: a proposal, then ``install()`` (another handle on the space installs a module),
+    then describe, a query and a proposal again; each answer's text, prefixed with ERROR when the tool failed."""
+    async with stdio_client(_parameters(path, *extra)) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            answers = [await session.call_tool("propose", {"statement": _NOTE})]
+            install()
+            for call in (("describe", {"type_name": "acme.sales.Order"}),
+                         ("query", {"tree": {"from": ["extent", "acme.sales.Order"], "aggregate": ["count"]}}),
+                         ("propose", {"statement": _NOTE})):
+                answers.append(await session.call_tool(*call))
+    return [("ERROR " if answer.isError else "") + answer.content[0].text for answer in answers]
+
+
+def _space_with_orders(tmp_path) -> str:
+    from tests.unit.test_agent_operations import _load
+    path = str(tmp_path / "space")
+    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    try:
+        db = space.new_database("acme")
+        db.run(lambda tr: tr.install_module("acme_sales"))
+        _load(db)
+    finally:
+        space.close()
+    return path
+
+
+def _installer(path: str):
+    """Install ``acme_delivery`` through a second handle on the space, as the application's process would."""
+    def install():
+        app = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+        try:
+            app.open_database("acme").run(lambda tr: tr.install_module("acme_delivery"),
+                                          attribution={"agent": "crm-app"})
+        finally:
+            app.close()
+    return install
+
+
+def test_a_live_server_keeps_proposing_after_another_process_installs_a_module(tmp_path):
+    path = _space_with_orders(tmp_path)
+    before, described, counted, after = asyncio.run(_calls_around_an_install(
+        path, _installer(path), "--mapping", f"acme_delivery={MAPPING['acme_delivery']}"))
+    assert not before.startswith("ERROR") and not after.startswith("ERROR"), after
+    assert json.loads(after)["id"].startswith("stmt#")
+    assert "acme_delivery" in described                      # the catalog of the version read, at once
+    assert json.loads(counted)["rows"] == [{"count": 4}]
+
+
+def test_a_live_server_that_cannot_load_a_new_module_tells_the_agent_what_to_do(tmp_path):
+    path = _space_with_orders(tmp_path)
+    before, described, counted, after = asyncio.run(_calls_around_an_install(path, _installer(path)))
+    assert not before.startswith("ERROR")
+    for answer in (described, counted, after):
+        assert answer.startswith("ERROR") and "operator" in answer and "acme_delivery" in answer, answer
+        assert "reload_registry" not in answer, answer

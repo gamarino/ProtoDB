@@ -1048,11 +1048,20 @@ def _listed_modules(objects: Dictionary) -> Optional[tuple]:
         return None
 
 
+def _listing(error: ProtoDBError, listed: tuple) -> ProtoDBError:
+    """``error`` marked with ``listed_modules``, the module list it is about: a mismatch with the list this space is
+    bound to, or a list this process cannot load.  ``ObjectSpace.reload_registry`` is what recovers from either, once
+    the code is importable; an application that holds no loaded object across its calls (the agent's MCP server)
+    may call it on such an error and retry (Task 22h)."""
+    error.listed_modules = tuple(listed)
+    return error
+
+
 def _mismatch(database: str, bound: tuple, listed: tuple) -> ProtoValidationError:
-    return ProtoValidationError(
+    return _listing(ProtoValidationError(
         f"Database {database!r}: registry built for modules {list(bound)} but the database lists "
         f"{list(listed)}; there is no automatic rebuild: call "
-        f"ObjectSpace.reload_registry({database!r}) to rebuild it")
+        f"ObjectSpace.reload_registry({database!r}) to rebuild it"), listed)
 
 
 class _Binding:
@@ -1213,8 +1222,8 @@ class _SpaceRegistries:
         except ProtoNotSupportedError as e:
             retry = (f"; ObjectSpace.reload_registry({database!r}) retries it"
                      if getattr(e, "remembered", False) else "")
-            raise ProtoNotSupportedError(
-                f"Database {database!r} lists modules this process cannot load: {e}{retry}") from e
+            raise _listing(ProtoNotSupportedError(
+                f"Database {database!r} lists modules this process cannot load: {e}{retry}"), names) from e
 
     def _build_reloaded(self, database: str, names: tuple, own: dict):
         """:meth:`build` for a reloaded database: one fresh build per list, kept in ``own``; a
@@ -1223,9 +1232,9 @@ class _SpaceRegistries:
         with self._lock:
             found = own.get(names)
         if isinstance(found, str):
-            raise ProtoNotSupportedError(
+            raise _listing(ProtoNotSupportedError(
                 f"{found} (this failure is remembered for this module list; ObjectSpace.reload_registry"
-                f"({database!r}) retries it)")
+                f"({database!r}) retries it)"), names)
         if found is not None:
             return found
         _registry.check_builds_allowed(names)
@@ -1274,7 +1283,8 @@ class _SpaceRegistries:
         try:
             return _registry.Registry.build(names, mapping=self._mapping, allowed=self._allowed)
         except ProtoNotSupportedError as e:
-            raise ProtoNotSupportedError(f"Database {database!r} lists modules this process cannot load: {e}") from e
+            raise _listing(ProtoNotSupportedError(
+                f"Database {database!r} lists modules this process cannot load: {e}"), names) from e
 
     def _bind(self, database: str, names: tuple, registry, key: Optional[tuple],
               origin: Optional[tuple] = None) -> _Binding:
