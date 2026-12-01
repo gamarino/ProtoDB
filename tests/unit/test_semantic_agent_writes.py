@@ -193,6 +193,9 @@ def test_the_baseline_describe_keeps_the_old_shape(db, cells):
     for attribute in old["attributes"]:
         attribute.pop("value_type_enforced", None)     # every field states it since Task 22e; the baseline never
         attribute.pop("values_enforced", None)         # every field with values states it since Task 22h; nor this
+    old["constraints"] = [c for c in old.get("constraints", ()) if c.get("kind") != "required"]   # a required
+    if not old["constraints"]:                         # field's rule is listed since Task 22i; the baseline never
+        del old["constraints"]
     baseline = operations.describe(db, ORDER, baseline=True)
     assert "How many orders?" not in str(baseline) and "verified_query" not in str(baseline)   # no unscreened tree
     assert baseline == {**old, "notes": {ORDER: {"scope_note": old["notes"][ORDER]["scope_note"]}}}

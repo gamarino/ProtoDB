@@ -159,7 +159,9 @@ def test_catalog_mode_runs_no_diagnostics(db, cells):
 
 def test_a_clean_checked_query_answers_as_before(db, cells):
     tree = {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["count"]}
-    assert operations.query(db, tree, checked=True) == operations.query(db, tree)
+    checked, plain = operations.query(db, tree, checked=True), operations.query(db, tree)
+    assert (checked.pop("trust"), plain.pop("trust")) == ({"basis": "checked"}, {"basis": "unchecked"})
+    assert checked == plain
 
 
 def test_check_query_answers_ok_or_the_diagnostics(db, cells):

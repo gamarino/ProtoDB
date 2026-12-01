@@ -991,7 +991,9 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     carries ``not_checked``, the reason (:func:`~proto_db.semantic.rules.unchecked_reason`), and its effective
     level is ``described``.  Every rule states its ``level`` (``structural``, ``audited``, ``warned`` or
     ``described``), the one level source of the verbalization and the reports
-    (:func:`~proto_db.semantic.rules.reported_level`).
+    (:func:`~proto_db.semantic.rules.reported_level`).  Each current required field adds its rule, ``<field>.required``
+    (``kind`` ``required``, structural; :func:`~proto_db.semantic.rules.required_constraint`), after the declared
+    ones: a rule like the others, which ``audit`` audits (D92).
 
     With ``notes`` (``{subject: {kind: value}}``, the statements in force that do not compose, spec section 4.2),
     the entity gains ``notes``, when there are any (absent means none, so a type without notes is described as
@@ -1001,7 +1003,7 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     (``[{"subject", "kind", "statements"}]``, spec section 4.6), it gains ``conflicts``, the ones about the same
     subjects, when there are any.  A retired type is ``ProtoValidationError`` and a retired element is left out
     (decision D78): a current read refuses them like an undeclared name."""
-    from .rules import reported_level, unchecked_reason
+    from .rules import reported_level, required_constraint, unchecked_reason
     composed = _entity(model, type_name)
     if composed.get("retired"):
         raise ProtoValidationError(f"The semantic catalog describes no current type {type_name!r}: it is retired "
@@ -1026,6 +1028,10 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
         if unchecked is not None:
             described["not_checked"] = unchecked
         described["level"] = reported_level(composed, constraint)     # every rule's, structural included (Task 22d)
+    required = [required_constraint(type_name, element) for element in composed.get("attributes", ())
+                if element.get("kind", "field") == "field" and element.get("required") and not element.get("retired")]
+    if required:                            # a required field is a rule like the others, auditable (D92)
+        entity["constraints"] = [*entity.get("constraints", ()), *(_neutral(rule) for rule in required)]
     if notes is None and not conflicts:
         return entity
     lin = linearization(model, type_name)

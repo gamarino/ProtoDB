@@ -811,7 +811,12 @@ _ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced", "v
 def _without_additions(answer: dict, model: Mapping | None = None, type_name: str | None = None) -> dict:
     """``answer`` (a description) without the fields the ER and UML additions brought (D84), for the baseline, and
     with each rule's ``level`` as the catalog states it (absent on a rule that states none): every rule's derived level
-    in ``describe`` came after the baseline (Task 22d)."""
+    in ``describe`` came after the baseline (Task 22d).  The rule of a required field (``kind`` ``required``, D92) came
+    after it too, and is left out."""
+    if "constraints" in answer:
+        answer["constraints"] = [c for c in answer["constraints"] if c.get("kind") != "required"]
+        if not answer["constraints"]:
+            del answer["constraints"]
     if model is not None and "constraints" in answer:
         stated = {c["name"]: c for c in model["entities"].get(type_name, {}).get("constraints", ())}
         for constraint in answer["constraints"]:

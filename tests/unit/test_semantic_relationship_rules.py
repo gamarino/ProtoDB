@@ -227,7 +227,7 @@ def test_agents_cannot_unrelate(rel):
     for mode in ({}, {"checked": True}, {"raw": True}, {"baseline": True}):
         served |= {tool.name for tool in asyncio.run(build_server(rel, **mode).list_tools())}
     assert served == {"list_entities", "describe", "check_answerable", "query", "check_query", "propose",
-                      "verified_queries"}
+                      "verified_queries", "history"}
     with pytest.raises(ProtoUserError, match="read-only"):
         semantic(operations._snapshot(rel)).unrelate(atom)
     assert stocks(rel, item) == [2]
