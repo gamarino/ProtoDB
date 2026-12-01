@@ -827,8 +827,13 @@ def _compute(parents: tuple, registry) -> tuple:
         lin[key] = [key] + merged
 
 
-def _merge(sequences: list, reps: dict) -> list:
-    """The C3 merge of ``sequences`` (lists of node keys); ``ProtoValidationError`` if none."""
+def c3_merge(sequences, fail) -> list:
+    """The C3 merge of ``sequences`` (lists of node keys, each with its own head first).
+
+    The one merge of the runtime's parents and of the semantic model's supertypes (spec section 15,
+    ruling Q3).  When no head is free of every other sequence's tail the hierarchy has no linearization:
+    ``fail(heads)``, given the distinct candidate heads, returns the exception to raise.
+    """
     seqs = [list(s) for s in sequences if s]
     out = []
     while True:
@@ -840,14 +845,18 @@ def _merge(sequences: list, reps: dict) -> list:
             if not any(head in other[1:] for other in seqs):
                 break
         else:
-            heads = list(dict.fromkeys(seq[0] for seq in seqs))
-            raise ProtoValidationError(
-                f"Inconsistent parent hierarchy: no C3 linearization can order "
-                f"{', '.join(_describe(k, reps) for k in heads)}")
+            raise fail(list(dict.fromkeys(seq[0] for seq in seqs)))
         out.append(head)
         for seq in seqs:
             if seq[0] == head:
                 del seq[0]
+
+
+def _merge(sequences: list, reps: dict) -> list:
+    """The C3 merge of ``sequences`` (lists of node keys); ``ProtoValidationError`` if none."""
+    return c3_merge(sequences, lambda heads: ProtoValidationError(
+        f"Inconsistent parent hierarchy: no C3 linearization can order "
+        f"{', '.join(_describe(k, reps) for k in heads)}"))
 
 
 def _cycle(keys: list, reps: dict):

@@ -90,6 +90,7 @@ from ..catalog.atoms import FIELD_DEFAULTS
 from ..catalog.model import check_model
 from ..errors import ProtoValidationError
 from ..registry import DESCRIPTOR, METHOD, Registry, _is_intent, _load_order
+from ..resolution import c3_merge
 from ..values import MISSING, FrozenDict, FrozenList
 from .constraints import check_enforceable, unenforced_reason
 from .descriptors import Aggregate, Computed, Field, IntentSpec, Invariant, Relation, RelationTo, Role, _Descriptor
@@ -545,21 +546,8 @@ def _c3(type_name: str, owns: Mapping, cache: dict, path: tuple = ()) -> list:
         raise _invalid(f"{path[-1]!r} declares the supertype {type_name!r}, which no module declares")
     supertypes = list(own.entity.get("supertypes", ()))
     sequences = [list(_c3(s, owns, cache, path + (type_name,))) for s in supertypes] + [supertypes]
-    out = [type_name]
-    while True:
-        sequences = [s for s in sequences if s]
-        if not sequences:
-            break
-        for sequence in sequences:
-            head = sequence[0]
-            if not any(head in other[1:] for other in sequences):
-                break
-        else:
-            raise _invalid(f"the supertypes of {type_name!r} have no C3 linearization")
-        out.append(head)
-        for sequence in sequences:
-            if sequence[0] == head:
-                del sequence[0]
+    out = [type_name] + c3_merge(sequences, lambda heads: _invalid(
+        f"the supertypes of {type_name!r} have no C3 linearization"))
     cache[type_name] = out
     return out
 
