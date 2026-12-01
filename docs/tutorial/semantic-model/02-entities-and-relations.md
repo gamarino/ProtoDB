@@ -412,6 +412,7 @@ Output:
 ```text
 Each Quote has exactly one opportunity: an Opportunity.
 Each Quote has exactly one recipient: a Person.
+Rule amount.required (structural): Every erp.Quote has a amount.
   opportunity -> erp.Opportunity one  binding: identity
   recipient   -> erp.Person      one  binding: version
 ```

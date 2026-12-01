@@ -139,7 +139,7 @@ A possible sale to a customer, owned by a user, moving through stages | also cal
   owner        relation to erp.User (one)           {}
   contact      relation to erp.Person (one)         {}
   quotes       relation to erp.Quote (many)         {}
-intents: ['move_to'] | constraints: ['probability_range']
+intents: ['move_to'] | constraints: ['probability_range', 'number.required', 'title.required', 'amount.required']
 ```
 
 A **unit** is text, written `<dimension>:<source>` when the unit varies: `currency:company` reads "a currency

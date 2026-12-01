@@ -114,7 +114,8 @@ record. Taught in [2](02-entities-and-relations.md).
 
 ### check_answerable
 The agent-interface operation that says which words of a question the model knows (by name, label, synonym or
-hidden label) and which it does not. Taught in [0](00-why-a-model.md).
+hidden label), which are values an attribute declares (*grounded*), and which it does not. Taught in
+[0](00-why-a-model.md) and [15](15-agent-over-the-model.md).
 
 ### check_query
 The check of a query tree against the model's meaning before it runs (units, declared values, direction of
@@ -236,6 +237,11 @@ A class with `__extends__` that adds elements to a type another module declared,
 
 ## G
 
+### grounded
+A word of a question that `check_answerable` finds among the values an attribute declares ("won", a value of
+`stage`): a value of the model, written in a query as a constant, not a term. Only declared values ground a word;
+stored data is never searched. Taught in [15](15-agent-over-the-model.md).
+
 ### group_by, order_by, limit
 The query-tree keys that split rows into groups (an aggregate per group), order the rows or groups, and keep the
 first ones. A `limit` shortens what is returned, never what the query reads. Taught in
@@ -254,7 +260,9 @@ A *statement* kind: a text that matches a term in `check_answerable` and is neve
 
 ### history
 Every commit is a version of the whole database, model included, and old versions stay readable. Taught in
-[7](07-history.md).
+[7](07-history.md). For an agent, the `history` tool gives the *statements* about an element over time: what each
+did, why, in which version and under whose *attribution*, screened like `describe`; `describe` with `as_of` reads
+the model as an earlier version declared it. Taught in [15](15-agent-over-the-model.md).
 
 ## I
 
@@ -486,6 +494,12 @@ narrower), accepted only after an *audit*. Taught in [10](10-rules-and-reports.m
 ### tool server
 `python -m proto_db.agent`: a Model Context Protocol (MCP) server that offers the *agent interface* to an AI agent
 as tools, over stdio, with the agent's attribution fixed at start. It offers `propose` and never `accept`. Taught in
+[15](15-agent-over-the-model.md).
+
+### trust
+What every `query` answer of the *tool server* says about how it was produced, decided by the server and never by
+the caller: `verified` (a *verified_query* run by reference, with who verified it and in which version), `checked`
+(the server ran `check_query` on the tree in that call and found no error) or `unchecked`. Taught in
 [15](15-agent-over-the-model.md).
 
 ## U

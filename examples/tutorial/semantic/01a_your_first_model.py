@@ -132,9 +132,10 @@ A book lent to a member for a number of days
 Each Loan has exactly one member: a Member.
 Each Loan has exactly one book: a Book.
 Rule loan_length (structural): A loan lasts from 1 to 28 days.
+Rule days.required (structural): Every library.Loan has a days.
 """)
 
-# -- 01a-your-first-model.md, line 165 ----------------------------------------
+# -- 01a-your-first-model.md, line 166 ----------------------------------------
 def lend(tr):
     s = semantic(tr)
     ada = s.create("library.Member", card=1, name="Ada Byron")
@@ -148,7 +149,7 @@ def lend(tr):
 
 ada, ben, books = db.run(lend)
 
-# -- 01a-your-first-model.md, line 186 ----------------------------------------
+# -- 01a-your-first-model.md, line 187 ----------------------------------------
 OUT = {"from": ["extent", "library.Loan"],
        "where": ["==", ["attr", "state"], ["const", "out"]],
        "select": ["book.title", "days"],
@@ -164,7 +165,7 @@ _expect("""
 Ada has 1 book(s) out; Ben has 1
 """)
 
-# -- 01a-your-first-model.md, line 223 ----------------------------------------
+# -- 01a-your-first-model.md, line 224 ----------------------------------------
 from proto_db import ProtoValidationError
 
 def read(session, version, name):
@@ -189,7 +190,7 @@ read():               1
 read() of the typo:   library.Member declares no attribute 'on_laon'
 """)
 
-# -- 01a-your-first-model.md, line 259 ----------------------------------------
+# -- 01a-your-first-model.md, line 260 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 def long_loan(tr):
@@ -205,7 +206,7 @@ _expect("""
 refused: loan_length | A loan of 60 days is not between 1 and 28
 """)
 
-# -- 01a-your-first-model.md, line 297 ----------------------------------------
+# -- 01a-your-first-model.md, line 298 ----------------------------------------
 from proto_db.agent import operations
 
 known = operations.check_answerable(db, ["patron", "loan", "fine"])
@@ -217,12 +218,12 @@ members = operations.query(db, {"from": ["extent", "library.Member"], "select": 
 print("members:", [row["values"] for row in members["rows"]])
 _expect("""
 knows: ['loan', 'patron'] | unknown: ['fine']
-rule: ['A loan lasts from 1 to 28 days']
+rule: ['A loan lasts from 1 to 28 days', 'Every library.Loan has a days']
 out:  [{'book.title': 'Dune', 'days': 14}, {'book.title': 'Ulysses', 'days': 21}]
 members: [{'card': 1, 'on_loan': 1}, {'card': 2, 'on_loan': 1}]
 """)
 
-# -- 01a-your-first-model.md, line 329 ----------------------------------------
+# -- 01a-your-first-model.md, line 330 ----------------------------------------
 FORM_LIMIT_TEXT = "Loans last up to 30 days."            # typed into the form's help text, once
 
 tr = db.new_transaction()
@@ -235,7 +236,7 @@ the form says:  Loans last up to 30 days.
 the model says: A loan lasts from 1 to 28 days | the form agrees: False
 """)
 
-# -- 01a-your-first-model.md, line 359 ----------------------------------------
+# -- 01a-your-first-model.md, line 360 ----------------------------------------
 tr = db.new_transaction()
 for attribute in semantic(tr).describe("library.Loan")["attributes"]:
     if "value_type" in attribute:
@@ -251,7 +252,7 @@ state  str  enforced: True
 refused: library.Loan.days.value_type
 """)
 
-# -- 01a-your-first-model.md, line 392 ----------------------------------------
+# -- 01a-your-first-model.md, line 393 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     [loan] = [loan for loan in s.get(ada).loans if loan.state == "out"]
@@ -266,7 +267,7 @@ _expect("""
 Ada: 0 | out: [{'book.title': 'Ulysses', 'days': 21}]
 """)
 
-# -- 01a-your-first-model.md, line 427 ----------------------------------------
+# -- 01a-your-first-model.md, line 428 ----------------------------------------
 print(operations.check_answerable(db, ["fine"])["unmatched"])
 space.close()
 sys.path.remove(project.name)

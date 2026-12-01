@@ -13,6 +13,7 @@ returned, captured, never written by hand. You will see:
 
 * what the model is told before it asks anything (the server's instructions and its tool list);
 * one full round trip, `check_answerable` → `describe` → `check_query` → `query` (with caveats) → `propose`;
+* how every answer says how far it can be trusted (`verified`, `checked` or `unchecked`), decided by the server;
 * where the boundary is, and why it holds: screening of personal data, no tool that accepts, and an attribution
   the agent cannot choose;
 * how a verified query is reused, with the parameters a person declared for it;
@@ -20,7 +21,8 @@ returned, captured, never written by hand. You will see:
   part of a question in silence;
 * **one answer policy**: when an agent may answer, and what it must say, given unmatched words, errors,
   warnings and caveats;
-* one definition changed by a person, followed by the agent in another process;
+* one definition changed by a person, followed by the agent in another process, and asked about afterwards: who
+  changed it, when and why (`history`), and what the model said before (`describe` as of a version);
 * the production shape: the server running beside a live application, the host's configuration, and a reviewer's
   queue where proposals wait for a person under a stricter acceptance policy.
 
@@ -188,10 +190,11 @@ Output:
 
 ```text
 proto_db
-A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, their attributes and roles, what each means and which module defined it.  check_answerable says whether the catalog names every term of a question; a word it does not match is not a term of the model: settle it from what describe states (a declared value of an attribute, a meaning), or do not answer that part and say so (suggestions are only suggestions, never matches).  query runs a query tree on one version and answers its rows, explain(), the version read and the catalog terms used; personal and secret attributes are never returned; it refuses, rather than answering as empty, a comparison between values of different kinds and a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a statement for a person to accept (an agent never accepts); verified_queries lists the questions a person verified, which query runs by reference.
+A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, their attributes and roles, what each means and which module defined it.  check_answerable says whether the catalog names every term of a question, and grounds a word that is a value an attribute declares; a word it neither matches nor grounds is not a term of the model: settle it from what describe states (a meaning), or do not answer that part and say so (suggestions are only suggestions, never matches).  query runs a query tree on one version and answers its rows, explain(), the version read, the catalog terms used and its trust (verified, checked or unchecked: say which); personal and secret attributes are never returned; it refuses, rather than answering as empty, a comparison between values of different kinds and a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a statement for a person to accept (an agent never accepts); verified_queries lists the questions a person verified, which query runs by reference.  history says who proposed and who accepted each statement about an element, and why; describe takes as_of to read the model as an earlier version declared it.
 
 list_entities    ['filter', 'limit', 'after'] | Where to start: the entity types of the database, with label and meaning, and per type the...
-describe         ['type_name'] | The composed entity type_name: its attributes, roles, intents, constraints, the module tha...
+describe         ['type_name', 'as_of'] | The composed entity type_name: its attributes, roles, intents, constraints, the module tha...
+history          ['subject'] | Who changed the model and why: the statements about subject over time, in commit order.  s...
 verified_queries ['type_name'] | The questions a person verified about the entity type_name, each with its id, the question...
 propose          ['statement'] | Propose a statement for a person to accept; you cannot accept one.  {"kind": definition | ...
 check_answerable ['terms'] | Whether the catalog names every term of a question: per term its exact matches (case-folde...
@@ -208,7 +211,7 @@ Six things are worth noticing, because each is a decision:
   so it cannot drift there.
 * The `query` description carries the whole grammar of the [query reference](02a-query-reference.md), in about
   two thousand characters, so a model can write trees without having read this tutorial.
-* `describe` and `check_answerable` take names and words, never data.
+* `describe`, `check_answerable` and `history` take names, words and statement ids, never data.
 * `check_query` is there because the server was started with `--checked`.
 
 ## One round trip
@@ -236,20 +239,21 @@ print(shown(won))
 Output:
 
 ```text
-{"answerable": false, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": ["won"], "suggestions": {"won": []}}
-4663 characters of describe; its stage and amount:
+{"answerable": true, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": [], "suggestions": {}, "grounded": {"won": [{"kind": "value", "type_name": "erp.Opportunity", "name": "stage", "value": "won", "values_enforced": false}]}}
+5503 characters of describe; its stage and amount:
 {"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true, "values_enforced": false}
 {"name": "amount", "kind": "field", "value_type": "decimal", "required": true, "unit": "currency:company", "meaning": "The amount of the sale if it is won", "provenance": ["erp_model"], "value_type_enforced": true}
 {"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 7, "ref": "..."}}
-{"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 7, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}]}
+{"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 7, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "trust": {"basis": "checked"}}
 ```
 
 Read it as the model does:
 
 1. `check_answerable` matched "deal" (a synonym of `erp.Opportunity`) and "amount" (a field of the opportunity, and
    one of the quote: the question is about deals, so the opportunity's). "won" is not a term of the model; it is a
-   *value*: the next answer shows it among the values of `stage`. An unmatched word is not a failure, it is a
-   question to settle before answering: here, settled by `describe`.
+   *value*, and the answer says so under `grounded`: one of the values the model declares for `stage`, so the tree
+   writes it as a constant, `["const", "won"]`. Only *declared* values are grounded: the server never searches
+   the stored data for a word.
 2. `describe` says what `amount` is (the amount of the sale *if it is won*, in the company's currency) and that
    `stage` takes five values, one of them `won`. Read that JSON with care, because a model will not: the
    `values` of `stage` are **described, not enforced** (an unnamed `Enum`, chapters 1 and 4), and the JSON says
@@ -265,7 +269,10 @@ Read it as the model does:
 4. `query` answered the sum, **as a string**, `"11000"` (a decimal is never sent as a float), with the version it
    read and the catalog terms it used, and two **caveats**: the amount is governed by two operational rules
    (chapter 10). The audit of `positive_amount` over version 3 found one deal that breaks it; `amount_cap` has never
-   been audited.
+   been audited. Its last field, `trust`, is the server's account of how the answer was produced: `checked`, because
+   this server ran the checks of `check_query` on the tree in the same call and found no error. It does not say a
+   person verified the tree (that is `verified`, below), and a server started without `--checked` answers
+   `unchecked`. The agent cannot set it: a tree that carries a `trust` key is refused.
 
 So the honest answer to the manager is not "11000". It is the number *and* what the model knows about it. A host can
 turn the caveats and the warnings into that sentence without a language model at all. The function below is used
@@ -274,11 +281,18 @@ explained two sections down:
 
 ```python
 def answer_text(answer, label, unanswered=()):
-    """What an agent says: the figure, the version it is true of, every caveat and warning in plain words, and every
-    part of the question the figure does not cover."""
+    """What an agent says: the figure, the version it is true of, how far it is trusted, every caveat and warning in
+    plain words, and every part of the question the figure does not cover."""
     payload = json.loads(answer) if isinstance(answer, str) else answer
     figure = next(iter(payload["rows"][0].values()))
     lines = [f"{label}: {figure} (as of version {payload['version']['number']})."]
+    trust = payload["trust"]
+    if trust["basis"] == "verified":
+        by = (trust["verified_by"] or {}).get("agent", "someone the database does not name")
+        lines.append(f"A question {by} verified, in version {trust['verified_in']['number']}.")
+    else:
+        lines.append({"checked": "Checked against the model, not verified by a person.",
+                      "unchecked": "Not checked against the model."}[trust["basis"]])
     for caveat in payload.get("caveats", ()):
         report = caveat["report"]
         rule = caveat["rule"].rsplit(".", 1)[1]
@@ -302,7 +316,7 @@ print(answer_text(won, "Won"))
 Output:
 
 ```text
-Won: 11000 (as of version 7). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
+Won: 11000 (as of version 7). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
 A caveat is attached whenever an operational rule reads an attribute the answer depends on, directly or through
@@ -319,8 +333,8 @@ whenever a sum is over one.
 ### A question with words the model does not have
 
 The manager asks next: *"How many deals did we close last quarter?"* The habit starts with the words. Two of
-them are not terms of the model, and before writing any tree the agent looks for each in what `describe` said
-about the type the question is about:
+them are neither terms nor declared values of the model, and before writing any tree the agent looks for each in
+what `describe` said about the type the question is about:
 
 ```python
 QUESTION = ["deal", "closed", "last quarter"]
@@ -329,11 +343,8 @@ _, _, (checked_words, opportunity) = ask(("check_answerable", {"terms": QUESTION
 print("unmatched:", json.loads(checked_words)["unmatched"])
 
 def settle(word, described):
-    """Where the model states a word check_answerable did not match: among an attribute's declared values, or in
-    the meaning of an attribute or an intent.  None: the model does not state it anywhere."""
-    for attribute in described["attributes"]:
-        if word in attribute.get("values", ()):
-            return f"a value of {attribute['name']}"
+    """Where the model states a word check_answerable neither matched nor grounded: in the meaning of an attribute
+    or an intent.  None: the model does not state it anywhere."""
     for element in described["attributes"] + described["intents"]:
         if re.search(rf"\b{re.escape(word)}\b", element.get("meaning") or ""):
             return f"the meaning of {element['name']}: {element['meaning']!r}"
@@ -417,7 +428,7 @@ Output:
 attempt 1: ['undeclared_value']
 attempt 2: ok
 ['in', ['attr', 'stage'], ['const', ['won', 'lost']]]
-Closed deals: 2 (as of version 7). Not answered: 'last quarter' (the model states nothing it means), so the figure does not take it into account.
+Closed deals: 2 (as of version 7). Checked against the model, not verified by a person. Not answered: 'last quarter' (the model states nothing it means), so the figure does not take it into account.
 ```
 
 Three rules make the loop safe. It is **bounded**, and when it runs out the agent says that it could not answer,
@@ -454,12 +465,12 @@ as `settle`, `answer_with_retries` and `answer_text` do). They are the rules of 
 agent's side, and they do not contradict one another:
 
 1. **Every word is grounded, or its part of the question is declared unanswered.** A word `check_answerable`
-   matches is a term of the model. A word it does not match is grounded when `describe` of the matched types
-   states it: as a declared value (`won`), or in a meaning (`closed`). A word the model states nowhere is never
-   guessed. If what remains is still a meaningful question ("closed deals" without "last quarter"), the agent answers
-   it and names the part it did not answer; if nothing meaningful remains ("what is Ann's revenue?" in chapter 0,
-   where the model has no revenue), the answer is that the model does not define the word, and the agent may
-   propose a definition.
+   matches is a term of the model; one it grounds is a value the model declares (`won`). A word it neither matches
+   nor grounds is settled when `describe` of the matched types states it in a meaning (`closed`). A word the model
+   states nowhere is never guessed. If what remains is still a meaningful question ("closed deals" without "last
+   quarter"), the agent answers it and names the part it did not answer; if nothing meaningful remains ("what is
+   Ann's revenue?" in chapter 0, where the model has no revenue), the answer is that the model does not define the
+   word, and the agent may propose a definition.
 2. **An error is never answered.** A diagnostic of severity `error` means that no reading of the figure is correct
    (chapter 8). The agent repairs from it and checks again, a bounded number of times, and then says it could not
    answer.
@@ -468,24 +479,28 @@ agent's side, and they do not contradict one another:
    (chapter 8's table); a warning that appears on every sum is the model's design, changed in the model.
 4. **A caveat is answered and stated**, with the rule's level and its last audit (chapter 10). It follows what
    the figure depends on, so asking the question another way does not remove it.
-5. **Every answer names the version it is true of**, and prefers a [verified query](#verified-queries-and-their-parameters)
-   when one asks the same question. A tree the agent wrote is checked, not verified, and the agent says so when
-   asked how reliable the figure is.
+5. **Every answer names the version it is true of and how far it is trusted**, and prefers a [verified
+   query](#verified-queries-and-their-parameters) when one asks the same question. The server says which in the
+   answer's `trust`: `verified` (a person accepted this tree for this question), `checked` (the model's checks
+   found no error) or `unchecked`. A tree the agent wrote is at best checked, and the agent says so.
 6. **A zero is checked before it is said** when the question names something (an owner, a product): a sum over
    nothing is `"0"`, the same answer as for an owner who won nothing ([verified
    queries](#verified-queries-and-their-parameters) below shows how to tell them apart).
 
-The server's own instructions, printed at the start of this chapter, state rule 1 the same way: a word
-`check_answerable` does not match is not a term of the model, and is settled from what `describe` states (a
-declared value, a meaning), or that part is not answered and the answer says so.
+The server's own instructions, printed at the start of this chapter, state rules 1 and 5 the same way: a word
+`check_answerable` neither matches nor grounds is not a term of the model, and is settled from what `describe`
+states (a meaning), or that part is not answered and the answer says so; and the agent says which trust an answer
+has.
 
 The three outcomes of rule 1, from the server, in one call: "open" is a term since Carla defined it, "won" is a
-value, "revenue" is nothing the model states:
+declared value, "revenue" is nothing the model states:
 
 ```python
 _, _, (words,) = ask(("check_answerable", {"terms": ["open", "won", "revenue"]}))
-print("matched:", [word for word, found in json.loads(words)["matches"].items() if found])
-for word in json.loads(words)["unmatched"]:
+words = json.loads(words)
+print("matched:", [word for word, found in words["matches"].items() if found])
+print("grounded:", {word: [f"{g['name']} = {g['value']}" for g in found] for word, found in words["grounded"].items()})
+for word in words["unmatched"]:
     print(f"{word!r}: {settle(word, json.loads(opportunity)) or 'stated nowhere: not answered, perhaps proposed'}")
 ```
 
@@ -493,7 +508,7 @@ Output:
 
 ```text
 matched: ['open']
-'won': a value of stage
+grounded: {'won': ['stage = won']}
 'revenue': stated nowhere: not answered, perhaps proposed
 ```
 
@@ -595,6 +610,80 @@ This is chapter 14's experiment with a consumer outside the process: the server,
 no business definition, follows the change because it reads the catalog. An agent whose system prompt had
 *copied* the meaning of `amount` would still be saying the old one.
 
+## Who changed it, and why
+
+A week later the manager asks: *"Since when do amounts exclude taxes, and who decided it?"* The answer is in the
+database, as statements with the attribution of the commits that wrote them, and the agent reads it with
+`history`. It takes an element (here the attribute `amount`; a type, a rule or a defined concept work the same way)
+or a statement id, and answers every statement about it, in commit order: what each one did, what it stated, why,
+on which evidence, in which version, and who did it. Then `describe` with `as_of` reads the model as it was before
+the change:
+
+```python
+_, _, (changes,) = ask(("history", {"subject": "erp.Opportunity.amount"}))
+changes = json.loads(changes)["statements"]
+for st in changes:
+    by = st["attribution"]
+    who = by["agent"] + (f" for {by['on_behalf_of']}" if "on_behalf_of" in by else "")
+    print(f"version {st['version']['number']}: {st['status']} by {who}, in force: {st['in_force']} | "
+          f"{st['reason']} | {st['evidence']}")
+_, _, (then,) = ask(("describe", {"type_name": "erp.Opportunity", "as_of": changes[0]["version"]["ref"]}))
+then = json.loads(then)
+print(f"as of version {then['version']['number']}:",
+      next(a["meaning"] for a in then["attributes"] if a["name"] == "amount"))
+```
+
+Output:
+
+```text
+version 9: proposed by sales-assistant for dana, in force: False | the finance glossary says amounts exclude taxes | ['finance:glossary/amount']
+version 10: accepted by carla, in force: True | agreed with finance | ['finance:glossary/amount']
+as of version 9: The amount of the sale if it is won
+```
+
+So the answer to the manager is a sentence the agent can build without guessing: the sales assistant proposed it
+for Dana, on the finance glossary; Carla accepted it in version 10, "agreed with finance"; before that, an amount
+was "the amount of the sale if it is won", with nothing said about taxes. A figure an earlier answer gave "as of
+version 7" was computed under that older meaning, and `describe` with that answer's `ref` shows exactly which.
+
+`status` says what each statement *did*: `proposed`, `accepted`, `replaced` (a new value for a statement in force),
+`retracted`, or `withdrawn` (a proposal closed without accepting it). `in_force` says whether it is in force now,
+and `superseded_by` which statements closed it. Nothing here is a separate log that could disagree with the model:
+it is the same statements the catalog is composed from, and the attribution of the commits that wrote them.
+
+**History is screened like everything else.** A statement about what agents may not read (a personal or secret
+attribute, or a computed attribute, a defined concept or a rule that reads one) keeps its kind, status, version and
+attribution, and loses its content: no value, reason or evidence, and a `redacted` that says why, in the shape a
+query's withheld term uses. A hidden label is never shown either. Here the agent proposes an example about a user's
+name, which the model declares personal, and Carla withdraws it; the agent's own words do not come back:
+
+```python
+_, _, (named,) = ask(("propose", {"statement": {"kind": "example", "subject": "erp.User.name",
+                                                "value": {"en": "Ann Lee, from the CRM"}, "reason": "a real user"}}))
+space = ObjectSpace(FileStorage(PATH))
+db = space.open_database("erp")
+db.run(lambda tr: semantic(tr).withdraw(json.loads(named)["id"], reason="a person's name is no example"),
+       attribution={"agent": "carla"})
+space.close()
+
+_, _, (told,) = ask(("history", {"subject": "erp.User.name"}))
+for st in json.loads(told)["statements"]:
+    print(st["status"], "by", st["attribution"]["agent"], "|", st["redacted"], "|", sorted(st))
+print("the name is in the answer:", "Ann" in told)
+```
+
+Output:
+
+```text
+proposed by sales-assistant | {'reads': {'type_name': 'erp.User', 'name': 'name', 'sensitivity': 'personal'}} | ['attribution', 'id', 'in_force', 'kind', 'redacted', 'status', 'subject', 'superseded_by', 'supersedes', 'version']
+withdrawn by carla | {'reads': {'type_name': 'erp.User', 'name': 'name', 'sensitivity': 'personal'}} | ['attribution', 'id', 'in_force', 'kind', 'redacted', 'status', 'subject', 'superseded_by', 'supersedes', 'version']
+the name is in the answer: False
+```
+
+The redaction is stricter than `describe`, which still shows the meaning of a personal attribute: history also
+holds proposals and texts nobody accepted, so one rule covers every statement about such an element. And the
+policy is today's: an attribute marked personal later redacts the statements written about it before.
+
 ## Verified queries and their parameters
 
 A [verified query](glossary.md#verified_query) is a question a person checked, with its tree, offered to agents so
@@ -612,6 +701,8 @@ _, _, answers = ask(("query", {"tree": {"verified": by_owner["id"]}}),
                     ("query", {"tree": {"verified": one_owner["id"], "parameters": {"login": 7}}}))
 for answer in answers:
     print(shown(answer) if answer.startswith("ERROR") else json.loads(answer)["rows"])
+print(shown(json.dumps(json.loads(answers[1])["trust"])))
+print(answer_text(answers[1], "Won by ann"))
 ```
 
 Output:
@@ -623,7 +714,13 @@ How much has one owner won? {'login': 'str'}
 [{'sum': '3000'}]
 ERROR Error executing tool query: The verified query stmt#... needs the parameters ['login']; it declares {'login': 'str'}
 ERROR Error executing tool query: The parameter 'login' takes a value of the kind 'str'; the value given is not one
+{"basis": "verified", "verified_query": "stmt#...", "verified_by": {"agent": "carla"}, "verified_in": {"number": 6, "ref": "..."}}
+Won by ann: 3000 (as of version 12). A question carla verified, in version 6. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
+
+The answer of a verified query says so: its `trust` is `verified`, with the statement's id, the attribution of the
+commit that accepted it (Carla, acting for herself) and that commit's version, so rule 5 of the answer policy is
+stated by the server, not claimed by the host.
 
 The second question declares one parameter, `login`, of the kind `str`, and its tree reads it as
 `["param", "login"]`. A reference binds every declared parameter and no other; a value is judged by its declared
@@ -678,13 +775,13 @@ print("all:", sum(len(text) for text in described))
 Output:
 
 ```text
-erp.Group          578
+erp.Group          853
 erp.Membership     863
-erp.Opportunity   4747
-erp.Person         937
-erp.Quote          927
-erp.User          1268
-all: 9320
+erp.Opportunity   5587
+erp.Person        1214
+erp.Quote         1214
+erp.User          1803
+all: 11534
 ```
 
 Three habits keep it small, and all three are the "ask the model first" habit applied to the context:
@@ -793,8 +890,8 @@ print(shown(proposed))
 Output:
 
 ```text
-[{'sum': '11000'}] at version 10
-[{'sum': '15000'}] at version 11
+[{'sum': '11000'}] at version 12
+[{'sum': '15000'}] at version 13
 close_date described: True
 {"id": "stmt#..."}
 ```
@@ -842,7 +939,8 @@ installation:
 
 A proposal waits until a person decides on it. The queue is a question the model answers: the proposals no later
 statement has accepted, rejected or withdrawn. The reviewers' application asks it, and shows, for each, who
-proposed it and for whom, read from the attribution of its commit (the recipe of chapter 9):
+proposed it and for whom, read from the attribution of its commit (the recipe of chapter 9; an agent reads the same
+attribution with [`history`](#who-changed-it-and-why)):
 
 ```python
 def proposed_by(db, statement_id):
@@ -1032,8 +1130,8 @@ home.cleanup()
 Output:
 
 ```text
-erp.User 1268 | The total amount of the user's opportunities that are not lost | ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
-Company pipeline: 27000 (as of version 15). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
+erp.User 1803 | The total amount of the user's opportunities that are not lost | ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
+Company pipeline: 27000 (as of version 17). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
 The per-user pipeline is an attribute, and the company's is the sum of it over every user: one tree that names the

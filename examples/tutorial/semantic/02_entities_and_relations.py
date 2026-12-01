@@ -266,11 +266,12 @@ tr.abort()
 _expect("""
 Each Quote has exactly one opportunity: an Opportunity.
 Each Quote has exactly one recipient: a Person.
+Rule amount.required (structural): Every erp.Quote has a amount.
   opportunity -> erp.Opportunity one  binding: identity
   recipient   -> erp.Person      one  binding: version
 """)
 
-# -- 02-entities-and-relations.md, line 429 ----------------------------------------
+# -- 02-entities-and-relations.md, line 430 ----------------------------------------
 def keep_a_copy(tr):
     semantic(tr).update(ann, deal_numbers=[1])
 
@@ -282,7 +283,7 @@ _expect("""
 refused: 'erp.User' has no attribute or role 'deal_numbers'
 """)
 
-# -- 02-entities-and-relations.md, line 460 ----------------------------------------
+# -- 02-entities-and-relations.md, line 461 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", sales.name], "memberships", "user", "opportunities"],
                              "select": ["number", "contact.company"]})
@@ -292,7 +293,7 @@ _expect("""
 [{'number': 1, 'contact.company': 'Initech'}]
 """)
 
-# -- 02-entities-and-relations.md, line 485 ----------------------------------------
+# -- 02-entities-and-relations.md, line 486 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     s.unlink(licences, "owner", bob)
@@ -308,7 +309,7 @@ _expect("""
 owner: ann | ann's: [1] | bob's: []
 """)
 
-# -- 02-entities-and-relations.md, line 516 ----------------------------------------
+# -- 02-entities-and-relations.md, line 517 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(pat, company="Umbrella"))
 tr = db.new_transaction()
 s = semantic(tr)

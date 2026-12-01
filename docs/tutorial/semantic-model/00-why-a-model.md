@@ -143,6 +143,9 @@ Each Opportunity has exactly one owner: a User.
 Each Opportunity has exactly one contact: a Person.
 Each Opportunity has any number of quotes: a Quote.
 Rule probability_range (structural): A probability is between 0 and 1.
+Rule number.required (structural): Every erp.Opportunity has a number.
+Rule title.required (structural): Every erp.Opportunity has a title.
+Rule amount.required (structural): Every erp.Opportunity has a amount.
 ```
 
 The first line is the meaning a person reads. The second is the same definition as an expression tree, which a
@@ -477,7 +480,7 @@ Output:
 
 ```text
 declared values: ['lead', 'qualified', 'proposal', 'won', 'lost']
-rules: ['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (warned): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.']
+rules: ['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (warned): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.', 'Rule number.required (structural): Every erp.Opportunity has a number.', 'Rule title.required (structural): Every erp.Opportunity has a title.', 'Rule amount.required (structural): Every erp.Opportunity has a amount.']
 stored stages: ['lost', 'maybe', 'proposal', 'won']
 ```
 
