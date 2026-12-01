@@ -367,3 +367,60 @@ def test_a_warned_relationship_rule_reads_as_described_and_a_promotion_audits_it
     promote(base, "acme.rel.Lot.warned_lot")
     with pytest.raises(ProtoConstraintError, match="warned_lot"):
         lot(base, good, depot, 0)
+
+
+# -- fix round 5: a restating install is audited -----------------------------------------------------------------------
+
+def test_an_install_restating_a_stored_unmarked_invariant_audits_the_atoms(base):
+    """``acme_rel_positive``, stored by an earlier release, holds ``positive_lot`` described; a module that states it
+    again is installed by this release, which enforces it: the stored atoms are audited first."""
+    installed_before_atom_rules(base, "acme_rel_positive")
+    good, depot = pair(base, "acme.rel.Good", "acme.rel.Depot")
+    lot(base, good, depot, 0)
+    lot(base, good, depot, 2)
+    with pytest.raises(ProtoValidationError, match="1 stored atom does not satisfy"):
+        base.run(lambda tr: tr.install_module("acme_rel_restate"))
+    lot(base, good, depot, 0)                                       # still described: the install was refused
+    for _ in range(2):
+        base.run(lambda tr: semantic(tr).unrelate(
+            next(atom for atom in semantic(tr).get(good).lots if atom.qty == 0)))
+    base.run(lambda tr: tr.install_module("acme_rel_restate"))
+    with pytest.raises(ProtoConstraintError):
+        lot(base, good, depot, 0)
+
+
+def test_a_restating_install_binds_the_atoms_its_transaction_relates(base):
+    installed_before_atom_rules(base, "acme_rel_positive")
+    good, depot = pair(base, "acme.rel.Good", "acme.rel.Depot")
+
+    def relate_then_install(tr):
+        semantic(tr).relate("acme.rel.Lot", good=good, depot=depot, qty=0)
+        tr.install_module("acme_rel_restate")
+    with pytest.raises(ProtoConstraintError):
+        base.run(relate_then_install)
+
+
+def test_a_concurrent_violating_relate_conflicts_the_restating_install(base):
+    installed_before_atom_rules(base, "acme_rel_positive")
+    good, depot = pair(base, "acme.rel.Good", "acme.rel.Depot")
+    lot(base, good, depot, 2)
+    installing = base.new_transaction()
+    installing.install_module("acme_rel_restate")
+    lot(base, good, depot, 0)
+    with pytest.raises(ProtoConflictError):
+        installing.commit()
+
+
+def test_describe_shows_the_level_not_the_enforcement_markers(rel):
+    tr = rel.new_transaction()
+    try:
+        [rule] = semantic(tr).describe("acme.rel.Stock")["constraints"]
+        assert "atoms_enforced" not in rule and "invariants_enforced" not in rule
+    finally:
+        tr.abort()
+
+
+def test_a_field_named_stored_reads_on_an_atom_version(rel):
+    """``Version`` adds no public attribute an atom's field could be named (a field ``stored`` reads its value)."""
+    from proto_db.semantic.entities import Version
+    assert not hasattr(Version, "stored")

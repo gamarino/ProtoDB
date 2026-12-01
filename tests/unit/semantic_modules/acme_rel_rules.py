@@ -14,6 +14,8 @@ enforced on relationship atoms as on entities):
   (read as described: this revision checks a relationship rule only when it is structural; a promotion audits it);
 - ``acme_rel_bounded`` (depends on ``acme_rel``): ``acme.rel.Crate``, whose end ``contents`` holds one or more atoms of
   ``acme.rel.Packed`` (roles ``crate`` and ``item``): the lower bound ``unrelate`` respects;
+- ``acme_rel_restate`` (depends on ``acme_rel_positive``): states again ``positive_lot`` on ``acme.rel.Lot`` (over a
+  catalog whose ``acme_rel_positive`` an earlier release stored, its install enforces the rule: audited);
 - ``acme_rel_far`` (depends on ``acme_rel_base``): a structural invariant on ``acme.rel.Lot`` through a role into
   another entity (refused at composition, as on an entity).
 """
@@ -26,6 +28,7 @@ base = module("acme_rel_base")
 positive = module("acme_rel_positive", depends=("acme_rel_base",))
 warned = module("acme_rel_warned", depends=("acme_rel_base",))
 far = module("acme_rel_far", depends=("acme_rel_base",))
+restate = module("acme_rel_restate", depends=("acme_rel_positive",))
 bounded = module("acme_rel_bounded", depends=("acme_rel",))
 
 
@@ -86,6 +89,12 @@ class Lot(Relationship):
 class LotPositive(Extension):
     __extends__ = "acme.rel.Lot"
     __registry_module__ = "acme_rel_positive"
+    __constraints__ = (Invariant("qty > 0", name="positive_lot", meaning="A lot holds a positive quantity"),)
+
+
+class LotRestated(Extension):
+    __extends__ = "acme.rel.Lot"
+    __registry_module__ = "acme_rel_restate"
     __constraints__ = (Invariant("qty > 0", name="positive_lot", meaning="A lot holds a positive quantity"),)
 
 

@@ -654,8 +654,8 @@ def _holds(element: Mapping, record) -> bool:
 def _added_invariants(stored: Mapping, model: Mapping) -> list:
     """``(type name, constraint)`` of each structural (enforced) invariant the composition ``model`` adds to an entity
     type or a relationship of the ``stored`` composition (a relationship's atoms are audited in its owners' ends,
-    :func:`_audit_atoms`): one the stored type does not hold as structural (absent, or held at another
-    level), declared on the type itself (an inherited copy is audited with the type that declares it, whose family
+    :func:`_audit_atoms`): one the stored type does not hold as an enforced structural rule (absent, held at another
+    level, or a relationship invariant stored before relationship invariants were enforced), declared on the type itself (an inherited copy is audited with the type that declares it, whose family
     holds the subtypes).  An invariant this revision cannot enforce (:func:`~proto_db.semantic.constraints.
     unenforced_reason`) is published, not checked, so it is not audited either."""
     from .constraints import unenforced_reason
@@ -665,7 +665,11 @@ def _added_invariants(stored: Mapping, model: Mapping) -> list:
         after = model["entities"].get(type_name)
         if after is None or is_retired(before):
             continue
-        structural = {c["name"] for c in before.get("constraints", ()) if effective_level(c) == "structural"}
+        # A stored rule counts as structural only when it is enforced: a relationship invariant a catalog stored
+        # before relationship invariants were enforced (awaiting its audit) is not, so an install that states it
+        # again, and so enforces it, audits the stored atoms (as Task 21 audits a key such an install enforces).
+        structural = {c["name"] for c in before.get("constraints", ())
+                      if effective_level(c) == "structural" and unenforced_reason(before, c) is None}
         for constraint in after.get("constraints", ()):
             if "inherited_from" in constraint or constraint["name"] in structural \
                     or effective_level(constraint) != "structural" or unenforced_reason(after, constraint) is not None:

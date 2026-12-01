@@ -958,6 +958,7 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
         if field in entity:
             entity[field] = [element for element in entity[field] if not element.get("retired")]
     for described, constraint in zip(entity.get("constraints", ()), composed.get("constraints", ())):
+        described.pop("atoms_enforced", None)   # an enforcement marker (Task 22c): the level says what it means
         reason = unenforced_reason(composed, constraint)
         if reason is not None:
             described["not_enforced"] = reason

@@ -260,7 +260,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   remove one relationship atom from every end that holds it, as an ordinary semantic write (the owners are
   preconditions; the commit checks lower bounds such as `1..*`). The repair path of a duplicate under a relationship
   key and of an atom that violates a rule, without a raw write (decision D84). Not available to agents. An atom read
-  through a migration of its relationship (a new record) is found by the stored atom it reads (`Version.stored`).
+  through a migration of its relationship (a new record) is found by the stored atom it reads.
 
 ### Changed
 
