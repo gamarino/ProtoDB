@@ -575,7 +575,7 @@ carla accepted
 [{'kind': 'attribute', 'type_name': 'erp.Opportunity', 'name': 'closed', 'via': 'name'}]
 """)
 
-# -- 15-agent-over-the-model.md, line 1063 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1066 ----------------------------------------
 LARGEST = {"from": ["extent", "erp.Opportunity"], "select": ["number", "owner.login"],
            "order_by": [[["attr", "amount"], "desc"]], "limit": 1}
 _, _, (words, largest) = ask(("check_answerable", {"terms": ["deal", "owner"]}), ("query", {"tree": LARGEST}))
@@ -584,7 +584,7 @@ _expect("""
 [] [{'number': 1, 'owner.login': 'ann'}]
 """)
 
-# -- 15-agent-over-the-model.md, line 1087 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1090 ----------------------------------------
 PROSPECT = {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "prospect"}}
 _, _, (signed, plain) = ask(("propose", {"statement": {**PROSPECT, "attribution": {"agent": "carla"}}}),
                             ("propose", {"statement": PROSPECT}))
@@ -595,7 +595,7 @@ ERROR Error executing tool propose: A proposal takes only the fields ['evidence'
 {"id": "stmt#..."}
 """)
 
-# -- 15-agent-over-the-model.md, line 1117 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1120 ----------------------------------------
 _, _, (words,) = ask(("check_answerable", {"terms": ["pipeline"]}))
 [match] = json.loads(words)["matches"]["pipeline"]
 _, _, (user,) = ask(("describe", {"type_name": match["type_name"]}))

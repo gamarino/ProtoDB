@@ -1046,6 +1046,9 @@ The honest limits are chapter 9's, and they matter more here:
   caveat informs, it does not refuse.
 * **It does not plan for the model.** It answers the calls it receives; whether the model calls `check_query`
   first is the host's choice, which is why `--checked` exists: it makes the check part of `query`.
+* **It does not grade the agent.** Whether an agent answers settled questions the way the owners' verified queries
+  do is measured by the operator, outside the server, from a recorded run and the server's usage log:
+  [15a. Evaluating an agent](15a-evaluating-an-agent.md).
 * **It is not a SQL or BI endpoint.** Tools that speak SQL (a BI dashboard, a notebook) are not served by it; a
   program in another language reads the catalog through the [format spec](../../source/format-spec.rst) or sends
   the same JSON trees.

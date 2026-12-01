@@ -372,4 +372,4 @@ def test_the_semantic_model_chapters_are_numbered_00_to_15():
     numbers = [CHAPTER.match(n).group(1) for n in names]
     assert [n for n in numbers if n.isdigit()] == [f"{number:02d}" for number in range(16)]
     companions = [n for n in numbers if not n.isdigit()]
-    assert companions == ["01a", "02a"], companions
+    assert companions == ["01a", "02a", "15a"], companions

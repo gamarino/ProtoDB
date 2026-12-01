@@ -106,6 +106,9 @@ stated, and models that change without a rewrite.
     whole question or says what it dropped; one answer policy over unmatched words, errors, warnings and caveats;
     the server beside a live application, a host configuration, and a reviewers' queue under a stricter acceptance
     policy.
+    * 15a. [Evaluating an agent](15a-evaluating-an-agent.md): does the agent answer settled questions the way the
+      owners do? An evaluation set tied to verified queries, a recorded run, exact scoring at one version, the
+      agent's own trees run again, and a report that checks itself; what such a figure does not claim.
 
 ## Reading paths
 
@@ -113,7 +116,7 @@ stated, and models that change without a rewrite.
   model has several modules or history to keep.
 * **A builder of AI agents or data products** ("one definition everyone uses"): 0 (with its comparison with semantic
   layers and knowledge graphs), 1, 1a, 2a, 3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports,
-  caveats), 14 and 15.
+  caveats), 14, 15 and 15a.
 * **A course:** every chapter in order; each ends with exercises and worked solutions.
 
 ## Reference

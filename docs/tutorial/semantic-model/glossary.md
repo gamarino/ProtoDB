@@ -218,6 +218,12 @@ attributes. Taught in [1](01-declaring-a-model.md).
 is shared by every field that names it and is enforced (structural) or described. Taught in
 [1](01-declaring-a-model.md) and [13](13-richer-models.md).
 
+### evaluation (of an agent)
+The operator's measurement of whether an agent answers settled questions the way the model's owners do: an
+*evaluation set* (a file of questions, each tied to a *verified_query* or marked not answerable), an agent's
+recorded answers and usage logs, scored exactly at one version (`python -m proto_db.agent.evaluate`). It is no agent
+tool and publishes no accuracy figure. Taught in [15a](15a-evaluating-an-agent.md).
+
 ### exception
 See *rule_exception*.
 
@@ -526,8 +532,9 @@ stored. Taught in [0](00-why-a-model.md) and [9](09-statements-and-attribution.m
 ### verified_query
 A *statement* that holds a question and the query tree that answers it, offered to agents for reuse. It may
 declare named parameters, each with a value kind, which its tree reads as `["param", name]` and a reference binds
-(`{"verified": id, "parameters": {name: value}}`). Taught in [9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md) and
-[15](15-agent-over-the-model.md).
+(`{"verified": id, "parameters": {name: value}}`). It is the ground truth of an *evaluation*. Taught in
+[9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md), [15](15-agent-over-the-model.md) and
+[15a](15a-evaluating-an-agent.md).
 
 ### version
 Two senses: a *version of an entity* is the record its cell holds at a moment (`get` returns one); a *version of
