@@ -83,7 +83,7 @@ _expect("""
 after the load               pipeline  15000 | expected [Decimal('0'), Decimal('300.0'), Decimal('6000.0')]
 """)
 
-# -- 03-computed-and-aggregates.md, line 67 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 71 ----------------------------------------
 tr = db.new_transaction()
 expected = next(a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
 print(expected["kind"], expected["expression"]["ast"])
@@ -92,7 +92,7 @@ _expect("""
 computed ['*', ['attr', 'amount'], ['attr', 'probability']]
 """)
 
-# -- 03-computed-and-aggregates.md, line 89 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 93 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(first, amount=Decimal("15000")))
 show("first deal raised to 15000")
 db.run(lambda tr: semantic(tr).update(second, stage="lost"))
@@ -121,7 +121,7 @@ third deal handed to bob     pipeline  15000 | expected [Decimal('300.0'), Decim
 bob's pipeline: 8000 | stored on ann's record: True
 """)
 
-# -- 03-computed-and-aggregates.md, line 133 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 137 ----------------------------------------
 writers = [db.new_transaction() for _ in range(2)]
 semantic(writers[0]).update(first, amount=Decimal("16000"))
 semantic(writers[1]).update(second, amount=Decimal("3500"))
@@ -146,7 +146,7 @@ through Database.run: 2 attempts
 both changes in              pipeline  16500 | expected [Decimal('350.0'), Decimal('8250.0')]
 """)
 
-# -- 03-computed-and-aggregates.md, line 174 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 178 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 for type_name, name in (("erp.Opportunity", "expected"), ("erp.User", "pipeline")):
@@ -161,7 +161,7 @@ pipeline: computed_stored | The total amount of the user's opportunities that ar
   ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
 """)
 
-# -- 03-computed-and-aggregates.md, line 204 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 208 ----------------------------------------
 from proto_db import ProtoValidationError
 
 try:
@@ -172,7 +172,7 @@ _expect("""
 refused: 'pipeline' of 'erp.User' is a maintained aggregate; it is never written
 """)
 
-# -- 03-computed-and-aggregates.md, line 232 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 236 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(third, stage="won"))
 tr = db.new_transaction()
 print("bob's pipeline:", semantic(tr).get(bob).pipeline)
@@ -181,7 +181,7 @@ _expect("""
 bob's pipeline: 8000
 """)
 
-# -- 03-computed-and-aggregates.md, line 255 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 259 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", ann.name], "opportunities"],
                              "aggregate": ["sum", ["attr", "expected"]]})
@@ -191,7 +191,7 @@ _expect("""
 [{'sum': Decimal('8600.0')}] at version 10
 """)
 
-# -- 03-computed-and-aggregates.md, line 283 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 287 ----------------------------------------
 def without_probability(tr):
     s = semantic(tr)
     return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("2000"), owner=ann, contact=pat)

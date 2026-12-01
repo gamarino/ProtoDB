@@ -135,6 +135,10 @@ A statement is written once; a status change is a new statement that `supersedes
 | `data_extension` | `Type` | an Extension record | section 10 | 6 |
 
 Every kind is read by something (S2). A kind with no reader is not added.
+*(amended 2026-12-01, Task 22g: a `defined_concept`, like every computed attribute, aggregate and rule an install or
+a data extension adds, is checked against the kinds the catalog declares when it is written: arithmetic, `sum` and
+`avg` over a declared kind other than int or decimal, and `and`/`or`/`not` over one other than bool, are refused.
+Recorded in D90.)*
 
 ### 4.3 Composition order
 

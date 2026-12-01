@@ -33,6 +33,8 @@ MAPPING = {
     "acme_credit_cap": f"{_PACKAGE}.acme_credit_cap",
     "acme_tighten": f"{_PACKAGE}.acme_tighten",
     "acme_promo": f"{_PACKAGE}.acme_promo",
+    **{name: f"{_PACKAGE}.acme_ill_kinded" for name in ("acme_float_ratio", "acme_decimal_ratio", "acme_float_field",
+                                                         "acme_text_total", "acme_date_text", "acme_not_boolean")},
     "acme_caveats": f"{_PACKAGE}.acme_caveats",
     "acme_overrides": f"{_PACKAGE}.acme_overrides",
     "acme_rules": f"{_PACKAGE}.acme_rules",

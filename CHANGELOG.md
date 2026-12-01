@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Every expression of the model is checked against the declared kinds when it is installed (Task 22g, decision
+  D90): a computed attribute, an aggregate or a rule that applies arithmetic, `sum` or `avg` to a declared kind other
+  than int or decimal (a `float` field divided, a text summed), or `and`/`or`/`not` to a value that is not a boolean,
+  is refused at install (`ProtoValidationError` naming the element, why, and what to write instead); so is such a
+  defined concept when proposed and such a data module's computed attribute. Before, it installed and failed on
+  every read. A comparison of two kinds keeps its meaning (false, D28) and installs. A catalog an earlier revision
+  stored is not refused.
 - An aggregate answers in the declared kind of its term (Task 22g, decision D89): a sum of a decimal term over no
   member is the decimal 0 (the agent interface's string `"0"`, as every decimal), not the bare int 0, ungrouped,
   grouped and through a verified query whose parameter matches nothing; a computed attribute reads in its

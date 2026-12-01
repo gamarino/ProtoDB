@@ -58,6 +58,7 @@ from ..registry import Registry
 from .compose import _semantic_extension, compose_modules, mark_enforcing, module_contributions
 from .constraints import check_enforceable
 from .expressions import check_ast
+from .kinds import check_expressions
 from .statements import DataLayerRefusal, compose_statements, statement_items
 
 __all__ = ["has_contributions", "read_stored", "read_catalog", "read_statements", "code_model",
@@ -140,6 +141,7 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
         reused_enumeration_names(stored["entities"], model)
         stricter_on_stored(stored, model)                   # D84: stricter on stored data is an audited tighten
     check_enforceable(model["entities"])
+    check_expressions(model["entities"], added)             # D90: what the install adds can be evaluated
     if stored is not None and "ext" in stored:
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted
     try:

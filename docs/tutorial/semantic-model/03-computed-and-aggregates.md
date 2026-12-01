@@ -61,7 +61,11 @@ after the load               pipeline  15000 | expected [Decimal('0'), Decimal('
 
 `expected = Computed("amount * probability")` is evaluated on each read, from the version being read. The
 expression language is a small neutral subset, the same in every language: attribute paths, constants, `+`,
-`-` and `*` (no division in this revision), the six comparisons, `and`, `or` and `not`. An attribute the
+`-`, `*` and `/` (exact arithmetic; [chapter 8](08-one-question-one-tree.md) explains why division is exact), the
+six comparisons, `and`, `or` and `not`. Arithmetic takes int and decimal values only, so the install checks every
+expression against the kinds the model declares: a computed attribute that computes with a `float` field
+(`Computed("area / rows")` over `area = Field(float)`) is refused when its module is installed, with a message
+that says to declare the field as a decimal (or an int); it never installs to fail on every read. An attribute the
 version does not store reads as its declared default. The catalog stores the parsed tree, not the text:
 
 ```python

@@ -822,6 +822,8 @@ def _check_data_statement(model: Mapping, item: Mapping, statements) -> None:
     except ProtoValidationError as e:
         raise _invalid(f"the data extension does not compose with the statements in force: {e}") from None
     check_enforceable(composed["entities"])
+    from .kinds import check_expressions
+    check_expressions(composed["entities"], {value["module"]})       # D90: what it declares can be evaluated
 
 
 def check_statement(model: Mapping, item: Mapping, *, statements=None) -> None:
@@ -853,6 +855,10 @@ def check_statement(model: Mapping, item: Mapping, *, statements=None) -> None:
             _check_rule_level_checkable(model["entities"], item["subject"], item["value"])
         if kind == "data_extension":
             _check_data_statement(model, item, statements)
+        if kind == "defined_concept" and item.get("value") is not None:
+            from .kinds import check_expression
+            type_name, _, name = item["subject"].rpartition(".")
+            check_expression(model["entities"], type_name, name, plain(item["value"]))     # D90
     qualifiers = item.get("qualifiers")
     if qualifiers is not None and (not isinstance(qualifiers, Mapping)
                                    or any(type(key) is not str or not key for key in qualifiers)):

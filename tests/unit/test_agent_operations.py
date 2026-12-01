@@ -397,11 +397,21 @@ def test_to_json():
 SECRET, PUBLIC = "Ann Secret", "Public Org Name"
 
 
+def _leaky_installed(database):
+    """Install ``acme_leaky`` as a revision before Task 22g did: its computed attributes add 1 to a text, which an
+    install now refuses (D90), and a catalog an earlier revision stored still holds them; a read of one must fail
+    without leaking a value."""
+    from unittest import mock
+    from proto_db.semantic import store
+    with mock.patch.object(store, "check_expressions", lambda *args: None):
+        database.run(lambda tr: tr.install_module("acme_leaky"))
+
+
 @pytest.fixture
 def leaky(space):
     from tests.unit.semantic_modules import acme_leaky
     database = space.new_database("leaky")
-    database.run(lambda tr: tr.install_module("acme_leaky"))
+    _leaky_installed(database)
 
     def build(tr):
         s = semantic(tr)
@@ -600,7 +610,7 @@ def sentinel_db(space):
     of a root dictionary, and the fields of an uncatalogued record cell."""
     from proto_db.core.dbobject import DBObject
     database = space.new_database("sentinel")
-    database.run(lambda tr: tr.install_module("acme_leaky"))
+    _leaky_installed(database)
     s = _sentinels()
 
     def build(tr):
@@ -804,7 +814,7 @@ def _corrupt_store(monkeypatch, marker: str):
     storage = MemoryStorage()
     first = ObjectSpace(storage, modules_mapping=MAPPING)
     database = first.new_database("d")
-    database.run(lambda tr: tr.install_module("acme_leaky"))
+    _leaky_installed(database)
     database.run(lambda tr: tr.new_mutable("holder", DBObject(t=(marker,), n=1)))
     original = MemoryStorage.get_atom
 

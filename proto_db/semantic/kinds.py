@@ -1,19 +1,18 @@
 """The kind of an expression's value, read from the kinds the composed catalog declares (Task 22g; D89, D90).
 
 The expression language (R264) defines ``+``, ``-``, ``*``, ``/`` and the ``sum`` and ``avg`` aggregates over int and
-decimal operands only; ``and``, ``or`` and ``not`` over booleans; and a comparison of two values of different kinds
-(D28 type ranks) is false for every value.  The catalog declares the kind of every stored field (``value_type``), so
+decimal operands only, and ``and``, ``or`` and ``not`` over booleans; any other operand raises when it is read.  The catalog declares the kind of every stored field (``value_type``), so
 for most terms the kind of the value is known before anything is read:
 
 - :func:`term_kind` gives the kind a term evaluates to (``"int"``, ``"decimal"``, ``"bool"``, a value kind of the
   catalog) or ``None`` when the catalog does not say.  A ``sum`` has the kind of its term, an ``avg`` and a ``/`` are
   decimal, a ``count`` is an int.  The query engine uses it so that an aggregate answers in its term's kind even over
   no member (a decimal sum over nothing is the decimal 0, D89), and a computed attribute in its expression's kind.
-- :func:`check_expressions` refuses, at install, an expression of the model that can never be evaluated or can never
-  be true: an arithmetic or aggregate operand of a declared kind the operator does not take (a ``float`` field
-  divided, a ``str`` summed), a boolean operator over a value that is not a boolean, a comparison of two declared
-  kinds that are never equal or ordered (D90).  Before, such an expression installed and then failed on every read,
-  or held false of every entity.
+- :func:`check_expressions` refuses, at install, an expression of the model that can never be evaluated: an
+  arithmetic or aggregate operand of a declared kind the operator does not take (a ``float`` field divided, a ``str``
+  summed), a boolean operator over a value that is not a boolean (D90).  Before, such an expression installed and
+  then failed on every read.  A comparison of two kinds that are never equal is not refused: D28 defines it (false),
+  and a derived field may rely on that total function.
 
 Only what the catalog declares is judged: a term whose kind is not known (an untyped field, a root origin, a step
 past a field) is never refused, and evaluation keeps its own checks.  Engine code over catalog records: nothing is
@@ -27,24 +26,12 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from ..errors import ProtoValidationError
-from ..values import order_key
 from .expressions import AGGREGATES, ARITHMETIC, COMPARISONS, PREDICATES
 
-__all__ = ["term_kind", "check_expressions", "in_kind"]
+__all__ = ["term_kind", "check_expression", "check_expressions", "in_kind"]
 
 #: The kinds arithmetic, ``sum`` and ``avg`` take (R264).
 NUMBERS = frozenset({"int", "decimal"})
-#: A value of each orderable kind, whose D28 rank decides whether two kinds can ever be equal or ordered.
-_SAMPLES = {"int": 0, "decimal": Decimal(0), "float": 0.0, "str": "", "bool": False, "bytes": b"",
-            "date": date(2000, 1, 1), "datetime": datetime(2000, 1, 1), "time": time(), "timedelta": timedelta(),
-            "uuid": uuid.UUID(int=0)}
-
-
-def _rank(kind):
-    sample = _SAMPLES.get(kind)
-    return None if sample is None else order_key(sample)[0]
-
-
 def _constant_kind(value):
     if isinstance(value, bool):
         return "bool"
@@ -71,8 +58,6 @@ class _IllKinded(Exception):
 _NUMBER_REPAIR = ("the expression language computes over int and decimal values only (a float has no exact "
                   "arithmetic): declare the fields it computes with as decimal (a Decimal field) or int, or compute "
                   "the value in Python where a float is wanted")
-_COMPARISON_REPAIR = ("compare values of one kind: a field with a constant of the field's own kind, or two fields of "
-                      "one kind")
 _BOOLEAN_REPAIR = "make a boolean of the value first, with a comparison (for instance 'x != 0' or 'x == \"yes\"')"
 
 
@@ -159,11 +144,10 @@ class _Kinds:
                 return None
             return "int" if all(kind == "int" for kind in kinds) else "decimal"
         if op in COMPARISONS:
-            left, right = (self.of(arg, type_name) for arg in args[:2])
-            if left is not None and right is not None and _rank(left) is not None and _rank(right) is not None \
-                    and _rank(left) != _rank(right):
-                self._refuse(f"{_what(args[0])} is a {left} and {_what(args[1])} a {right}: values of these kinds "
-                             f"are never equal or ordered, so {op!r} is false for every entity", _COMPARISON_REPAIR)
+            # D28: a comparison of two values of different kinds is false, a total function a derived field may
+            # rely on; it is not refused here (the agent's own comparisons are refused at the agent boundary).
+            for arg in args:
+                self.of(arg, type_name)
             return "bool"
         if op in ("and", "or", "not"):
             for arg in args:
@@ -220,22 +204,28 @@ def in_kind(value, kind):
     return value
 
 
+def check_expression(entities: Mapping, type_name: str, name: str, ast, *, rule: bool = False) -> None:
+    """Refuse (``ProtoValidationError``) the expression ``ast`` of the element ``name`` of ``type_name`` (a computed
+    attribute, an aggregate or a defined concept; a rule with ``rule``) when it applies an operator to a declared kind
+    of the composed ``entities`` it does not take: the message names the element, why, and what to write instead."""
+    try:
+        _Kinds(entities, True).of(ast, type_name)
+    except _IllKinded as error:
+        what = "rule" if rule else "computed attribute"
+        raise ProtoValidationError(
+            f"The {what} {type_name}.{name} cannot be evaluated over the kinds the model declares: {error}.  "
+            f"Instead, {error.repair}") from None
+
+
 def check_expressions(entities: Mapping, modules: Collection[str]) -> None:
     """Refuse (``ProtoValidationError``) an expression of the composed ``entities`` that one of ``modules`` declares
     (in its ``provenance``) and that applies an operator to a declared kind it does not take: a computed attribute,
     an aggregate or a rule that can never be evaluated, or never be true.  The message names the type, the element
     and why, and what to write instead."""
-    kinds = _Kinds(entities, True)
     for type_name, entity in sorted(entities.items()):
         for key in ("attributes", "constraints"):
             for element in entity.get(key, ()):
-                if "expression" not in element or "inherited_from" in element \
-                        or not set(element.get("provenance", ())) & set(modules):
-                    continue
-                try:
-                    kinds.of(element["expression"]["ast"], type_name)
-                except _IllKinded as error:
-                    what = "rule" if key == "constraints" else "computed attribute"
-                    raise ProtoValidationError(
-                        f"The {what} {type_name}.{element['name']} cannot be evaluated over the kinds the model "
-                        f"declares: {error}.  Instead, {error.repair}") from None
+                if "expression" in element and "inherited_from" not in element \
+                        and set(element.get("provenance", ())) & set(modules):
+                    check_expression(entities, type_name, element["name"], element["expression"]["ast"],
+                                     rule=key == "constraints")

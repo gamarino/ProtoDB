@@ -176,7 +176,7 @@ definition can be pasted into a query unchanged (chapter 4 does it with an inten
 | `==` `!=` `<` `<=` `>` `>=` | `[">", ["attr", "amount"], ["const", 5000]]` | a comparison |
 | `and` `or` `not` | `["and", a, b, ...]`, `["not", a]` | logic, left to right, stopping early |
 | `in` | `["in", ["attr", "stage"], ["const", ["won", "lost"]]]` | the value is one of a list of constants |
-| `+` `-` `*` `/` | `["*", ["attr", "amount"], ["attr", "probability"]]` | exact arithmetic; `/` is exact to 28 digits and refuses division by zero |
+| `+` `-` `*` `/` | `["*", ["attr", "amount"], ["attr", "probability"]]` | exact arithmetic over int and decimal values (a `float` operand is refused); `/` is exact to 28 digits and refuses division by zero |
 | `is_missing` | `["is_missing", ["attr", "close_date"]]` | the member has no value there |
 | `is_unknown`, `has_no_value` | `["is_unknown", ["attr", "expected_close"]]` | the opt-in unknown and no-value of chapter 10 |
 
