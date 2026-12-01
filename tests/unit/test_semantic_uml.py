@@ -401,6 +401,33 @@ def test_an_install_adding_a_required_field_is_audited(uml):
     assert element(uml, "acme.uml.Wheel", "maker")["required"] is True
 
 
+def test_an_entity_written_in_the_installing_transaction_meets_the_added_required_field(uml):
+    def create_then_install(tr):
+        semantic(tr).create("acme.uml.Wheel", size=1)
+        tr.install_module("acme_uml_required")
+    with pytest.raises(ProtoConstraintError) as refused:
+        uml.run(create_then_install)
+    assert refused.value.constraint == "acme.uml.Wheel.maker.required"
+    assert "acme_uml_required" not in uml.new_transaction().installed_modules()
+
+    def install_then_create(tr):
+        tr.install_module("acme_uml_required")
+        semantic(tr).create("acme.uml.Wheel", size=1, maker="Acme")
+    uml.run(install_then_create)
+
+
+@pytest.mark.parametrize("module, create, constraint", [
+    ("acme_uml_bound", ("acme.uml.Vehicle", {"name": "v"}), "acme.uml.Vehicle.wheels.cardinality"),
+    ("acme_uml_one", ("acme.uml.Player", {"name": "p"}), "acme.uml.Player.spare.cardinality")])
+def test_an_entity_written_in_the_installing_transaction_meets_an_added_end(uml, module, create, constraint):
+    def create_then_install(tr):
+        semantic(tr).create(create[0], **create[1])
+        tr.install_module(module)
+    with pytest.raises(ProtoConstraintError) as refused:
+        uml.run(create_then_install)
+    assert refused.value.constraint == constraint
+
+
 def test_an_install_adding_a_one_end_is_audited_only_over_stored_entities(uml, space):
     uml.run(lambda tr: semantic(tr).create("acme.uml.Player", name="p"))
     with pytest.raises(ProtoValidationError, match="the end 'spare' of cardinality 'one'"):

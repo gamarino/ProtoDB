@@ -122,7 +122,7 @@ def check_commit(tr) -> list:
     ``audited`` rules those entities violate (:func:`proto_db.semantic.rules.commit_reports`, without the version),
     which never refuse the commit and record no precondition beyond what the cardinality check reads (D77)."""
     from . import rules
-    from .migrations import check_tightened
+    from .migrations import check_installed, check_tightened
     from .session import SemanticSession
     names = tr.semantic_touched()
     touched = {}
@@ -136,6 +136,7 @@ def check_commit(tr) -> list:
     operations = session._operations()
     operations.check_constraints(touched, None, invariants=False)
     check_tightened(session, touched)
+    check_installed(tr, operations.schema.model, touched)
     stored, own = session._statement_items()
     with operations.reading():
         return rules.commit_reports(operations.schema.model, {handle.name: record for handle, record in touched.items()},

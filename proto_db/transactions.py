@@ -3715,6 +3715,10 @@ class Transaction:
                     self._semantic_pending = True
                 return
 
+    def installs_pending(self) -> bool:
+        """Whether this transaction installs modules (its own pending installs), read without a precondition."""
+        return bool(self._installs)
+
     def installed_modules(self) -> tuple:
         """The installed module names, in installation order, as this transaction sees them (its
         own installs last).  Not recorded in the read set, so a concurrent install never makes

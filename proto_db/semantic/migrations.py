@@ -651,6 +651,34 @@ def _holds(element: Mapping, record) -> bool:
     return lower <= count and (upper is None or count <= upper)
 
 
+def check_installed(transaction, model: Mapping, touched: Mapping) -> None:
+    """At commit (:func:`proto_db.semantic.constraints.check_commit`): the entities ``touched`` (handle -> the record
+    the commit writes) of a type to which this transaction's installs add a requirement (:func:`_added_requirements`
+    of the snapshot's stored catalog and the transaction's composition ``model``) must satisfy it.  The install's
+    audit (:func:`audit_install`) read the version the transaction started from, so it did not see the transaction's
+    own writes; this check does, as :func:`check_tightened` does for a promotion, so a required field, a ``one`` or
+    ``1..*`` end and a bound added by an install all bind the transaction's own entities alike.
+    ``ProtoConstraintError`` named ``Type.element.required`` or ``Type.element.cardinality``."""
+    from ..errors import ProtoConstraintError
+    from .compose import subtypes
+    if not transaction.installs_pending():
+        return
+    from .store import read_stored
+    stored = read_stored(transaction._objects)[0]
+    if stored is None:
+        return
+    for type_name, element, what in _added_requirements(stored, model):
+        kinds = subtypes(model, type_name) | {type_name}
+        for handle, record in touched.items():
+            if getattr(type(record), "__type_name__", None) not in kinds or _holds(element, record):
+                continue
+            rule = "cardinality" if "target" in element else "required"
+            raise ProtoConstraintError(
+                f"The {type(record).__type_name__} {handle.name} does not satisfy {what}, which this transaction's "
+                f"install adds to {type_name!r}", constraint=f"{type_name}.{element['name']}.{rule}",
+                meaning=f"Every {type_name} satisfies {what}", entity=handle.name, values={element["name"]: MISSING})
+
+
 def audit_install(transaction, stored: Mapping | None, model: Mapping | None) -> None:
     """At ``install_module`` call time, outside every lock: refuse (``ProtoValidationError``) an install whose
     composition ``model`` adds to a type of the ``stored`` catalog a requirement some stored entity of the type family

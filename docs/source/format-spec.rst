@@ -2146,7 +2146,9 @@ published. Raw cell writes are not checked: these rules bind the semantic operat
   without a default, an end of cardinality ``one`` or ``1..*`` or a bound with a lower bound of at least one
   **MUST** first check every stored entity of the type and its subtypes, from each record's own state, against the
   version the installing transaction read, and **MUST** refuse the install (``ProtoValidationError``) while one
-  violates it. The cells it reads are preconditions of the commit. A type without stored entities is unaffected.
+  violates it. The cells it reads are preconditions of the commit, and the commit **MUST** check the entities the
+  installing transaction itself wrote of the type against the requirement. A type without stored entities is
+  unaffected.
 * **Enforced invariants** (a Constraint whose ``enforced`` is true) are evaluated on every entity whose
   operands changed (an entity created counts as changed), when each operation is applied, on the transaction's
   view, the reads it makes recorded as preconditions validated at commit. The tree is evaluated on the entity's record (`The expression
