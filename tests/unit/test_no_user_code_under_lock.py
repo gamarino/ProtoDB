@@ -208,7 +208,8 @@ def test_the_install_audit_of_an_invariant_refuses_to_run_with_the_space_root_he
         database.run(lambda tr: semantic(tr).create("acme.uml.Wheel", size=1))
         tr = database.new_transaction()
         with HOLDING_ROOT:
-            with pytest.raises(ProtoUnexpectedError, match="space root held"):
+            with pytest.raises(ProtoUnexpectedError,
+                               match="install audit of the invariant 'acme.uml.Wheel.size_positive'.*space root held"):
                 tr.install_module("acme_uml_positive")
         tr.abort()
         database.run(lambda t: t.install_module("acme_uml_positive"))

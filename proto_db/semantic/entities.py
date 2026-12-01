@@ -842,6 +842,27 @@ class _ConceptReader(_SessionReader):
         return super().default(element, name)
 
 
+class CompositionReader(_ConceptReader):
+    """The reader of the install audit of an invariant (:func:`proto_db.semantic.migrations.audit_install`): the
+    session's reader over ``source`` (a snapshot) and the composition the install would commit (``schema``), whose
+    defaults and catalog-expression computed attributes are those of the composition when the snapshot's registry,
+    which lacks the modules being installed, declares none.  An invariant over a field the same install adds then
+    reads the field's default, as it will after the commit."""
+
+    def default(self, element, name: str):
+        found = super().default(element, name)
+        if found is not MISSING:
+            return found
+        declared = self._schema.lookup(getattr(type(element), "__type_name__", None), name)
+        if declared is None:
+            return MISSING
+        if "default" in declared:
+            return declared["default"]
+        if declared.get("kind") == "computed" and "expression" in declared:
+            return evaluate_concept(declared, element, name, self)
+        return MISSING
+
+
 class _QueryReader(_ConceptReader):
     """The session's reader while a catalog-mode query evaluates its terms: a path step a row does not hold is
     never read as missing unless the row's type declares it.  A row of a catalogued type follows the catalog

@@ -20,12 +20,17 @@ dependencies) and, each depending on it, the later modules whose installs the te
   promoted);
 - ``acme_uml_rated``: adds to ``acme.uml.Wheel`` a field ``rating`` with a default and the structural invariant
   ``rating >= 1`` over it (the audit reads the default the install adds);
+- ``acme_uml_counted``: adds to ``acme.uml.Team`` a maintained aggregate ``roster`` (the count of its members) and the
+  structural invariant ``roster >= 2`` over it (the stored teams hold no value of the new aggregate yet);
+- ``acme_uml_named``: adds the structural invariant ``name != ''`` to the stored supertype ``acme.uml.Vehicle`` (its
+  subtypes' entities are audited too);
+- ``acme_uml_counted_audited``: the same aggregate with the invariant at the level ``audited`` (then promoted);
 - ``acme_uml_both``: a type under two disjoint types (refused by the composition);
 - ``acme_uml_clash``: an enumeration named like a type (one namespace of perennial names, E3).
 """
 from proto_db import DBObject
 from proto_db.registry import module
-from proto_db.semantic import Enum, Extension, Field, Invariant, Relation
+from proto_db.semantic import Aggregate, Enum, Extension, Field, Invariant, Relation
 
 uml = module("acme_uml")
 later_abstract = module("acme_uml_abstract", depends=("acme_uml",))
@@ -40,6 +45,9 @@ one = module("acme_uml_one", depends=("acme_uml",))
 positive = module("acme_uml_positive", depends=("acme_uml",))
 positive_audited = module("acme_uml_positive_audited", depends=("acme_uml",))
 rated = module("acme_uml_rated", depends=("acme_uml",))
+counted = module("acme_uml_counted", depends=("acme_uml",))
+counted_audited = module("acme_uml_counted_audited", depends=("acme_uml",))
+named = module("acme_uml_named", depends=("acme_uml",))
 
 PRIORITY = Enum("low", "high", name="acme.uml.Priority", enforced=True, meaning="How soon a ticket is handled")
 
@@ -184,3 +192,24 @@ class WheelRated(Extension):
     __registry_module__ = "acme_uml_rated"
     rating = Field(int, default=3)
     __constraints__ = (Invariant("rating >= 1", name="rated", meaning="A wheel is rated at least 1"),)
+
+
+class TeamCounted(Extension):
+    __extends__ = "acme.uml.Team"
+    __registry_module__ = "acme_uml_counted"
+    roster = Aggregate(over="members", count=True, maintained=True)
+    __constraints__ = (Invariant("roster >= 2", name="staffed", meaning="A team has at least two players"),)
+
+
+class TeamCountedAudited(Extension):
+    __extends__ = "acme.uml.Team"
+    __registry_module__ = "acme_uml_counted_audited"
+    roster = Aggregate(over="members", count=True, maintained=True)
+    __constraints__ = (Invariant("roster >= 2", name="staffed", meaning="A team has at least two players",
+                                 enforced=False, level="audited"),)
+
+
+class VehicleNamed(Extension):
+    __extends__ = "acme.uml.Vehicle"
+    __registry_module__ = "acme_uml_named"
+    __constraints__ = (Invariant("name != ''", name="named", meaning="A vehicle has a name"),)

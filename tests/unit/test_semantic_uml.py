@@ -536,6 +536,45 @@ def test_the_audited_way_installs_the_rule_operational_fixes_the_data_and_promot
         wheel(uml, 0)
 
 
+def test_an_invariant_over_an_aggregate_the_same_install_adds_is_refused_without_claiming_violators(uml):
+    """The stored teams hold no value of the maintained aggregate the install adds, so the audit cannot evaluate the
+    invariant over them: the refusal says so, never that they violate it, and gives the two-step path."""
+    two_players(uml)
+    with pytest.raises(ProtoValidationError) as refused:
+        uml.run(lambda tr: tr.install_module("acme_uml_counted"))
+    message = str(refused.value)
+    assert "reads the maintained aggregate 'roster' that the same install adds" in message
+    assert "1 stored entity holds no value of it yet" in message and "not satisfy" not in message
+    assert "promote('acme.uml.Team.staffed'" in message
+    uml.run(lambda tr: tr.install_module("acme_uml_counted_audited"))        # the two-step path
+    promote(uml, "acme.uml.Team.staffed", None)
+    assert constraint_of(uml, "acme.uml.Team", "staffed").get("enforced", True) is not False
+
+
+def test_an_invariant_over_an_aggregate_the_same_install_adds_installs_over_a_type_without_entities(uml):
+    uml.run(lambda tr: tr.install_module("acme_uml_counted"))
+
+
+def test_a_stored_violator_of_a_subtype_refuses_the_install(uml):
+    """The audit covers the type family: an invariant added to a supertype is evaluated on its subtypes' entities."""
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Truck", name=""))
+    with pytest.raises(ProtoValidationError, match="1 stored entity does not satisfy"):
+        uml.run(lambda tr: tr.install_module("acme_uml_named"))
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Car", name="ok"))
+
+
+def test_an_invariant_whose_evaluation_is_refused_counts_the_entity_as_a_violator(uml):
+    """A wheel whose size is a text (a field's value type is catalogued, not enforced): comparing it with a number is
+    refused by the expression language, so the entity is not shown to satisfy the rule and the install is refused;
+    so is a wheel without a size (a missing operand is not true)."""
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Wheel", size="big"))
+    with pytest.raises(ProtoValidationError, match="1 stored entity does not satisfy"):
+        uml.run(lambda tr: tr.install_module("acme_uml_positive"))
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Wheel"))
+    with pytest.raises(ProtoValidationError, match="2 stored entities do not satisfy"):
+        uml.run(lambda tr: tr.install_module("acme_uml_positive"))
+
+
 def promote(db, subject, to):
     return db.run(lambda tr: semantic(tr).promote(subject, reason="audited", to=to), attribution=ann)
 

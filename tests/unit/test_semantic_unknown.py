@@ -368,7 +368,8 @@ def test_the_format_layer_and_the_catalog_name_the_same_attribute_fields():
     """The format decides an Attribute's feature from its bytes; the catalog decides it from its fields: one list."""
     from proto_db.catalog.atoms import MIGRATED_FIELDS, UNKNOWN_ATTRIBUTE_FIELDS, evolved_fields
     from proto_db.storage import format as fmt
-    fields = UNKNOWN_ATTRIBUTE_FIELDS + MIGRATED_FIELDS["proto_db.catalog.Attribute"] + ("enumeration",)  # D83, D78, D84
+    fields = UNKNOWN_ATTRIBUTE_FIELDS + MIGRATED_FIELDS["proto_db.catalog.Attribute"] + ("enumeration", "transitions")
+    # D83, D78, D84 (an enumeration; a lifecycle, Task 21)
     assert evolved_fields("proto_db.catalog.Attribute") == fields
     assert fmt._EVOLVED_FIELDS["proto_db.catalog.Attribute"] == fields
     assert fmt._EVOLVED_FIELDS[29] == fields

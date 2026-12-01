@@ -776,28 +776,18 @@ def _audit_keys(transaction, stored: Mapping, model: Mapping, found: list, famil
                 f"takes effect over stored data without an audit (D84).  Remove the duplicates first, then install")
 
 
-def _install_audit_reader(source, schema, convert):
-    """The reader of the install audit of an invariant: the session's reader over ``source`` (a snapshot) and the
-    composition the install would commit (``schema``), whose defaults and catalog-expression computed attributes are
-    those of the composition when the snapshot's registry, which lacks the modules being installed, declares none.
-    An invariant over a field the same install adds then reads the field's default, as it will after the commit."""
-    from .entities import _ConceptReader, evaluate_concept
-
-    class InstallAuditReader(_ConceptReader):
-        def default(self, element, name: str):
-            found = super().default(element, name)
-            if found is not MISSING:
-                return found
-            declared = self._schema.lookup(getattr(type(element), "__type_name__", None), name)
-            if declared is None:
-                return MISSING
-            if "default" in declared:
-                return declared["default"]
-            if declared.get("kind") == "computed" and "expression" in declared:
-                return evaluate_concept(declared, element, name, self)
-            return MISSING
-
-    return InstallAuditReader(source, schema, convert)
+def _new_aggregates_read(stored: Mapping, model: Mapping, type_name: str, constraint: Mapping) -> list:
+    """The maintained aggregates (``computed_stored``) that the invariant ``constraint`` of ``type_name`` reads,
+    directly or through a computed attribute, and that the composition ``model`` adds to the stored type: no stored
+    entity holds a value of one yet (its first write stores it), so the install audit cannot evaluate the invariant."""
+    from .constraints import _operands
+    entity = model["entities"][type_name]
+    known = {element["name"] for collection in ("attributes", "roles")
+             for element in stored["entities"][type_name].get(collection, ())}
+    read = _operands(entity, constraint["expression"]["ast"])
+    return sorted(element["name"] for element in entity.get("attributes", ())
+                  if element.get("kind") == "computed_stored" and element["name"] not in known
+                  and element["name"] in read)
 
 
 def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list, families: dict, snapshot) -> None:
@@ -808,21 +798,37 @@ def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list,
     of a rule's evaluation (:func:`~proto_db.semantic.rules.evaluate_rule`, which refuses to run under the space root;
     P-C), with the reader of a session over the snapshot whose catalog is the composition ``model`` (so a default or a
     computed attribute the same install adds reads as it will after the commit), on each record as that session
-    reads it.  A non-boolean result counts as a violation: an entity not shown to satisfy the rule."""
+    reads it.  A non-boolean result counts as a violation: an entity not shown to satisfy the rule.  An invariant over a
+    maintained aggregate the same install adds is refused over a type with stored entities without being evaluated
+    (:func:`_new_aggregates_read`): they hold no value of it yet, and computing it here would read the members' cells,
+    which the family's preconditions do not cover; the way there is the operational rule and a promotion."""
     if not found:
         return
-    from .entities import Operations, Schema
+    from .entities import CompositionReader, Operations, Schema
     from .rules import _unrecorded, evaluate_rule, rule_name
     from .session import SemanticSession
     session = _unrecorded(SemanticSession(transaction))
     schema = Schema(model, session._closed_aliases(), session._retirements())
     operations = Operations(session, session._source, schema)
-    operations.reader = _install_audit_reader(session._source, schema, operations._convert)
+    operations.reader = CompositionReader(session._source, schema, operations._convert)
     for type_name, constraint in found:
         if type_name not in families:
             families[type_name] = family_records(stored, type_name, snapshot)
         _, records = families[type_name]
         rule = rule_name(type_name, constraint)
+        unstored = _new_aggregates_read(stored, model, type_name, constraint)
+        if unstored and records:
+            count = len(records)
+            raise ProtoValidationError(
+                f"The install adds to the stored type {type_name!r} the structural invariant {constraint['name']!r}, "
+                f"which reads the maintained aggregate{'s' if len(unstored) > 1 else ''} "
+                f"{', '.join(map(repr, unstored))} that the same install adds: {count} stored "
+                f"entit{'y holds' if count == 1 else 'ies hold'} no value of it yet, so the invariant cannot be "
+                f"audited over them at install, and nothing stricter takes effect over stored data without an audit "
+                f"(D84).  Install the aggregate with the invariant as an operational rule (Invariant(..., "
+                f"enforced=False, level 'warned' or 'audited')), then make it structural with "
+                f"SemanticSession.promote({rule!r}, reason=...), whose audit reads the aggregate over the stored "
+                f"entities")
         what = f"The install audit of the invariant {rule!r}"
         with operations.reading():
             violators = [cell for cell, record in records
