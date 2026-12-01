@@ -1139,3 +1139,21 @@ def test_a_missing_required_field_is_a_constraint_error_named_by_its_rule(db):
             "acme.catalog.Product", name="p", company=company), quantity=Decimal(1))
     assert caught.value.constraint == "acme.sales.OrderLine.price.required"
     tr.abort()
+
+
+def test_a_required_field_is_required_on_every_write(db):
+    """Task 22h fix round, ruling 3: ``update`` cannot clear a required field (nil), and ``create`` cannot give it
+    nil; the refusal is the one ``create`` gives for a missing field, before anything of the operation stays."""
+    from proto_db.errors import ProtoConstraintError
+    tr = db.new_transaction()
+    s = semantic(tr)
+    company, customer, _ = _world(s)
+    order = _order(s, company, customer, 3)
+    with pytest.raises(ProtoConstraintError) as caught:
+        s.update(order, number=None)
+    assert caught.value.constraint == "acme.sales.Order.number.required"
+    assert s.get(order).number == 3                                   # the refused operation wrote nothing
+    with pytest.raises(ProtoConstraintError, match="required"):
+        s.create(ORDER, number=None, date=date(2026, 6, 1), company=company, customer=customer)
+    s.update(order, date=None)                                        # an optional field still clears
+    tr.commit()

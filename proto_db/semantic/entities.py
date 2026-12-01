@@ -1323,8 +1323,7 @@ class Operations:
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is a maintained aggregate; it is never written")
             else:
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is computed; it is never written")
-        missing = [e["name"] for e in self.schema.elements(type_name).values()
-                   if _kind(e) == "field" and e.get("required") and "default" not in e and e["name"] not in fields]
+        missing = self._required_missing(type_name, lambda name, key: fields.get(name, MISSING))
         if missing:
             raise _missing_required(type_name, missing, f"{where}: {type_name!r} has the required fields {missing} with "
                                                         f"no value; required fields are given at creation")
@@ -1653,8 +1652,8 @@ class Operations:
         if stray:
             raise _invalid(f"{where}: the record holds {stray}, which {type_name!r} does not declare; a "
                            f"reclassification keeps every stored value")
-        missing = sorted(name for name, element in elements.items() if _kind(element) == "field"
-                         and element.get("required") and _unset(_stored_step(record, self.schema.key(type_name, name))))
+        missing = sorted(self._required_missing(type_name, lambda name, key: _stored_step(record, key),
+                                                defaults=False))
         if missing:
             raise _missing_required(type_name, missing, f"{where}: {type_name!r} requires {missing}, which the record "
                                                         f"does not hold", handle.name)
@@ -1762,10 +1761,36 @@ class Operations:
 
     # -- constraints (spec section 10) ------------------------------------------------------------------
 
+    def _required_missing(self, type_name: str, value_of, *, defaults: bool = True) -> list:
+        """The one check of ``required`` (Task 22h): the names of the required fields of ``type_name`` that a write
+        leaves without a value, ``value_of(name, storage key)`` giving each field's value (``MISSING`` when it is
+        not given or not stored).  Nil never satisfies a required field; an absent one is satisfied by its default,
+        which a read gives, unless ``defaults`` is false (a reclassification keeps only what the record stores)."""
+        return [name for name, element in self.schema.elements(type_name).items()
+                if _kind(element) == "field" and element.get("required")
+                and _without_value(element, value_of(name, self.schema.key(type_name, name)), defaults)]
+
+    def check_required(self, touched: Mapping) -> None:
+        """Refuse (``ProtoConstraintError`` named ``<type>.<field>.required``) an entity of ``touched`` (identity
+        handle -> its record) that a write left without a value for a required field: every write path (``update``,
+        an intent, a migration's or a data module's write) passes here, at the end of each semantic operation and
+        at commit, as ``create`` passes :meth:`_fields`.  Records of no catalogued entity type are skipped."""
+        entities = self.schema.model["entities"]
+        for handle, record in touched.items():
+            type_name = getattr(type(record), "__type_name__", None)
+            entity = entities.get(type_name) if isinstance(type_name, str) else None
+            if entity is None or "roles" in entity or not is_atom(record):
+                continue
+            missing = self._required_missing(type_name, lambda name, key: _stored_step(record, key))
+            if missing:
+                raise _missing_required(type_name, missing, f"The {type_name} {handle.name} has no value for its "
+                                                            f"required fields {missing}", handle.name)
+
     def check_constraints(self, touched: Mapping, before: Mapping | None, *, cardinality: bool = True,
                           invariants: bool = True) -> None:
         """:func:`proto_db.semantic.constraints.check_constraints` over the session's catalog, reading through
-        its source (a transaction's reads record their preconditions)."""
+        its source (a transaction's reads record their preconditions), after :meth:`check_required`."""
+        self.check_required(touched)
         with self.reading():
             _constraints.check_constraints(self.schema.model, touched, self.reader, before=before,
                                            cardinality=cardinality, invariants=invariants)
@@ -2457,6 +2482,11 @@ def _check_transition(element: Mapping, old, new, type_name: str, where: str, ce
                                f"(from {old}: {successors})",
                                constraint=f"{type_name}.{name}.transitions",
                                meaning=f"The lifecycle of {type_name}.{name}", entity=cell, values={name: new})
+
+
+def _without_value(element: Mapping, value, defaults: bool) -> bool:
+    """Whether a field holding ``value`` has no value: nil, or absent without a default (when ``defaults``)."""
+    return value is None or (value is MISSING and not (defaults and "default" in element))
 
 
 def _missing_required(type_name: str, missing: list, message: str, cell: str | None = None) -> ProtoConstraintError:

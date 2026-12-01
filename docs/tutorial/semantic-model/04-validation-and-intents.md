@@ -58,6 +58,7 @@ cases = {
     "a name the type does not declare": lambda s: s.update(deal, colour="red"),
     "a computed attribute written": lambda s: s.update(deal, expected=Decimal(5)),
     "a probability of 2": lambda s: s.update(deal, probability=Decimal(2)),
+    "a required field cleared": lambda s: s.update(deal, title=None),
 }
 for label, action in cases.items():
     print(f"{label:34}", refused(action))
@@ -70,9 +71,11 @@ a required field missing           ProtoConstraintError: create('erp.Opportunity
 a name the type does not declare   ProtoValidationError: update('erp.Opportunity#...'): 'erp.Opportunity' has no attribute or role 'colour'
 a computed attribute written       ProtoValidationError: update('erp.Opportunity#...'): 'expected' of 'erp.Opportunity' is computed; it is never written
 a probability of 2                 ProtoConstraintError: The probability 2 is not between 0 and 1
+a required field cleared           ProtoConstraintError: The erp.Opportunity erp.Opportunity#... has no value for its required fields ['title']
 ```
 
-The last one is the model's **invariant**, declared on the opportunity:
+The fourth is the model's **invariant**, declared on the opportunity (the fifth, a required field cleared, comes
+back below):
 
 ```text
 __constraints__ = [
@@ -121,7 +124,7 @@ Two exception types appear in this chapter, and the line between them is the mod
 
 | Refused because | Exception | Examples in this chapter | What it carries |
 |---|---|---|---|
-| **a rule the model states does not hold** | `ProtoConstraintError` | a required field missing, an invariant (`probability_range`), a field's value type, a relation end's cardinality, an intent's `requires` | `.constraint` (the rule's name), `.meaning`, `.entity`, `.values`, and `.describe()` with all of it as data |
+| **a rule the model states does not hold** | `ProtoConstraintError` | a required field missing or cleared, an invariant (`probability_range`), a field's value type, a relation end's cardinality, an intent's `requires` | `.constraint` (the rule's name), `.meaning`, `.entity`, `.values`, and `.describe()` with all of it as data |
 | **the request does not fit the model**: a name it does not declare, a computed attribute written, a role changed with `update`, a change of the model itself refused (an install, a promotion, a migration) | `ProtoValidationError` | the second and third cases above; chapters 6, 11 and 13 | the message |
 
 `ProtoConstraintError` is a subclass of `ProtoValidationError`, so `except ProtoValidationError` catches both, and
@@ -131,7 +134,8 @@ only a `ProtoConflictError` (a concurrent commit got there first), because only 
 time.
 
 A **required field missing** is a rule of the model like the others: `required` is a level the model holds and a
-promotion changes (chapter 6), so the refusal is a `ProtoConstraintError` named `erp.Opportunity.title.required`
+promotion changes (chapter 6), and it holds on every write (`create`, `update`, an intent), so the refusal is a
+`ProtoConstraintError` named `erp.Opportunity.title.required`
 (the first missing field's rule when several are missing; `.describe()["missing"]` lists them all), and its
 message names the fields:
 
