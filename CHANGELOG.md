@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Evaluation of an agent against the model's verified queries (Task 22j, decision D98): `python -m proto_db.agent.evaluate`
+  (and `proto_db.agent.evaluate.evaluate`, `evaluate_files`, `verify`) scores an agent's recorded answers to an
+  evaluation set (a JSON file of questions, each tied to a verified query with its parameters, or marked not
+  answerable) exactly, at one version: the ground truth is the verified query in force at that version (a case
+  follows a replacement through the statement's chain), numbers are compared as decimals, dates and cell names
+  exactly, `NOT ANSWERABLE` as the agent experiment does. Each tree the agent ran, from the server's usage log, is run
+  again at that version and reported `equivalent` or not; the report counts the trust of the answers used, the tool
+  calls and the bytes the server answered, and checks itself against its inputs (SHA-256) and the database
+  (`--verify`). An operator's command, never an agent tool; it writes nothing to the model and publishes no accuracy
+  figure. The usage log's `query` lines now hold the `tree` sent and the `trust` its answer stated. The agent
+  experiment's scoring (`score`, the reading of a ground truth, the usage log) now lives in
+  `proto_db.agent.evaluate`, which the harness imports: one definition of a correct answer. Tutorial page 15a.
 - History for agents (Task 22i, decision D95): `operations.history(db, subject)` and the MCP tool `history` give the
   statements about an element (a type, an attribute, a role, a rule, a defined concept) or a statement's chain over
   time: what each did (`proposed`, `accepted`, `replaced`, `retracted`, `withdrawn`), its content, reason and

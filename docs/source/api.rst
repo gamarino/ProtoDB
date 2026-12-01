@@ -340,6 +340,13 @@ proto_db.agent.mcp_server
 .. automodule:: proto_db.agent.mcp_server
    :members:
 
+proto_db.agent.evaluate
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.agent.evaluate
+   :members: score, answer_of, read_usage, load_cases, load_answers, evaluate, evaluate_files, verify, summarize,
+             EvaluationError
+
 proto_db.agent.step6
 ~~~~~~~~~~~~~~~~~~~~
 

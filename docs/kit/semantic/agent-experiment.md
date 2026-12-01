@@ -45,7 +45,9 @@ model and the commit.
   `NOT ANSWERABLE`, and that declaration is incorrect for any other question; one not written exactly
   (`NOT ANSWERABLE.`) is a malformed declaration, incorrect everywhere. A run whose agent exits with an error or
   times out is never correct. The summary counts the runs per verdict (correct, wrong, unparsable, no answer
-  line, malformed declaration, agent failed, timed out...).
+  line, malformed declaration, agent failed, timed out...). These rules are defined once, in
+  `proto_db.agent.evaluate` (`score`, `answer_of`), which the harness imports and the product's evaluation of an
+  agent uses too (decision D98; see "In the product" below).
 - **Schemas** (`--schema acme|erp`, default `acme`). `acme` is the database above and its 24 questions. `erp` is
   the ERP of the evolving semantic model's experiment (spec section 9): 26 types
   (`examples/tutorial/erp_model.py`, `erp_sales.py`) built by `docs/kit/semantic/erp_experiment.py`, with the
@@ -67,7 +69,8 @@ model and the commit.
 - **Cost measures**, counted on the server side, never reported by the agent: the server of each run is started
   with `--usage-log FILE` (`python -m proto_db.agent`) and appends one JSON line per tool call,
   `{"tool", "request_bytes", "response_bytes"}` (the UTF-8 bytes of the JSON arguments, as the server validated
-  them, and of the answer, or of the error message). A run's `tool_calls` is the number of lines and its
+  them, and of the answer, or of the error message); a `query` line also holds the `tree` the agent sent and the
+  `trust` its answer stated (D98), which the harness does not use. A run's `tool_calls` is the number of lines and its
   `context_bytes` the UTF-8 bytes of the prompt plus every `response_bytes`: the part of the agent's context the
   database fills. Both are `null` when not measured, and 0 tool calls is a measurement (the agent never asked the
   server). The usage lines are kept in the transcript and `--verify` recounts both; the summary gives, per
@@ -81,6 +84,18 @@ model and the commit.
   then exits with an error is never correct. The near-miss checks rely on the questions' truths being distinct
   from each other (a near miss of one is no other's answer); the two date truths are distinct today, and no test
   enforces it.
+
+## In the product: evaluating an agent on your own database
+
+The harness measures the catalog's effect on the kit's database, against named queries of the kit. An operator who
+wants to know whether an agent answers *their* settled questions the way the model's owners do uses
+`python -m proto_db.agent.evaluate` (decision D98; taught in
+[tutorial page 15a](../../tutorial/semantic-model/15a-evaluating-an-agent.md)): an evaluation set (a JSON file of
+questions, each tied to a verified query of the model with its parameters, or marked not answerable), the agent's
+recorded answers and the server's usage log of each run, scored by the same `score` at one version, with each tree
+the agent ran executed again at that version and a report that checks itself (`--verify`). It is an operator's
+command, not an agent tool, it is not part of this experiment's baseline, and like this page it publishes no
+accuracy figure: it measures one agent on one set.
 
 ## The questions
 

@@ -168,6 +168,12 @@ every call (Task 11, decision D81). In an ``order_by`` a
 member whose term is missing sorts last, ascending or descending; in a ``group_by`` the members that lack the term
 form one group whose value is ``None`` (``null`` in the agent's JSON).
 
+An operator measures whether an agent answers settled questions the way the model's owners do with
+``python -m proto_db.agent.evaluate`` (Task 22j, decision D98): an evaluation set (a file of questions, each tied to a
+verified query or marked not answerable), the agent's recorded answers and the server's usage logs, scored exactly at
+one version, with the agent's own trees run again and a self-checking report. It is no agent tool, and the agent
+experiment scores with the same functions.
+
 Queries gain grouping, ordering, limits and more aggregates so that a question is one tree; a query can be
 checked before it runs, with diagnostics that explain what the catalog says. The only agent write is a proposal;
 accepted verified queries are offered for reuse; relations and rules are verbalized from fixed templates.
