@@ -454,7 +454,9 @@ class SemanticSession:
 
     def verified_queries(self, type_name: str) -> list:
         """The ``verified_query`` statements in force about ``type_name``, in commit order:
-        ``[{"id", "question", "tree"}]``, the tree as a plain query tree (spec section 8.3).  A type the catalog does
+        ``[{"id", "question", "tree", "parameters"?}]``, the tree as a plain query tree (spec section 8.3), and
+        ``parameters`` (``{name: value kind}``) when it declares any: its tree reads each as ``["param", name]``,
+        which :func:`~proto_db.semantic.statements.bind_parameters` binds (Task 22f).  A type the catalog does
         not describe is ``ProtoValidationError``."""
         if type_name not in self._verified()["entities"]:
             raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}")
@@ -878,7 +880,10 @@ def _state_change(target: Mapping, value) -> dict:
 
 def _verified_form(item: dict) -> dict:
     value = _statements.plain(item["value"])
-    return {"id": item["id"], "question": value["question"], "tree": value["tree"]}
+    out = {"id": item["id"], "question": value["question"], "tree": value["tree"]}
+    if value.get("parameters"):
+        out["parameters"] = dict(value["parameters"])
+    return out
 
 
 def statements_root_value(snapshot):

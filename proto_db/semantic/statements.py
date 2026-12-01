@@ -87,7 +87,8 @@ __all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS",
            "applicable", "view", "same_value", "is_defined_concept", "plain", "coverage",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
            "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL", "DATA_MODULE_PREFIX",
-           "is_data_declared", "is_catalog_computed", "extension_item", "DataLayerRefusal"]
+           "is_data_declared", "is_catalog_computed", "extension_item", "DataLayerRefusal", "query_parameters",
+           "without_parameters", "bind_parameters"]
 
 #: The statuses of a statement, in lifecycle order.
 STATUSES = STATEMENT_STATUSES
@@ -361,17 +362,119 @@ def _check_rule_exception(model: Mapping, kind: str, value) -> None:
                        f"reason), both non-empty str, not {value!r}")
 
 
+def query_parameters(tree) -> list:
+    """The names of the parameters the query ``tree`` reads, each node ``["param", name]`` (a verified query's,
+    Task 22f), in tree order with repeats; a ``const`` operand is a value, never searched."""
+    found, stack = [], [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Mapping):
+            stack.extend(reversed(list(node.values())))
+        elif isinstance(node, (list, tuple)) and node:
+            if node[0] == "const":
+                continue
+            if node[0] == "param" and len(node) == 2 and type(node[1]) is str:
+                found.append(node[1])
+                continue
+            stack.extend(reversed(list(node)))
+    return found
+
+
+def _substituted(tree, values: Mapping):
+    """``tree`` with each parameter node ``["param", name]`` replaced by ``["const", values[name]]``."""
+    if isinstance(tree, Mapping):
+        return {key: _substituted(child, values) for key, child in tree.items()}
+    if isinstance(tree, (list, tuple)) and tree:
+        if tree[0] == "const":
+            return ["const", *tree[1:]]
+        if tree[0] == "param" and len(tree) == 2 and type(tree[1]) is str and tree[1] in values:
+            return ["const", values[tree[1]]]
+        return [_substituted(child, values) for child in tree]
+    return tree
+
+
+def without_parameters(tree):
+    """``tree`` with every parameter node a ``["const", None]`` placeholder: the shape a verified query's tree is
+    checked and screened in before its parameters are bound (a placeholder reads no attribute)."""
+    return _substituted(tree, {name: None for name in query_parameters(tree)})
+
+
+def _check_parameters(value: Mapping) -> dict:
+    """The parameters a ``verified_query`` statement's value declares, ``{name: value kind}`` (none: ``{}``), after
+    checking the declaration against its tree: a map of non-empty names to value kinds of the catalog
+    (:data:`~proto_db.catalog.model.VALUE_KINDS`), each read by the tree, and every parameter the tree reads
+    declared."""
+    from ..catalog.model import VALUE_KINDS
+    declared = value.get("parameters", {})
+    if not isinstance(declared, Mapping) or not all(type(name) is str and name for name in declared):
+        raise _invalid(f"the parameters of a 'verified_query' statement are a map of non-empty names to value "
+                       f"kinds, not {declared!r}")
+    for name, kind in declared.items():
+        if kind not in VALUE_KINDS:
+            raise _invalid(f"the kind of the parameter {name!r} is one of {sorted(VALUE_KINDS)}, not {kind!r}")
+    read = query_parameters(value["tree"])
+    for name in read:
+        if name not in declared:
+            raise _invalid(f"the tree of a 'verified_query' statement reads the parameter {name!r}, which it does "
+                           f"not declare")
+    for name in declared:
+        if name not in read:
+            raise _invalid(f"a 'verified_query' statement declares the parameter {name!r}, which its tree never "
+                           f"reads")
+    return dict(declared)
+
+
 def _check_verified_query(model: Mapping, kind: str, value) -> None:
     from .entities import check_query
-    if not isinstance(value, Mapping) or set(value) != {"question", "tree"}:
-        raise _invalid(f"the value of a 'verified_query' statement is a map {{'question': str, 'tree': query tree}}, "
-                       f"not {value!r}")
+    if not isinstance(value, Mapping) or set(value) - {"parameters"} != {"question", "tree"}:
+        raise _invalid(f"the value of a 'verified_query' statement is a map {{'question': str, 'tree': query tree, "
+                       f"'parameters'?: {{name: value kind}}}}, not {value!r}")
     if type(value["question"]) is not str or not value["question"].strip():
         raise _invalid("the question of a 'verified_query' statement is a non-empty str")
+    _check_parameters(value)
     try:
-        check_query(plain(value["tree"]))
+        check_query(without_parameters(plain(value["tree"])))
     except (ProtoValidationError, ProtoNotSupportedError) as error:
         raise _invalid(f"the tree of a 'verified_query' statement is a query: {error}") from None
+
+
+def bind_parameters(query: Mapping, values) -> dict:
+    """The tree of the verified query ``query`` (``{"id", "question", "tree", "parameters"?}``, as
+    :meth:`~proto_db.semantic.session.SemanticSession.verified_query` gives it) with its parameters bound to
+    ``values`` (a map of parameter names to values; ``None`` when the reference binds none).  Every declared
+    parameter needs a value and no other name is bound; each value is judged by
+    :func:`~proto_db.semantic.migrations.accepts_value` against its declared kind and bound in the form a write of
+    that kind stores (an ``int`` widens into a ``decimal``), and a refusal names the parameter and the kinds, never
+    the value.  ``ProtoValidationError`` otherwise.  Engine code: nothing is evaluated."""
+    from ..values import canonical
+    from .migrations import _absent, accepts_value, stored_form
+    declared = _check_parameters({"tree": query["tree"], "parameters": query.get("parameters", {})})
+    if values is None:
+        values = {}
+    if not isinstance(values, Mapping):
+        raise ProtoValidationError(f"The parameters of a reference to a verified query are a map of parameter names "
+                                   f"to values, not a {type(values).__name__}")
+    missing = sorted(set(declared) - set(values))
+    if missing:
+        raise ProtoValidationError(f"The verified query {query['id']} needs the parameters {missing}; it declares "
+                                   f"{dict(sorted(declared.items()))}")
+    extra = sorted(set(values) - set(declared))
+    if extra:
+        plural = "s" if len(extra) > 1 else ""
+        raise ProtoValidationError(f"The verified query {query['id']} declares no parameter{plural} {extra}; it "
+                                   f"declares {dict(sorted(declared.items())) or 'none'}")
+    bound = {}
+    for name, kind in declared.items():
+        value, element = values[name], {"value_type": kind}
+        try:
+            ok = not _absent(value) and accepts_value(element, value)
+        except Exception:      # noqa: BLE001 -- a value no kind accepts is refused, whatever it is
+            ok = False
+        if not ok:
+            raise ProtoValidationError(f"The parameter {name!r} takes a value of the kind {kind!r}; the value given "
+                                       f"is not one")
+        bound[name] = canonical(stored_form(element, value))
+    return _substituted(query["tree"], bound)
 
 
 #: The check of the value of each kind's statements that state one (``proposed`` and ``accepted``).

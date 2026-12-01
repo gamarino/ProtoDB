@@ -170,3 +170,41 @@ def test_the_operators_log_never_reaches_the_servers_stderr(tmp_path, log):
     assert "could not open the semantic catalog" not in stderr.read_text(encoding="utf-8")
     if log:
         assert "could not open the semantic catalog" in (tmp_path / "operator.log").read_text(encoding="utf-8")
+
+
+async def _verified_calls(path: str, vid: str):
+    async with stdio_client(_parameters(path)) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            listed = await session.call_tool("verified_queries", {"type_name": "acme.sales.Order"})
+            bound = await session.call_tool("query", {"tree": {"verified": vid, "parameters": {
+                "since": {"date": "2026-06-15"}}}})
+            missing = await session.call_tool("query", {"tree": {"verified": vid}})
+            wrong = await session.call_tool("query", {"tree": {"verified": vid, "parameters": {"since": "June"}}})
+    return listed, bound, missing, wrong
+
+
+def test_a_parameterised_verified_query_over_stdio(tmp_path):
+    """Task 22f, ruling 4: an agent lists a verified query's parameters and binds them in a reference; a missing or
+    a wrong-kind value is a tool error that names the parameter and the kind, never the value."""
+    from tests.support.semantic_statements import accepted
+    from tests.unit.test_agent_operations import _load
+    path = str(tmp_path / "space")
+    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    try:
+        db = space.new_database("acme")
+        db.run(lambda tr: tr.install_module("acme_sales"))
+        company = _load(db)["company"].name
+        vid = accepted(db, "verified_query", "acme.sales.Order", {
+            "question": "How many orders since a date?", "parameters": {"since": "date"},
+            "tree": {"from": ["via", ["cell", company], "orders"], "where": [">=", ["attr", "date"], ["param", "since"]],
+                     "aggregate": ["count"]}})
+    finally:
+        space.close()
+    listed, bound, missing, wrong = asyncio.run(_verified_calls(path, vid))
+    [query] = json.loads(listed.content[0].text)
+    assert query["id"] == vid and query["parameters"] == {"since": "date"}
+    assert not bound.isError and json.loads(bound.content[0].text)["rows"] == [{"count": 2}]
+    assert missing.isError and "needs the parameters ['since']" in missing.content[0].text
+    assert wrong.isError and "'since' takes a value of the kind 'date'" in wrong.content[0].text
+    assert "June" not in wrong.content[0].text

@@ -131,7 +131,7 @@ A statement is written once; a status change is a new statement that `supersedes
 | `defined_concept` | a new name | expression (MVP expression language) | a classification by predicate; read-only, evaluated like a computed attribute | 3 |
 | `rule_level`, `rule_exception` | `Type.constraint` | level, or (entity cell name, reason) | section 6 | 4 |
 | `migration` | element path | migration record (section 7) | section 7 | 5 |
-| `verified_query` | `Type` or `module:name` | `@map` {question, tree} | reused by agents instead of recomposing (section 8.3) | 3 |
+| `verified_query` | `Type` or `module:name` | `@map` {question, tree, parameters?} | reused by agents instead of recomposing (section 8.3) | 3 |
 | `data_extension` | `Type` | an Extension record | section 10 | 6 |
 
 Every kind is read by something (S2). A kind with no reader is not added.
@@ -405,6 +405,10 @@ statement primitive.
 - `propose(statement)` is the only agent write. It writes a statement with `status: proposed` and the agent's
   attribution. Acceptance is outside its reach (section 4.8).
 - `verified_queries(type)` returns the accepted `verified_query` statements; `query` accepts a reference to one.
+  *(Amended 2026-12-01, Task 22f, D86.)* A verified query may declare named parameters, each with a value kind
+  (`parameters: {name: kind}`); its tree reads one as `["param", name]`, and a reference binds every declared
+  parameter and no other (`{"verified": id, "parameters": {name: value}}`), each value judged as a write of its
+  kind is (`accepts_value`, widened).  The bound tree is screened as any other.  Not in the experiment baseline.
 - `describe` adds the verbalization of each relation and rule (section 8.4) and the typed notes of section 4.2.
 
 ### 8.4 Verbalization

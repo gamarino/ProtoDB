@@ -152,8 +152,10 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
 
     if not baseline:
         @server.tool(name="verified_queries", description="The questions a person verified about the entity type_name, "
-                     "each with its id, the question and its query tree.  query runs one by reference: "
-                     "{\"verified\": id}.")
+                     "each with its id, the question, its query tree and, when it takes any, its \"parameters\" "
+                     "({name: value kind}; the tree reads each as [\"param\", name]).  query runs one by reference: "
+                     "{\"verified\": id, \"parameters\": {name: value}} (every declared parameter, no other, each "
+                     "a value of its kind, spelled as in a query's constants).")
         @recorded
         def verified_queries(type_name: str) -> str:
             return _dump(operations.verified_queries(db, type_name, raw=raw))

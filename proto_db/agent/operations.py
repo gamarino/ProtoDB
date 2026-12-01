@@ -152,6 +152,7 @@ from ..semantic import semantic
 from ..semantic import compose as _compose
 from ..semantic.diagnostics import diagnose
 from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
+from ..semantic.statements import bind_parameters, without_parameters
 from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
@@ -835,8 +836,9 @@ def _readable(queries: list, policy: "_Strictest") -> list:
     out = []
     for item in queries:
         try:
-            check_shape(item["tree"])
-            policy.screen(item["tree"])
+            tree = without_parameters(item["tree"])       # a parameter's placeholder reads no attribute
+            check_shape(tree)
+            policy.screen(tree)
         except Exception as error:      # noqa: BLE001 -- not judged means not shown
             _LOG.info("The verified query %s is not offered to agents (%s)", item["id"], type(error).__name__)
             continue
@@ -846,8 +848,9 @@ def _readable(queries: list, policy: "_Strictest") -> list:
 
 @_boundary("verified_queries")
 def verified_queries(db, type_name: str, *, raw: bool = False) -> list:
-    """The verified queries in force about the type ``type_name``: ``[{"id", "question", "tree"}]``, each a query
-    ``query`` runs by reference (``{"verified": id}``).  Screened as ``query`` is: a query that reads a personal
+    """The verified queries in force about the type ``type_name``: ``[{"id", "question", "tree", "parameters"?}]``,
+    each a query ``query`` runs by reference (``{"verified": id, "parameters"?: {name: value}}``; ``parameters``
+    lists each declared parameter's value kind, Task 22f).  Screened as ``query`` is: a query that reads a personal
     or secret attribute is not listed.  Raw mode has no statements: none."""
     if not isinstance(type_name, str):
         raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
@@ -1208,23 +1211,26 @@ def _screened(db, tree: Mapping, operation: str, raw: bool):
 
 
 def _referenced(db, tree: Mapping, raw: bool) -> Mapping:
-    """``tree`` itself, or, for a reference ``{"verified": statement id, "as_of"?: ref}``, the tree of that
-    ``verified_query`` statement in force in the version read (``as_of`` is kept).  The tree then goes through
-    the same screening as one the agent wrote: a statement is no way around it."""
+    """``tree`` itself, or, for a reference ``{"verified": statement id, "parameters"?: {name: value}, "as_of"?:
+    ref}``, the tree of that ``verified_query`` statement in force in the version read, with its parameters bound
+    (:func:`~proto_db.semantic.statements.bind_parameters`: each declared one, no other, each value of its declared
+    kind; Task 22f) and ``as_of`` kept.  The bound tree then goes through the same screening as one the agent
+    wrote: a statement is no way around it."""
     if not isinstance(tree, Mapping) or "verified" not in tree:
         return tree
     if raw:
         raise ProtoValidationError("Raw mode has no semantic catalog, so no verified queries")
-    if not set(tree) <= {"verified", "as_of"}:
-        raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'as_of'?: ref}; "
-                                   "it takes nothing else")
+    if not set(tree) <= {"verified", "parameters", "as_of"}:
+        raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'parameters'?: "
+                                   "{name: value}, 'as_of'?: ref}; it takes nothing else")
     session = semantic(_snapshot(db, tree.get("as_of")))
     _verified_catalog(session, "query")
     found = session.verified_query(tree["verified"]) if isinstance(tree["verified"], str) else None
     if found is None:
         raise ProtoValidationError(f"{tree['verified']!r} is not a verified query in force in the version read; "
                                    f"describe and verified_queries give the ones that are")
-    return {**found["tree"], **({"as_of": tree["as_of"]} if "as_of" in tree else {})}
+    bound = bind_parameters(found, tree.get("parameters"))
+    return {**bound, **({"as_of": tree["as_of"]} if "as_of" in tree else {})}
 
 
 def _diagnosed(session, tree: Mapping, policy: _Strictest) -> list:

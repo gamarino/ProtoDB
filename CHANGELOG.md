@@ -270,6 +270,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Verified queries take parameters (Task 22f, decision D86): a `verified_query` statement may declare
+  `parameters` (`{name: value kind}`, the kinds of a `Field`'s `value_type`), and its tree reads each as
+  `["param", name]`. A reference binds them, `{"verified": id, "parameters": {"since": {"date": "2026-06-15"}}}`:
+  every declared parameter and no other, each value judged as a write of its kind is (`accepts_value`; an `int`
+  widens into a `decimal`), a refusal naming the parameter and the kind, never the value. The bound tree is screened
+  as any query. `verified_queries`, `describe` and the MCP `verified_queries` tool list the parameters; the MCP
+  `query` tool takes the reference. The declaration is checked when the statement is proposed. No format change
+  (the parameters live in the statement's value); not served by the experiment baseline.
+- `Database.snapshot_at` takes the text form of a version reference, the `ref` that `version()` and every agent
+  answer give (base64), as well as the bytes (Task 22f); text that is not base64 is a malformed reference.
 - Type-wide queries (Task 22e, decision D79): a query's `from` may be `["extent", "erp.Opportunity"]`, every
   current entity of the type and of its subtypes, in cell name order (an entity reclassified into a subtype is
   found in its supertype's cell). `of_type`, `where`, `select`, the aggregates, `group_by`, `order_by`, `limit` and
@@ -288,6 +298,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A query refuses an `attr` step, not the last, through a many end (`["attr", "opportunities", "amount"]` from
+  `erp.User`) before anything is read, in `SemanticSession.query` and the agent's `query` (checked or not), with
+  the text of the `many_step` diagnostic, which names the end and suggests a `via` (Task 22f, decision D80 as
+  amended). It used to fail on the collection with "The attribute 'amount' is not stored in a collection", or to
+  answer `[]` silently over members whose end was empty. `check_query` answers it as the `many_step` error.
+- `check_query` states a unit it cannot check (Task 22f, decision D80 as amended): a `mixed_units` warning whose
+  repair starts "unit not checked: " when a sum, min, max or avg reads an attribute whose unit's source reaches an
+  entity and the members reach more than one (ungrouped totals included), when the source is not a path of the
+  type (`currency:company` on `erp.Opportunity.amount`), or when the probe fails. Before, these passed in silence.
+- Messages no longer cite decision-log entries, rulings, review items, task numbers or spec sections ("(D84)",
+  "(spec section 11, R283)"; Task 22f, decision D85); they say what is wrong in words. Comments and docstrings keep
+  the codes. Code that matched a message by its code must match its words. The experiment baseline's tool
+  descriptions are unchanged.
 - The tutorial ERP gave one name two meanings: `erp_forecast` declared `erp.KeyAccount` as a subtype of `erp.Person`
   and `erp_sales` as a subtype of `erp.Company`, so the two modules could not be installed into one database. The
   forecast's type is now `erp.KeyContact` (chapters 1 and 5 of the semantic model tutorial), and a test installs

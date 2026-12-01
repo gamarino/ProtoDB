@@ -216,3 +216,130 @@ def test_the_baseline_describe_hides_a_verified_query_that_reads_a_personal_attr
     accepted(db, "verified_query", CUSTOMER, {"question": "Who is Bob?", "tree": tree})
     assert "Bob" not in str(operations.describe(db, CUSTOMER, baseline=True))
     assert "notes" not in operations.describe(db, CUSTOMER, baseline=True)
+
+
+# -- verified queries take parameters (Task 22f, ruling 4) -----------------------------------------------------------
+# A verified query declares named parameters, each with a value kind; its tree reads one as ["param", name]; a
+# reference binds them ({"verified": id, "parameters": {name: value}}), each value judged by accepts_value (an int
+# widens into a decimal), and a missing or an extra one is refused.  The bound tree is screened as any other.
+
+def _orders_since(cells) -> dict:
+    return {"question": "How many orders since a date, of at least an amount?",
+            "parameters": {"since": "date", "least": "decimal"},
+            "tree": {"from": ["via", ["cell", cells["company"]], "orders"],
+                     "where": ["and", [">=", ["attr", "date"], ["param", "since"]],
+                               [">=", ["attr", "total"], ["param", "least"]]],
+                     "aggregate": ["count"]}}
+
+
+def _constant(cells, since, least) -> dict:
+    return {"from": ["via", ["cell", cells["company"]], "orders"],
+            "where": ["and", [">=", ["attr", "date"], ["const", since]], [">=", ["attr", "total"], ["const", least]]],
+            "aggregate": ["count"]}
+
+
+def test_a_verified_query_binds_its_parameters(db, cells):
+    from datetime import date
+    from decimal import Decimal
+    vid = accepted(db, "verified_query", ORDER, _orders_since(cells))
+    for since, least in ((date(2026, 6, 1), Decimal("40")), (date(2026, 6, 15), 0), (date(2026, 1, 1), 1000)):
+        bound = operations.query(db, {"verified": vid, "parameters": {"since": since, "least": least}})
+        assert bound["rows"] == operations.query(db, _constant(cells, since, Decimal(least)))["rows"]
+    assert operations.query(db, {"verified": vid, "parameters": {"since": date(2026, 6, 1),
+                                                                 "least": Decimal("46")}})["rows"] == [{"count": 1}]
+
+
+def test_a_reference_must_bind_every_parameter_and_no_other(db, cells):
+    from datetime import date
+    vid = accepted(db, "verified_query", ORDER, _orders_since(cells))
+    count = accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": _count_orders(cells)})
+    for reference, message in (
+            ({"verified": vid}, r"needs the parameters \['least', 'since'\]"),
+            ({"verified": vid, "parameters": {"since": date(2026, 6, 1)}}, r"needs the parameters \['least'\]"),
+            ({"verified": vid, "parameters": {"since": date(2026, 6, 1), "least": 1, "extra": 2}},
+             r"declares no parameters? \['extra'\]"),
+            ({"verified": count, "parameters": {"least": 1}}, r"declares no parameters? \['least'\]"),
+            ({"verified": vid, "parameters": [1, 2]}, "a map of parameter names to values")):
+        for operation in (operations.query, operations.check_query):
+            with pytest.raises(ProtoValidationError, match=message):
+                operation(db, reference)
+
+
+def test_a_parameter_value_is_judged_by_its_declared_kind_and_never_quoted(db, cells):
+    from datetime import date
+    vid = accepted(db, "verified_query", ORDER, _orders_since(cells))
+    for least in ("40", 40.5, True, None):
+        with pytest.raises(ProtoValidationError, match="'least' takes a value of the kind 'decimal'") as refused:
+            operations.query(db, {"verified": vid, "parameters": {"since": date(2026, 6, 1), "least": least}})
+        assert repr(least) not in str(refused.value).replace("'decimal'", "").replace("'least'", "")
+    with pytest.raises(ProtoValidationError, match="'since' takes a value of the kind 'date'"):
+        operations.query(db, {"verified": vid, "parameters": {"since": "2026-06-01", "least": 1}})
+
+
+def test_check_query_diagnoses_a_bound_verified_query(db, cells):
+    from datetime import date
+    vid = accepted(db, "verified_query", ORDER, _orders_since(cells))
+    answer = operations.check_query(db, {"verified": vid, "parameters": {"since": date(2026, 6, 1), "least": 1}})
+    assert answer["ok"] is True
+
+
+@pytest.mark.parametrize("value, message", [
+    ({"question": "q", "parameters": {"since": "date"}, "tree": {"from": ["root", "x"]}},
+     "declares the parameter 'since', which its tree never reads"),
+    ({"question": "q", "tree": {"from": ["root", "x"], "where": ["==", ["attr", "a"], ["param", "p"]]}},
+     "reads the parameter 'p', which it does not declare"),
+    ({"question": "q", "parameters": {"p": "money"}, "tree": {"from": ["root", "x"],
+                                                              "where": ["==", ["attr", "a"], ["param", "p"]]}},
+     "the kind of the parameter 'p' is one of"),
+    ({"question": "q", "parameters": [["p", "int"]], "tree": {"from": ["root", "x"]}},
+     "the parameters of a 'verified_query' statement are a map"),
+    ({"question": "q", "parameters": {"": "int"}, "tree": {"from": ["root", "x"]}},
+     "the parameters of a 'verified_query' statement are a map"),
+    ({"question": "q", "parameters": {"c": "str"}, "tree": {"from": ["via", ["cell", ["param", "c"]], "orders"]}},
+     "the tree of a 'verified_query' statement is a query"),
+])
+def test_a_parameter_declaration_is_checked_when_proposed(db, value, message):
+    with pytest.raises(ProtoValidationError, match=message):
+        db.run(lambda tr: semantic(tr).propose("verified_query", ORDER, value), attribution=AGENT)
+
+
+def test_a_parameter_is_valid_only_in_a_verified_query(db, cells):
+    tree = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["==", ["attr", "state"], ["param", "s"]],
+            "aggregate": ["count"]}
+    for run in (lambda: operations.query(db, tree), lambda: semantic(db.new_transaction()).query(tree)):
+        with pytest.raises(ProtoValidationError, match="'param'"):
+            run()
+
+
+def test_verified_queries_lists_the_parameters(db, cells):
+    value = _orders_since(cells)
+    vid = accepted(db, "verified_query", ORDER, value)
+    listed = {**value, "id": vid}
+    assert operations.verified_queries(db, ORDER) == [listed]
+    assert semantic(db.new_transaction()).verified_query(vid) == {**listed, "subject": ORDER}
+    assert operations.describe(db, ORDER)["verified_queries"] == [listed]
+
+
+def test_a_parameterised_query_that_reads_a_personal_attribute_is_neither_run_nor_listed(db, cells):
+    tree = {"from": ["via", ["cell", cells["company"]], "customers"],
+            "where": ["==", ["attr", "name"], ["param", "who"]]}
+    vid = accepted(db, "verified_query", CUSTOMER, {"question": "Is this a customer?", "parameters": {"who": "str"},
+                                                     "tree": tree})
+    with pytest.raises(ProtoValidationError, match="personal"):
+        operations.query(db, {"verified": vid, "parameters": {"who": "Bob"}})
+    assert operations.verified_queries(db, CUSTOMER) == []
+
+
+def test_the_mcp_query_tool_binds_parameters_from_json(db, cells):
+    import json
+    vid = accepted(db, "verified_query", ORDER, _orders_since(cells))
+    server = build_server(db)
+    result = asyncio.run(server.call_tool("query", {"tree": {"verified": vid, "parameters": {
+        "since": {"date": "2026-06-01"}, "least": 40}}}))
+    text = result[0][0].text if isinstance(result, tuple) else result[0].text
+    assert json.loads(text)["rows"] == [{"count": 3}]
+    listed = asyncio.run(server.call_tool("verified_queries", {"type_name": ORDER}))
+    text = listed[0][0].text if isinstance(listed, tuple) else listed[0].text
+    assert json.loads(text)[0]["parameters"] == {"since": "date", "least": "decimal"}
+    tools = {t.name: t.description for t in asyncio.run(server.list_tools())}
+    assert "\"parameters\"" in tools["verified_queries"]
