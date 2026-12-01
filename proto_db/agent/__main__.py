@@ -41,7 +41,8 @@ def main(argv=None) -> int:
     parser.add_argument("--agent-name", default="mcp-agent", help="the agent the proposals are attributed to")
     parser.add_argument("--on-behalf-of", default="operator", help="who the agent acts for in the attribution")
     parser.add_argument("--baseline", action="store_true", help="serve exactly the 2026-11-18 interface (four tools "
-                        "and its describe answers; no propose, no verified_queries, no history, no trust): the agent experiment's baseline")
+                        "and its describe answers; no propose, no verified_queries, no history, no trust, no "
+                        "grounding): the agent experiment's baseline")
     args = parser.parse_args(argv)
     if os.getcwd() not in sys.path:
         sys.path.insert(0, os.getcwd())     # mapped modules import from the working directory (preflight F41)

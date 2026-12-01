@@ -45,10 +45,10 @@ _FOLLOW_ATTEMPTS = 3
 _INSTRUCTIONS = (
     "A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, "
     "their attributes and roles, what each means and which module defined it.  check_answerable says whether "
-    "the catalog names every term of a question; a word it does not match is not a term of the model: settle it "
-    "from what describe states (a declared value of an attribute, a meaning), or do not answer that part and say "
-    "so (suggestions are only suggestions, never matches).  query runs a query tree on one version and answers its "
-    "rows, explain(), the version read, the catalog terms used and its trust "
+    "the catalog names every term of a question, and grounds a word that is a value an attribute declares; a word "
+    "it neither matches nor grounds is not a term of the model: settle it from what describe states (a meaning), or "
+    "do not answer that part and say so (suggestions are only suggestions, never matches).  query runs a query tree "
+    "on one version and answers its rows, explain(), the version read, the catalog terms used and its trust "
     "(verified, checked or unchecked: say which); personal and secret attributes are never "
     "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
     "a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a "
@@ -126,6 +126,17 @@ _BASELINE_DESCRIBE_HELP = ("The composed entity type_name: its attributes, roles
 _DESCRIBE_HELP = _BASELINE_DESCRIBE_HELP + (
     "  as_of (the 'ref' of a version an answer gave: a query's, or a statement's in history) describes the model as "
     "that version declared it, and the answer adds that \"version\".")
+
+#: The description of the check_answerable tool of the interface the experiment's baseline serves (spec section 9).
+_BASELINE_CHECK_ANSWERABLE_HELP = (
+    "Whether the catalog names every term of a question: per term its exact matches (case-folded, on name, label or "
+    "synonym), the unmatched terms, and suggestions by substring for those (only suggestions, never matches).")
+
+#: The description of the check_answerable tool: the baseline's, with the declared values (Task 22i, D97).
+_CHECK_ANSWERABLE_HELP = _BASELINE_CHECK_ANSWERABLE_HELP + (
+    "  'grounded' maps a term that is a value an attribute declares (case-folded) to that attribute and value, with "
+    "values_enforced; a grounded term is not unmatched (it is a value of the model, written as a constant, not a "
+    "term).  Stored values are never searched.")
 
 #: The description of the history tool (Task 22i, D95).
 _HISTORY_HELP = (
@@ -268,12 +279,11 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
             return _dump(follow(lambda: operations.propose(db, operations.from_json(statement), raw=raw, attribution={
                 "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"})))
 
-    @server.tool(name="check_answerable", description="Whether the catalog names every term of a question: per "
-                 "term its exact matches (case-folded, on name, label or synonym), the unmatched terms, and "
-                 "suggestions by substring for those (only suggestions, never matches).")
+    @server.tool(name="check_answerable",
+                 description=_BASELINE_CHECK_ANSWERABLE_HELP if baseline else _CHECK_ANSWERABLE_HELP)
     @recorded
     def check_answerable(terms: list[str]) -> str:
-        return _dump(follow(lambda: operations.check_answerable(db, terms, raw=raw)))
+        return _dump(follow(lambda: operations.check_answerable(db, terms, raw=raw, baseline=baseline)))
 
     @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
     @recorded

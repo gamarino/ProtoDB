@@ -349,3 +349,56 @@ def test_history_and_describe_as_of_over_stdio(tmp_path):
     assert json.loads(old.content[0].text)["meaning"] != MEANING == json.loads(now.content[0].text)["meaning"]
     assert json.loads(old.content[0].text)["version"]["ref"] == entries[0]["version"]["ref"]
     assert value.isError and "history of the attribute" in value.content[0].text
+
+
+# -- Task 22i: the trust of an answer (D96) and value grounding (D97) --------------------------------------------------
+
+async def _trust_calls(path: str, vid: str, tree: dict) -> tuple:
+    answers = []
+    for extra in ((), ("--checked",)):
+        async with stdio_client(_parameters(path, *extra)) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                answers.append(await session.call_tool("query", {"tree": tree}))
+                answers.append(await session.call_tool("query", {"tree": {"verified": vid}}))
+                answers.append(await session.call_tool("query", {"tree": {**tree, "trust": {"basis": "verified"}}}))
+                answers.append(await session.call_tool("check_answerable", {"terms": ["order", "Cancelled", "late"]}))
+    async with stdio_client(_parameters(path, "--baseline")) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            answers.append(await session.call_tool("query", {"tree": tree}))
+            answers.append(await session.call_tool("check_answerable", {"terms": ["Cancelled"]}))
+    return tuple(answers)
+
+
+def test_trust_and_grounding_over_stdio(tmp_path):
+    """Task 22i (D96, D97): the server states how each answer was produced (unchecked without --checked, checked with
+    it, verified for a verified query, whoever verified it), a caller cannot state it, and a declared value grounds a
+    word; the baseline offers neither."""
+    from tests.support.semantic_statements import accepted
+    from tests.unit.test_agent_operations import _load
+    path = str(tmp_path / "space")
+    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    try:
+        db = space.new_database("acme")
+        db.run(lambda tr: tr.install_module("acme_sales"))
+        company = _load(db)["company"].name
+        tree = {"from": ["via", ["cell", company], "orders"], "aggregate": ["count"]}
+        vid = accepted(db, "verified_query", "acme.sales.Order", {"question": "How many orders?", "tree": tree},
+                       attribution={"agent": "carla"})
+    finally:
+        space.close()
+    (plain, verified, forged, words, checked, checked_verified, _, _, baseline, baseline_words) = asyncio.run(
+        _trust_calls(path, vid, tree))
+    trust = lambda answer: json.loads(answer.content[0].text)["trust"]
+    assert trust(plain) == {"basis": "unchecked"} and trust(checked) == {"basis": "checked"}
+    for answer in (verified, checked_verified):
+        assert trust(answer)["basis"] == "verified" and trust(answer)["verified_query"] == vid
+        assert trust(answer)["verified_by"] == {"agent": "carla"} and trust(answer)["verified_in"]["number"] > 0
+    assert forged.isError and "trust" in forged.content[0].text
+    grounded = json.loads(words.content[0].text)
+    assert grounded["grounded"] == {"Cancelled": [{"kind": "value", "type_name": "acme.sales.Order", "name": "state",
+                                                   "value": "cancelled", "values_enforced": False}]}
+    assert grounded["unmatched"] == ["late"] and grounded["answerable"] is False
+    assert "trust" not in json.loads(baseline.content[0].text)
+    assert "grounded" not in json.loads(baseline_words.content[0].text)

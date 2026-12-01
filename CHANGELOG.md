@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `verified` (with the verified query's id, who verified it and in which version) for a verified query run by
   reference, `checked` when the call ran `check_query`'s diagnostics and found no error, `unchecked` otherwise. A
   caller cannot supply it. Not in the experiment's baseline.
+- `check_answerable` answers `grounded` (Task 22i, decision D97): a word that equals a value an attribute declares
+  ("won", a value of `stage`) is grounded to that attribute and value, with `values_enforced`, and is no longer
+  `unmatched`. Only declared values are matched; stored values are never searched. Not in the experiment's baseline.
 
 - A query that compares or computes across the kinds the catalog declares is refused before anything is read (Task
   22h, decision D93): `close_date > "2026-11-01"` (a date with a text), a `sum` of a text, `+` over a date. The

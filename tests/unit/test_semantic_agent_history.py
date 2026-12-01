@@ -300,3 +300,32 @@ def test_the_baseline_answer_has_no_trust(db, cells):
     assert json.loads(_call(build_server(db, checked=True), "query", {"tree": _count(cells)}))["trust"] == {
         "basis": "checked"}
 
+
+# -- value grounding (D97) -------------------------------------------------------------------------------------------
+
+STATE_OPEN = {"kind": "value", "type_name": ORDER, "name": "state", "value": "open", "values_enforced": False}
+
+
+def test_a_word_that_is_a_declared_value_is_grounded_to_its_attribute(db):
+    answer = operations.check_answerable(db, ["order", "Open", "shipped"])
+    assert answer["matches"]["Open"] == [] and answer["grounded"] == {"Open": [STATE_OPEN]}
+    assert answer["unmatched"] == ["shipped"] and set(answer["suggestions"]) == {"shipped"}
+    assert answer["answerable"] is False
+    assert operations.check_answerable(db, ["order", "open"])["answerable"] is True
+
+
+def test_grounding_follows_the_values_the_model_declares(space):
+    db = space.new_database("rush")
+    db.run(lambda tr: tr.install_module("acme_sales"))
+    db.run(lambda tr: tr.install_module("acme_rush"))
+    grounded = operations.check_answerable(db, ["cancelled"])["grounded"]["cancelled"]
+    assert {(g["type_name"], g["name"]) for g in grounded} == {(ORDER, "state"), ("acme.sales.RushOrder", "state")}
+
+
+def test_the_baseline_grounds_nothing(db):
+    answer = operations.check_answerable(db, ["order", "open"], baseline=True)
+    assert "grounded" not in answer and answer["unmatched"] == ["open"] and answer["answerable"] is False
+    served = json.loads(_call(build_server(db, baseline=True), "check_answerable", {"terms": ["open"]}))
+    assert "grounded" not in served and served["unmatched"] == ["open"]
+    assert json.loads(_call(build_server(db), "check_answerable", {"terms": ["open"]}))["grounded"] == {
+        "open": [STATE_OPEN]}

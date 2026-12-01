@@ -1236,7 +1236,7 @@ def _vocabulary(snapshot, model: Mapping | None, hidden: Mapping | None = None) 
 
 
 @_boundary("check_answerable")
-def check_answerable(db, terms: list, *, raw: bool = False) -> dict:
+def check_answerable(db, terms: list, *, raw: bool = False, baseline: bool = False) -> dict:
     """``{"answerable", "matches", "unmatched", "suggestions"}`` for the terms of a question (see the module
     docstring).  ``matches`` maps every term to its candidates (empty when unmatched), ``suggestions`` every
     unmatched term to the candidates whose texts contain it; a candidate is ``{"kind", "type_name", "name",
@@ -1244,7 +1244,14 @@ def check_answerable(db, terms: list, *, raw: bool = False) -> dict:
     ``name``, ``label``, ``synonym`` (an ``alt_label`` statement composes into the synonyms) or ``hidden_label``
     (a hidden label matches, and its text is never answered), ``stored`` in raw mode).  ``not_to_confuse_with``,
     present when it is not empty, maps the path of a matched element (``Type`` or ``Type.name``) to the elements
-    the statements in force say it must not be confused with (spec section 4.2)."""
+    the statements in force say it must not be confused with (spec section 4.2).
+
+    ``grounded`` (catalog mode, outside the experiment's baseline; Task 22i, D97) maps every term that equals, case-folded,
+    a value an attribute declares (its ``values``: an unnamed ``Enum``'s or a named enumeration's) to those values,
+    each ``{"kind": "value", "type_name", "name", "value", "values_enforced"}`` (whether a write of another value is
+    refused, as ``describe`` states it); empty when none is.  A grounded term is a value of the model, not a term of it:
+    it stays out of ``matches``, it is not ``unmatched`` and has no ``suggestions``, and ``answerable`` counts it as
+    named.  Only declared values ground a term: what is stored is never searched."""
     if isinstance(terms, str) or not isinstance(terms, (list, tuple)) \
             or not all(isinstance(term, str) and term.strip() for term in terms):
         raise ProtoValidationError(f"check_answerable takes a list of non-empty terms (str), not {terms!r}")
@@ -1253,17 +1260,39 @@ def check_answerable(db, terms: list, *, raw: bool = False) -> dict:
         return scrubbed("check_answerable", _answerable, snapshot, None, None, terms, log=_LOG)
     session = semantic(snapshot)
     model = _verified_catalog(session, "check_answerable")
-    return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session.statement_view(), terms),
-                    log=_LOG)
+    return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session.statement_view(), terms,
+                                                            grounding=not baseline), log=_LOG)
 
 
-def _answerable(snapshot, model: Mapping | None, said: Mapping | None, terms) -> dict:
+def _declared_values(model: Mapping) -> dict:
+    """``{case-folded text: [grounding]}`` for every ``str`` value a current attribute of the catalog ``model``
+    declares (see :func:`check_answerable`)."""
+    out: dict = {}
+    for type_name, entity in sorted(model["entities"].items()):
+        if entity.get("retired"):
+            continue
+        for element in entity.get("attributes", ()):
+            if element.get("retired"):
+                continue
+            for value in element.get("values", ()):
+                if isinstance(value, str):
+                    out.setdefault(value.casefold(), []).append(
+                        {"kind": "value", "type_name": type_name, "name": element["name"], "value": value,
+                         "values_enforced": _compose.values_enforced(model, element)})
+    return out
+
+
+def _answerable(snapshot, model: Mapping | None, said: Mapping | None, terms, *, grounding: bool = False) -> dict:
     """The answer of :func:`check_answerable` over the catalog ``model`` and what its statements say (``said``,
-    :func:`~proto_db.semantic.statements.view`), or over the stored records (both ``None``)."""
+    :func:`~proto_db.semantic.statements.view`), or over the stored records (both ``None``); ``grounding`` adds the
+    terms grounded in declared values."""
     vocabulary = _vocabulary(snapshot, model, None if said is None else said["hidden_labels"])
-    matches, unmatched, suggestions = {}, [], {}
+    values = _declared_values(model) if grounding and model is not None else None
+    matches, unmatched, suggestions, grounded = {}, [], {}, {}
     for term in terms:
         wanted = term.strip().casefold()
+        if values is not None and wanted in values:
+            grounded[term] = values[wanted]
         found, near = [], []
         for candidate, texts in vocabulary:
             exact = next((via for via, text in texts if text.casefold() == wanted), None)
@@ -1274,11 +1303,13 @@ def _answerable(snapshot, model: Mapping | None, said: Mapping | None, terms) ->
             if partial is not None:
                 near.append({**candidate, "via": partial})
         matches[term] = found
-        if not found:
+        if not found and term not in grounded:
             unmatched.append(term)
             suggestions[term] = near
     out = {"answerable": bool(terms) and not unmatched, "matches": matches, "unmatched": unmatched,
            "suggestions": suggestions}
+    if values is not None:
+        out["grounded"] = grounded
     confused = {}
     notes = {} if said is None else said["notes"]
     for candidate in (candidate for candidates in matches.values() for candidate in candidates):

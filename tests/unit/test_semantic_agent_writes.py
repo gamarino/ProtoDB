@@ -373,7 +373,7 @@ def test_the_instructions_follow_the_answer_policy_and_the_baseline_texts_are_un
     from proto_db.agent import mcp_server
     instructions = build_server(db).instructions
     assert "cannot be answered from this database" not in instructions
-    assert "a declared value" in instructions and "do not answer that part" in instructions
+    assert "a value an attribute declares" in instructions and "do not answer that part" in instructions
     digest = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
     assert digest(build_server(db, baseline=True).instructions) == \
         "b5af2caad6f4f0dff4dc82fbef305dd3b7c92b983869f3c296af33d5d1b6a615"
