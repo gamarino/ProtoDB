@@ -292,7 +292,7 @@ _expect("""
 True [{'number': 5, 'stage': 'invoiced'}]
 """)
 
-# -- 02a-query-reference.md, line 489 ----------------------------------------
+# -- 02a-query-reference.md, line 490 ----------------------------------------
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
                              "where": [">", ["attr", "close_date"], ["const", {"date": "2026-11-01"}]],
                              "select": ["number", "amount", "close_date"]})

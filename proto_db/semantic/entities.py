@@ -153,6 +153,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_at
 from . import compose as _compose
 from . import constraints as _constraints
 from . import rules as _rules
+from . import kinds as _kinds
 from .classes import IntentContext
 from .migrations import check_value_type
 from .descriptors import RegistryReader
@@ -427,6 +428,7 @@ class Schema:
         self._subtypes: dict = {}
         self._ends: dict = {}
         self._keyed: dict = {}
+        self._computed_kinds: dict = {}
 
     def entity(self, type_name: str) -> dict:
         found = self.model["entities"].get(type_name) if isinstance(type_name, str) else None
@@ -522,6 +524,21 @@ class Schema:
 
     def elements(self, type_name: str) -> dict:
         return self._elements.get(type_name, {})
+
+    def term_kind(self, type_name, node):
+        """The kind of the term ``node`` on an entity of ``type_name``, as the catalog declares it, or ``None``
+        (:func:`~proto_db.semantic.kinds.term_kind`)."""
+        return _kinds.term_kind(self.model["entities"], type_name, node)
+
+    def computed_kind(self, type_name: str, name: str):
+        """The kind of the value of the computed attribute (or aggregate, or defined concept) ``name`` of
+        ``type_name``: the kind of its expression, or ``None``.  Memoized: a schema's catalog never changes."""
+        key = (type_name, name)
+        if key not in self._computed_kinds:
+            element = self.element(type_name, name)
+            self._computed_kinds[key] = None if element is None or "expression" not in element else \
+                _kinds.term_kind(self.model["entities"], type_name, element["expression"]["ast"])
+        return self._computed_kinds[key]
 
     def intent(self, type_name: str, name: str):
         """The composed intent ``name`` of ``type_name``, or ``None``."""
@@ -862,10 +879,16 @@ class _ConceptReader(_SessionReader):
         found, name = self._moved(element, name)
         if found is not MISSING:
             return found
-        declared = self._schema.element(getattr(type(element), "__type_name__", None), name)
+        type_name = getattr(type(element), "__type_name__", None)
+        declared = self._schema.element(type_name, name)
         if declared is not None and is_catalog_computed(declared):
-            return evaluate_concept(declared, element, name, self)
-        return super().default(element, name)
+            found = evaluate_concept(declared, element, name, self)
+        else:
+            found = super().default(element, name)
+        if declared is not None and "expression" in declared:
+            # A computed value answers in its expression's kind: a decimal sum over no member is the decimal 0 (D89).
+            found = _kinds.in_kind(found, self._schema.computed_kind(type_name, name))
+        return found
 
 
 class CompositionReader(_ConceptReader):
@@ -1088,9 +1111,10 @@ class Operations:
             with self.reading():
                 found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema,
                                                                                self._convert))
-            return None if found is MISSING else found      # an absent value reads None, as everywhere (E5)
+            return None if found is MISSING else _kinds.in_kind(found, self.schema.computed_kind(type_name, name))
         with self.reading():
-            return record[name]
+            found = record[name]
+        return found if element is None or found is None else self._computed_in_kind(type_name, [name], found)
 
     @_consistent
     def navigate(self, source, role: str):
@@ -1325,7 +1349,7 @@ class Operations:
             if self.schema.is_relationship(type_name) or over is None or _single(over):
                 raise ProtoNotSupportedError(f"{where}: the maintained aggregate {element['name']!r} of {type_name!r} "
                                              f"is maintained over a many end of an entity only")
-            out[element["name"]] = 0
+            out[element["name"]] = 0       # the integer 0 of the format; a read gives it in its kind (D89)
         return out
 
     @_atomic
@@ -1786,7 +1810,24 @@ class Operations:
         return row
 
     def _path(self, name: str, member):
-        return evaluate(["attr", *name.split(".")], member, reader=self.reader)
+        value = evaluate(["attr", *name.split(".")], member, reader=self.reader)
+        if self.schema is None or value is MISSING:
+            return value
+        return self._computed_in_kind(getattr(type(member), "__type_name__", None), name.split("."), value)
+
+    def _computed_in_kind(self, type_name, steps, value):
+        """``value``, read through the path ``steps`` from an entity of ``type_name``, in the kind of its computed
+        attribute's expression when the path ends at one (D89): a maintained aggregate, created as the integer 0
+        (format spec), reads as the decimal 0 when it sums decimals.  Any other value as it is."""
+        for step in steps[:-1]:
+            element = self.schema.element(type_name, step)
+            if element is None or "target" not in element:
+                return value
+            type_name = element["target"]
+        element = self.schema.element(type_name, steps[-1])
+        if element is None or "expression" not in element:
+            return value
+        return _kinds.in_kind(value, self.schema.computed_kind(type_name, steps[-1]))
 
     def _evaluated(self, part: str, term, member):
         """``term`` evaluated on ``member``; a failure is tagged with the query ``part`` the term belongs to."""
@@ -1795,6 +1836,14 @@ class Operations:
         except _EVALUATION_FAILURES as error:
             _tag(error, part)
             raise
+
+    def _in_term_kind(self, value, member_type, node):
+        """The aggregate ``value`` of the term ``node`` over members of ``member_type`` in the kind the catalog
+        declares for the term (D89): a sum of a decimal term over no member (or over ints an earlier writer stored)
+        is a decimal, as every other sum of that term."""
+        if self.schema is None or member_type is None or value is MISSING:
+            return value
+        return _kinds.in_kind(value, self.schema.term_kind(member_type, node))
 
     def _aggregated(self, op: str, members, node):
         """The aggregate ``op`` of the term ``node`` over ``members``; ``MISSING`` where ``min``, ``max`` or ``avg``
@@ -1882,11 +1931,15 @@ class Operations:
             group_by, order_by, limit = tree.get("group_by"), tree.get("order_by"), tree.get("limit")
             if group_by is not None:
                 rows = self._grouped(members, group_by, aggregate)
+                if len(aggregate) > 1:
+                    rows = [{**row, aggregate[0]: self._in_term_kind(row[aggregate[0]], member_type, aggregate[1])}
+                            if aggregate[0] in row else row for row in rows]
                 if order_by is not None:
                     rows = self._ordered(rows, lambda row: self._row_keys(row, order_by, group_by), order_by, _ORDER)
             elif aggregate is not None:
                 value = len(members) if aggregate[0] == "count" else \
-                    _tagged(_AGGREGATE, self._aggregated, aggregate[0], members, aggregate[1])
+                    self._in_term_kind(_tagged(_AGGREGATE, self._aggregated, aggregate[0], members, aggregate[1]),
+                                       member_type, aggregate[1])
                 rows = [{} if value is MISSING else {aggregate[0]: value}]
             else:
                 if order_by is not None:

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- An aggregate answers in the declared kind of its term (Task 22g, decision D89): a sum of a decimal term over no
+  member is the decimal 0 (the agent interface's string `"0"`, as every decimal), not the bare int 0, ungrouped,
+  grouped and through a verified query whose parameter matches nothing; a computed attribute reads in its
+  expression's kind (a maintained decimal aggregate, stored as the integer 0 until a member moves it, reads as
+  the decimal 0). An int sum stays an int; nothing stored changes. New module `proto_db.semantic.kinds`: the
+  kind of an expression's value from the kinds the catalog declares.
 - Caveats follow the expression's dependencies (Task 22g, decision D88): a query term that reads a computed
   attribute, an aggregate or a defined concept now carries the caveats of the operational rules over what that
   expression reads, at the path of the term, in Python and through the agent interface. Before, a sum of the users'

@@ -481,7 +481,8 @@ agent's boundary:
 * **Constants JSON cannot spell are one-key objects**: `{"decimal": "10.50"}`, `{"date": "2026-06-01"}`,
   `{"datetime": ...}`, `{"time": ...}`, `{"cell": name}`. `operations.from_json` reads them.
 * **Answers are JSON**: decimals come back as strings (exactly as stored, never as a float), dates in ISO 8601, and
-  a row is `{"entity": {"cell": name}, "type_name": ..., "values": {...}}`, so the agent knows which entity each row
+  an aggregate answers in its term's declared kind, so a sum of a decimal attribute over no member is the decimal
+  `"0"`, a string like every other sum of that attribute, never the number `0`. A row is `{"entity": {"cell": name}, "type_name": ..., "values": {...}}`, so the agent knows which entity each row
   is about. Personal and secret attributes are left out of `values`.
 * **The agent's boundary refuses silent empty answers**: comparing values of different kinds (a date with a text)
   and naming a root or a cell that does not exist are refused, where a program's query would answer false or empty.

@@ -208,3 +208,33 @@ def test_a_parameterised_verified_query_over_stdio(tmp_path):
     assert missing.isError and "needs the parameters ['since']" in missing.content[0].text
     assert wrong.isError and "'since' takes a value of the kind 'date'" in wrong.content[0].text
     assert "June" not in wrong.content[0].text
+
+
+async def _empty_calls(path: str, vid: str):
+    async with stdio_client(_parameters(path)) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            return [await session.call_tool("query", {"tree": {"verified": vid, "parameters": {"name": name}}})
+                    for name in ("widget", "nothing")]
+
+
+def test_a_verified_query_whose_parameter_matches_nothing_answers_a_decimal_over_stdio(tmp_path):
+    """Task 22g, ruling 3 (D89): a decimal sum over no member is the decimal 0, a JSON string as every decimal, never
+    the bare number 0."""
+    from tests.support.semantic_statements import accepted
+    from tests.unit.test_agent_operations import _load
+    path = str(tmp_path / "space")
+    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    try:
+        db = space.new_database("acme")
+        db.run(lambda tr: tr.install_module("acme_sales"))
+        company = _load(db)["company"].name
+        vid = accepted(db, "verified_query", "acme.catalog.Product", {
+            "question": "What is the list price of the products of a name?", "parameters": {"name": "str"},
+            "tree": {"from": ["via", ["cell", company], "products"], "where": ["==", ["attr", "name"], ["param", "name"]],
+                     "aggregate": ["sum", ["attr", "list_price"]]}})
+    finally:
+        space.close()
+    found, empty = asyncio.run(_empty_calls(path, vid))
+    assert not found.isError and json.loads(found.content[0].text)["rows"] == [{"sum": "10"}]
+    assert not empty.isError and json.loads(empty.content[0].text)["rows"] == [{"sum": "0"}]
