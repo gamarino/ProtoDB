@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the evolving semantic model of `proto_db` in the spec's phase order: the agent-experiment harness changes (phase 0, validated by planted agents, not run), query completeness and query validation for agents (phases 1-2), attribution and the attributed statement as the single primitive of model evolution (phase 3), operational rules with reports and the opt-in `UNKNOWN`/`NO_VALUE` (phase 4), declared migrations (phase 5), data modules and notes (phase 6), the ER/UML additions the ERP example uses (phase 7) and one shared C3 linearization (ruling E3), with tutorials drafted first and made runnable by the task that lands each API.
+**Goal:** Build the evolving semantic model of `proto_db` in the spec's phase order: the agent-experiment harness changes (phase 0, validated by planted agents, not run), query completeness and query validation for agents (phases 1-2), attribution and the attributed statement as the single primitive of model evolution (phase 3), operational rules with reports and the opt-in `UNKNOWN`/`NO_VALUE` (phase 4), declared migrations (phase 5), data modules and notes (phase 6), the ER/UML additions the ERP example uses (phase 7) and one shared C3 linearization (ruling Q3), with tutorials drafted first and made runnable by the task that lands each API.
 
 **Architecture:** Every change to the model is an `proto_db.catalog.Statement` record in the engine-written root `__semanticStatements`, stamped at commit with the version that wrote it and its position in that commit; the stored `__semanticCatalog` keeps the code-layer composition (`code_entities`) beside the full composition (`entities`), recomposed under the root lock by engine code only (P-C). Attribution is an optional `DatabaseRoot` field, so the author of any value is found from history with no per-field storage. Rules split into structural (refuse at commit) and operational (warn, audit, report, never refuse); migrations convert on read by a pure function of the stored record, the entity's stored notes and the migration records (spec 7.3 as amended), and every new record type or value kind is written only when used, so data that uses none stays byte-identical.
 
 **Tech Stack:** Python 3.12-3.14 and 3.14t (free-threaded), pytest, hypothesis (dev extra), the MCP SDK (extra `agent`), Sphinx (`-W`). No new dependency.
 
-**Spec:** `docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md` (approved 2026-11-30; its Status/Scope-change paragraph and rulings E1-E9 of section 15 prevail), extending `docs/superpowers/specs/2026-11-15-semantic-model-mvp-design.md` (sections 5, 7, 8, 11) under `docs/superpowers/specs/2026-11-24-precondition-concurrency-model-design.md` (D73, P-A..P-G).
+**Spec:** `docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md` (approved 2026-11-30; its Status/Scope-change paragraph and rulings Q1-Q9 of section 15 prevail), extending `docs/superpowers/specs/2026-11-15-semantic-model-mvp-design.md` (sections 5, 7, 8, 11) under `docs/superpowers/specs/2026-11-24-precondition-concurrency-model-design.md` (D73, P-A..P-G).
 
 ## Global Constraints
 
@@ -1513,10 +1513,10 @@ git commit -m "Model: relationship keys and lifecycles in the ERP example (phase
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
-### Task 22: Ruling E3, one linearization
+### Task 22: Ruling Q3, one linearization
 
 **Files:**
-- Modify: `proto_db/resolution.py` (`c3_merge` public; `_merge` delegates), `proto_db/semantic/compose.py` (`_c3` merges with `c3_merge`), `docs/decisions.md` (amend D63 or D70 with ruling E3: one C3 merge shared), `docs/source/design-guide/registry.rst` (one sentence: the semantic layer's supertypes and the runtime's parents linearize with the same merge)
+- Modify: `proto_db/resolution.py` (`c3_merge` public; `_merge` delegates), `proto_db/semantic/compose.py` (`_c3` merges with `c3_merge`), `docs/decisions.md` (amend D63 or D70 with ruling Q3: one C3 merge shared), `docs/source/design-guide/registry.rst` (one sentence: the semantic layer's supertypes and the runtime's parents linearize with the same merge)
 - Create: `tests/unit/test_one_linearization.py`
 - Test: `tests/unit/test_one_linearization.py`, `tests/unit/test_resolution.py`, `tests/unit/test_registry_resolution.py`, `tests/unit/test_semantic_compose.py`, `tests/unit/test_semantic_classes.py`
 
@@ -1547,12 +1547,12 @@ def test_a_failed_merge_raises_what_the_caller_names():
   (`acme_diamond` is the existing fixture module with the diamond `A`, `B(A)`, `C(A)`, `D(B, C)`; `installed` installs the listed modules, adding their declared dependencies.)
 
 - [ ] **Step 2: Run it.** `/home/gamarino/Documentos/proyectos/worktrees/protobase-semantic-spec-venv/bin/python -m pytest -q tests/unit/test_one_linearization.py -p no:cacheprovider` -> FAIL (`AttributeError: c3_merge`).
-- [ ] **Step 3: Implement** the extraction. If `test_the_semantic_and_runtime_orders_agree` fails for a reason that is not the merge (the two layers linearize different graphs), do not force it: record in D63's amendment why the graphs differ, keep the shared merge, and mark that parametrization `xfail(strict=True, reason=<the recorded reason>)` (ruling E3 allows "or a recorded reason").
+- [ ] **Step 3: Implement** the extraction. If `test_the_semantic_and_runtime_orders_agree` fails for a reason that is not the merge (the two layers linearize different graphs), do not force it: record in D63's amendment why the graphs differ, keep the shared merge, and mark that parametrization `xfail(strict=True, reason=<the recorded reason>)` (ruling Q3 allows "or a recorded reason").
 - [ ] **Step 4: Run** `/home/gamarino/Documentos/proyectos/worktrees/protobase-semantic-spec-venv/bin/python -m pytest -q tests/unit/test_one_linearization.py tests/unit/test_resolution.py tests/unit/test_registry_resolution.py tests/unit/test_semantic_compose.py tests/unit/test_semantic_classes.py -p no:cacheprovider` -> PASS.
 - [ ] **Step 5: Commit.**
 ```
 git add proto_db/resolution.py proto_db/semantic/compose.py tests/unit/test_one_linearization.py docs/decisions.md docs/source/design-guide/registry.rst
-git commit -m "Resolution: one C3 merge for semantic subtyping and runtime parents (ruling E3)
+git commit -m "Resolution: one C3 merge for semantic subtyping and runtime parents (ruling Q3)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -1685,7 +1685,7 @@ def test_every_concept_section_is_implemented():
 - [ ] **Step 4: Tutorial and kit self-checks.** `for f in examples/tutorial/semantic/*.py; do /home/gamarino/Documentos/proyectos/worktrees/protobase-semantic-spec-venv/bin/python "$f" || exit 1; done` -> every script prints `<name>: OK`; `/home/gamarino/Documentos/proyectos/worktrees/protobase-semantic-spec-venv/bin/python docs/kit/semantic/semantic_demo.py` -> exit 0; `/home/gamarino/Documentos/proyectos/worktrees/protobase-semantic-spec-venv/bin/python -m pytest -q tests/docs tests/integration/test_examples.py -p no:cacheprovider` -> PASS.
 - [ ] **Step 5: Integration pass.** In one fresh `FileStorage` space, in one script under the scratchpad (not committed): install `erp_model` and `erp_sales`; load with attribution; accept a qualified definition, a rule level, a rule exception; run an audit; declare, dry-run, accept and backfill a rename; add a data extension and a note and promote it; reclassify an entity; reopen the space in a fresh interpreter with the code modules only; run every `ERP_QUESTIONS` tree through `operations.query(..., checked=True)`; print and compare the canonical form before and after reopening (equal). Any failure becomes a regression test in the owning task's test file before it is fixed.
 - [ ] **Step 6: Consistency check**, recorded in a "Review" section appended to this plan:
-  - `docs/decisions.md` has D74-D84, each in D73's format (Context, Decision, Alternatives, Consequences, Principles) and each citing its spec section; D63/D70 carries the E3 amendment.
+  - `docs/decisions.md` has D74-D84, each in D73's format (Context, Decision, Alternatives, Consequences, Principles) and each citing its spec section; D63/D70 carries the Q3 amendment.
   - `CHANGELOG.md` `## [Unreleased]` lists every user-visible change of Tasks 3-22 once.
   - `BUILTIN_TYPE_ALIASES[35:40]` equals `("proto_db.catalog.Attribution", "proto_db.catalog.Statement", "proto_db.catalog.ValidationReport", "proto_db.catalog.Migration", "proto_db.catalog.Enumeration")`, and `format-spec.rst`, `CATALOG_TYPES`, `tests/conformance/manifest.json` and the handoff note say the same.
   - `git diff 2fee4ed --stat -- tests/conformance/vectors` shows only added files.

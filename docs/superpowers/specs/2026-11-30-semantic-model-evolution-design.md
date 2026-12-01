@@ -2,7 +2,7 @@
 
 Status: **approved for implementation by the maintainer** (2026-11-30: "commit, implementar con tests,
 actualización de documentación y tutoriales, actualización del README.md, merge y push completo"). The go-ahead
-adopts the proposed answer of every question in section 15 (recorded there as rulings E1-E9) and the decisions
+adopts the proposed answer of every question in section 15 (recorded there as rulings Q1-Q9) and the decisions
 D74-D84.
 
 **Scope change (2026-11-30, the go-ahead).** The phases are built in sequence without waiting for the gates of
@@ -556,11 +556,13 @@ access control per agent (Q9); relationship identity; valid time (D72 stays defe
 ## 15. Open questions for the maintainer
 
 All nine were settled on 2026-11-30 by the go-ahead, which adopted each proposed answer. They are recorded as
-rulings: **E1** = Q1 (name: "evolving semantic model"), **E2** = Q2 (statements, qualifiers and the default
-policy hook of section 4.8; the organizational policy stays the operator's), **E3** = Q3 (one linearization
-shared by semantic subtyping and runtime resolution, or a recorded reason why not), **E4** = Q4 (ROOT unit),
-**E5** = Q5 (`DatabaseRoot.attribution`), **E6** = Q6 (build section 12, opt-in), **E7** = Q7 (phases 0 and 1
-first), **E8** = Q8 (crypto-shredding, designed separately; out of scope here), **E9** = Q9 (separate layer, out
+rulings (Q1-Q9; see the note below): **Q1** (name: "evolving semantic model"), **Q2** (statements, qualifiers and the default
+policy hook of section 4.8; the organizational policy stays the operator's), **Q3** (one linearization
+shared by semantic subtyping and runtime resolution, or a recorded reason why not), **Q4** (ROOT unit),
+**Q5** (`DatabaseRoot.attribution`), **Q6** (build section 12, opt-in), **Q7** (phases 0 and 1
+first), **Q8** (crypto-shredding, designed separately; out of scope here), **Q9** (separate layer, out
+
+*Note (2026-11-30): these rulings were first labelled E1-E9; they are renamed Q1-Q9 to avoid the clash with the design principles E1-E6 of section 2.*
 of scope here).
 
 - **Q1. Name.** "Evolving semantic model" rather than "ontology": the design describes, validates, explains and
