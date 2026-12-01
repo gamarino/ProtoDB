@@ -152,6 +152,9 @@ If you read only one thing before the code, read
   sides, relationships with roles, computed attributes, maintained aggregates, invariants and intents;
   installing it writes a catalog into the database that any program or agent can read (see the semantic model
   tutorial). Field types and enumerations are catalogued, not yet enforced.
+  The aim is to derive the data from the model: the model governs the facts stored in `proto_db`. Using it as an
+  ontology over a legacy system of record is possible (by loading or syncing facts) but is not the main objective,
+  and data left in another system stays governed by that system.
 - **Extensible models**: a `DBObject` may have parents (other records, or registry names); `o.x` and
   `o["x"]` resolve own attributes, then the parents in C3 order, then the extension chains that the
   database's installed modules define. Methods and data defaults extend by the same rule, `_super()`

@@ -1,5 +1,11 @@
 # The semantic model tutorial
 
+`proto_db` aims to *derive the data from the ontology*: the model is the source of truth, and it governs the facts
+`proto_db` stores (checked at commit, with history and attributed changes of meaning). Keeping a separate ontology
+over a system of record in a legacy database (PostgreSQL, Snowflake and the like) is possible, for example by
+loading or syncing facts into `proto_db`, but it is not the main objective. The model's guarantees apply to the
+facts stored in `proto_db`; data that stays in another system is governed by that system.
+
 The truth about a business (what "pipeline" means, who counts as a key account, which rules hold) usually lives
 in copies: in the application's code, in a report's SQL, in a wiki, in an AI agent's prompt, in people's heads.
 The copies drift, and nobody can tell from any one of them that it has become wrong.

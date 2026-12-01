@@ -1,5 +1,13 @@
 # 0. Why a model: one truth, many readers
 
+**Where `proto_db` stands, plainly.** `proto_db` aims to *derive the data from the ontology*: the model is the
+source of truth, and it governs the facts `proto_db` stores. Those facts are checked against the model's rules at
+commit, their history is kept, and every change of meaning is an attributed statement. Keeping a separate ontology
+over a system of record that lives in a legacy database (PostgreSQL, Snowflake and the like) is possible, for
+example by loading or syncing the facts into `proto_db`, but it is not the main objective, and it is not the only
+way to evaluate `proto_db`. The honest consequence: the model's guarantees (rules at commit, history, reads as of a
+version) apply to the facts stored in `proto_db`; data that stays in another system is governed by that system.
+
 This chapter has no API to learn. It states the problem the semantic model of `proto_db` exists to solve, says what
 the model is in plain terms, and says precisely what "the model is the [source of truth](glossary.md#source-of-truth)"
 means, including what it does *not* mean. It runs code, as every chapter does, because every claim in this
@@ -370,6 +378,7 @@ know where `proto_db`'s model overlaps, where it differs, and where the other to
 | **Semantic layer, metrics store** (dbt Semantic Layer/MetricFlow, Cube, LookML) | metrics and dimensions defined once in files, compiled to SQL over a warehouse, served to BI tools | the model lives in the database with the data it describes; rules are checked at commit over the stored facts, not only when a metric is read; every version of model and data stays readable together; changes of meaning are attributed statements in the database, not commits to a repository | a SQL warehouse already holds the data; BI tools and SQL clients must read it; analytical scale. `proto_db` has no SQL endpoint and no BI connector |
 | **Knowledge graph, ontology** (RDF, OWL, SKOS) | sharing vocabularies and facts across systems and organisations, open-world reasoning, standard query (SPARQL) and publication | a closed, operational model of one database: a rule is a check that refuses or reports, not an inference; no reasoner, no RDF export. It borrows the vocabulary words (labels, synonyms, scope notes follow SKOS) and the provenance model (attribution follows W3C PROV) | linking data across organisations, inference over class hierarchies, standards-based publishing |
 | **Data catalog** (governance tools) | documenting many datasets in many systems: owners, lineage, glossary | describes only its own data, and its descriptions are checked against that data at commit | many systems to govern, none of which can hold its own model |
+| **Semantic layers with an agent interface** (dbt MCP, Cube, AtScale, Looker, Snowflake Cortex Analyst, Databricks Genie) | governed metrics compiled to SQL; synonyms and sample values; verified or certified queries; row and column security as the authenticated user; evaluation sets and feedback in some products | checked units and typed diagnostics before a query runs; caveats from unaudited or broken rules, returned with the rows; answers that name the version they are true of, and reads of data as of an earlier version with the definitions of that time; the attributed history of meaning | authentication of the agent's user; built-in evaluation and answer feedback; search over stored values; SQL and BI access at warehouse scale; published accuracy figures, where `proto_db` has none |
 
 What the model does that the others do not combine: **rules checked at commit over the stored facts**, a **history**
 in which every version of the data is read with the model of its time, **attributed statements** of meaning
@@ -379,17 +388,18 @@ truth of an operational database, a semantic layer over the warehouse it feeds.
 
 Three facts decide whether it fits, and they belong here, before fifteen chapters:
 
-* **The model governs the data stored in `proto_db`, and nothing else.** Its rules are checked at the commits of
-  this database, and its history is this database's history. Data that lives in PostgreSQL, a warehouse or a SaaS
-  application is not governed by putting this model "on top": adopting it means that `proto_db` is (or becomes)
-  the operational database of what you want governed. A model of a dataset you only read is a catalog, and the
-  tools in the table do that better.
-* **What an agent gets here, and what a semantic layer's own agent interface does not give it.** Several semantic
-  layers now serve metrics to language models too, and that is the right comparison. What this design adds for
-  an agent is in the database itself: changes of meaning that are attributed statements a person accepted, with
-  the old meaning readable as of any version; refusal of a query that cannot mean what it says *before* any data is
-  read (chapter 8); caveats from the model's rules returned with the rows (chapter 10); and answers that name the
-  version they are true of, so they can be replayed. It does not add a metrics catalog for BI tools.
+* **The model governs the data stored in `proto_db`.** Its rules are checked at the commits of this database, and
+  its history is this database's history. The aim is that the facts are derived from the model and live here. If
+  the system of record stays in PostgreSQL, a warehouse or a SaaS application, you can still use `proto_db` that
+  way, by loading or syncing facts into it, but the guarantees then cover the copy held here, and the source system
+  remains governed by its own rules. That is a supported use, not the main objective; a model over a dataset you
+  only read is closer to a catalog, and the tools in the table do that well.
+* **What an agent gets here, and what it does not.** Several semantic layers serve metrics to language models too,
+  and that is the right comparison; the last row of the table lists both sides. What this design adds is stored
+  with the data: checked units, caveats from unaudited or broken rules returned with the rows (chapter 10), reads
+  of data as of an earlier version together with the definitions of that time, and the attributed history of
+  meaning. It adds no authenticated user identity, no built-in evaluation or feedback loop, no stored-value search,
+  and no metrics catalog for BI tools.
 * **The gain for agents is argued, not yet measured.** Chapter 8 reports the one experiment run so far, in which
   the catalog did not measurably help on its question set, and says which measurement (the checked mode, the ERP
   question set) has not been made. Until it is, the case for the model rests on what these chapters show it does,
