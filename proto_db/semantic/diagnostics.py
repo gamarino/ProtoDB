@@ -373,7 +373,8 @@ def diagnose(session, tree: Mapping) -> list[dict]:
 def wrong_kinds(session, tree: Mapping) -> list[dict]:
     """The ``wrong_kind`` findings of the query ``tree`` against the catalog of ``session``'s version (see the module
     docstring), alone: static, from the declared kinds, with no probing query, so nothing is read but the catalog.
-    The agent interface refuses a query that has one before running it (Task 22h, D93).  The tree is assumed well
+    Every query over the catalog refuses a query that has one before running it (:func:`refuse_wrong_kinds`; Task
+    22h, D93).  The tree is assumed well
     formed."""
     diagnosis = _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"})
     if diagnosis.base is None:

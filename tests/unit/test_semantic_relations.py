@@ -1157,3 +1157,34 @@ def test_a_required_field_is_required_on_every_write(db):
         s.create(ORDER, number=None, date=date(2026, 6, 1), company=company, customer=customer)
     s.update(order, date=None)                                        # an optional field still clears
     tr.commit()
+
+
+def test_a_required_field_judges_what_the_write_does_not_stored_data(db, monkeypatch):
+    """Task 22h review C1: an entity stored with a nil required field (accepted before Task 22h) is not made
+    unwritable: an unrelated update and a relate to it are accepted, and it stays a stored violator; setting the
+    field to nil again is refused, and setting it repairs it.  The earlier revision is emulated by disabling the
+    check for the one write that stored the nil."""
+    from proto_db.errors import ProtoConstraintError
+    from proto_db.semantic.entities import Operations
+    tr = db.new_transaction()
+    s = semantic(tr)
+    company, customer, product = _world(s)
+    order = _order(s, company, customer, 3)
+    tr.commit()
+    with monkeypatch.context() as earlier:
+        earlier.setattr(Operations, "_required_missing", lambda self, *args, **kwargs: [])
+        tr = db.new_transaction()
+        semantic(tr).update(order, number=None)
+        tr.commit()
+    tr = db.new_transaction()
+    s = semantic(tr)
+    s.update(order, date=date(2026, 7, 1))                            # an unrelated field: accepted
+    _line(s, order, product)                                          # relating to it: accepted
+    tr.commit()
+    tr = db.new_transaction()
+    s = semantic(tr)
+    assert s.get(order).number is None                                # still a stored violator
+    with pytest.raises(ProtoConstraintError, match="required"):
+        s.update(order, number=None, date=date(2026, 7, 2))           # the write sets it to nil: refused
+    s.update(order, number=4)                                         # the repair
+    tr.commit()

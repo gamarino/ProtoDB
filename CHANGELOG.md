@@ -26,8 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   baseline `describe` leaves it out.
 - A required field missing raises `ProtoConstraintError` named `<type>.<field>.required` (Task 22h, decision D92),
   like every structural rule refused at write; it is still a `ProtoValidationError`. It is now required on every
-  write path by one check: `update(..., field=None)` and `create(..., field=None)`, accepted before, are refused, as
-  is an intent's, a migration's or a data module's write that leaves it without a value.
+  write path by one check, which judges what the write does: `update(..., field=None)` and `create(..., field=None)`,
+  accepted before, are refused, as is an intent's, a migration's or a data module's write that sets it to nil. An
+  entity already stored with a nil required field stays writable (its other fields can be updated and it can be
+  related to); setting the field repairs it.
 - The agent's `propose` refusal names the fields a proposal lacks or does not take (`'attribution'`), instead of
   ending "it states no status"; the MCP server's instructions (outside the baseline) say that an unmatched word is
   settled from what `describe` states or that part is not answered. The experiment baseline's instructions and

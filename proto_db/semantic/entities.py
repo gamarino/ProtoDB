@@ -1409,6 +1409,10 @@ class Operations:
                                   handle.name)
         if not changes:
             return
+        missing = self._required_missing(type_name, lambda name, key: changes[name], names=changes)
+        if missing:
+            raise _missing_required(type_name, missing, f"{where}: {missing} of {type_name!r} are required; a write "
+                                                        f"cannot leave them without a value", handle.name)
         new = old.with_(**self.schema.keys(type_name, changes))
         rekeys = []
         for name in changes:
@@ -1761,36 +1765,21 @@ class Operations:
 
     # -- constraints (spec section 10) ------------------------------------------------------------------
 
-    def _required_missing(self, type_name: str, value_of, *, defaults: bool = True) -> list:
-        """The one check of ``required`` (Task 22h): the names of the required fields of ``type_name`` that a write
-        leaves without a value, ``value_of(name, storage key)`` giving each field's value (``MISSING`` when it is
-        not given or not stored).  Nil never satisfies a required field; an absent one is satisfied by its default,
-        which a read gives, unless ``defaults`` is false (a reclassification keeps only what the record stores)."""
+    def _required_missing(self, type_name: str, value_of, *, defaults: bool = True, names=None) -> list:
+        """The one check of ``required`` (Task 22h, D92): the names of the required fields of ``type_name`` (only
+        those in ``names``, when given: the fields a write sets) that a write leaves without a value,
+        ``value_of(name, storage key)`` giving each field's value (``MISSING`` when it is not given or not stored).
+        Nil never satisfies a required field; an absent one is satisfied by its default, which a read gives, unless
+        ``defaults`` is false (a reclassification keeps only what the record stores).  It judges what a write does,
+        never data the write does not touch: an entity stored without a required field stays writable (review C1)."""
         return [name for name, element in self.schema.elements(type_name).items()
-                if _kind(element) == "field" and element.get("required")
+                if (names is None or name in names) and _kind(element) == "field" and element.get("required")
                 and _without_value(element, value_of(name, self.schema.key(type_name, name)), defaults)]
-
-    def check_required(self, touched: Mapping) -> None:
-        """Refuse (``ProtoConstraintError`` named ``<type>.<field>.required``) an entity of ``touched`` (identity
-        handle -> its record) that a write left without a value for a required field: every write path (``update``,
-        an intent, a migration's or a data module's write) passes here, at the end of each semantic operation and
-        at commit, as ``create`` passes :meth:`_fields`.  Records of no catalogued entity type are skipped."""
-        entities = self.schema.model["entities"]
-        for handle, record in touched.items():
-            type_name = getattr(type(record), "__type_name__", None)
-            entity = entities.get(type_name) if isinstance(type_name, str) else None
-            if entity is None or "roles" in entity or not is_atom(record):
-                continue
-            missing = self._required_missing(type_name, lambda name, key: _stored_step(record, key))
-            if missing:
-                raise _missing_required(type_name, missing, f"The {type_name} {handle.name} has no value for its "
-                                                            f"required fields {missing}", handle.name)
 
     def check_constraints(self, touched: Mapping, before: Mapping | None, *, cardinality: bool = True,
                           invariants: bool = True) -> None:
         """:func:`proto_db.semantic.constraints.check_constraints` over the session's catalog, reading through
-        its source (a transaction's reads record their preconditions), after :meth:`check_required`."""
-        self.check_required(touched)
+        its source (a transaction's reads record their preconditions)."""
         with self.reading():
             _constraints.check_constraints(self.schema.model, touched, self.reader, before=before,
                                            cardinality=cardinality, invariants=invariants)

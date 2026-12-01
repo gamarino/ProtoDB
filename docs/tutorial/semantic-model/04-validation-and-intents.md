@@ -71,7 +71,7 @@ a required field missing           ProtoConstraintError: create('erp.Opportunity
 a name the type does not declare   ProtoValidationError: update('erp.Opportunity#...'): 'erp.Opportunity' has no attribute or role 'colour'
 a computed attribute written       ProtoValidationError: update('erp.Opportunity#...'): 'expected' of 'erp.Opportunity' is computed; it is never written
 a probability of 2                 ProtoConstraintError: The probability 2 is not between 0 and 1
-a required field cleared           ProtoConstraintError: The erp.Opportunity erp.Opportunity#... has no value for its required fields ['title']
+a required field cleared           ProtoConstraintError: update('erp.Opportunity#...'): ['title'] of 'erp.Opportunity' are required; a write cannot leave them without a value
 ```
 
 The fourth is the model's **invariant**, declared on the opportunity (the fifth, a required field cleared, comes

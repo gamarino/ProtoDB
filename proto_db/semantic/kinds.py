@@ -16,8 +16,9 @@ for most terms the kind of the value is known before anything is read:
 
 - :func:`query_refusals` judges a query tree the same way before it is run (Task 22h, D93), and also refuses a
   comparison of two terms whose declared kinds are never equal or ordered (a date with a text): D28 makes it false
-  for every value, which a query of a person's or an agent's question never means.  The agent interface refuses such
-  a query before anything is read, whatever is stored, and ``check_query`` reports it (``wrong_kind``).
+  for every value, which a query of a person's or an agent's question never means.  Every query over the catalog (a
+  program's and the agent's) refuses such a query before anything is read, whatever is stored, and ``check_query``
+  reports it (``wrong_kind``).
 
 Only what the catalog declares is judged: a term whose kind is not known (an untyped field, a root origin, a step
 past a field) is never refused, and evaluation keeps its own checks.  Engine code over catalog records: nothing is
