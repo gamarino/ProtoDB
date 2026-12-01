@@ -278,6 +278,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The tutorial ERP gave one name two meanings: `erp_forecast` declared `erp.KeyAccount` as a subtype of `erp.Person`
+  and `erp_sales` as a subtype of `erp.Company`, so the two modules could not be installed into one database. The
+  forecast's type is now `erp.KeyContact` (chapters 1 and 5 of the semantic model tutorial), and a test installs
+  every tutorial module into one database (`tests/unit/test_semantic_tutorial_modules.py`).
 - A query whose `from` path names a step the catalog does not declare (a `via` through `deals` where the
   relation is `opportunities`) is refused with `ProtoValidationError` ("the query's 'from': the type 'erp.User'
   declares no attribute or role 'deals'"), as an undeclared attribute in a term already was, in

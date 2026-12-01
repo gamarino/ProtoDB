@@ -104,20 +104,20 @@ after: 2026-12-15
 """)
 
 # -- 05-modules-and-composition.md, line 110 ----------------------------------------
-def key_account(tr):
+def key_contact(tr):
     s = semantic(tr)
-    acme = s.create("erp.KeyAccount", name="Lee Wong", company="Acme", tier="gold")
+    acme = s.create("erp.KeyContact", name="Lee Wong", company="Acme", tier="gold")
     s.create("erp.Opportunity", number=2, title="Support contract", amount=Decimal("40000"), owner=ann, contact=acme)
     return acme
 
-acme = db.run(key_account)
+acme = db.run(key_contact)
 tr = db.new_transaction()
 s = semantic(tr)
-described = s.describe("erp.KeyAccount")
+described = s.describe("erp.KeyContact")
 print("supertypes:", described["supertypes"])
 for attribute in described["attributes"]:
     print(f"  {attribute['name']:14} inherited from {str(attribute.get('inherited_from')):11} provenance {attribute['provenance']}")
-print("the key account's deals:", [(o.number, o.contact.tier) for o in s.get(acme).opportunities])
+print("the key contact's deals:", [(o.number, o.contact.tier) for o in s.get(acme).opportunities])
 tr.abort()
 _expect("""
 supertypes: ['erp.Person']
@@ -126,7 +126,7 @@ supertypes: ['erp.Person']
   opportunities  inherited from erp.Person  provenance ['erp_model']
   quotes         inherited from erp.Person  provenance ['erp_model']
   tier           inherited from None        provenance ['erp_forecast']
-the key account's deals: [(2, 'gold')]
+the key contact's deals: [(2, 'gold')]
 """)
 
 # -- 05-modules-and-composition.md, line 151 ----------------------------------------
@@ -164,7 +164,7 @@ for entity in s.list_entities():
         print(f"{entity['type_name']:16} type from {described['provenance']}, erp_forecast elements: {contributed}")
 tr.abort()
 _expect("""
-erp.KeyAccount   type from ['erp_forecast'], erp_forecast elements: ['tier']
+erp.KeyContact   type from ['erp_forecast'], erp_forecast elements: ['tier']
 erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements: ['title', 'close_date']
 """)
 

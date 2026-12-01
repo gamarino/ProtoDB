@@ -174,7 +174,7 @@ for entity in s.list_entities("contact"):
 contact = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "contact")
 print("an opportunity's contact:", contact["target"])
 _expect("""
-erp.KeyAccount A contact at a customer the company manages as a key account
+erp.KeyContact A contact at a customer with whom the company agreed a service level
 erp.Person     A contact at a customer company
 erp.Quote      An offer sent to a contact for an opportunity, with the terms of that moment
 an opportunity's contact: erp.Person

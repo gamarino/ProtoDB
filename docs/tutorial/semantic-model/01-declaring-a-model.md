@@ -288,15 +288,15 @@ print("an opportunity's contact:", contact["target"])
 Output:
 
 ```text
-erp.KeyAccount A contact at a customer the company manages as a key account
+erp.KeyContact A contact at a customer with whom the company agreed a service level
 erp.Person     A contact at a customer company
 erp.Quote      An offer sent to a contact for an opportunity, with the terms of that moment
 an opportunity's contact: erp.Person
 ```
 
-A quote mentions a contact; a person *is* one, and so is a key account, the subtype of person that `erp_forecast`
+A quote mentions a contact; a person *is* one, and so is a key contact, the subtype of person that `erp_forecast`
 added in the box above (chapter 5). The relation settles it: an opportunity's `contact` is an `erp.Person`, which
-a key account also is. Reading the meanings, then the relation, is asking the model; guessing from the type's name is not.
+a key contact also is. Reading the meanings, then the relation, is asking the model; guessing from the type's name is not.
 
 </details>
 

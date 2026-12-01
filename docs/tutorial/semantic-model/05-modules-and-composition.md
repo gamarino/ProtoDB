@@ -22,9 +22,9 @@ class OpportunityForecast(Extension):
     close_date = Field(date, meaning="The date the sale is expected to close")
     title = Field(str, required=True, label="Subject")        # the same field, a new label
 
-class KeyAccount(Person):                                     # a subtype of erp.Person
-    __type_name__ = "erp.KeyAccount"
-    __meaning__ = "A contact at a customer the company manages as a key account"
+class KeyContact(Person):                                     # a subtype of erp.Person
+    __type_name__ = "erp.KeyContact"
+    __meaning__ = "A contact at a customer with whom the company agreed a service level"
     tier = Field(Enum("gold", "silver"), default="silver")
 ```
 
@@ -104,24 +104,24 @@ after: 2026-12-15
 
 ## A subtype from another module
 
-`erp.KeyAccount` declares `erp.Person` as its supertype. It inherits every element of the person, including
+`erp.KeyContact` declares `erp.Person` as its supertype. It inherits every element of the person, including
 the relation to opportunities, and an opportunity's `contact`, declared as a person, accepts one:
 
 ```python
-def key_account(tr):
+def key_contact(tr):
     s = semantic(tr)
-    acme = s.create("erp.KeyAccount", name="Lee Wong", company="Acme", tier="gold")
+    acme = s.create("erp.KeyContact", name="Lee Wong", company="Acme", tier="gold")
     s.create("erp.Opportunity", number=2, title="Support contract", amount=Decimal("40000"), owner=ann, contact=acme)
     return acme
 
-acme = db.run(key_account)
+acme = db.run(key_contact)
 tr = db.new_transaction()
 s = semantic(tr)
-described = s.describe("erp.KeyAccount")
+described = s.describe("erp.KeyContact")
 print("supertypes:", described["supertypes"])
 for attribute in described["attributes"]:
     print(f"  {attribute['name']:14} inherited from {str(attribute.get('inherited_from')):11} provenance {attribute['provenance']}")
-print("the key account's deals:", [(o.number, o.contact.tier) for o in s.get(acme).opportunities])
+print("the key contact's deals:", [(o.number, o.contact.tier) for o in s.get(acme).opportunities])
 tr.abort()
 ```
 
@@ -134,7 +134,7 @@ supertypes: ['erp.Person']
   opportunities  inherited from erp.Person  provenance ['erp_model']
   quotes         inherited from erp.Person  provenance ['erp_model']
   tier           inherited from None        provenance ['erp_forecast']
-the key account's deals: [(2, 'gold')]
+the key contact's deals: [(2, 'gold')]
 ```
 
 A subtype's elements are the composition of its supertypes' and its own, in the C3 order of its supertypes
@@ -205,11 +205,11 @@ tr.abort()
 Output:
 
 ```text
-erp.KeyAccount   type from ['erp_forecast'], erp_forecast elements: ['tier']
+erp.KeyContact   type from ['erp_forecast'], erp_forecast elements: ['tier']
 erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements: ['title', 'close_date']
 ```
 
-`erp_forecast` declared the key account and its tier, added `close_date`, and touched `title` (its label, as the
+`erp_forecast` declared the key contact and its tier, added `close_date`, and touched `title` (its label, as the
 "before and after" showed). Everything else in the model is `erp_model`'s.
 
 ## The rules of composition
@@ -261,7 +261,7 @@ has no tier. What does the query do with it?
 <summary>Solution</summary>
 
 `tier` is declared on the subtype, and a `contact` may hold one, so the path is a term of the model and the query
-accepts it. A contact that is not a key account has no tier, and its row simply has no value for that term:
+accepts it. A contact that is not a key contact has no tier, and its row simply has no value for that term:
 
 ```python
 tr = db.new_transaction()
@@ -277,7 +277,7 @@ Output:
 [{'number': 1}, {'number': 2, 'contact.tier': 'gold'}]
 ```
 
-A program that must tell "not a key account" from "a key account with no tier" asks the contact's type, which the
+A program that must tell "not a key contact" from "a key contact with no tier" asks the contact's type, which the
 model also knows (`type(version.record).__type_name__`).
 
 </details>
