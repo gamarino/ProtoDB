@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 10-rules-and-reports.md, line 29 ----------------------------------------
+# -- 10-rules-and-reports.md, line 36 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -69,7 +69,7 @@ def load(tr):
 
 deals = db.run(load, attribution={"agent": "loader", "activity": "crm-import"})
 
-# -- 10-rules-and-reports.md, line 89 ----------------------------------------
+# -- 10-rules-and-reports.md, line 107 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(deals[3], amount=Decimal("60000")), attribution={"agent": "ann"})
 
 tr = db.new_transaction()
@@ -83,7 +83,19 @@ _expect("""
 erp.Opportunity.amount_cap commit 1 0 1
 """)
 
-# -- 10-rules-and-reports.md, line 123 ----------------------------------------
+# -- 10-rules-and-reports.md, line 130 ----------------------------------------
+level = db.run(lambda tr: semantic(tr).propose("rule_level", "erp.Opportunity.amount_cap", "audited",
+                                               reason="finance reviews large deals monthly"),
+               attribution={"agent": "ann"})
+db.run(lambda tr: semantic(tr).accept(level), attribution={"agent": "carla"})
+tr = db.new_transaction()
+print([line for line in semantic(tr).verbalization("erp.Opportunity") if line.startswith("Rule")])
+tr.abort()
+_expect("""
+['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (audited): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.']
+""")
+
+# -- 10-rules-and-reports.md, line 164 ----------------------------------------
 def accepted(kind, subject, value):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value), attribution={"agent": "ann"})
     return db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
@@ -102,7 +114,7 @@ _expect("""
 [(True, 'approved by the board, 2026-11-20')]
 """)
 
-# -- 10-rules-and-reports.md, line 162 ----------------------------------------
+# -- 10-rules-and-reports.md, line 203 ----------------------------------------
 def audit(tr):
     return semantic(tr).audit("erp.Opportunity.positive_amount")
 
@@ -110,20 +122,20 @@ report = db.run(audit, attribution={"agent": "ann", "activity": "audit"})
 print(report["rule"], "at version", report["version"], "|", report["checked"], "checked,",
       report["conforming"], "conform,", len(report["violators"]), "violate")
 _expect("""
-erp.Opportunity.positive_amount at version 7 | 4 checked, 2 conform, 2 violate
+erp.Opportunity.positive_amount at version 9 | 4 checked, 2 conform, 2 violate
 """)
 
-# -- 10-rules-and-reports.md, line 188 ----------------------------------------
+# -- 10-rules-and-reports.md, line 229 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 latest = s.describe("erp.Opportunity")["reports"]["positive_amount"]
 print("describe shows the report of version", latest["version"], "| the same one:", latest["version"] == report["version"])
 tr.abort()
 _expect("""
-describe shows the report of version 7 | the same one: True
+describe shows the report of version 9 | the same one: True
 """)
 
-# -- 10-rules-and-reports.md, line 214 ----------------------------------------
+# -- 10-rules-and-reports.md, line 255 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
                              "aggregate": ["sum", ["attr", "amount"]]})
@@ -134,11 +146,11 @@ for caveat in answer["caveats"]:
 tr.abort()
 _expect("""
 [{'sum': Decimal('72000')}]
-erp.Opportunity.amount_cap warned ['/aggregate/1'] violators: no audit yet
+erp.Opportunity.amount_cap audited ['/aggregate/1'] violators: no audit yet
 erp.Opportunity.positive_amount audited ['/aggregate/1'] violators: 2
 """)
 
-# -- 10-rules-and-reports.md, line 264 ----------------------------------------
+# -- 10-rules-and-reports.md, line 305 ----------------------------------------
 from proto_db import NO_VALUE, UNKNOWN
 
 db.run(lambda tr: tr.install_module("erp_unknown"))     # adds expected_close = Field(str, unknown_allowed=True)
@@ -152,10 +164,93 @@ answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportuniti
                   "aggregate": ["count"], "where": ["is_unknown", ["attr", "expected_close"]]})
 print(answer["rows"])
 tr.abort()
-space.close()
 _expect("""
 [UNKNOWN, NO_VALUE, None]
 [{'count': 1}]
+""")
+
+# -- 10-rules-and-reports.md, line 341 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+for line in s.verbalization("erp.Opportunity"):
+    if line.startswith("Rule"):
+        print(line)
+for name, report in sorted(s.describe("erp.Opportunity")["reports"].items()):
+    print(f"latest report of {name}: version {report['version']}, {len(report['violators'])} violator(s)")
+print("the last commit broke:", [report["rule"] for report in s.commit_report()])
+tr.abort()
+_expect("""
+Rule probability_range (structural): A probability is between 0 and 1.
+Rule amount_cap (audited): A deal above 50000 needs a second approval.
+Rule positive_amount (audited): An opportunity has a positive amount.
+latest report of positive_amount: version 9, 2 violator(s)
+the last commit broke: ['erp.Opportunity.positive_amount']
+""")
+
+# -- 10-rules-and-reports.md, line 375 ----------------------------------------
+def form_validator(amount):                 # the copy: it guards one door
+    if amount > 50000:
+        raise ValueError("needs a second approval")
+
+db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("75000")),     # a script: no form involved
+       attribution={"agent": "nightly-import"})
+tr = db.new_transaction()
+s = semantic(tr)
+print("stored:", s.get(deals[2]).amount)
+print("reported:", [(report["rule"], len(report["violators"])) for report in s.commit_report()])
+tr.abort()
+_expect("""
+stored: 75000
+reported: [('erp.Opportunity.amount_cap', 1)]
+""")
+
+# -- 10-rules-and-reports.md, line 410 ----------------------------------------
+report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_cap"), attribution={"agent": "ann"})
+print(report["checked"], "checked,", report["conforming"], "conform,", report["exempted"], "exempted,",
+      len(report["violators"]), "violate")
+_expect("""
+3 checked, 2 conform, 1 exempted, 1 violate
+""")
+
+# -- 10-rules-and-reports.md, line 432 ----------------------------------------
+from proto_db import ProtoConstraintError
+
+def promote(tr):
+    semantic(tr).promote("erp.Opportunity.positive_amount", reason="every deal carries its value")
+
+try:
+    db.run(promote, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split("promoted: ", 1)[1].split(";")[0])
+db.run(lambda tr: semantic(tr).update(deals[1], amount=Decimal("800")), attribution={"agent": "ann"})
+db.run(promote, attribution={"agent": "carla"})
+tr = db.new_transaction()
+print([line for line in semantic(tr).verbalization("erp.Opportunity") if "positive_amount" in line])
+tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).update(deals[1], amount=Decimal("0")))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+_expect("""
+refused: at version 15, 1 violator(s) and 0 exception(s) in force
+['Rule positive_amount (structural): An opportunity has a positive amount.']
+refused: positive_amount
+""")
+
+# -- 10-rules-and-reports.md, line 473 ----------------------------------------
+OWNED = ["via", ["cell", deals[0].name], "owner", "opportunities"]
+tr = db.new_transaction()
+s = semantic(tr)
+for where in (["!=", ["attr", "expected_close"], ["const", "2026-12-01"]],
+              ["is_unknown", ["attr", "expected_close"]],
+              ["has_no_value", ["attr", "expected_close"]]):
+    print(where[0], s.query({"from": OWNED, "where": where, "aggregate": ["count"]})["rows"])
+tr.abort()
+space.close()
+_expect("""
+!= [{'count': 0}]
+is_unknown [{'count': 1}]
+has_no_value [{'count': 1}]
 """)
 
 print("10_rules_and_reports: OK")

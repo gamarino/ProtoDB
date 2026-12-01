@@ -1,14 +1,21 @@
 # 10. Rules and reports
 
-> **Draft.** The prose is complete, and every sample of this chapter runs: they are generated into the chapter's
-> script, `examples/tutorial/semantic/10_rules_and_reports.py`, with their outputs. The modules `erp_rules` and
-> `erp_unknown` are in `examples/tutorial/`.
+A rule in the model is a sentence the business holds true: "a probability is between 0 and 1", "a deal above 50000
+needs a second approval". For the model to be the source of truth about rules, two things must hold. Every rule
+must be *in* the model, not in a form validator or a reviewer's checklist, so that every consumer sees it. And the
+model must say, for each rule, **how strongly it holds**, because a reader who trusts a rule more than the database
+does is as wrong as a reader who does not know it exists.
 
-Chapter 4 made rules the thing a commit can refuse: an `Invariant` that every committed version satisfies.
-That is the right tool for "a probability is between 0 and 1". It is the wrong tool for "a deal above 50000
-needs a second approval", and the difference is the subject of this chapter: some rules are about what *can be
-stored*, and some are about what *ought to be true*, and a database that treats both alike either refuses
-legitimate work or stops being trusted. The design is the [evolving semantic
+Chapter 4 made rules the thing a commit can refuse: an [invariant](glossary.md#invariant) that every committed
+version satisfies. That is the right tool for "a probability is between 0 and 1". It is the wrong tool for "a deal
+above 50000 needs a second approval", and the difference is the subject of this chapter: some rules are about what
+*can be stored*, and some are about what *ought to be true*, and a database that treats both alike either refuses
+legitimate work or stops being trusted. The chapter separates **[structural](glossary.md#structural-rule)** rules
+from **[operational](glossary.md#operational-rule)** ones, gives the operational ones a
+[level](glossary.md#rule-level), and shows where their findings go: a
+**[commit report](glossary.md#commit-report)**, an **[audit](glossary.md#audit)** stored as a
+**[validation report](glossary.md#validation-report)** of one version, and a **[caveat](glossary.md#caveat)**
+attached to every answer that depends on the rule. The design is the [evolving semantic
 model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md), sections 6 and 12.
 
 The rules of this chapter come from `examples/tutorial/erp_rules.py`, a module that depends on `erp_model`:
@@ -70,7 +77,18 @@ The design draws one line, and draws it by what the commit can honestly guarante
 it is an operational rule that someone wrote with the wrong strength. For the same reason `enforced` is not a
 free field: a module or a statement that could flip it would turn a structural rule operational with no one
 told, or an operational rule structural with no check that the stored data meets it. It changes only through a
-migration (the `tighten` of the promotion described below, or its converse `relax`: the two declared migrations that move a rule across the line).
+migration (the `tighten` of the promotion described below, or its converse `relax`: the two declared migrations
+that move a rule across the line).
+
+The line holds for rules that arrive later, too. A module that adds a *structural* invariant to a type that already
+has stored entities is a claim about those entities, so the install evaluates the rule over them first and is
+refused while one violates it (chapter 4 shows the refusal). The way there is the one this chapter builds: install
+the rule as an operational one (`warned` or `audited`), which takes effect over any data because it refuses
+nothing; fix the violators the audit names; then promote it. The same holds for a structural invariant of a
+relationship (a positive quantity on an order line): it is checked on the relationship's atoms when they are
+related, at commit and at install. A database written by an earlier release of `proto_db`, which did not check such
+an invariant on atoms, is never made stricter by an upgrade: the rule reads as described (`not_enforced`) until a
+promotion audits the stored atoms (chapter 13).
 
 ## Levels: described, warned, audited
 
@@ -104,6 +122,27 @@ Output:
 erp.Opportunity.amount_cap commit 1 0 1
 ```
 
+The level is part of the model, so it can change the way every meaning changes: by a statement. A `rule_level`
+statement sets the level of an operational rule (never across the structural line, which only a migration crosses).
+Making `amount_cap` audited, so that someone can ask for its compliance over every deal, is a proposal and an
+acceptance, and the verbalization says the new level at once:
+
+```python
+level = db.run(lambda tr: semantic(tr).propose("rule_level", "erp.Opportunity.amount_cap", "audited",
+                                               reason="finance reviews large deals monthly"),
+               attribution={"agent": "ann"})
+db.run(lambda tr: semantic(tr).accept(level), attribution={"agent": "carla"})
+tr = db.new_transaction()
+print([line for line in semantic(tr).verbalization("erp.Opportunity") if line.startswith("Rule")])
+tr.abort()
+```
+
+Output:
+
+```text
+['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (audited): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.']
+```
+
 The three levels exist because the cost of knowing differs. `warned` costs a little per write and says nothing
 about entities nobody touched. `audited` says something about everything and costs a scan, which is why it runs
 when asked and not on every commit.
@@ -113,7 +152,9 @@ entity must already satisfy it, or the promise is false the moment it is made. S
 runs an audit in the same transaction and is accepted only when the audit finds no violation and no exception.
 The audit reads the whole of what it checks, so a write that lands between the audit and the commit conflicts
 the acceptance, which reruns the audit. The cost of the guarantee is that it is checked, once, at the moment it
-begins to be given.
+begins to be given. Chapter 4 walked the whole road on one rule (installed `warned`, its violator fixed, then
+promoted), chapter 11 shows the promotion as the migration it is, and the exercises below take this chapter's
+`positive_amount` along it.
 
 ## Exceptions
 
@@ -171,12 +212,12 @@ print(report["rule"], "at version", report["version"], "|", report["checked"], "
 Output:
 
 ```text
-erp.Opportunity.positive_amount at version 7 | 4 checked, 2 conform, 2 violate
+erp.Opportunity.positive_amount at version 9 | 4 checked, 2 conform, 2 violate
 ```
 
 The tempting way to present this is "the rule's compliance": a percentage that `describe` shows beside the
 rule. It would be wrong the day after, and no one would know when it stopped being true. A report is
-instead **about one version and never becomes stale**: it states that at version 7 the rule had two
+instead **about one version and never becomes stale**: it states that at version 9 the rule had two
 violators, and that sentence is as true in a year as today. `describe` shows the latest report of each rule
 *with the version it refers to*, so a reader sees both the finding and how old the world it describes is.
 
@@ -196,7 +237,7 @@ tr.abort()
 Output:
 
 ```text
-describe shows the report of version 7 | the same one: True
+describe shows the report of version 9 | the same one: True
 ```
 
 ## Caveats with the rows
@@ -226,7 +267,7 @@ Output:
 
 ```text
 [{'sum': Decimal('72000')}]
-erp.Opportunity.amount_cap warned ['/aggregate/1'] violators: no audit yet
+erp.Opportunity.amount_cap audited ['/aggregate/1'] violators: no audit yet
 erp.Opportunity.positive_amount audited ['/aggregate/1'] violators: 2
 ```
 
@@ -275,7 +316,6 @@ answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportuniti
                   "aggregate": ["count"], "where": ["is_unknown", ["attr", "expected_close"]]})
 print(answer["rows"])
 tr.abort()
-space.close()
 ```
 
 Output:
@@ -286,7 +326,170 @@ Output:
 ```
 
 The third deal, never touched, still reads `None`: absent. The first two say, in the stored data, which kind
-of empty they are. The design keeps this cheap to adopt and cheap to ignore, and the experiment of chapter 8
-decides whether it is worth adopting at all.
+of empty they are. The design keeps this cheap to adopt and cheap to ignore (it was adopted opt-in by the
+maintainer's ruling Q6); whether it helps an agent answer better is for the experiment of chapter 8 to measure,
+and has not been measured.
+
+## Ask the model: which rules hold, how strongly, and when were they last checked?
+
+A new analyst is told "deals are capped at 50000". Before repeating it in a report, the analyst asks the model
+what it actually holds. The obvious place to look is the code that writes deals, which shows the rules one program
+checks, not the rules the database holds. The model answers in three reads: the rules and their levels (the
+verbalization), the latest report of each rule with its version (`describe`), and what the last commit broke
+(the commit report):
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+for line in s.verbalization("erp.Opportunity"):
+    if line.startswith("Rule"):
+        print(line)
+for name, report in sorted(s.describe("erp.Opportunity")["reports"].items()):
+    print(f"latest report of {name}: version {report['version']}, {len(report['violators'])} violator(s)")
+print("the last commit broke:", [report["rule"] for report in s.commit_report()])
+tr.abort()
+```
+
+Output:
+
+```text
+Rule probability_range (structural): A probability is between 0 and 1.
+Rule amount_cap (audited): A deal above 50000 needs a second approval.
+Rule positive_amount (audited): An opportunity has a positive amount.
+latest report of positive_amount: version 9, 2 violator(s)
+the last commit broke: ['erp.Opportunity.positive_amount']
+```
+
+The answer to "are deals capped at 50000?" is now precise: the cap is a rule of the model, it is *audited*, it
+refuses nothing, and whoever needs to know how many deals break it asks for an audit, whose report will name the
+version it describes. "Capped" was the wrong word, and only the model could say so. (The last commit, which wrote
+deal 2's close date, reports `positive_amount` because deal 2 still holds 0: a rule is checked on every entity a
+commit touches, whatever field it changed.)
+
+> **The copy that drifts.** The tempting home for "a deal above 50000 needs a second approval" is the form that
+> creates deals: a validator that refuses the input. The import script, a correction made from a console and the
+> intent written next year never pass through the form, so the rule holds for one door and is believed of the
+> whole database. In the model, the rule is checked on every write path, and a write that breaks a warned or audited
+> rule is let in *and reported*, so nothing breaks it silently:
+
+```python
+def form_validator(amount):                 # the copy: it guards one door
+    if amount > 50000:
+        raise ValueError("needs a second approval")
+
+db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("75000")),     # a script: no form involved
+       attribution={"agent": "nightly-import"})
+tr = db.new_transaction()
+s = semantic(tr)
+print("stored:", s.get(deals[2]).amount)
+print("reported:", [(report["rule"], len(report["violators"])) for report in s.commit_report()])
+tr.abort()
+```
+
+Output:
+
+```text
+stored: 75000
+reported: [('erp.Opportunity.amount_cap', 1)]
+```
+
+> The form never saw the 75000; the model did. And because the rule is operational, the import was not blocked
+> either: the model says exactly what it was told to say, at the strength it was told to hold it.
+
+## Exercises
+
+**1.** Audit `amount_cap` now. Before running it, predict how many deals it checks, how many conform, how many are
+exempted and how many violate.
+
+<details>
+<summary>Solution</summary>
+
+Deal 4 (60000) is exempted by the board's exception, so the rule is not evaluated on it: three deals are checked.
+Deal 1 (12000) and deal 2 (0) conform to the cap, and deal 3 (75000, the nightly import) violates it:
+
+```python
+report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_cap"), attribution={"agent": "ann"})
+print(report["checked"], "checked,", report["conforming"], "conform,", report["exempted"], "exempted,",
+      len(report["violators"]), "violate")
+```
+
+Output:
+
+```text
+3 checked, 2 conform, 1 exempted, 1 violate
+```
+
+</details>
+
+**2.** Finance wants `positive_amount` to be structural. Take it there, and show that it then refuses a zero.
+
+<details>
+<summary>Solution</summary>
+
+The road of this chapter and of chapter 4: the promotion is refused while violators exist (deal 2 still holds 0),
+the data is fixed by whoever knows the right value, and the promotion then audits again and succeeds:
+
+```python
+from proto_db import ProtoConstraintError
+
+def promote(tr):
+    semantic(tr).promote("erp.Opportunity.positive_amount", reason="every deal carries its value")
+
+try:
+    db.run(promote, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split("promoted: ", 1)[1].split(";")[0])
+db.run(lambda tr: semantic(tr).update(deals[1], amount=Decimal("800")), attribution={"agent": "ann"})
+db.run(promote, attribution={"agent": "carla"})
+tr = db.new_transaction()
+print([line for line in semantic(tr).verbalization("erp.Opportunity") if "positive_amount" in line])
+tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).update(deals[1], amount=Decimal("0")))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+```
+
+Output:
+
+```text
+refused: at version 15, 1 violator(s) and 0 exception(s) in force
+['Rule positive_amount (structural): An opportunity has a positive amount.']
+refused: positive_amount
+```
+
+</details>
+
+**3.** An edge case. How many deals have an expected close date *different from* "2026-12-01"? Compare the answer
+of `!=` with what the stored values say, and explain the difference.
+
+<details>
+<summary>Solution</summary>
+
+Deal 1's date is unknown, deal 2's does not exist, and deals 3 and 4 have none stored (absent). Every comparison
+with an unknown, a no-value or an absent value is false, `!=` included, so the count is zero although no deal has
+that date. A question that must count the unknown ones says so with `is_unknown`:
+
+```python
+OWNED = ["via", ["cell", deals[0].name], "owner", "opportunities"]
+tr = db.new_transaction()
+s = semantic(tr)
+for where in (["!=", ["attr", "expected_close"], ["const", "2026-12-01"]],
+              ["is_unknown", ["attr", "expected_close"]],
+              ["has_no_value", ["attr", "expected_close"]]):
+    print(where[0], s.query({"from": OWNED, "where": where, "aggregate": ["count"]})["rows"])
+tr.abort()
+space.close()
+```
+
+Output:
+
+```text
+!= [{'count': 0}]
+is_unknown [{'count': 1}]
+has_no_value [{'count': 1}]
+```
+
+</details>
 
 Next: [11. Migrations](11-migrations.md)

@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 09-statements-and-attribution.md, line 15 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 22 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -68,7 +68,7 @@ def load(tr):
 
 licences = db.run(load, attribution={"agent": "loader", "activity": "crm-import", "source": "crm:lead/4411"})
 
-# -- 09-statements-and-attribution.md, line 54 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 61 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(licences, stage="proposal"),
        attribution={"agent": "ann", "activity": "intent:move_to"})
 db.run(lambda tr: semantic(tr).update(licences, amount=Decimal("12500")))        # no attribution given
@@ -81,7 +81,7 @@ _expect("""
 2 {'agent': 'loader', 'activity': 'crm-import', 'source': 'crm:lead/4411'}
 """)
 
-# -- 09-statements-and-attribution.md, line 128 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 135 ----------------------------------------
 MEANING = "A possible sale: from the first qualified contact until it is won or lost"
 
 def propose(tr):
@@ -104,7 +104,7 @@ A possible sale: from the first qualified contact until it is won or lost
 [('proposed', False), ('accepted', True)]
 """)
 
-# -- 09-statements-and-attribution.md, line 181 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 188 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 def define_then_replace(tr):
@@ -113,7 +113,7 @@ def define_then_replace(tr):
     accepted_draft = s.accept(draft)
     return s.replace(accepted_draft, {"en": "A contact at a customer company"}, reason="name the company")
 
-db.run(define_then_replace, attribution={"agent": "carla"})
+replacement = db.run(define_then_replace, attribution={"agent": "carla"})
 tr = db.new_transaction()
 s = semantic(tr)
 print(s.describe("erp.Person")["meaning"])
@@ -124,7 +124,20 @@ A contact at a customer company
 [('accepted', 2)]
 """)
 
-# -- 09-statements-and-attribution.md, line 222 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 224 ----------------------------------------
+db.run(lambda tr: semantic(tr).retract(replacement, reason="'customer company' excludes suppliers' contacts"),
+       attribution={"agent": "carla"})
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.describe("erp.Person")["meaning"])
+print([item["status"] for item in s.statements(subject="erp.Person")])
+tr.abort()
+_expect("""
+A contact
+['proposed', 'accepted', 'accepted', 'retracted']
+""")
+
+# -- 09-statements-and-attribution.md, line 256 ----------------------------------------
 def accepted(kind, subject, value, **qualifiers):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value, qualifiers=qualifiers or None),
                       attribution={"agent": "ann"})
@@ -151,7 +164,7 @@ _expect("""
 ('The contract value of the sale, over its whole term', None)
 """)
 
-# -- 09-statements-and-attribution.md, line 263 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 297 ----------------------------------------
 accepted("definition", "erp.Opportunity.amount", {"en": "The amount booked in Argentina"}, country="AR")
 tr = db.new_transaction()
 described = semantic(tr).describe("erp.Opportunity", qualifiers={"business_unit": "retail", "country": "AR"})
@@ -163,11 +176,11 @@ _expect("""
 The amount of the sale if it is won
 """)
 
-# -- 09-statements-and-attribution.md, line 297 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 331 ----------------------------------------
 from proto_db.agent import operations
 
-operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "deal"},
-                        "reason": "the sales team says 'deal'; found in 14 titles"},
+operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "prospect"},
+                        "reason": "the sales team says 'prospect'; found in 14 titles"},
                    attribution={"agent": "claude", "on_behalf_of": "ann", "activity": "propose"})
 tr = db.new_transaction(attribution={"agent": "claude", "on_behalf_of": "ann"})
 s = semantic(tr)
@@ -178,10 +191,90 @@ try:
 except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[-1])
 tr.abort()
-space.close()
 _expect("""
 proposed erp.Opportunity
 refused: the acceptance policy refuses this statement
+""")
+
+# -- 09-statements-and-attribution.md, line 362 ----------------------------------------
+MONDAY = {"question": "What is the amount of the ERP licences deal?",
+          "tree": {"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+                   "where": ["==", ["attr", "number"], ["const", 1]], "aggregate": ["sum", ["attr", "amount"]]}}
+monday = db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity", MONDAY)),
+                attribution={"agent": "carla"})
+[offered] = operations.verified_queries(db, "erp.Opportunity")
+print(offered["question"])
+print(operations.query(db, {"verified": offered["id"]})["rows"])
+_expect("""
+What is the amount of the ERP licences deal?
+[{'sum': '12500'}]
+""")
+
+# -- 09-statements-and-attribution.md, line 402 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+described = s.describe("erp.Opportunity", qualifiers={"business_unit": "retail"})
+print("meaning:", next(a["meaning"] for a in described["attributes"] if a["name"] == "amount"))
+[retail_rule] = [st for st in in_force(s.statements(subject="erp.Opportunity.amount", kind="definition"))
+                 if st["qualifiers"] == {"business_unit": "retail"}]
+proposal = next(st for st in s.statements(subject="erp.Opportunity.amount")
+                if st["id"] == retail_rule["supersedes"])
+authors = {entry.version: entry.attribution for entry in db.history()}
+print("proposed by", authors[proposal["transaction"]]["agent"], "at version", proposal["transaction"])
+print("accepted by", authors[retail_rule["transaction"]]["agent"], "at version", retail_rule["transaction"])
+tr.abort()
+_expect("""
+meaning: The invoiced amount of the sale, taxes excluded
+proposed by ann at version 9
+accepted by carla at version 10
+""")
+
+# -- 09-statements-and-attribution.md, line 435 ----------------------------------------
+WIKI = {"erp.Opportunity.amount": "The amount of the sale if it is won"}       # copied once, never updated
+
+tr = db.new_transaction()
+s = semantic(tr)
+for unit in ("retail", "projects"):
+    described = s.describe("erp.Opportunity", qualifiers={"business_unit": unit})
+    model = next(a["meaning"] for a in described["attributes"] if a["name"] == "amount")
+    print(f"{unit:9} the wiki agrees: {WIKI['erp.Opportunity.amount'] == model} | the model: {model}")
+tr.abort()
+_expect("""
+retail    the wiki agrees: False | the model: The invoiced amount of the sale, taxes excluded
+projects  the wiki agrees: False | the model: The contract value of the sale, over its whole term
+""")
+
+# -- 09-statements-and-attribution.md, line 468 ----------------------------------------
+def synonyms():
+    tr = db.new_transaction()
+    found = semantic(tr).describe("erp.Opportunity")["synonyms"]
+    tr.abort()
+    return found
+
+print("before:", synonyms())
+db.run(lambda tr: semantic(tr).accept(proposed["id"], reason="the sales team's word"), attribution={"agent": "carla"})
+print("after: ", synonyms())
+_expect("""
+before: ['deal']
+after:  ['deal', 'prospect']
+""")
+
+# -- 09-statements-and-attribution.md, line 503 ----------------------------------------
+accepted("definition", "erp.Opportunity.amount", {"en": "The invoiced amount of a retail sale in Argentina"},
+         business_unit="retail", country="AR")
+tr = db.new_transaction()
+described = semantic(tr).describe("erp.Opportunity", qualifiers={"business_unit": "retail", "country": "AR"})
+print(described.get("conflicts"), "|", next(a["meaning"] for a in described["attributes"] if a["name"] == "amount"))
+tr.abort()
+_expect("""
+None | The invoiced amount of a retail sale in Argentina
+""")
+
+# -- 09-statements-and-attribution.md, line 529 ----------------------------------------
+print(next(entry.attribution for entry in db.history() if entry.version == 4))
+space.close()
+_expect("""
+None
 """)
 
 print("09_statements_and_attribution: OK")

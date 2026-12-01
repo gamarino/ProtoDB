@@ -1,20 +1,27 @@
 # 8. One question, one tree
 
-> **Draft.** The samples of this chapter are generated into the chapter's script and run: query keys, division,
-> what the reads record and `check_query`'s diagnostics. The prose is complete.
+Chapters 1 to 7 put the definitions of the business into the model: what a deal is, what its expected value is,
+what a pipeline sums. A definition in the model is only half of a source of truth. The other half is that the
+*answers* are computed from it, by the database, and not re-derived by whoever asks. If a question can only be
+answered by fetching rows and finishing the work in the caller (a sum in a spreadsheet, a loop in a script, an
+addition in an agent's head), then the caller holds a second copy of part of the answer, and the copy is where the
+mistakes are made.
 
-Chapter 2 ended with the query tree: a path of relations, a condition, a projection or one aggregate. That is
-enough to ask "what is this user's opportunity worth?". It is not enough to ask "which owner has the largest
-open pipeline?", and the way it fails is the subject of this chapter. The design is the [evolving semantic
-model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md), section 8.1 and 8.2; this
-chapter gives its reasoning, and the samples run against the code.
+This chapter makes the **[query tree](glossary.md#query-tree)** of chapter 2 complete for the questions people
+ask: grouping, ordering and limits, more [aggregates](glossary.md#aggregate), and an exact division. It says what
+a query *reads* (which is what makes its answer a fact about one [version](glossary.md#version)), and it shows
+**[check_query](glossary.md#check_query)**, which checks a well-formed question against the model before it runs.
+The rule the chapter trains is one sentence: **if a question needs a step outside the tree, the language is
+missing a word, not the caller a skill.**
 
-The chapter keeps the ERP of the previous ones. Its data, five opportunities of two owners:
+The design is the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
+sections 8.1 and 8.2. The chapter keeps the ERP of the previous ones. Its data, five opportunities of two owners,
+both members of the sales group:
 
 ```python
 from decimal import Decimal
 
-from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
+from proto_db import MemoryStorage, ObjectSpace, ProtoConflictError, ProtoValidationError
 from proto_db.semantic import semantic
 
 space = ObjectSpace(MemoryStorage())
@@ -29,24 +36,28 @@ def load(tr):
     sales = s.create("erp.Group", name="sales")
     for user in (ann, bob):
         s.relate("erp.Membership", user=user, group=sales)
-    for number, owner, amount, stage, probability in (
-            (1, ann, "12000", "proposal", "0.4"), (2, ann, "3000", "won", "1"),
-            (3, bob, "5000", "won", "1"), (4, bob, "2500", "lost", "0"), (5, bob, "8000", "proposal", "0.25")):
-        s.create("erp.Opportunity", number=number, title=f"deal {number}", amount=Decimal(amount), stage=stage,
-                 probability=Decimal(probability), owner=owner, contact=pat)
-    return sales
+    deals = [s.create("erp.Opportunity", number=number, title=f"deal {number}", amount=Decimal(amount),
+                      stage=stage, probability=Decimal(probability), owner=owner, contact=pat)
+             for number, owner, amount, stage, probability in (
+                 (1, ann, "12000", "proposal", "0.4"), (2, ann, "3000", "won", "1"),
+                 (3, bob, "5000", "won", "1"), (4, bob, "2500", "lost", "0"), (5, bob, "8000", "proposal", "0.25"))]
+    return sales, deals
 
-sales = db.run(load)
+sales, deals = db.run(load)
 PIPELINE = ["via", ["cell", sales.name], "memberships", "user", "opportunities"]
 ```
 
+`PIPELINE` is the path "the opportunities of the users who are members of the sales group": every query of this
+chapter starts from it.
+
 ## The sum the agent did by hand
 
-On 2026-11-18 the [agent experiment](../../kit/semantic/agent-experiment.md) put 24 questions to a model that
-could only call the query tool. It answered 23 of them with the catalog and all 24 without it. The one miss was
-question 20, "what do the orders of the year add up to?". The agent asked for the 18 orders, received each
-total correctly, added them in its head and answered `1165.50`. They add up to `1165.00`. The engine's own
-`sum` had the right answer; the agent never asked it.
+On 2026-11-18 the [agent experiment](../../kit/semantic/agent-experiment.md) put 24 questions to a language model
+that could only call the database's query tool, once with the catalog (the meanings, units and computed
+attributes) and once without it (the stored names only). It answered 23 of them correctly with the catalog and all
+24 without it. The one miss was question 20, "what do the orders of the year add up to?". The agent asked for the
+18 orders, received each total correctly, added them in its head and answered `1165.50`. They add up to
+`1165.00`. The engine's own `sum` had the right answer; the agent never asked it.
 
 The obvious reading is "the model cannot add". That is true and beside the point. Look at what the agent was
 given: a tree that selects, filters and aggregates *one* value. Many questions people ask are not one value.
@@ -71,11 +82,22 @@ domain asks: that is the one that removes the step instead of watching it. The r
 **every question of the experiment is one tree**: if a question needs a client-side step, the language is
 missing a word, not the caller a skill.
 
+What the experiment does and does not show is stated where it is reported, and is worth repeating here, because
+this tutorial claims no more than was measured (principle [E6](glossary.md#e1-e6), evidence before mechanism). The
+2026-11-18 run is one run per question, of one language model; on its questions the catalog showed no measured
+advantage in correctness, because the stored names were descriptive enough. The agent interface keeps that run's
+answers reproducible: `describe(..., baseline=True)` (and the server's `--baseline`) serves the 2026-11-18
+interface, without the additions of this design, so a later run compares like with like. The run of the larger ERP
+question set, and of the `checked` mode below, has not been made.
+
 ## Grouping, ordering, limits
 
 Three keys and three aggregates close the gap. `group_by` names the terms that split the rows into groups;
 `aggregate` is computed per group; `order_by` is a list of `[term, "asc" | "desc"]`; `limit` keeps the first
 rows after ordering. Aggregates are now `sum`, `min`, `max`, `avg` and `count`.
+
+The simple case is one split: the pipeline by stage. The realistic case is the question the agent could not ask,
+"which owner has the largest pipeline?", as one tree: a sum per owner, ordered, the first kept:
 
 ```python
 tr = db.new_transaction()
@@ -112,9 +134,9 @@ has to guess whether `sum` is a group value or a result.
 
 **In a grouped query `order_by` talks about groups.** Its term is one of the group terms or the word
 `"aggregate"`. Ordering a grouped answer by an attribute no group carries would have to choose, silently,
-which member's value to use; the design refuses the question instead (`check_query` rejects it). In an
-ungrouped query the terms are evaluated per member, so "the deal furthest from closing" is an `order_by` over
-an expression and a `limit` of one, with no aggregate at all.
+which member's value to use; the design refuses the question instead. In an ungrouped query the terms are
+evaluated per member, so "the largest deal" is an `order_by` over an attribute and a `limit` of one, with no
+aggregate at all.
 
 **Ties keep the order of `from`.** An ordering has to be stable for the answer to be reproducible; the order
 of the source collection is the only order every process sees alike. A question whose answer a tie would
@@ -123,10 +145,36 @@ decide is a badly posed question, and the experiment's harness checks that no or
 **`limit` is applied after ordering, and is at least one.** A limit of zero would be a way to ask for nothing;
 it is refused as a probable mistake. A limit before ordering would return an arbitrary subset.
 
+The edge cases, run: the largest deal without an aggregate; a grouped answer ordered by a member's attribute,
+which is refused because no group has one value of it; and a limit of zero:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.query({"from": PIPELINE, "select": ["number", "amount"], "order_by": [[["attr", "amount"], "desc"]],
+               "limit": 1})["rows"])
+for tree in ({"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "stage"]],
+              "order_by": [[["attr", "number"], "asc"]]},
+             {"from": PIPELINE, "aggregate": ["count"], "limit": 0}):
+    try:
+        s.query(tree)
+    except ProtoValidationError as error:
+        print("refused:", error)
+tr.abort()
+```
+
+Output:
+
+```text
+[{'number': 1, 'amount': Decimal('12000')}]
+refused: A grouped query's 'order_by' terms are its group terms or 'aggregate', not ['attr', 'number']
+refused: A query's 'limit' is an int of at least 1, not 0
+```
+
 ## Why division has an error value
 
-Averages and shares need division, and so `/` joins the expression language. Two answers to "what is
-`x / 0`" are common, and both are wrong for a database.
+Averages and shares need division, and so `/` joins the [expression language](glossary.md#expression-language).
+Two answers to "what is `x / 0`" are common, and both are wrong for a database.
 
 The first is the float's: positive infinity, or not-a-number. It looks harmless and is not. Infinity compares
 greater than every amount, so it wins any `max`; it sums to infinity, and an average over a column that
@@ -161,6 +209,9 @@ Output:
 refused: division by zero in '/'
 ```
 
+The second query divides by each deal's probability, and the lost deal's is 0. The whole query is refused, not
+the one row: a total that silently left a deal out would be a wrong total with no mark on it.
+
 The 28 digits are the precision of Python's default decimal context; a tutorial of reasons can say why a number
 and not "enough": a fixed precision makes the result a function of the two operands alone, so two processes
 and two languages that implement the same arithmetic agree on every digit. The error names the operator, so a
@@ -169,8 +220,9 @@ query that fails says which part of the tree to repair; it does not echo an oper
 ## What the reads record
 
 A query is a transaction like any other, and the [concurrency chapter](../05-concurrency.md) of the complete
-tutorial says what that means: what a transaction read is what its commit is checked against. The new keys have
-to say what they read, and the temptation is a mistake.
+tutorial says what that means: what a transaction read is what its commit is checked against (its
+[preconditions](glossary.md#precondition)). The new keys have to say what they read, and the temptation is a
+mistake.
 
 The obvious optimisation is "a `limit` of one needs only the first row, so it reads only the first row". It is
 wrong. The answer "bob, 15500" is true only if *no other owner* has more. A concurrent write to any other
@@ -180,6 +232,36 @@ nothing to say so.
 
 So the rule is the one [D73](../../decisions.md) already states for every scan: **a scan reads every member of
 its source, whatever the `limit` keeps**. `limit` shortens what is returned, never what the answer depends on.
+Here a transaction finds the leader and marks the leader's largest deal; meanwhile Ann's deal 1 grows to 20000,
+which makes *her* the leader. The deal that changed is not one the answer returned, and the commit still
+conflicts:
+
+```python
+LEADER = {"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]],
+          "group_by": [["attr", "owner", "login"]], "order_by": [["aggregate", "desc"]], "limit": 1}
+
+marking = db.new_transaction()
+s = semantic(marking)
+print("leader read:", s.query(LEADER)["rows"])
+db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("20000")))    # another writer, Ann's deal
+s.update(deals[4], title="deal 5, leader's largest")
+try:
+    marking.commit()
+except ProtoConflictError:
+    print("the marking conflicts: a deal it read changed")
+tr = db.new_transaction()
+print("leader now:", semantic(tr).query(LEADER)["rows"])
+tr.abort()
+```
+
+Output:
+
+```text
+leader read: [{'group': ['bob'], 'sum': Decimal('15500')}]
+the marking conflicts: a deal it read changed
+leader now: [{'group': ['ann'], 'sum': Decimal('23000')}]
+```
+
 A query that wants a narrow read set asks a narrow question (a `where`, a `via` from one cell); a query that
 orders everything has read everything, and says so by conflicting with every write to it. The price is stated
 where it is paid, and is the same one an `ORDER BY ... LIMIT 1` pays in any serialisable database.
@@ -207,6 +289,11 @@ cardinality, unit or rule level) and a suggested repair:
 | `many_step` | error | an `attr` path that goes through a `many` end before its last step (`quotes.amount`) | a `via` over the relation, which yields the members |
 | `caveat` | warning | a term that reads an attribute whose catalog carries `caveats` | none: the caveat itself |
 
+A name the model does not declare at all (a `from` step or an attribute that is not there) is not a diagnostic:
+it is refused, by `query` and by `check_query` alike, as chapter 2 showed with `deals`. The diagnostics are for
+the trees that name real elements and still cannot mean what they seem to. The session's `diagnose` returns them
+for a tree, without the agent interface around it:
+
 ```python
 from proto_db.semantic.diagnostics import diagnose
 
@@ -218,7 +305,6 @@ for tree in ({"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "ma
     for diagnostic in diagnose(s, tree):
         print(diagnostic["code"], diagnostic["path"], "|", diagnostic["repair"])
 tr.abort()
-space.close()
 ```
 
 Output:
@@ -245,7 +331,164 @@ other currency, only that the tree sums two. A unit whose source is an entity (`
 dependency the catalog does not state; the check warns about it only in a grouped query, where the members of
 one group reach more than one such entity, because an ungrouped total over many orders is the ordinary case and
 a warning on every sum would teach the agent to ignore warnings. Its job is to remove the questions that no one
-could have meant, and the experiment has a third mode (`checked`: the catalog plus this tool) to measure whether
-that is worth a tool call; that measurement is not made yet.
+could have meant. Whether it helps an agent measurably is what the experiment's third mode (`checked`: the
+catalog plus this tool) exists to measure; that measurement is not made yet.
+
+## Ask the model: who leads, and can the answer be checked later?
+
+A sales manager asks an agent "who leads the sales group's pipeline?". The agent has no Python: it has the
+[agent interface](glossary.md#agent-interface), the operations a tool server exposes. It asks with the tree, and
+`checked=True` makes the interface run `check_query` first and refuse to answer when an error is found. The answer
+carries the version it read, as a `ref` that a later query passes back as `as_of`, so the manager can be told, a
+month later, exactly what the answer was computed from:
+
+```python
+from proto_db.agent import operations
+
+answer = operations.query(db, LEADER, checked=True)
+print(answer["rows"], "at version", answer["version"]["number"])
+
+db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("15000")))     # Bob's won deal grows later
+print("now:", operations.query(db, LEADER)["rows"])
+print("as answered:", operations.query(db, {**LEADER, "as_of": answer["version"]["ref"]})["rows"])
+print(operations.query(db, {"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "closed"]]},
+                       checked=True)["diagnostics"][0]["repair"])
+```
+
+Output:
+
+```text
+[{'group': ['ann'], 'sum': '23000'}] at version 3
+now: [{'group': ['bob'], 'sum': '25500'}]
+as answered: [{'group': ['ann'], 'sum': '23000'}]
+erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them
+```
+
+The agent added nothing and compared nothing: the leader, the sum and the version all came from the database. The
+answer can be re-derived from the version it names, by anyone, at any later date. The last line is the same agent
+asking a question with a word the model does not have ("closed"): the interface answers with the repair instead of
+an empty list.
+
+> **The copy that drifts.** The tempting way to answer a grouped question is to fetch the rows and finish the job
+> in the caller: a loop that sums per owner, a spreadsheet, the agent's own addition. The caller's code is a copy
+> of part of the question (which deals count, how to add them), and its result is a copy of the answer with the
+> version cut off. A minute later the data has moved and the copy still says what it said, with nothing to tell
+> it is stale:
+
+```python
+tr = db.new_transaction()
+rows = semantic(tr).query({"from": PIPELINE, "select": ["owner.login", "amount"]})["rows"]
+tr.abort()
+by_hand = {}
+for row in rows:
+    by_hand[row["owner.login"]] = by_hand.get(row["owner.login"], 0) + float(row["amount"])
+db.run(lambda tr: semantic(tr).update(deals[1], amount=Decimal("9000")))     # Ann's won deal is re-priced
+
+tr = db.new_transaction()
+answer = semantic(tr).query({**LEADER, "limit": 2})
+tr.abort()
+print("the copy: ", dict(sorted(by_hand.items())), "(no version)")
+print("the model:", answer["rows"], "at version", answer["version"]["number"])
+```
+
+Output:
+
+```text
+the copy:  {'ann': 23000.0, 'bob': 25500.0} (no version)
+the model: [{'group': ['ann'], 'sum': Decimal('29000')}, {'group': ['bob'], 'sum': Decimal('25500')}] at version 5
+```
+
+> The copy has floats where the model has decimals, a total that no longer holds, and no version to tell which
+> moment it describes. The tree has none of those problems, because nothing was copied: the model's terms, the
+> engine's arithmetic and the version travel together in one answer.
+
+## Exercises
+
+**1.** "Rank the owners by the *expected* value of their open deals (not won, not lost), highest first." Write it
+as one tree, and predict the answer before running it.
+
+<details>
+<summary>Solution</summary>
+
+`expected` is the model's `amount * probability` (chapter 3), so the tree names it instead of restating the
+product. The open deals are deal 1 (Ann, 20000 at 0.4) and deal 5 (Bob, 8000 at 0.25): 8000 against 2000.
+
+```python
+tr = db.new_transaction()
+print(semantic(tr).query({"from": PIPELINE,
+                          "where": ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]],
+                          "aggregate": ["sum", ["attr", "expected"]], "group_by": [["attr", "owner", "login"]],
+                          "order_by": [["aggregate", "desc"]]})["rows"])
+tr.abort()
+```
+
+Output:
+
+```text
+[{'group': ['ann'], 'sum': Decimal('8000.0')}, {'group': ['bob'], 'sum': Decimal('2000.00')}]
+```
+
+</details>
+
+**2.** What share of the sales group's pipeline (every deal, lost included) is won? Answer with queries, and say
+why the share is computed by the engine and not by the caller.
+
+<details>
+<summary>Solution</summary>
+
+A share is a sum divided by a sum. The second sum is one query; the first divides each won amount by it, so the
+division is exact decimal arithmetic in the engine, with no float in the caller:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+[total] = s.query({"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]]})["rows"]
+won = s.query({"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "won"]],
+               "aggregate": ["sum", ["/", ["attr", "amount"], ["const", total["sum"]]]]})
+print(total, won["rows"])
+tr.abort()
+```
+
+Output:
+
+```text
+{'sum': Decimal('54500')} [{'sum': Decimal('0.4403669724770642201834862385')}]
+```
+
+Each won deal's amount is divided by the total and the quotients are summed, so the share is exact to 28
+significant digits and the same in every process. The two queries read the same version, since they run in one
+transaction.
+
+</details>
+
+**3.** An agent asks for the pipeline of the deals "in stage `closed`". What does `check_query` say, and what is
+the repaired question?
+
+<details>
+<summary>Solution</summary>
+
+`closed` is not a declared value of `stage`, so the check returns an `undeclared_value` error naming the values the
+model declares. The business meaning of "closed" is "won or lost", which the repaired tree says with `in`:
+
+```python
+checked = operations.check_query(db, {"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "closed"]],
+                                      "aggregate": ["sum", ["attr", "amount"]]})
+print(checked["ok"], [d["code"] for d in checked["diagnostics"]])
+repaired = {"from": PIPELINE, "where": ["in", ["attr", "stage"], ["const", ["won", "lost"]]],
+            "aggregate": ["sum", ["attr", "amount"]]}
+print(operations.check_query(db, repaired)["ok"], operations.query(db, repaired)["rows"])
+space.close()
+```
+
+Output:
+
+```text
+False ['undeclared_value']
+True [{'sum': '26500'}]
+```
+
+The agent interface answers in JSON, so the decimal sum comes back as a string, exactly as stored.
+
+</details>
 
 Next: [9. Statements and attribution](09-statements-and-attribution.md)

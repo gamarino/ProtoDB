@@ -1,16 +1,23 @@
 # 9. Statements and attribution
 
-> **Draft.** Every sample of this chapter runs, and is generated into the chapter's script.
+A source of truth is only as trustworthy as its history. Chapters 1 to 7 changed the model by installing code
+modules, and chapter 7 showed that every earlier version stays readable. But most of what changes in a living model
+is not structure. It is what the words mean: that "amount" is the contract value for one business unit and the
+list price for another; that a rule has an exception for one customer; that a question an analyst got right last
+quarter should be asked again the same way. If those changes are made in a wiki, a code comment or an agent's
+prompt, the model stops being where the meaning lives. If they are made in the model without a record of who made
+them, the model becomes a source of truth nobody can audit. This chapter is about putting them in the model, and
+about the question every one of them eventually raises: *who said so, when, and why?*
 
-A model that describes itself is read by people who were not there when it was written. Chapter 6 showed how
-the *structure* of a model changes: a module installed into a database that already holds data. Most of what
-changes in a living model is not structure. It is what the words mean: that "amount" is the contract value for
-one business unit and the list price for another; that a rule has an exception for one customer; that a
-question an analyst got right last quarter should be asked again the same way. This chapter is about those
-changes, and about the question every one of them eventually raises: *who said so, and when?*
+Two mechanisms answer it. **[Attribution](glossary.md#attribution)** is a small record on every commit: who acted,
+on whose behalf, doing what, from what source. A **[statement](glossary.md#statement)** is an attributed record
+about one element of the model (a definition, a synonym, an exception to a rule, a migration), which people
+[propose](glossary.md#propose), [accept](glossary.md#accept), [replace](glossary.md#replace) or
+[retract](glossary.md#retract), and which is never edited or deleted (principle [E1](glossary.md#e1-e6)). Every
+change of meaning in the rest of this tutorial, chapter 14's included, is one of them.
 
 The design is the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
-sections 4 and 5.
+sections 4 and 5. The data is one deal, loaded by an import that declares where it came from:
 
 ```python
 from decimal import Decimal
@@ -187,7 +194,7 @@ def define_then_replace(tr):
     accepted_draft = s.accept(draft)
     return s.replace(accepted_draft, {"en": "A contact at a customer company"}, reason="name the company")
 
-db.run(define_then_replace, attribution={"agent": "carla"})
+replacement = db.run(define_then_replace, attribution={"agent": "carla"})
 tr = db.new_transaction()
 s = semantic(tr)
 print(s.describe("erp.Person")["meaning"])
@@ -208,6 +215,33 @@ customer company". If the replacement had been written first in key order, the r
 supersession is a fact stored in the data, and the order of application is the commit order, which every
 process that opens this version reads alike. That is a property of the design, and it is tested by
 forcing identifiers that sort in the opposite order of their commits.
+
+The edge case is undoing a change. The obvious undo is to edit the statement back, or delete the replacement;
+either would make the model's history say something that was never true ("the meaning was always 'A contact'").
+A **retraction** is a new statement, with a reason, that supersedes the one it retracts; retracting a replacement
+brings back the statement it replaced, and the history keeps all of them:
+
+```python
+db.run(lambda tr: semantic(tr).retract(replacement, reason="'customer company' excludes suppliers' contacts"),
+       attribution={"agent": "carla"})
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.describe("erp.Person")["meaning"])
+print([item["status"] for item in s.statements(subject="erp.Person")])
+tr.abort()
+```
+
+Output:
+
+```text
+A contact
+['proposed', 'accepted', 'accepted', 'retracted']
+```
+
+Four statements, none edited: each still carries the status it was written with, and what closed it is the
+statement that supersedes it (the acceptance closes the proposal, the replacement the acceptance, the retraction
+the replacement). The meaning in force is the accepted one again, and anyone who asks "why did the meaning go
+back?" finds the retraction's reason.
 
 ## Qualifiers
 
@@ -297,8 +331,8 @@ changes nothing anyone reads until a person accepts it.
 ```python
 from proto_db.agent import operations
 
-operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "deal"},
-                        "reason": "the sales team says 'deal'; found in 14 titles"},
+operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "prospect"},
+                        "reason": "the sales team says 'prospect'; found in 14 titles"},
                    attribution={"agent": "claude", "on_behalf_of": "ann", "activity": "propose"})
 tr = db.new_transaction(attribution={"agent": "claude", "on_behalf_of": "ann"})
 s = semantic(tr)
@@ -309,7 +343,6 @@ try:
 except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[-1])
 tr.abort()
-space.close()
 ```
 
 Output:
@@ -319,12 +352,34 @@ proposed erp.Opportunity
 refused: the acceptance policy refuses this statement
 ```
 
-The same interface lets the agent reuse what people already verified. A `verified_query` statement in force holds a
-question and the query tree that answers it; the agent lists them with `verified_queries(type)` and runs one by
-reference, `query({"verified": id})`, under the same screening as any query it writes itself: a verified query
-that reads a personal or secret attribute is not offered and is not run. `describe` also says in plain sentences
-what the roles and rules of a type state ("Each Order has exactly one customer: a Customer."). Those sentences are
-derived from the catalog every time and never stored, so a label a statement adds shows in the next one.
+The same interface lets the agent reuse what people already verified. A
+**[verified_query](glossary.md#verified_query)** statement in force holds a question and the query tree that
+answers it; the agent lists them with `verified_queries(type)` and runs one by reference, `query({"verified":
+id})`, under the same screening as any query it writes itself: a verified query that reads a personal or secret
+attribute is not offered and is not run. Carla records the question the sales team asks every Monday, and the
+agent runs it without writing a tree of its own:
+
+```python
+MONDAY = {"question": "What is the amount of the ERP licences deal?",
+          "tree": {"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+                   "where": ["==", ["attr", "number"], ["const", 1]], "aggregate": ["sum", ["attr", "amount"]]}}
+monday = db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity", MONDAY)),
+                attribution={"agent": "carla"})
+[offered] = operations.verified_queries(db, "erp.Opportunity")
+print(offered["question"])
+print(operations.query(db, {"verified": offered["id"]})["rows"])
+```
+
+Output:
+
+```text
+What is the amount of the ERP licences deal?
+[{'sum': '12500'}]
+```
+
+`describe` also says in plain sentences what the roles and rules of a type state ("Each Opportunity has exactly
+one owner: a User."): the [verbalization](glossary.md#verbalization). Those sentences are derived from the catalog
+every time and never stored, so a label a statement adds shows in the next one.
 
 Who may accept is a **policy**, not a format question, so the engine provides a hook, `accept_policy(statement,
 attribution) -> bool`, evaluated when an acceptance, a replacement or a retraction is made. The default accepts
@@ -337,5 +392,155 @@ transaction is believed. The policy keeps an agent that follows the interface fr
 which is the failure that actually happens. It becomes a security boundary only when something outside the
 database proves who is writing, and the design lists access control as a separate question rather than
 pretending this hook is it.
+
+## Ask the model: what does "amount" mean here, and who decided?
+
+A retail analyst is about to sum amounts, and asks the question every analyst should ask first: what does this
+attribute mean *for my unit*, who said so, and when? The obvious answer is to ask a colleague, who remembers a
+meeting. The model answers from its statements and the attribution of their commits, without anyone's memory:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+described = s.describe("erp.Opportunity", qualifiers={"business_unit": "retail"})
+print("meaning:", next(a["meaning"] for a in described["attributes"] if a["name"] == "amount"))
+[retail_rule] = [st for st in in_force(s.statements(subject="erp.Opportunity.amount", kind="definition"))
+                 if st["qualifiers"] == {"business_unit": "retail"}]
+proposal = next(st for st in s.statements(subject="erp.Opportunity.amount")
+                if st["id"] == retail_rule["supersedes"])
+authors = {entry.version: entry.attribution for entry in db.history()}
+print("proposed by", authors[proposal["transaction"]]["agent"], "at version", proposal["transaction"])
+print("accepted by", authors[retail_rule["transaction"]]["agent"], "at version", retail_rule["transaction"])
+tr.abort()
+```
+
+Output:
+
+```text
+meaning: The invoiced amount of the sale, taxes excluded
+proposed by ann at version 9
+accepted by carla at version 10
+```
+
+Three facts, each read from the database: the meaning in force for the scope, the person who proposed it, and the
+person who accepted it, with the versions that pin both moments. The analyst who reads this knows that the figure
+is "invoiced, taxes excluded", and whom to ask if that is wrong.
+
+> **The copy that drifts.** The tempting home for a definition is a wiki page, or the paragraph of an agent's
+> prompt that quotes it: "amount: the amount of the sale". It is one meaning for a word that has three, it has no
+> scope, and it says nothing about who wrote it or when. A report written from it sums the projects unit's
+> contract values as if they were the retail unit's invoices. In the model, the same lookup for the same word
+> gives the meaning *of the reader's scope*, and the wiki's copy can be checked against it:
+
+```python
+WIKI = {"erp.Opportunity.amount": "The amount of the sale if it is won"}       # copied once, never updated
+
+tr = db.new_transaction()
+s = semantic(tr)
+for unit in ("retail", "projects"):
+    described = s.describe("erp.Opportunity", qualifiers={"business_unit": unit})
+    model = next(a["meaning"] for a in described["attributes"] if a["name"] == "amount")
+    print(f"{unit:9} the wiki agrees: {WIKI['erp.Opportunity.amount'] == model} | the model: {model}")
+tr.abort()
+```
+
+Output:
+
+```text
+retail    the wiki agrees: False | the model: The invoiced amount of the sale, taxes excluded
+projects  the wiki agrees: False | the model: The contract value of the sale, over its whole term
+```
+
+> The wiki was right on the day it was written, for a reader with no scope. It cannot say that it is now wrong
+> for both units, and it never will; the model says so the moment someone asks.
+
+## Exercises
+
+**1.** Ann's agent proposed the synonym "prospect" above. Is "prospect" a synonym of the opportunity now? Answer
+from the model, then accept the proposal as a person and ask again.
+
+<details>
+<summary>Solution</summary>
+
+A proposal changes nothing anyone reads, so the synonym is not in `describe` until a person accepts it. Carla,
+acting for herself, satisfies the default acceptance policy:
+
+```python
+def synonyms():
+    tr = db.new_transaction()
+    found = semantic(tr).describe("erp.Opportunity")["synonyms"]
+    tr.abort()
+    return found
+
+print("before:", synonyms())
+db.run(lambda tr: semantic(tr).accept(proposed["id"], reason="the sales team's word"), attribution={"agent": "carla"})
+print("after: ", synonyms())
+```
+
+Output:
+
+```text
+before: ['deal']
+after:  ['deal', 'prospect']
+```
+
+"deal" was declared by the code module (`erp_model`); "prospect" joins it only with the acceptance, and the
+type's `provenance` now lists the accepting statement after the modules, so "who made 'prospect' a synonym?" has
+an answer.
+
+</details>
+
+**2.** Resolve the conflict that the scope `{"business_unit": "retail", "country": "AR"}` showed above, so that a
+reader with both qualifiers gets one meaning. Which statement do you write, and why not "last write wins"?
+
+<details>
+<summary>Solution</summary>
+
+The two statements disagree at equal specificity, so neither applies. A statement *more* specific than both, for
+the combined scope, composes after them and settles the question for that scope without changing either unit's
+meaning anywhere else:
+
+```python
+accepted("definition", "erp.Opportunity.amount", {"en": "The invoiced amount of a retail sale in Argentina"},
+         business_unit="retail", country="AR")
+tr = db.new_transaction()
+described = semantic(tr).describe("erp.Opportunity", qualifiers={"business_unit": "retail", "country": "AR"})
+print(described.get("conflicts"), "|", next(a["meaning"] for a in described["attributes"] if a["name"] == "amount"))
+tr.abort()
+```
+
+Output:
+
+```text
+None | The invoiced amount of a retail sale in Argentina
+```
+
+"Last write wins" would have resolved it too, silently, in favour of whichever statement happened to commit
+second; the resolution above is a decision someone made, with an author and a version.
+
+</details>
+
+**3.** A commit with no attribution changed the deal's amount (version 4, at the start of the chapter). What does
+the model say about who made that change, and what does it *not* say?
+
+<details>
+<summary>Solution</summary>
+
+```python
+print(next(entry.attribution for entry in db.history() if entry.version == 4))
+space.close()
+```
+
+Output:
+
+```text
+None
+```
+
+`None`: the commit declared nothing, and the database does not invent an author. It does not say that nobody
+changed the deal, only that the change is unattributed. And for an attributed commit, it says what the writer
+declared, not who the writer was: attribution is declared, not authenticated.
+
+</details>
 
 Next: [10. Rules and reports](10-rules-and-reports.md)
