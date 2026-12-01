@@ -133,14 +133,15 @@ def unchecked_reason(entity: Mapping, constraint: Mapping) -> str | None:
             f"commit that writes the entity does not determine")
 
 
-def evaluate_rule(constraint: Mapping, record, reader) -> bool:
+def evaluate_rule(constraint: Mapping, record, reader, *, what: str = "An operational rule") -> bool:
     """Whether the rule ``constraint`` holds on ``record`` (its tree evaluated with ``reader``, which the caller set
     up): only ``True`` holds; anything else, a refusal of the expression language or of the reader included, is a
     violation.  A closed store or a dangling reference (``ProtoClosedError``, ``ProtoReferenceError``) is a failure
     of the store, not of the rule, and propagates.  The one
     entry point that evaluates an operational rule: refused with ``ProtoUnexpectedError`` when the thread holds the
-    space root (P-C)."""
-    check_not_holding_root("An operational rule")
+    space root (P-C); ``what`` names the caller in that error (the install audit of an enforced invariant evaluates
+    it here too, :func:`proto_db.semantic.migrations.audit_install`)."""
+    check_not_holding_root(what)
     try:
         return evaluate(constraint["expression"]["ast"], record, reader=reader) is True
     except (ProtoClosedError, ProtoReferenceError):

@@ -269,6 +269,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   optional first, fill in the stored values, then make it required with `SemanticSession.promote`. The ERP's
   `erp_regions` declares its region optional; chapter 6 of the semantic model tutorial backfills it and promotes it
   (`erp_regions_required` is the refused first draft).
+- Installs of enforced invariants over populated types are audited: an install that adds a structural (enforced)
+  invariant to a type with stored entities evaluates it over them at `install_module` call time (outside every
+  lock) and is refused while one violates it, naming the rule, the count and the first violator; a concurrent write
+  to the type's entities conflicts the install, and the commit checks the installing transaction's own entities
+  against it (decision D84; previously such an install was accepted, the model called the rule structural, and a
+  stored violator remained until a write changed one of its operands). To add such a rule over data that violates
+  it, install it operational (`enforced=False`, level `warned` or `audited`), fix the data, then
+  `SemanticSession.promote` it. Chapter 4 of the semantic model tutorial shows the refusal and that path
+  (`examples/tutorial/erp_positive_warned.py`).
 
 ## [2.0.0rc5] - 2026-11-26
 

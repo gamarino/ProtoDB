@@ -191,3 +191,27 @@ def test_an_extractor_reached_under_the_root_fails_the_commit(db, monkeypatch):
     assert _GUARD_CALLS == []
     monkeypatch.setattr(Transaction, "_build_root", original)
     assert db.run(lambda t: t.get_root_object("r")) is None
+
+
+def test_the_install_audit_of_an_invariant_refuses_to_run_with_the_space_root_held():
+    """An install that adds a structural invariant to a stored type evaluates it over the stored entities at
+    ``install_module`` call time (Task 22c): that evaluation is user code (an expression of the model), so it refuses
+    to run under the space root, before evaluating anything; the same install outside the root is audited."""
+    from proto_db.errors import ProtoUnexpectedError
+    from proto_db.purity import HOLDING_ROOT
+    from proto_db.semantic import semantic
+    from tests.unit.semantic_modules import MAPPING
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        database = space.new_database("guard")
+        database.run(lambda tr: tr.install_module("acme_uml"))
+        database.run(lambda tr: semantic(tr).create("acme.uml.Wheel", size=1))
+        tr = database.new_transaction()
+        with HOLDING_ROOT:
+            with pytest.raises(ProtoUnexpectedError, match="space root held"):
+                tr.install_module("acme_uml_positive")
+        tr.abort()
+        database.run(lambda t: t.install_module("acme_uml_positive"))
+        assert "acme_uml_positive" in database.new_transaction().installed_modules()
+    finally:
+        space.close()

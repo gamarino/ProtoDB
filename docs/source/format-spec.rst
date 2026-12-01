@@ -2177,7 +2177,13 @@ published. Raw cell writes are not checked: these rules bind the semantic operat
   and refuse while one holds two atoms of one key value (and refuse a key over a field a change of type moved); the
   commit's key check covers the transaction's own atoms. The key is given when the composition makes it
   ``key_enforced`` and the stored one was not: a new key, or a key stored without ``key_enforced`` that a module the
-  install marks restates. A lifecycle given later needs no audit: it constrains changes, never stored states.
+  install marks restates. An install that adds to a type with stored entities an enforced invariant (one the
+  stored type does not hold as structural) **MUST** likewise evaluate it, over the same version and outside the
+  space root (it is an expression of the model), on every stored entity of the type and its subtypes, and refuse the
+  install while one does not satisfy it (a result other than true); the commit **MUST** check the entities the
+  installing transaction itself wrote of the type against it. The way to such a rule over data that violates it is
+  an operational rule, a correction of the data and a promotion. A lifecycle given later needs no audit: it
+  constrains changes, never stored states.
 * **Keys stored before they were enforced** (D84, Task 21). A writer **MUST NOT** enforce a relationship key whose
   composed ``key_enforced`` is absent: an upgrade never makes stored data stricter. Such a key is described, and
   becomes enforced only by an install as above or by a ``tighten`` migration whose ``to`` states ``key_enforced``
@@ -2226,11 +2232,10 @@ type that has entities (`Composition and the canonical form`_). Their records th
 - a maintained aggregate the record does not store reads as its computation over the relation's current
   members, and the first write that moves it **MUST** store that computation plus the move (or, when a member
   changed and the members already show it, the computation alone), never fail for its absence;
-- a ``required`` field or an enforced invariant the module adds is not checked against the entities that exist
-  at install: it binds the semantic operations from then on, as everywhere (a ``required`` field when an entity
-  is created; an enforced invariant when an operation changes its operands, so an existing entity that violates
-  it is refused at the first operation that changes one of them). Migrations that would check or repair
-  existing entities are not specified by this revision.
+- a ``required`` field without a default, an end of cardinality ``one`` or ``1..*``, a lower bound or an
+  enforced invariant the module adds is checked against the entities that exist at install, and the install is
+  refused while one violates it ("Requirements an install adds" above): what the model then states as structural
+  holds for every stored entity, and binds the semantic operations from then on, as everywhere.
 
 **Conformance.** The rules of this section have no conformance vectors yet: a vector needs a writer that
 applies them, and the vectors that pin the checks across languages come with the second writer. Until then

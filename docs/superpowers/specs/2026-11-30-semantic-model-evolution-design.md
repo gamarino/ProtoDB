@@ -495,6 +495,13 @@ preconditions, and is refused while any would violate it; the way there is an op
 and a `promote`. Making a stored type abstract or complete, or a stored field's enumeration enforced, is only a
 `tighten` promotion, audited the same way.)*
 
+*(amended 2026-11-30, Task 22c, by the controller's brief: an enforced invariant that an install adds to a type with
+stored entities is a requirement too. It is evaluated over the stored entities at `install_module` call time, against
+the snapshot and outside every lock (P-C; it is an expression of the model), with the reads recorded as D73
+preconditions, and the install is refused while any entity violates it; the commit checks the installing
+transaction's own entities. The way there is an operational declaration (`warned` or `audited`), a correction of
+the data and a `promote`.)*
+
 *(amended 2026-11-30, Task 21 fix round 1, ruled by the controller: an upgrade never makes stored data stricter. A
 relationship key is enforced only when the composed relationship carries `key_enforced`, which an install of this
 revision composes from the Module items it writes (`keys_enforced`, on a module that states a relationship key) and a

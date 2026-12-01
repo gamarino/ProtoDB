@@ -14,12 +14,18 @@ dependencies) and, each depending on it, the later modules whose installs the te
 - ``acme_uml_bound``: adds to the stored type ``acme.uml.Vehicle`` an end with a lower bound (audited at install);
 - ``acme_uml_required``: adds a required field ``maker`` to the stored type ``acme.uml.Wheel`` (audited at install);
 - ``acme_uml_one``: adds an end ``spare`` of cardinality ``one`` to the stored type ``acme.uml.Player`` (audited);
+- ``acme_uml_positive``: adds the structural invariant ``size_positive`` (``size > 0``) to the stored type
+  ``acme.uml.Wheel`` (its stored entities are audited at install, Task 22c);
+- ``acme_uml_positive_audited``: the same rule at the level ``audited`` (operational: installed over any data, then
+  promoted);
+- ``acme_uml_rated``: adds to ``acme.uml.Wheel`` a field ``rating`` with a default and the structural invariant
+  ``rating >= 1`` over it (the audit reads the default the install adds);
 - ``acme_uml_both``: a type under two disjoint types (refused by the composition);
 - ``acme_uml_clash``: an enumeration named like a type (one namespace of perennial names, E3).
 """
 from proto_db import DBObject
 from proto_db.registry import module
-from proto_db.semantic import Enum, Extension, Field, Relation
+from proto_db.semantic import Enum, Extension, Field, Invariant, Relation
 
 uml = module("acme_uml")
 later_abstract = module("acme_uml_abstract", depends=("acme_uml",))
@@ -31,6 +37,9 @@ both = module("acme_uml_both", depends=("acme_uml",))
 clash = module("acme_uml_clash", depends=("acme_uml",))
 required = module("acme_uml_required", depends=("acme_uml",))
 one = module("acme_uml_one", depends=("acme_uml",))
+positive = module("acme_uml_positive", depends=("acme_uml",))
+positive_audited = module("acme_uml_positive_audited", depends=("acme_uml",))
+rated = module("acme_uml_rated", depends=("acme_uml",))
 
 PRIORITY = Enum("low", "high", name="acme.uml.Priority", enforced=True, meaning="How soon a ticket is handled")
 
@@ -155,3 +164,23 @@ class PlayerSpare(Extension):
     __extends__ = "acme.uml.Player"
     __registry_module__ = "acme_uml_one"
     spare = Relation("acme.uml.Wheel", cardinality="one")
+
+
+class WheelPositive(Extension):
+    __extends__ = "acme.uml.Wheel"
+    __registry_module__ = "acme_uml_positive"
+    __constraints__ = (Invariant("size > 0", name="size_positive", meaning="A wheel has a positive size"),)
+
+
+class WheelPositiveAudited(Extension):
+    __extends__ = "acme.uml.Wheel"
+    __registry_module__ = "acme_uml_positive_audited"
+    __constraints__ = (Invariant("size > 0", name="size_positive", meaning="A wheel has a positive size",
+                                 enforced=False, level="audited"),)
+
+
+class WheelRated(Extension):
+    __extends__ = "acme.uml.Wheel"
+    __registry_module__ = "acme_uml_rated"
+    rating = Field(int, default=3)
+    __constraints__ = (Invariant("rating >= 1", name="rated", meaning="A wheel is rated at least 1"),)

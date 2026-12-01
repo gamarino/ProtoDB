@@ -19,7 +19,7 @@ term, with the chapter that teaches it.
 
 The running example is the ERP of the [complete tutorial](../README.md) (users, groups, persons, opportunities,
 quotes), declared in `examples/tutorial/erp_model.py` and extended by the modules `erp_forecast.py`,
-`erp_regions.py`, `erp_regions_required.py`, `erp_positive.py`, `erp_labels.py`, `erp_crm.py`, `erp_rules.py`, `erp_unknown.py`
+`erp_regions.py`, `erp_regions_required.py`, `erp_positive.py`, `erp_positive_warned.py`, `erp_labels.py`, `erp_crm.py`, `erp_rules.py`, `erp_unknown.py`
 and `erp_sales.py` in the same directory.
 
 It assumes chapters 1 and 3 of the complete tutorial; chapter 3 here also relies on its chapter 5 (concurrency),

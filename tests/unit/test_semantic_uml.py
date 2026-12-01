@@ -7,7 +7,8 @@ instance, created or reclassified; a reclassification between disjoint types; a 
 enumeration that two modules declare differently, or named like a type (E3); a record that carries the additions
 without the format-8 feature (a reader of format 7 would misread it instead of refusing it); a later install, a data
 module or a migration that makes the model stricter on stored data without the audit of a ``tighten`` (spec section
-6.4), including one that a concurrent write would slip past (P5).
+6.4), including one that a concurrent write would slip past (P5); a structural invariant a later install adds while a
+stored entity violates it (Task 22c).
 """
 from __future__ import annotations
 
@@ -435,6 +436,104 @@ def test_an_install_adding_a_one_end_is_audited_only_over_stored_entities(uml, s
     fresh = space.new_database("fresh")
     fresh.run(lambda tr: tr.install_module("acme_uml"))
     fresh.run(lambda tr: tr.install_module("acme_uml_one"))      # no stored player: unaffected
+
+
+# -- an install that adds a structural invariant to a stored type audits the stored entities (Task 22c) -------------
+# The model would call the rule structural while a stored entity violates it: the invariant is evaluated over the
+# stored entities at install_module call time (outside every lock), and the install is refused while one violates it.
+
+def wheel(db, size):
+    return db.run(lambda tr: semantic(tr).create("acme.uml.Wheel", size=size))
+
+
+def constraint_of(db, type_name: str, name: str) -> dict:
+    return next(c for c in catalog(db)["entities"][type_name].get("constraints", ()) if c["name"] == name)
+
+
+def test_an_install_adding_a_structural_invariant_is_refused_over_a_stored_violator(uml):
+    wheel(uml, 2)
+    flat = wheel(uml, 0)
+    with pytest.raises(ProtoValidationError, match="1 stored entity does not satisfy") as refused:
+        uml.run(lambda tr: tr.install_module("acme_uml_positive"))
+    message = str(refused.value)
+    assert "the structural invariant 'size_positive'" in message and flat.name in message
+    assert "level 'warned' or 'audited'" in message and "promote('acme.uml.Wheel.size_positive'" in message
+    assert "acme_uml_positive" not in uml.new_transaction().installed_modules()
+
+
+def test_the_refusal_counts_every_violator(uml):
+    for size in (0, -1, 3):
+        wheel(uml, size)
+    with pytest.raises(ProtoValidationError, match="2 stored entities do not satisfy"):
+        uml.run(lambda tr: tr.install_module("acme_uml_positive"))
+
+
+def test_an_install_adding_a_structural_invariant_is_accepted_over_conforming_entities(uml):
+    wheel(uml, 1)
+    wheel(uml, 2)
+    uml.run(lambda tr: tr.install_module("acme_uml_positive"))
+    assert constraint_of(uml, "acme.uml.Wheel", "size_positive").get("enforced", True) is not False
+    with pytest.raises(ProtoConstraintError):
+        wheel(uml, 0)
+
+
+def test_the_audit_reads_a_default_the_same_install_adds(uml):
+    wheel(uml, 1)                                    # no rating stored: the default 3 the install adds holds
+    uml.run(lambda tr: tr.install_module("acme_uml_rated"))
+    assert "acme_uml_rated" in uml.new_transaction().installed_modules()
+
+
+def test_a_concurrent_violating_write_conflicts_the_install_of_an_invariant(uml):
+    wheel(uml, 1)
+    installing = uml.new_transaction()
+    installing.install_module("acme_uml_positive")
+    wheel(uml, 0)
+    with pytest.raises(ProtoConflictError):
+        installing.commit()
+    with pytest.raises(ProtoValidationError, match="1 stored entity"):
+        uml.run(lambda tr: tr.install_module("acme_uml_positive"))
+
+
+def test_a_concurrent_write_that_breaks_a_stored_entity_conflicts_the_install(uml):
+    stored = wheel(uml, 1)
+    installing = uml.new_transaction()
+    installing.install_module("acme_uml_positive")
+    uml.run(lambda tr: semantic(tr).update(stored, size=0))
+    with pytest.raises(ProtoConflictError):
+        installing.commit()
+
+
+def test_an_entity_written_before_the_install_in_its_transaction_meets_the_added_invariant(uml):
+    def create_then_install(tr):
+        semantic(tr).create("acme.uml.Wheel", size=0)
+        tr.install_module("acme_uml_positive")
+    with pytest.raises(ProtoConstraintError) as refused:
+        uml.run(create_then_install)
+    assert refused.value.constraint == "size_positive"          # an invariant is named by its name
+    assert "acme_uml_positive" not in uml.new_transaction().installed_modules()
+
+    def install_then_create(tr):
+        tr.install_module("acme_uml_positive")
+        semantic(tr).create("acme.uml.Wheel", size=0)
+    with pytest.raises(ProtoConstraintError):
+        uml.run(install_then_create)
+
+    def create_conforming_then_install(tr):
+        semantic(tr).create("acme.uml.Wheel", size=4)
+        tr.install_module("acme_uml_positive")
+    uml.run(create_conforming_then_install)
+
+
+def test_the_audited_way_installs_the_rule_operational_fixes_the_data_and_promotes_it(uml):
+    flat = wheel(uml, 0)
+    uml.run(lambda tr: tr.install_module("acme_uml_positive_audited"))     # operational: no install audit
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        promote(uml, "acme.uml.Wheel.size_positive", None)
+    uml.run(lambda tr: semantic(tr).update(flat, size=5))
+    promote(uml, "acme.uml.Wheel.size_positive", None)
+    assert constraint_of(uml, "acme.uml.Wheel", "size_positive").get("enforced", True) is not False
+    with pytest.raises(ProtoConstraintError):
+        wheel(uml, 0)
 
 
 def promote(db, subject, to):

@@ -154,7 +154,8 @@ def check_commit(tr) -> list:
                                 {handle: operations._convert(record, handle) for handle, record in touched.items()},
                                 operations.reader)
     check_tightened(session, touched)
-    check_installed(tr, operations.schema.model, touched)
+    with operations.reading():
+        check_installed(tr, operations.schema.model, touched, operations.reader)
     stored, own = session._statement_items()
     with operations.reading():
         return rules.commit_reports(operations.schema.model, {handle.name: record for handle, record in touched.items()},

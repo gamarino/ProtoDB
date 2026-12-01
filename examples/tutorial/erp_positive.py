@@ -1,9 +1,9 @@
 """The registry module ``erp_positive``: a structural rule added by a later module to a type that has stored data.
 
 Chapter 4 of the semantic model tutorial (``docs/tutorial/semantic-model/04-validation-and-intents.md``) installs it
-over opportunities stored before it, to show what such an install checks and what it does not: an invariant that a
-later module adds is checked on the writes that follow, not against the entities already stored. The audited way to
-make a rule structural over stored data is a promotion (chapters 10 and 11).
+over opportunities stored before it: the install evaluates the rule over the stored opportunities and is refused while
+one violates it, since nothing stricter takes effect over stored data without an audit. ``erp_positive_warned``
+declares the same rule at the level ``warned``, the first step of the audited way (install, fix the data, promote).
 """
 from proto_db.registry import module
 from proto_db.semantic import Extension, Invariant

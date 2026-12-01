@@ -183,26 +183,43 @@ form_save  the form refuses it
 script     the model refuses it: The probability 1.5 is not between 0 and 1
 """)
 
-# -- 04-validation-and-intents.md, line 263 ----------------------------------------
+# -- 04-validation-and-intents.md, line 256 ----------------------------------------
 zero = db.run(lambda tr: semantic(tr).create("erp.Opportunity", number=5, title="free pilot",
                                               amount=Decimal("0"), owner=ann, contact=pat))
-db.run(lambda tr: tr.install_module("erp_positive"))
-
-tr = db.new_transaction()
-s = semantic(tr)
-print([line for line in s.verbalization("erp.Opportunity") if "amount_positive" in line])
-print("stored amount:", s.get(zero).amount)
-tr.abort()
-print("a write that keeps it:", refused(lambda s: s.update(zero, title="free pilot, extended")))
-print("a write that changes it:", refused(lambda s: s.update(zero, amount=Decimal("-1"))))
+try:
+    db.run(lambda tr: tr.install_module("erp_positive"))
+except ProtoValidationError as error:
+    print(re.sub(r"#[0-9a-f]{32}", "#...", str(error)))
+print("installed:", "erp_positive" in db.new_transaction().installed_modules())
 _expect("""
-['Rule amount_positive (structural): An opportunity has a positive amount.']
-stored amount: 0
-a write that keeps it: accepted
-a write that changes it: ProtoConstraintError: The amount -1 is not positive
+The install adds to the stored type 'erp.Opportunity' the structural invariant 'amount_positive' (An opportunity has a positive amount), which 1 stored entity does not satisfy (first: erp.Opportunity#...): nothing stricter takes effect over stored data without an audit (D84).  Install it as an operational rule first (Invariant(..., enforced=False, level 'warned' or 'audited')), give the stored entities conforming values, then make it structural with SemanticSession.promote('erp.Opportunity.amount_positive', reason=...)
+installed: False
 """)
 
-# -- 04-validation-and-intents.md, line 309 ----------------------------------------
+# -- 04-validation-and-intents.md, line 283 ----------------------------------------
+db.run(lambda tr: tr.install_module("erp_positive_warned"))
+report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_positive"))
+print("audit:", report["checked"], "checked,", len(report["violators"]), "violate")
+
+def promote(s):
+    s.promote("erp.Opportunity.amount_positive", reason="Every deal has a positive amount")
+
+print("promote before the fix:", refused(promote))
+db.run(lambda tr: semantic(tr).update(zero, amount=Decimal("1500")), attribution={"agent": "ann"})
+db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
+
+tr = db.new_transaction()
+print([line for line in semantic(tr).verbalization("erp.Opportunity") if "amount_positive" in line])
+tr.abort()
+print("a new zero:", refused(lambda s: s.update(zero, amount=Decimal("0"))))
+_expect("""
+audit: 5 checked, 1 violate
+promote before the fix: ProtoValidationError: The rule 'erp.Opportunity.amount_positive' cannot be promoted: at version 9, 1 violator(s) and 0 exception(s) in force; a promotion needs none of either (an exempted entity counts as a violator, and an exception is resolved first, in an earlier committed transaction), so that every stored entity satisfies what becomes structural (spec section 6.4)
+['Rule amount_positive (structural): An opportunity has a positive amount.']
+a new zero: ProtoConstraintError: The amount 0 is not positive
+""")
+
+# -- 04-validation-and-intents.md, line 341 ----------------------------------------
 def detour(s):
     s.update(deal, probability=Decimal("1.5"))
     s.update(deal, probability=Decimal("0.5"))
@@ -212,7 +229,7 @@ _expect("""
 ProtoConstraintError: The probability 1.5 is not between 0 and 1
 """)
 
-# -- 04-validation-and-intents.md, line 336 ----------------------------------------
+# -- 04-validation-and-intents.md, line 368 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 fourth = {"from": ["via", ["cell", ann.name], "opportunities"],
@@ -223,7 +240,7 @@ _expect("""
 move_to applies to deal 4: False
 """)
 
-# -- 04-validation-and-intents.md, line 363 ----------------------------------------
+# -- 04-validation-and-intents.md, line 395 ----------------------------------------
 attempts = []
 def overconfident(tr):
     attempts.append(1)

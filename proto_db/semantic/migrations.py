@@ -651,14 +651,39 @@ def _holds(element: Mapping, record) -> bool:
     return lower <= count and (upper is None or count <= upper)
 
 
-def check_installed(transaction, model: Mapping, touched: Mapping) -> None:
+def _added_invariants(stored: Mapping, model: Mapping) -> list:
+    """``(type name, constraint)`` of each structural (enforced) invariant the composition ``model`` adds to an entity
+    type of the ``stored`` composition: one the stored type does not hold as structural (absent, or held at another
+    level), declared on the type itself (an inherited copy is audited with the type that declares it, whose family
+    holds the subtypes).  An invariant this revision cannot enforce (:func:`~proto_db.semantic.constraints.
+    unenforced_reason`) is published, not checked, so it is not audited either."""
+    from .constraints import unenforced_reason
+    from .rules import effective_level
+    out = []
+    for type_name, before in sorted(stored["entities"].items()):
+        after = model["entities"].get(type_name)
+        if after is None or is_retired(before) or "roles" in after:
+            continue
+        structural = {c["name"] for c in before.get("constraints", ()) if effective_level(c) == "structural"}
+        for constraint in after.get("constraints", ()):
+            if "inherited_from" in constraint or constraint["name"] in structural \
+                    or effective_level(constraint) != "structural" or unenforced_reason(after, constraint) is not None:
+                continue
+            out.append((type_name, constraint))
+    return out
+
+
+def check_installed(transaction, model: Mapping, touched: Mapping, reader=None) -> None:
     """At commit (:func:`proto_db.semantic.constraints.check_commit`): the entities ``touched`` (handle -> the record
     the commit writes) of a type to which this transaction's installs add a requirement (:func:`_added_requirements`
     of the snapshot's stored catalog and the transaction's composition ``model``) must satisfy it.  The install's
     audit (:func:`audit_install`) read the version the transaction started from, so it did not see the transaction's
     own writes; this check does, as :func:`check_tightened` does for a promotion, so a required field, a ``one`` or
-    ``1..*`` end and a bound added by an install all bind the transaction's own entities alike.
-    ``ProtoConstraintError`` named ``Type.element.required`` or ``Type.element.cardinality``."""
+    ``1..*`` end, a bound and a structural invariant (:func:`_added_invariants`) added by an install all bind the
+    transaction's own entities alike.  ``reader`` evaluates an invariant (the caller sets up the reading).
+    ``ProtoConstraintError`` named ``Type.element.required``, ``Type.element.cardinality`` or ``Type.constraint``.
+    An entity written after the install was checked by its operation against the catalog with the invariant; one
+    written before it is checked here, every operand counted as changed."""
     from ..errors import ProtoConstraintError
     from .compose import subtypes
     if not transaction.installs_pending():
@@ -677,6 +702,17 @@ def check_installed(transaction, model: Mapping, touched: Mapping) -> None:
                 f"The {type(record).__type_name__} {handle.name} does not satisfy {what}, which this transaction's "
                 f"install adds to {type_name!r}", constraint=f"{type_name}.{element['name']}.{rule}",
                 meaning=f"Every {type_name} satisfies {what}", entity=handle.name, values={element["name"]: MISSING})
+    added = _added_invariants(stored, model)
+    if not added:
+        return
+    from .constraints import check_invariant
+    entities = model["entities"]
+    for type_name, constraint in added:
+        kinds = subtypes(model, type_name) | {type_name}
+        for handle, record in touched.items():
+            record_type = getattr(type(record), "__type_name__", None)
+            if record_type in kinds:
+                check_invariant(model, record_type, entities[record_type], constraint, handle, record, reader)
 
 
 def _added_keys(stored: Mapping, model: Mapping) -> list:
@@ -740,6 +776,69 @@ def _audit_keys(transaction, stored: Mapping, model: Mapping, found: list, famil
                 f"takes effect over stored data without an audit (D84).  Remove the duplicates first, then install")
 
 
+def _install_audit_reader(source, schema, convert):
+    """The reader of the install audit of an invariant: the session's reader over ``source`` (a snapshot) and the
+    composition the install would commit (``schema``), whose defaults and catalog-expression computed attributes are
+    those of the composition when the snapshot's registry, which lacks the modules being installed, declares none.
+    An invariant over a field the same install adds then reads the field's default, as it will after the commit."""
+    from .entities import _ConceptReader, evaluate_concept
+
+    class InstallAuditReader(_ConceptReader):
+        def default(self, element, name: str):
+            found = super().default(element, name)
+            if found is not MISSING:
+                return found
+            declared = self._schema.lookup(getattr(type(element), "__type_name__", None), name)
+            if declared is None:
+                return MISSING
+            if "default" in declared:
+                return declared["default"]
+            if declared.get("kind") == "computed" and "expression" in declared:
+                return evaluate_concept(declared, element, name, self)
+            return MISSING
+
+    return InstallAuditReader(source, schema, convert)
+
+
+def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list, families: dict, snapshot) -> None:
+    """The install audit of the structural invariants ``found`` (:func:`_added_invariants`) over ``snapshot``, the
+    version the transaction read (the families it reads go to ``families``, for the caller to read through the
+    transaction): refused while a stored entity of the type family does not satisfy one.  An invariant is an
+    expression of the model, user code: it is evaluated here, outside every lock, through the one guarded entry point
+    of a rule's evaluation (:func:`~proto_db.semantic.rules.evaluate_rule`, which refuses to run under the space root;
+    P-C), with the reader of a session over the snapshot whose catalog is the composition ``model`` (so a default or a
+    computed attribute the same install adds reads as it will after the commit), on each record as that session
+    reads it.  A non-boolean result counts as a violation: an entity not shown to satisfy the rule."""
+    if not found:
+        return
+    from .entities import Operations, Schema
+    from .rules import _unrecorded, evaluate_rule, rule_name
+    from .session import SemanticSession
+    session = _unrecorded(SemanticSession(transaction))
+    schema = Schema(model, session._closed_aliases(), session._retirements())
+    operations = Operations(session, session._source, schema)
+    operations.reader = _install_audit_reader(session._source, schema, operations._convert)
+    for type_name, constraint in found:
+        if type_name not in families:
+            families[type_name] = family_records(stored, type_name, snapshot)
+        _, records = families[type_name]
+        rule = rule_name(type_name, constraint)
+        what = f"The install audit of the invariant {rule!r}"
+        with operations.reading():
+            violators = [cell for cell, record in records
+                         if not evaluate_rule(constraint, record, operations.reader, what=what)]
+        if violators:
+            count = len(violators)
+            meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
+            raise ProtoValidationError(
+                f"The install adds to the stored type {type_name!r} the structural invariant {constraint['name']!r}"
+                f"{meaning}, which {count} stored entit{'y does' if count == 1 else 'ies do'} not satisfy (first: "
+                f"{violators[0]}): nothing stricter takes effect over stored data without an audit (D84).  Install "
+                f"it as an operational rule first (Invariant(..., enforced=False, level 'warned' or 'audited')), give "
+                f"the stored entities conforming values, then make it structural with "
+                f"SemanticSession.promote({rule!r}, reason=...)")
+
+
 def audit_install(transaction, stored: Mapping | None, model: Mapping | None) -> None:
     """At ``install_module`` call time, outside every lock: refuse (``ProtoValidationError``) an install whose
     composition ``model`` adds to a type of the ``stored`` catalog a requirement some stored entity of the type family
@@ -748,12 +847,16 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
     evaluating), then the family's cell names and cells are read through ``transaction`` (D73 preconditions), so a
     write that lands before its commit conflicts it.  A type without stored entities is unaffected.  A key given to a
     stored relationship (Task 21) is audited alike over the owners whose end holds its atoms (:func:`_audit_keys`);
-    the commit checks the transaction's own atoms, as it checks every key (no ``check_installed`` part is needed)."""
+    the commit checks the transaction's own atoms, as it checks every key (no ``check_installed`` part is needed).
+    A structural invariant added to a stored type (Task 22c) is evaluated alike over the family's stored entities
+    (:func:`_audit_invariants`: the one part that evaluates user code, still outside every lock, P-C), and the commit
+    checks the transaction's own entities against it (:func:`check_installed`)."""
     if stored is None or model is None:
         return
     found = _added_requirements(stored, model)
     keys = _added_keys(stored, model)
-    if not found and not keys:
+    invariants = _added_invariants(stored, model)
+    if not found and not keys and not invariants:
         return
     from .rules import _read_through
     snapshot = transaction.database.snapshot_at(transaction.snapshot_ref)
@@ -771,6 +874,7 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
                 f"stricter takes effect over stored data without an audit (D84).  Declare it optional first "
                 f"(a field not required, an end '0..1' or 'many'), give the stored entities their values, then make "
                 f"it stricter with SemanticSession.promote(subject, reason=..., to=...)")
+    _audit_invariants(transaction, stored, model, invariants, families, snapshot)
     for names, _ in families.values():
         _read_through(transaction, names)
 
