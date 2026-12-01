@@ -678,7 +678,9 @@ class SemanticSession:
 
     def _write_statement(self, item: dict, *, changes: bool) -> str:
         """Check ``item`` against the catalog the transaction sees, evaluate the acceptance policy when it changes
-        the in-force set (outside every lock), and add it to the transaction; return its id."""
+        the in-force set (outside every lock), audit the stored data when the change makes a structural rule evaluate
+        differently (:func:`~proto_db.semantic.migrations.audit_statement_change`, Task 22d), and add it to the
+        transaction; return its id."""
         tr = self._transaction()
         everything = None
         if item["kind"] == "data_extension":
@@ -687,8 +689,16 @@ class SemanticSession:
         _statements.check_statement(self._verified(), item, statements=everything)
         if changes:
             _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
+            what = ("retraction" if item["status"] == "retracted"
+                    else "acceptance" if self._target_status(item["supersedes"]) == "proposed" else "replacement")
+            _migrations.audit_statement_change(self, item, what)
         tr._add_statement(item, changes=changes)
         return item["id"]
+
+    def _target_status(self, statement_id: str) -> str:
+        """The status of the statement ``statement_id`` (stored or pending), which exists."""
+        stored, own = self._statement_items()
+        return next(item["status"] for item in stored + own if item["id"] == statement_id)
 
     @staticmethod
     def _reason(reason, what: str) -> str:

@@ -1900,3 +1900,163 @@ def check_tightened(session, touched: Mapping) -> None:
                     for constraint in entity.get("constraints", ()):
                         if constraint["name"] == name:
                             check_invariant(model, record_type, entity, constraint, handle, record, operations.reader)
+
+
+# -- statement changes that alter what a structural rule evaluates (Task 22d) -------------------------------------
+
+#: What a rule reads under a name that names no element of its type (a retracted defined concept, say).
+_ABSENT = "absent"
+
+
+def _read_shape(entity: Mapping, tree) -> dict:
+    """What the expression ``tree`` of a rule of the composed ``entity`` evaluates through: for each name it reads,
+    directly or through a computed attribute (a defined concept, a catalog expression), the expression of the computed
+    attribute that name resolves to (by its current name or an alias), ``"stored"`` for any other element, or
+    :data:`_ABSENT`.  Two compositions in which a rule has the same shape evaluate it the same way on any record."""
+    from .expressions import dependencies
+    from .statements import plain
+    shape: dict = {}
+    pending = list(dependencies(tree))
+    while pending:
+        name = pending.pop()
+        if name in shape:
+            continue
+        element = next((e for e in list(entity.get("attributes", ())) + list(entity.get("roles", ()))
+                        if e["name"] == name or name in e.get("aliases", ())), None)
+        if element is None:
+            shape[name] = _ABSENT
+        elif element.get("kind") == "computed" and "expression" in element:
+            shape[name] = plain(element["expression"]["ast"])
+            pending.extend(dependencies(element["expression"]["ast"]))
+        else:
+            shape[name] = "stored"
+    return shape
+
+
+def rules_reread(before: Mapping, after: Mapping) -> list:
+    """``(type name, constraint)`` of each structural rule (enforced, enforceable, :func:`~proto_db.semantic.constraints.
+    unenforced_reason`) that both compositions hold as structural, declared on the type itself, and that the
+    composition ``after`` makes evaluate differently from ``before`` on the type or one of its subtypes
+    (:func:`_read_shape`): a statement change (the acceptance, replacement or retraction of a defined concept, for
+    instance) altered a computed attribute the rule reads.  A rule that becomes structural in ``after`` is a promotion
+    or an install, audited by their own paths; an operational rule reports, so it is never listed."""
+    from .compose import subtypes
+    from .constraints import unenforced_reason
+    from .rules import effective_level
+
+    def structural(entity, constraint):
+        return effective_level(constraint) == "structural" and unenforced_reason(entity, constraint) is None
+
+    out = []
+    for type_name, entity in sorted(after["entities"].items()):
+        old = before["entities"].get(type_name)
+        if old is None or is_retired(entity):
+            continue
+        for constraint in entity.get("constraints", ()):
+            if "inherited_from" in constraint or not structural(entity, constraint):
+                continue
+            previous = next((c for c in old.get("constraints", ()) if c["name"] == constraint["name"]), None)
+            if previous is None or not structural(old, previous):
+                continue
+            tree = constraint["expression"]["ast"]
+            for kind in sorted(subtypes(after, type_name) | {type_name}):
+                if kind in before["entities"] and \
+                        _read_shape(after["entities"][kind], tree) != _read_shape(before["entities"][kind], tree):
+                    out.append((type_name, constraint))
+                    break
+    return out
+
+
+def audit_statement_change(session, item: Mapping, what: str) -> None:
+    """Before the statement change ``item`` (an acceptance, a replacement or a retraction; ``what`` names it) joins
+    the transaction of ``session``: refuse it (``ProtoValidationError``, naming the rule and the violators) when the
+    composition it gives (the statements in force of the transaction's view with ``item``) makes a structural rule
+    evaluate differently (:func:`rules_reread`, against the composition of the version the transaction read) and a
+    stored entity of the rule's type family, or an atom of a relationship's, does not satisfy the rule under it.
+    Nothing stricter takes effect over stored data without an audit, whatever changes: the rule or what it reads.
+
+    The audit is the promotion's (spec section 6.4): the records are those of the version the transaction read, read
+    from a snapshot without a precondition and evaluated outside every lock through the guarded
+    :func:`~proto_db.semantic.rules.evaluate_rule` (P-C), with the reader of a session over that snapshot whose catalog
+    is the new composition; then the family's cell names and cells are read through the transaction, so a write that
+    lands before the commit conflicts it, and one after it holds ``__semanticCatalog`` (R37), which the change
+    rewrites, so it conflicts and its retry meets the new composition (P5).  The transaction's own writes are checked
+    by its commit (:func:`check_reread`)."""
+    from .entities import Operations, Schema
+    from .rules import _read_through, _unrecorded, atom_owner, atom_tally, evaluate_rule, rule_name
+    from .statements import compose_statements
+    from .store import code_model
+    unrecorded = _unrecorded(session)
+    before = unrecorded._verified()
+    if before is None:
+        return
+    stored, own = session._statement_items()
+    after = compose_statements(code_model(session._verified()),
+                               stored + own + [dict(item, transaction=None, sequence=len(own))])
+    found = rules_reread(before, after)
+    if not found:
+        return
+    snapshot = unrecorded._source
+    schema = Schema(after, unrecorded._closed_aliases(), unrecorded._retirements())
+    operations = Operations(unrecorded, snapshot, schema)
+    families: dict = {}
+    refusal = None
+    for type_name, constraint in found:
+        rule = rule_name(type_name, constraint)
+        label = f"The audit of {rule!r} under a statement change"
+        if "roles" in after["entities"][type_name]:
+            owner = atom_owner(after, type_name)
+            if owner is None:
+                continue
+            if owner[0] not in families:
+                families[owner[0]] = family_records(before, owner[0], snapshot)
+            _, violators = atom_tally(constraint, owner[1], families[owner[0]][1], operations, what=label)
+        else:
+            if type_name not in families:
+                families[type_name] = family_records(before, type_name, snapshot)
+            with operations.reading():
+                violators = [cell for cell, record in families[type_name][1]
+                             if not evaluate_rule(constraint, record, operations.reader, what=label)]
+        if violators and refusal is None:
+            refusal = (rule, constraint, sorted(set(violators)))
+    for names, _ in families.values():
+        _read_through(session._transaction(), names)
+    if refusal is not None:
+        rule, constraint, violators = refusal
+        count = len(violators)
+        meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
+        sample = ", ".join(violators[:5]) + (", ..." if count > 5 else "")
+        raise ProtoValidationError(
+            f"The {what} of {item['subject']!r} changes what the structural rule {rule!r}{meaning} evaluates, which "
+            f"{count} stored entit{'y does' if count == 1 else 'ies do'} not satisfy under the new composition "
+            f"({sample}): nothing stricter takes effect over stored data without an audit.  Give those entities "
+            f"conforming values first (or relax the rule to an operational level, where it reports), then make the "
+            f"{what} again")
+
+
+def check_reread(transaction, model: Mapping, touched: Mapping, reader) -> None:
+    """At commit (:func:`proto_db.semantic.constraints.check_commit`): when this transaction changes the statements in
+    force, the entities ``touched`` (handle -> the record the commit writes) must satisfy every structural rule that
+    the transaction's composition ``model`` makes evaluate differently from the version it read (:func:`rules_reread`).
+    :func:`audit_statement_change` read the version the transaction started from, so it did not see the transaction's
+    own writes, and a write before the change was checked against the old composition; this check does, every operand
+    counted as changed, as :func:`check_tightened` does for a promotion.  ``ProtoConstraintError`` naming the rule.  A
+    relationship's atoms the transaction adds are checked against the catalog it commits by
+    :func:`proto_db.semantic.constraints.check_relationship_invariants`."""
+    from .compose import subtypes
+    from .constraints import check_invariant
+    from .store import read_stored
+    if not transaction._statements_change:
+        return
+    stored = read_stored(transaction._objects)[0]
+    if stored is None:
+        return
+    entities = model["entities"]
+    for type_name, constraint in rules_reread(stored, model):
+        if "roles" in entities[type_name]:
+            continue
+        kinds = subtypes(model, type_name) | {type_name}
+        for handle, record in touched.items():
+            record_type = getattr(type(record), "__type_name__", None)
+            if record_type in kinds:
+                check_invariant(model, record_type, entities[record_type], constraint, handle, record, reader)

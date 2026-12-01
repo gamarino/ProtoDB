@@ -134,11 +134,13 @@ def check_commit(tr) -> list:
     transaction (the reads record their preconditions; a violation raises).  Invariants were checked by each
     operation, against the catalog it saw; a rule or a field this transaction promotes is checked here on every
     entity it wrote, since a write before the promotion was checked against the rule still operational
-    (:func:`proto_db.semantic.migrations.check_tightened`, D77).  Return the commit's reports: the ``warned`` and
+    (:func:`proto_db.semantic.migrations.check_tightened`, D77), and a structural rule this transaction's statement
+    changes make evaluate differently is checked here on them too (:func:`proto_db.semantic.migrations.check_reread`,
+    Task 22d).  Return the commit's reports: the ``warned`` and
     ``audited`` rules those entities violate (:func:`proto_db.semantic.rules.commit_reports`, without the version),
     which never refuse the commit and record no precondition beyond what the cardinality check reads (D77)."""
     from . import rules
-    from .migrations import check_installed, check_tightened
+    from .migrations import check_installed, check_reread, check_tightened
     from .session import SemanticSession
     names = tr.semantic_touched()
     touched = {}
@@ -158,6 +160,7 @@ def check_commit(tr) -> list:
     check_tightened(session, touched)
     with operations.reading():
         check_installed(tr, operations.schema.model, touched, operations.reader)
+        check_reread(tr, operations.schema.model, touched, operations.reader)
     stored, own = session._statement_items()
     with operations.reading():
         return rules.commit_reports(operations.schema.model, {handle.name: record for handle, record in touched.items()},

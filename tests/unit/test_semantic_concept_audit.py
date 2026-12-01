@@ -1,0 +1,158 @@
+"""A statement change that alters what a structural rule evaluates is audited over the stored data (Task 22d; spec
+section 6.4 as amended, section 11's "nothing stricter takes effect over stored data without an audit"; D74, D77;
+E2, P-C).
+
+Catches: a replacement of a defined concept that a structural rule reads accepted while a stored entity breaks the
+rule under the new expression (the stored data would violate a rule called structural); a retraction of such a
+concept accepted while the rule then judges every stored entity; an audit that evaluates the old expression, or the
+version read instead of the composition the transaction commits; a write of the changing transaction itself that is
+checked against the old expression only; an audit of a rule at an operational level (it reports, it never refuses);
+an evaluation under the root lock.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from proto_db.errors import ProtoConstraintError, ProtoValidationError
+from proto_db.semantic import rules, semantic
+from proto_db.storage.memory import MemoryStorage
+from proto_db.transactions import ObjectSpace
+from tests.support.semantic_statements import accepted, ann, spy_on_evaluation
+from tests.unit.semantic_modules import MAPPING
+from tests.unit.test_agent_operations import _load
+
+pytestmark = [pytest.mark.timeout(120)]
+
+CUSTOMER = "acme.sales.Customer"
+VIP = CUSTOMER + ".vip"
+RULE = CUSTOMER + ".no_vip"
+
+
+def limit_above(amount: int) -> list:
+    return [">", ["attr", "credit_limit"], ["const", amount]]
+
+
+@pytest.fixture
+def space():
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        yield space
+    finally:
+        space.close()
+
+
+@pytest.fixture
+def db(space):
+    database = space.new_database("db")
+    database.run(lambda tr: tr.install_module("acme_sales"))
+    return database
+
+
+@pytest.fixture
+def world(db):
+    """Bob (credit limit 1000) and Ann (100); the defined concept ``vip`` (a limit above 5000: nobody) and the data
+    module rule ``no_vip`` (``vip == false``: a customer without a ``vip`` value breaks it), audited; returns the
+    cells and the id of the concept's statement."""
+    found = _load(db)
+    found["vip"] = accepted(db, "defined_concept", VIP, limit_above(5000))
+    extension = db.run(lambda tr: semantic(tr).extend(CUSTOMER, module="limits", elements=[{
+        "name": "no_vip", "scope": "entity", "enforced": False, "level": "audited", "meaning": "No customer is a VIP",
+        "expression": {"ast": ["==", ["attr", "vip"], ["const", False]]}}]), attribution=ann)
+    db.run(lambda tr: semantic(tr).accept(extension), attribution=ann)
+    return found
+
+
+@pytest.fixture
+def structural(db, world):
+    db.run(lambda tr: semantic(tr).promote(RULE, reason="no VIP customers"), attribution=ann)
+    return world
+
+
+def replace(db, statement_id: str, amount: int) -> str:
+    return db.run(lambda tr: semantic(tr).replace(statement_id, limit_above(amount), reason="new threshold"),
+                  attribution=ann)
+
+
+def expression(db) -> list:
+    tr = db.new_transaction()
+    try:
+        entity = semantic(tr).describe(CUSTOMER)
+        return next(a for a in entity["attributes"] if a["name"] == "vip")["expression"]["ast"]
+    finally:
+        tr.abort()
+
+
+def test_a_replacement_that_breaks_a_structural_rule_over_stored_data_is_refused(db, structural):
+    with pytest.raises(ProtoValidationError, match=r"no_vip.*1 stored entity") as refused:
+        replace(db, structural["vip"], 500)
+    assert structural["bob"].name in str(refused.value)
+    assert expression(db) == limit_above(5000)
+
+
+def test_a_replacement_the_stored_data_satisfies_is_accepted_and_the_rule_binds(db, structural):
+    replace(db, structural["vip"], 2000)
+    assert expression(db) == limit_above(2000)
+    with pytest.raises(ProtoConstraintError, match="no_vip"):
+        db.run(lambda tr: semantic(tr).update(structural["ann"], credit_limit=Decimal("3000")))
+
+
+def test_fixing_the_violators_then_replacing_is_accepted(db, structural):
+    db.run(lambda tr: semantic(tr).update(structural["bob"], credit_limit=Decimal("400")))
+    replace(db, structural["vip"], 500)
+    assert expression(db) == limit_above(500)
+
+
+def test_retracting_a_concept_a_structural_rule_reads_is_refused(db, structural):
+    with pytest.raises(ProtoValidationError, match="no_vip"):
+        db.run(lambda tr: semantic(tr).retract(structural["vip"], reason="unused"), attribution=ann)
+    assert expression(db) == limit_above(5000)
+
+
+def test_accepting_a_conflicting_concept_a_structural_rule_reads_is_refused(db, structural):
+    """Two concepts of one name in force that disagree are a conflict (spec 4.6): neither composes, so ``vip`` leaves
+    the model and the rule no longer holds for any stored customer; the acceptance is audited like a replacement."""
+    proposal = db.run(lambda tr: semantic(tr).propose("defined_concept", VIP, limit_above(9000)), attribution=ann)
+    with pytest.raises(ProtoValidationError, match=r"acceptance of 'acme.sales.Customer.vip'.*2 stored entities"):
+        db.run(lambda tr: semantic(tr).accept(proposal), attribution=ann)
+    assert expression(db) == limit_above(5000)
+
+
+def test_a_replacement_over_an_operational_rule_is_accepted_and_reported(db, world):
+    replace(db, world["vip"], 500)
+    report = db.run(lambda tr: semantic(tr).audit(RULE), attribution=ann)
+    assert report["violators"] == [world["bob"].name]
+
+
+def test_a_write_of_the_replacing_transaction_before_the_replacement_is_checked_at_commit(db, structural):
+    def both(tr):
+        s = semantic(tr)
+        s.update(structural["ann"], credit_limit=Decimal("3000"))    # conforms to the old threshold (5000)
+        s.replace(structural["vip"], limit_above(2000), reason="new threshold")
+    with pytest.raises(ProtoConstraintError, match="no_vip"):
+        db.run(both, attribution=ann)
+    assert expression(db) == limit_above(5000)
+
+
+def test_a_write_of_the_replacing_transaction_after_the_replacement_is_refused(db, structural):
+    def both(tr):
+        s = semantic(tr)
+        s.replace(structural["vip"], limit_above(2000), reason="new threshold")
+        s.update(structural["ann"], credit_limit=Decimal("3000"))
+    with pytest.raises(ProtoConstraintError, match="no_vip"):
+        db.run(both, attribution=ann)
+
+
+def test_the_audit_evaluates_outside_the_root_lock(db, structural, monkeypatch):
+    seen = spy_on_evaluation(monkeypatch)
+    replace(db, structural["vip"], 2000)
+    assert seen and not any(seen)
+
+
+def test_a_change_no_structural_rule_reads_runs_no_audit(db, structural, monkeypatch):
+    seen = spy_on_evaluation(monkeypatch)
+    accepted(db, "definition", VIP, {"en": "A customer with a high credit limit"})
+    assert seen == []
+    assert rules.effective_level(next(c for c in semantic(db.new_transaction()).catalog()["entities"][CUSTOMER]
+                                      ["constraints"] if c["name"] == "no_vip")) == "structural"

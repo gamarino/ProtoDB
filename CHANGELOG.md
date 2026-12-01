@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Statement changes audited against structural rules (Task 22d, decision D77): accepting, replacing or
+  retracting a `defined_concept` that a structural rule reads (and any statement change that alters what a
+  structural rule evaluates) audits the stored entities under the new composition, outside every lock, and is
+  refused while one would violate the rule (`ProtoValidationError` naming the rule and the violators); the
+  transaction's own writes are checked at commit, and a concurrent violating write conflicts. Operational rules are
+  not affected: they report.
 - Defined concepts (Task 22d, decision D74): a `defined_concept` that other statements describe (a `definition`, a
   label) is replaced with one `replace`: the replacement composes at the place the concept was first accepted, so the
   statements about the element keep composing onto it with the new expression (before, the composition refused the
