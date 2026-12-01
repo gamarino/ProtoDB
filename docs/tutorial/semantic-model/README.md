@@ -85,8 +85,9 @@ stated, and models that change without a rewrite.
 
 14. [One truth, many consumers](14-one-truth-many-consumers.md): one business definition (what counts as
     revenue) changed once, every consumer following it (queries, the agent interface, verified queries, the
-    verbalization, audits, commit reports), and history answering what it was before, who changed it and why;
-    with a checklist, "is my model the source of truth?".
+    verbalization, audits, commit reports), a structural rule over the definition that every change of it is
+    audited against, and history answering what it was before, who changed it and why; with a checklist, "is my
+    model the source of truth?".
 
 ## Reference
 

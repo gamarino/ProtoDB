@@ -53,10 +53,9 @@ code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace`
 (the interface's only write, always under the server's own attribution, so an agent never accepts; decision D81) is
 implemented, and so are the rule kinds ``rule_level`` and ``rule_exception`` (decision D77), the kind
 ``migration`` (decision D78, `Migrations`_) and the kind ``data_extension`` (decision D76, `Data modules and
-notes`_). Known gap (reported 2026-12-01): a ``defined_concept`` that a later accepted statement describes (a
-``definition``, for instance) cannot be replaced or retracted, because the composition meets the describing
-statement before the replaced concept; the change is made by retracting the describing statement in the same
-commit.
+notes`_). A statement that describes a ``defined_concept`` (a ``definition``, a label) is about the element, so
+the concept is replaced with one ``replace`` and the description stays in force on it; retracting the concept is
+refused while such a statement is in force, and names it (decision D74).
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which
@@ -105,8 +104,10 @@ A structural invariant that an install adds to a type with stored entities is a 
 evaluates it over the stored entities and is refused while one violates it, so the way there is an operational
 declaration, a correction of the data and a promotion. A structural invariant of a relationship is enforced on its
 atoms (``relate``, the commit, the install audit); one that a catalog written by an earlier release states reads as
-described (``not_enforced``) until a promotion audits the stored atoms. Known gap (reported 2026-12-01): replacing
-a ``defined_concept`` that a structural rule reads is not audited against that rule.
+described (``not_enforced``) until a promotion audits the stored atoms. A statement change that makes a
+structural rule evaluate differently (accepting, replacing or retracting a ``defined_concept`` the rule reads) is
+audited the same way: refused while a stored entity would violate the rule under the new composition, and the
+changing transaction's own writes are checked by its commit (decision D77).
 
 Unknown and no value
 --------------------

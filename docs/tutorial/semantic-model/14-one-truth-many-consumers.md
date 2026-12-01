@@ -62,8 +62,8 @@ Output:
 
 As in chapter 0, the model does not know "revenue", and that is the finding. The fix is not a formula in a report;
 it is a definition in the model. The sales team's understanding is "a deal counts as revenue unless it is lost".
-Carla records it as two [defined concepts](glossary.md#defined_concept) (chapter 9): `booked`, on the opportunity,
-says which deals count; `revenue`, on the user, sums their amounts and has a meaning in words. The finance team
+Carla records it as two [defined concepts](glossary.md#defined_concept) (chapter 9), each with a meaning in words:
+`booked`, on the opportunity, says which deals count; `revenue`, on the user, sums their amounts. The finance team
 adds, as a [data module](glossary.md#data-module) (chapter 12), an audited rule over the concept, and Carla records
 the weekly question as a verified query:
 
@@ -75,6 +75,7 @@ def define_revenue(tr):
     def agree(kind, subject, value):
         return s.accept(s.propose(kind, subject, value), reason="the sales team's definition")
     concept = agree("defined_concept", "erp.Opportunity.booked", SALES_SAYS)
+    agree("definition", "erp.Opportunity.booked", {"en": "A deal that counts as revenue"})
     agree("defined_concept", "erp.User.revenue", ["sum", "opportunities", ["attr", "amount"], ["attr", "booked"]])
     agree("definition", "erp.User.revenue", {"en": "The total amount of the user's booked deals"})
     return concept
@@ -131,9 +132,13 @@ def consumers():
     weekly_rows = operations.query(db, {"verified": weekly["id"]})["rows"]
     lines["verified query"] = [tuple(row["values"].values()) for row in weekly_rows]
     described = operations.describe(db, "erp.Opportunity")
-    lines["agent describe"] = next(a["expression"]["ast"] for a in described["attributes"] if a["name"] == "booked")
-    report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.booked_dated"), attribution={"agent": "dana"})
-    lines["finance audit"] = f"{report['checked']} checked, {len(report['violators'])} violate"
+    booked = next(a for a in described["attributes"] if a["name"] == "booked")
+    lines["agent describe"] = (booked["meaning"], booked["expression"]["ast"])
+    if "Rule booked_dated (structural)" in " ".join(lines["verbalization"]):
+        lines["finance rule"] = "structural: nothing to audit, the commit refuses a violation"
+    else:
+        report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.booked_dated"), attribution={"agent": "dana"})
+        lines["finance rule"] = f"audited: {report['checked']} checked, {len(report['violators'])} violate"
     db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, follow-up"), attribution={"agent": "ann"})
     tr = db.new_transaction()
     lines["commit report"] = [(r["rule"], len(r["violators"])) for r in semantic(tr).commit_report()]
@@ -153,8 +158,8 @@ user attribute  {'ann': Decimal('15000'), 'bob': Decimal('13000')}
 verbalization   ['Rule booked_dated (audited): A booked deal has a close date.']
 agent query     ([{'sum': '28000'}], ['erp.Opportunity.booked_dated'])
 verified query  [('ann', '15000'), ('bob', '13000')]
-agent describe  ['!=', ['attr', 'stage'], ['const', 'lost']]
-finance audit   5 checked, 3 violate
+agent describe  ('A deal that counts as revenue', ['!=', ['attr', 'stage'], ['const', 'lost']])
+finance rule    audited: 5 checked, 3 violate
 commit report   [('erp.Opportunity.booked_dated', 1)]
 ```
 
@@ -205,7 +210,7 @@ def change(tr):
     return new
 
 changed_at = db.history()[0]
-db.run(change, attribution={"agent": "carla"})
+finance_definition = db.run(change, attribution={"agent": "carla"})
 after = consumers()
 for consumer, line in after.items():
     print(f"{consumer:15} {'(same)' if line == before[consumer] else line}")
@@ -219,17 +224,18 @@ user attribute  {'ann': Decimal('3000'), 'bob': Decimal('8000')}
 verbalization   (same)
 agent query     ([{'sum': '11000'}], ['erp.Opportunity.booked_dated'])
 verified query  [('ann', '3000'), ('bob', '8000')]
-agent describe  ['==', ['attr', 'stage'], ['const', 'won']]
-finance audit   5 checked, 1 violate
+agent describe  ('A deal that counts as revenue', ['==', ['attr', 'stage'], ['const', 'won']])
+finance rule    audited: 5 checked, 1 violate
 commit report   []
 ```
 
 Every consumer that depends on what revenue *is* moved, and none was edited, redeployed or told. The program's
 query and the user attribute now give Ann 3000 and Bob 8000. The agent's answer and the sales team's verified query
 follow, because they run the same engine over the same model. The agent's `describe` shows the new condition, so
-the next question an agent writes is written against it. The finance audit finds one violator (deal 3, won with no
-date) instead of three, and the same title change to deal 1 no longer breaks the rule, because deal 1 no longer
-counts as booked.
+the next question an agent writes is written against it, and the meaning in words is still there: the `definition`
+is a statement about the element `booked`, not about the statement that gave its condition, so it stays in force
+across the replacement. The finance audit finds one violator (deal 3, won with no date) instead of three, and the
+same title change to deal 1 no longer breaks the rule, because deal 1 no longer counts as booked.
 
 One consumer printed `(same)`, and that is correct: the verbalization says "A booked deal has a close date", and
 that sentence is as true after the change as before, because it *names* the concept instead of restating its
@@ -280,8 +286,8 @@ print("now:   ", booked_at(s))
 authors = {entry.version: entry.attribution for entry in db.history()}
 for item in s.statements(subject="erp.Opportunity.booked"):
     who = authors[item["transaction"]]
-    print(f"  v{item['transaction']} {item['status']:10} by {who['agent']:6} for {who.get('on_behalf_of') or '-':5}",
-          "|", item["reason"])
+    print(f"  v{item['transaction']} {item['kind']:15} {item['status']:10} by {who['agent']:6}",
+          f"for {who.get('on_behalf_of') or '-':5} | {item['reason']}")
 tr.abort()
 ```
 
@@ -290,18 +296,20 @@ Output:
 ```text
 before: ['!=', ['attr', 'stage'], ['const', 'lost']]
 now:    ['==', ['attr', 'stage'], ['const', 'won']]
-  v4 proposed   by carla  for -     | None
-  v4 accepted   by carla  for -     | the sales team's definition
-  v10 proposed   by claude for dana  | finance: revenue is recognised when a deal is won
-  v13 accepted   by carla  for -     | finance: revenue is recognised when a deal is won, not while it is open
-  v13 superseded by carla  for -     | applied by the replacement of the definition of booked
+  v4 defined_concept proposed   by carla  for -     | None
+  v4 defined_concept accepted   by carla  for -     | the sales team's definition
+  v4 definition      proposed   by carla  for -     | None
+  v4 definition      accepted   by carla  for -     | the sales team's definition
+  v10 defined_concept proposed   by claude for dana  | finance: revenue is recognised when a deal is won
+  v13 defined_concept accepted   by carla  for -     | finance: revenue is recognised when a deal is won, not while it is open
+  v13 defined_concept superseded by carla  for -     | applied by the replacement of the definition of booked
 ```
 
 The answer has everything the board member needs and nothing anyone had to remember: the old and the new
-definition, the sales team's definition as Carla first recorded it, the agent's proposal on Dana's behalf with
-finance's reason, Carla's replacement with the reason that justifies the drop, and the withdrawal that closed the
-proposal. "Revenue fell" was a change of definition at a known version,
-made by a named person for a stated reason.
+definition, the sales team's definition as Carla first recorded it with its meaning in words, the agent's proposal
+on Dana's behalf with finance's reason, Carla's replacement with the reason that justifies the drop, and the
+withdrawal that closed the proposal. The meaning in words was written once and never touched again. "Revenue fell"
+was a change of definition at a known version, made by a named person for a stated reason.
 
 > **The copy that drifts.** Somewhere in every company there is a copy of a definition that nobody remembers
 > making: a formula in a board deck's spreadsheet, a line in an agent's prompt ("revenue is the sum of the deals that
@@ -328,52 +336,113 @@ the deck: 28000 | the model: 11000 | the deck is stale: True
 > The cure is not to update the deck's formula, which would make it a correct copy until the next change. It is to
 > have the deck ask the model (`revenue`, or the verified query), so that there is no formula to update.
 
-## What this release does not do yet
+## A rule that holds, over a definition that changes
 
-Two gaps found while writing this chapter are stated here rather than hidden; both are reported for repair.
-
-**A concept that another statement describes cannot be replaced.** Above, `booked` has no meaning of its own in
-words: its condition is its definition, and the meaning is stated on `revenue`. That is deliberate. In this release,
-once a statement describes a defined concept (a `definition`, for instance), the concept can no longer be replaced: the
-replacement is refused, because the composition meets the describing statement before the replaced concept exists
-again. A second concept, described in words, shows it:
+Finance's rule has reported for a quarter, and finance now wants it to *hold*: a booked deal without a close date
+should be refused, not reported. That is a [promotion](glossary.md#promote-promotion) (chapter 10), and it is
+audited first:
 
 ```python
 import re
 
-def describe_then_replace(tr):
-    s = semantic(tr)
-    concept = s.accept(s.propose("defined_concept", "erp.Opportunity.large",
-                                 [">=", ["attr", "amount"], ["const", 10000]]))
-    s.accept(s.propose("definition", "erp.Opportunity.large", {"en": "A deal worth at least 10000"}))
-    return concept
+from proto_db import ProtoConstraintError
 
-large = db.run(describe_then_replace, attribution={"agent": "carla"})
+RULE = "erp.Opportunity.booked_dated"
+NUMBERS = {deal.name: f"deal {number}" for number, deal in enumerate(deals, 1)}
+
+def named(error):                               # cell names are random: name the deals instead
+    return re.sub(r"erp\.Opportunity#[0-9a-f]{32}", lambda found: NUMBERS[found.group(0)], str(error))
+
+def promote(tr):
+    return semantic(tr).promote(RULE, reason="finance: a booked deal is always dated")
+
 try:
-    db.run(lambda tr: semantic(tr).replace(large, [">=", ["attr", "amount"], ["const", 20000]], reason="raised"),
-           attribution={"agent": "carla"})
+    db.run(promote, attribution={"agent": "carla"})
 except ProtoValidationError as error:
-    print("refused:", re.sub(r"#[0-9a-f]{32}", "#...", str(error)))
+    print("promotion refused:", str(error).split(";")[0])
+db.run(lambda tr: semantic(tr).update(deals[2], close_date=date(2026, 11, 28)), attribution={"agent": "bob"})
+db.run(promote, attribution={"agent": "carla"})
+print("finance rule:", consumers()["finance rule"])
 ```
 
 Output:
 
 ```text
-refused: The statement stmt#... is about 'erp.Opportunity.large', which is not an element of the model
+promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: at version 15, 1 violator(s) and 0 exception(s) in force
+finance rule: structural: nothing to audit, the commit refuses a violation
 ```
 
-Until it is repaired, the change of such a concept is made in one commit that retracts the describing statement,
-replaces the concept and states the meaning again.
+Deal 3 was won without a date, so the promotion is refused until Bob records the date; then the rule is
+structural, and no stored deal breaks it.
 
-**A structural rule should not read a concept.** The finance rule above is `audited`: it reports and refuses
-nothing. Had it been promoted to structural, a later replacement of `booked` would make the rule stricter on the
-stored deals without the audit every other stricter change needs (chapters 4, 6 and 13): the replacement is not
-audited against the structural rules that read the concept. Until that is repaired, keep a rule that reads a defined
-concept operational, and promote only rules over stored fields.
+A rule that reads a concept depends on the concept's definition: change `booked`, and the rule judges every deal
+again. So a change of the definition is a change of what a structural rule requires, and it is audited exactly like
+the promotion. Sales asks to count a proposal out for signature as booked too. Deal 1 is such a proposal, and it has
+no close date:
 
-And the three limits of chapter 0 hold here as everywhere: the attribution above is what each writer declared, not
-a proof of who they are; the audited rule reports deals without a date and stores them anyway; and a stage typed
-wrong is a fact no rule covers.
+```python
+SIGNED_TOO = ["or", FINANCE_SAYS, ["==", ["attr", "stage"], ["const", "proposal"]]]
+
+def count_proposals(tr):
+    return semantic(tr).replace(finance_definition, SIGNED_TOO,
+                                reason="sales: a proposal out for signature counts as booked")
+
+try:
+    db.run(count_proposals, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("replacement refused:", named(error).split(": nothing")[0])
+```
+
+Output:
+
+```text
+replacement refused: The replacement of 'erp.Opportunity.booked' changes what the structural rule 'erp.Opportunity.booked_dated' (A booked deal has a close date) evaluates, which 1 stored entity does not satisfy under the new composition (deal 1)
+```
+
+The replacement is refused, and the refusal names the rule and the deal that would break it. Nothing changed: the
+definition in force is still finance's, and every consumer reads it. The fix is the same as for the promotion,
+the data first: Ann records the date she expects deal 1 to close, and the same replacement is accepted:
+
+```python
+db.run(lambda tr: semantic(tr).update(deals[0], close_date=date(2026, 12, 15)), attribution={"agent": "ann"})
+db.run(count_proposals, attribution={"agent": "carla"})
+signed = consumers()
+for consumer, line in signed.items():
+    print(f"{consumer:15} {'(same)' if line == after[consumer] else line}")
+try:
+    db.run(lambda tr: semantic(tr).update(deals[3], stage="proposal"), attribution={"agent": "bob"})
+except ProtoConstraintError as error:
+    print("write refused:", error.constraint)
+```
+
+Output:
+
+```text
+program query   [('ann', Decimal('15000')), ('bob', Decimal('8000'))]
+user attribute  {'ann': Decimal('15000'), 'bob': Decimal('8000')}
+verbalization   ['Rule booked_dated (structural): A booked deal has a close date.']
+agent query     ([{'sum': '23000'}], [])
+verified query  [('ann', '15000'), ('bob', '8000')]
+agent describe  ('A deal that counts as revenue', ['or', ['==', ['attr', 'stage'], ['const', 'won']], ['==', ['attr', 'stage'], ['const', 'proposal']]])
+finance rule    structural: nothing to audit, the commit refuses a violation
+commit report   (same)
+write refused: booked_dated
+```
+
+Every consumer follows again, from one replacement. The verbalization now says the rule is structural, and the
+agent's answer no longer carries a caveat: a structural rule holds for every stored deal, so there is nothing to
+warn about. And the rule holds under the new definition: Bob moving deal 4 to proposal without a date is refused,
+because a proposal is booked now, and a booked deal has a close date.
+
+A definition can change as often as the business needs, and a rule over it can still be structural: what the rule
+says about the stored data stays true, because no change, of the rule or of a concept it reads, takes effect over
+the data without an audit.
+
+## What the model does not decide
+
+The three limits of chapter 0 hold here as everywhere: the attribution above is what each writer declared, not a
+proof of who they are; an operational rule reports what breaks it and stores it anyway; and a stage typed wrong is
+a fact no rule covers.
 
 ## Checklist: is my model the source of truth?
 
@@ -388,7 +457,8 @@ Each question can be answered by asking the model, which is the point.
 4. **Does every consumer read instead of copy?** Forms read `describe_enumeration`, agents read `describe` and the
    verbalization, the weekly questions are verified queries (chapters 9 and 13).
 5. **Does every rule say how strongly it holds?** Each rule has a level; nothing is believed structural that is
-   not; a stricter rule took effect only after an audit (chapters 4, 6, 10 and 13).
+   not; a stricter rule, or a changed concept a structural rule reads, took effect only after an audit (chapters
+   4, 6, 10, 13 and this one).
 6. **Is every change of meaning attributed, with a reason?** Statements, never edits; renames are migrations that
    keep the old names as aliases (chapters 9 and 11).
 7. **Do agents propose and people accept?** The acceptance policy is in force, and no agent's attribution is
@@ -396,7 +466,7 @@ Each question can be answered by asking the model, which is the point.
 8. **Do values without a home have one?** Undeclared values are notes or a data module, not a side spreadsheet
    (chapter 12).
 9. **Do you know what the model is not authoritative for?** Declared attribution, operational rules that report,
-   facts no rule covers (chapter 0), and the gaps of the release you run (this chapter).
+   facts no rule covers (chapter 0).
 
 If a question gets "no", the fix is the same each time: put that truth into the model, once, and make the copy
 read it.
@@ -404,32 +474,32 @@ read it.
 ## Exercises
 
 **1.** Finance refines the definition again: a deal is booked when it is won *and* dated. Make the change and
-predict Ann's and Bob's revenue and the finance audit before reading them.
+predict Ann's and Bob's revenue, and whether the audit of the structural rule lets it through, before reading them.
 
 <details>
 <summary>Solution</summary>
 
-The statement in force is Carla's replacement; it is replaced in turn. Deal 2 is won and dated (Ann, 3000); deal 3
-is won without a date, so it stops counting (Bob, 0: a sum over no deal). The audit can no longer find a booked deal
-without a date: the rule now follows from the definition itself.
+The statement in force is Carla's last replacement; it is replaced in turn. Deal 1 is a proposal, so it stops
+counting (Ann, 3000: deal 2); deal 3 is won and dated (Bob, 8000). The audit cannot find a booked deal without a date,
+since the rule now follows from the definition itself, so the replacement is accepted.
 
 ```python
 from proto_db.semantic.statements import in_force
 
 tr = db.new_transaction()
-[current] = in_force(semantic(tr).statements(subject="erp.Opportunity.booked"))
+[current] = in_force(semantic(tr).statements(subject="erp.Opportunity.booked", kind="defined_concept"))
 tr.abort()
 WON_AND_DATED = ["and", FINANCE_SAYS, ["not", ["is_missing", ["attr", "close_date"]]]]
 db.run(lambda tr: semantic(tr).replace(current["id"], WON_AND_DATED, reason="finance: dated wins only"),
        attribution={"agent": "carla"})
 now = consumers()
-print(now["user attribute"], "|", now["finance audit"])
+print(now["user attribute"], "|", now["finance rule"])
 ```
 
 Output:
 
 ```text
-{'ann': Decimal('3000'), 'bob': 0} | 5 checked, 0 violate
+{'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural: nothing to audit, the commit refuses a violation
 ```
 
 </details>
@@ -441,7 +511,7 @@ interface give it to answer with, without reading any code?
 <summary>Solution</summary>
 
 `check_answerable` finds the term and where it lives; `describe` gives its meaning in words and the expression the
-engine evaluates, and the expression names `booked`, whose own definition `describe` gives too:
+engine evaluates, and the expression names `booked`, whose own meaning and expression `describe` gives too:
 
 ```python
 [match] = operations.check_answerable(db, ["revenue"])["matches"]["revenue"]
@@ -449,32 +519,34 @@ user = operations.describe(db, match["type_name"])
 revenue = next(a for a in user["attributes"] if a["name"] == "revenue")
 print(match["type_name"], "|", revenue["meaning"], "|", revenue["expression"]["ast"])
 deal = operations.describe(db, "erp.Opportunity")
-print("booked:", next(a["expression"]["ast"] for a in deal["attributes"] if a["name"] == "booked"))
+booked = next(a for a in deal["attributes"] if a["name"] == "booked")
+print("booked |", booked["meaning"], "|", booked["expression"]["ast"])
 ```
 
 Output:
 
 ```text
 erp.User | The total amount of the user's booked deals | ['sum', 'opportunities', ['attr', 'amount'], ['attr', 'booked']]
-booked: ['and', ['==', ['attr', 'stage'], ['const', 'won']], ['not', ['is_missing', ['attr', 'close_date']]]]
+booked | A deal that counts as revenue | ['and', ['==', ['attr', 'stage'], ['const', 'won']], ['not', ['is_missing', ['attr', 'close_date']]]]
 ```
 
 </details>
 
-**3.** Deal 3's close date arrives: 2026-11-28. Which consumers move, and which do not? Decide before running it.
+**3.** Bob wins deal 4 on 2026-11-30. Which consumers move, and which do not? Decide before running it.
 
 <details>
 <summary>Solution</summary>
 
-This is a change of *data*, not of meaning. Under the definition of exercise 1, deal 3 now counts, so Bob's revenue
-moves from 0 to 8000; the audit stays at no violator, since a booked deal is dated by definition; and the definition
-and its history do not move at all: no statement is written.
+This is a change of *data*, not of meaning. Under the definition of exercise 1, deal 4 now counts, so Bob's revenue
+moves from 8000 to 13000; the rule holds, since the deal is dated; and the definition and its history do not move
+at all: no statement is written.
 
 ```python
 statements_before = len(semantic(db.new_transaction()).statements())
-db.run(lambda tr: semantic(tr).update(deals[2], close_date=date(2026, 11, 28)), attribution={"agent": "bob"})
+db.run(lambda tr: semantic(tr).update(deals[3], stage="won", close_date=date(2026, 11, 30)),
+       attribution={"agent": "bob"})
 now = consumers()
-print(now["user attribute"], "|", now["finance audit"])
+print(now["user attribute"], "|", now["finance rule"])
 print("new statements:", len(semantic(db.new_transaction()).statements()) - statements_before)
 space.close()
 ```
@@ -482,7 +554,7 @@ space.close()
 Output:
 
 ```text
-{'ann': Decimal('3000'), 'bob': Decimal('8000')} | 5 checked, 0 violate
+{'ann': Decimal('3000'), 'bob': Decimal('13000')} | structural: nothing to audit, the commit refuses a violation
 new statements: 0
 ```
 

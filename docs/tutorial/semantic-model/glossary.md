@@ -153,7 +153,9 @@ or operational rules without code. Taught in [12](12-data-modules-and-notes.md).
 
 ### defined_concept
 A *statement* kind that adds a read-only attribute evaluated from an expression; replacing it changes what every
-consumer computes. Taught in [9](09-statements-and-attribution.md) and [14](14-one-truth-many-consumers.md).
+consumer computes, and the statements that describe it (a *definition*, a label) stay in force on it. A replacement
+that changes what a structural rule reads is audited over the stored data, as a *promotion* is. Taught in
+[9](09-statements-and-attribution.md) and [14](14-one-truth-many-consumers.md).
 
 ### definition
 A *statement* kind whose value composes into an element's *meaning*. Taught in
@@ -333,7 +335,8 @@ What a transaction read, recorded so that its commit conflicts when a concurrent
 ### promote, promotion
 Making a model stricter over stored data (a field required, an operational rule structural, a bound narrower)
 after an *audit* in the same transaction finds no violation; recorded as a `tighten` *migration*. Taught in
-[6](06-schema-evolution.md), [10](10-rules-and-reports.md) and [11](11-migrations.md).
+[6](06-schema-evolution.md), [10](10-rules-and-reports.md), [11](11-migrations.md) and
+[14](14-one-truth-many-consumers.md) (a rule over a defined concept).
 
 ### propose
 Writing a *statement* with status `proposed`; the only write an agent has through the agent interface. Taught in
