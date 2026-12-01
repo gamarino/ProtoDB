@@ -69,7 +69,8 @@ Declared value types (Task 22e)
     Module item a catalog stored before value types were enforced does not carry it, so its fields stay described (any
     value is stored) until a ``tighten`` promotion (``{"value_type_enforced": True}``, the one per-field marker, so a
     field is promoted on its own) or a later module's install that states the field, each audited over the stored
-    entities, enforces it.  Like ``keys_enforced`` it is the install's, never the code's.  :func:`describe` states ``value_type_enforced`` (true or false) on every stored field.
+    entities, enforces it.  Like ``keys_enforced`` it is the install's, never the code's.  :func:`describe` states ``value_type_enforced`` (true or false) on every stored field,
+    and ``values_enforced`` (true or false) on every field with ``values`` (:func:`values_enforced`, Task 22h).
 
 Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
@@ -418,6 +419,14 @@ def value_type_enforced(model: Mapping, element: Mapping) -> bool:
         return True
     modules = model.get("modules", {})
     return any(modules.get(name, {}).get("value_types_enforced") for name in element.get("provenance", ()))
+
+
+def values_enforced(model: Mapping, element: Mapping) -> bool:
+    """Whether the ``values`` of the composed field ``element`` of ``model`` are enforced (Task 22h): the field names an
+    enumeration that is enforced (D84; a write of another value is refused).  The values of an unnamed ``Enum``, and
+    of a named enumeration that is not enforced, are described: published, never checked."""
+    name = element.get("enumeration")
+    return name is not None and model.get("enumerations", {}).get(name, {}).get("enforced", False) is True
 
 
 def states_typed_field(item: Mapping) -> bool:
@@ -1006,6 +1015,8 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
                                                                   if not e.get("retired")]):
         if _typed_field(element):           # every stored field says whether its value type is enforced (Task 22e)
             described["value_type_enforced"] = value_type_enforced(model, element)
+        if "values" in element:             # and a field with values whether they are (Task 22h)
+            described["values_enforced"] = values_enforced(model, element)
     for described, constraint in zip(entity.get("constraints", ()), composed.get("constraints", ())):
         described.pop("atoms_enforced", None)   # an enforcement marker (Task 22c): the level says what it means
         reason = unenforced_reason(composed, constraint)

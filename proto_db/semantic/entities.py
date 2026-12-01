@@ -1326,8 +1326,8 @@ class Operations:
         missing = [e["name"] for e in self.schema.elements(type_name).values()
                    if _kind(e) == "field" and e.get("required") and "default" not in e and e["name"] not in fields]
         if missing:
-            raise _invalid(f"{where}: {type_name!r} has the required fields {missing} with no value; required fields "
-                           f"are given at creation")
+            raise _missing_required(type_name, missing, f"{where}: {type_name!r} has the required fields {missing} with "
+                                                        f"no value; required fields are given at creation")
         return fields, linked
 
     def _semantic_class(self, type_name: str):
@@ -1656,7 +1656,8 @@ class Operations:
         missing = sorted(name for name, element in elements.items() if _kind(element) == "field"
                          and element.get("required") and _unset(_stored_step(record, self.schema.key(type_name, name))))
         if missing:
-            raise _invalid(f"{where}: {type_name!r} requires {missing}, which the record does not hold")
+            raise _missing_required(type_name, missing, f"{where}: {type_name!r} requires {missing}, which the record "
+                                                        f"does not hold", handle.name)
         for name, element in self.schema.elements(current).items():
             inverse = element.get("inverse") if "target" in element else None
             back = None if inverse is None else self.schema.element(element["target"], inverse)
@@ -2456,6 +2457,17 @@ def _check_transition(element: Mapping, old, new, type_name: str, where: str, ce
                                f"(from {old}: {successors})",
                                constraint=f"{type_name}.{name}.transitions",
                                meaning=f"The lifecycle of {type_name}.{name}", entity=cell, values={name: new})
+
+
+def _missing_required(type_name: str, missing: list, message: str, cell: str | None = None) -> ProtoConstraintError:
+    """The refusal of a write that leaves the required fields ``missing`` of ``type_name`` without a value: like every
+    structural rule refused at write (a cardinality, an enforced value type or enumeration), a
+    ``ProtoConstraintError``, named after the first missing field's rule ``<type>.<field>.required`` (the one a
+    ``tighten`` migration audits), with every missing field ``MISSING`` in its ``values`` (Task 22h)."""
+    first = missing[0]
+    return ProtoConstraintError(message, constraint=f"{type_name}.{first}.required",
+                                meaning=f"Every {type_name} has a {first}", entity=cell,
+                                values={name: MISSING for name in missing})
 
 
 def _check_absence(element: Mapping, value, type_name: str, where: str) -> None:

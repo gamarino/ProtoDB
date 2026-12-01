@@ -786,7 +786,7 @@ _BY_RULE = frozenset({"rule_exception"})
 #: baseline description leaves them out (an entity's generalization, a field's enumeration name and lifecycle, and a
 #: relationship's key, Task 21).
 _ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level")
-_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced")
+_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced", "values_enforced")
 
 
 def _without_additions(answer: dict, model: Mapping | None = None, type_name: str | None = None) -> dict:
@@ -863,6 +863,7 @@ def verified_queries(db, type_name: str, *, raw: bool = False) -> list:
 
 
 _PROPOSAL_FIELDS = frozenset({"kind", "subject", "value", "qualifiers", "evidence", "reason"})
+_REQUIRED_PROPOSAL_FIELDS = frozenset({"kind", "subject", "value"})
 
 
 @_boundary("propose")
@@ -870,14 +871,25 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False) 
     """Write ``statement`` (``kind``, ``subject``, ``value`` and optionally ``qualifiers``, ``evidence`` and
     ``reason``; typed values as :func:`from_json` reads them) as a statement ``proposed`` under ``attribution``,
     and answer ``{"id"}``.  The only write of the agent interface: a status, a ``supersedes`` or any other field
-    is refused, so a proposal changes nothing anyone reads until a person accepts it (spec section 4.8).  The
+    is refused, naming the fields it does not take (Task 22h), so a proposal changes nothing anyone reads until a
+    person accepts it (spec section 4.8).  The
     caller gives the attribution; the MCP server always gives its own.  Raw mode has no catalog to state anything
     about."""
     if raw:
         raise ProtoValidationError("Raw mode has no semantic catalog: there is nothing to propose a statement about")
-    if not isinstance(statement, Mapping) or not {"kind", "subject", "value"} <= set(statement) <= _PROPOSAL_FIELDS:
+    if not isinstance(statement, Mapping):
         raise ProtoValidationError(f"A proposal is a map with a kind, a subject and a value, and optionally "
-                                   f"{sorted(_PROPOSAL_FIELDS - {'kind', 'subject', 'value'})}; it states no status")
+                                   f"{sorted(_PROPOSAL_FIELDS - _REQUIRED_PROPOSAL_FIELDS)}, not a "
+                                   f"{type(statement).__name__}")
+    missing = sorted(_REQUIRED_PROPOSAL_FIELDS - set(statement))
+    if missing:
+        raise ProtoValidationError(f"A proposal needs a kind, a subject and a value; it lacks {missing}")
+    unexpected = sorted(set(statement) - _PROPOSAL_FIELDS, key=str)
+    if unexpected:
+        raise ProtoValidationError(
+            f"A proposal takes only the fields {sorted(_PROPOSAL_FIELDS)}; {', '.join(map(repr, unexpected))} "
+            f"{'is' if len(unexpected) == 1 else 'are'} not one of them (a proposal's status and attribution are "
+            f"never the proposer's to state)")
     fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
     written = db.run(lambda tr: semantic(tr).propose(statement["kind"], statement["subject"],
                                                       statement["value"], **fields), attribution=attribution)

@@ -31,8 +31,9 @@ __all__ = ["serve", "build_server"]
 _INSTRUCTIONS = (
     "A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, "
     "their attributes and roles, what each means and which module defined it.  check_answerable says whether "
-    "the catalog names every term of a question; a term it does not match cannot be answered from this "
-    "database (suggestions are only suggestions).  query runs a query tree on one version and answers its "
+    "the catalog names every term of a question; a word it does not match is not a term of the model: settle it "
+    "from what describe states (a declared value of an attribute, a meaning), or do not answer that part and say "
+    "so (suggestions are only suggestions, never matches).  query runs a query tree on one version and answers its "
     "rows, explain(), the version read and the catalog terms used; personal and secret attributes are never "
     "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
     "a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a "

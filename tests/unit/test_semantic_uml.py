@@ -1198,3 +1198,18 @@ def test_the_key_and_lifecycle_records_agree_with_the_format(lc):
     assert slot._record_features() == {"catalog", "semantic_evolution"} and item._record_features() == {"catalog"}
     assert isinstance(slot, atoms.Relationship)
     tr.abort()
+
+
+def test_describe_states_whether_each_value_list_is_enforced(uml, erp_db):
+    """Task 22h, ruling 3: a field with ``values`` states ``values_enforced``, as every stored field states
+    ``value_type_enforced``; the baseline's describe never shows it."""
+    described = {a["name"]: a for a in semantic(uml.new_transaction()).describe("acme.uml.Ticket")["attributes"]}
+    assert described["priority"]["values_enforced"] is True        # the enforced enumeration acme.uml.Priority
+    assert described["tag"]["values_enforced"] is False            # a named enumeration that is not enforced
+    assert "values_enforced" not in described["note"]               # no values list
+    unit = {a["name"]: a for a in semantic(erp_db.new_transaction()).describe("erp.BusinessUnit")["attributes"]}
+    assert unit["sales_basis"]["values_enforced"] is False         # an unnamed Enum: described, never checked
+    agent = {a["name"]: a for a in operations.describe(uml, "acme.uml.Ticket")["attributes"]}
+    assert agent["tag"]["values_enforced"] is False
+    baseline = operations.describe(uml, "acme.uml.Ticket", baseline=True)
+    assert all("values_enforced" not in a for a in baseline["attributes"])

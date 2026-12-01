@@ -1121,3 +1121,21 @@ def test_a_maintained_aggregate_added_to_existing_entities_is_computed_then_main
     assert run(counts)[1] == 2 and run(lambda s: s.get(ann).open_orders) == 1
     assert db.new_transaction().get_mutable(bob.name)._own["open_orders"] == 2
     assert db.new_transaction().get_mutable(ann.name)._own["open_orders"] == 1
+
+
+def test_a_missing_required_field_is_a_constraint_error_named_by_its_rule(db):
+    """Task 22h, ruling 4: ``required`` is a structural rule like a cardinality or an enforced value type, so a
+    missing one is refused at write with ``ProtoConstraintError`` named ``<type>.<field>.required``."""
+    from proto_db.errors import ProtoConstraintError
+    tr = db.new_transaction()
+    s = semantic(tr)
+    company, customer, _ = _world(s)
+    with pytest.raises(ProtoConstraintError, match=r"acme\.sales\.Order.*required.*number") as caught:
+        s.create(ORDER, date=date(2026, 6, 1), company=company, customer=customer)
+    assert caught.value.constraint == "acme.sales.Order.number.required"
+    assert caught.value.describe()["missing"] == ["number"]
+    with pytest.raises(ProtoConstraintError) as caught:
+        s.relate(LINE, order=_order(s, company, customer, 3), product=s.create(
+            "acme.catalog.Product", name="p", company=company), quantity=Decimal(1))
+    assert caught.value.constraint == "acme.sales.OrderLine.price.required"
+    tr.abort()

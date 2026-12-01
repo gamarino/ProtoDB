@@ -192,6 +192,7 @@ def test_the_baseline_describe_keeps_the_old_shape(db, cells):
     old = operations.to_json(semantic(db.new_transaction()).describe(ORDER))
     for attribute in old["attributes"]:
         attribute.pop("value_type_enforced", None)     # every field states it since Task 22e; the baseline never
+        attribute.pop("values_enforced", None)         # every field with values states it since Task 22h; nor this
     baseline = operations.describe(db, ORDER, baseline=True)
     assert "How many orders?" not in str(baseline) and "verified_query" not in str(baseline)   # no unscreened tree
     assert baseline == {**old, "notes": {ORDER: {"scope_note": old["notes"][ORDER]["scope_note"]}}}
@@ -343,3 +344,37 @@ def test_the_mcp_query_tool_binds_parameters_from_json(db, cells):
     assert json.loads(text)[0]["parameters"] == {"since": "date", "least": "decimal"}
     tools = {t.name: t.description for t in asyncio.run(server.list_tools())}
     assert "\"parameters\"" in tools["verified_queries"]
+
+
+# -- Task 22h: what a refusal and the instructions say ------------------------------------------------------------------
+
+@pytest.mark.parametrize("extra, named", [({"attribution": {"agent": "me"}}, "'attribution'"),
+                                          ({"status": "accepted"}, "'status'"),
+                                          ({"supersedes": "x", "colour": "red"}, "'colour', 'supersedes'")])
+def test_a_propose_refusal_names_the_unexpected_fields(db, extra, named):
+    """Task 22h, ruling 2: the refusal names the fields a proposal does not take, not a status it never had."""
+    with pytest.raises(ProtoValidationError) as caught:
+        operations.propose(db, {"kind": "alt_label", "subject": ORDER, "value": {"en": "deal"}, **extra},
+                           attribution=AGENT)
+    assert named in str(caught.value) and "states no status" not in str(caught.value)
+
+
+def test_a_propose_refusal_names_the_missing_fields(db):
+    with pytest.raises(ProtoValidationError, match=r"lacks \['value'\]"):
+        operations.propose(db, {"kind": "alt_label", "subject": ORDER}, attribution=AGENT)
+    with pytest.raises(ProtoValidationError, match="is a map"):
+        operations.propose(db, "alt_label", attribution=AGENT)
+
+
+def test_the_instructions_follow_the_answer_policy_and_the_baseline_texts_are_unchanged(db):
+    """Task 22h, ruling 5: an unmatched word is settled from what the model states or not answered; the baseline's
+    texts stay byte for byte those the experiment measured."""
+    import hashlib
+    from proto_db.agent import mcp_server
+    instructions = build_server(db).instructions
+    assert "cannot be answered from this database" not in instructions
+    assert "a declared value" in instructions and "do not answer that part" in instructions
+    digest = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
+    assert digest(build_server(db, baseline=True).instructions) == \
+        "b5af2caad6f4f0dff4dc82fbef305dd3b7c92b983869f3c296af33d5d1b6a615"
+    assert digest(mcp_server._BASELINE_QUERY_HELP) == "2c973e7473a7c8d74ce8facde98bb85cc0772fdfab762dc9665e406816adbcf3"
