@@ -82,7 +82,7 @@ def test_propose_refuses_what_is_not_a_proposal(db, statement):
 
 def test_an_agent_cannot_accept(db):
     assert {t.name for t in asyncio.run(build_server(db).list_tools())} == \
-        {"list_entities", "describe", "check_answerable", "query", "propose", "verified_queries"}
+        {"list_entities", "describe", "check_answerable", "query", "propose", "verified_queries", "history"}
 
 
 def test_the_server_writes_its_own_attribution(db):
@@ -181,8 +181,8 @@ def test_the_baseline_serves_exactly_the_four_original_tools_and_instructions(db
     assert names(build_server(db, baseline=True, checked=True)) == {
         "list_entities", "describe", "check_answerable", "query", "check_query"}
     assert baseline.instructions.endswith("Agents never write.")
-    assert {"propose", "verified_queries"} <= names(build_server(db))       # outside the harness they are served
-    assert build_server(db).instructions.endswith("verified, which query runs by reference.")
+    assert {"propose", "verified_queries", "history"} <= names(build_server(db))   # outside the harness they are served
+    assert "verified, which query runs by reference." in build_server(db).instructions
 
 
 def test_the_baseline_describe_keeps_the_old_shape(db, cells):

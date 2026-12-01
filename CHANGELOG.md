@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- History for agents (Task 22i, decision D95): `operations.history(db, subject)` and the MCP tool `history` give the
+  statements about an element (a type, an attribute, a role, a rule, a defined concept) or a statement's chain over
+  time: what each did (`proposed`, `accepted`, `replaced`, `retracted`, `withdrawn`), its content, reason and
+  evidence, whether it is in force, the version of its commit and that commit's attribution (who proposed, who
+  decided). Screened as `describe` and `query` are: a statement about a personal or secret attribute, or what reads
+  one, a hidden label or a verified query agents are not offered keeps its status and attribution and is redacted.
+  `describe` takes `as_of` (the `ref` of a version) and reads the model as that version declared it, screened by the
+  stricter of that version's policy and today's. Neither is offered in the experiment's baseline.
+
 - A query that compares or computes across the kinds the catalog declares is refused before anything is read (Task
   22h, decision D93): `close_date > "2026-11-01"` (a date with a text), a `sum` of a text, `+` over a date. The
   agent's `query` refuses it whatever is stored (before, over no dated deal it answered "no rows"), naming the

@@ -1,7 +1,7 @@
 """The MCP server of the agent interface (spec section 11; Task 7; ruling R266).
 
-:func:`serve` exposes the operations of :mod:`proto_db.agent.operations` (the four reads, ``verified_queries`` and ``propose``) as MCP tools of the same
-names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStorage` space.  Each tool
+:func:`serve` exposes the operations of :mod:`proto_db.agent.operations` (the four reads, ``verified_queries``, ``propose`` and ``history``) as MCP tools of
+the same names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStorage` space.  Each tool
 answers the operation's JSON as text; an error answers the tool error with the operation's message.  With
 ``checked=True`` the server also serves ``check_query`` and ``query`` diagnoses before it runs (mode C of the agent
 experiment; the catalog mode only).  With ``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
@@ -52,7 +52,8 @@ _INSTRUCTIONS = (
     "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
     "a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a "
     "statement for a person to accept (an agent never accepts); verified_queries lists the questions a person "
-    "verified, which query runs by reference.")
+    "verified, which query runs by reference.  history says who proposed and who accepted each statement about an "
+    "element, and why; describe takes as_of to read the model as an earlier version declared it.")
 
 #: The instructions of the 2026-11-18 interface, which the experiment's baseline serves (spec section 9).
 _BASELINE_INSTRUCTIONS = (
@@ -110,6 +111,26 @@ _BASELINE_CHECK_QUERY_HELP = (
 _CHECK_QUERY_HELP = _BASELINE_CHECK_QUERY_HELP.replace(
     "many_step or caveat)", "many_step, caveat or wrong_kind: a comparison of two kinds that are never equal, or "
     "arithmetic or a sum over a kind it does not take)")
+
+
+#: The description of the describe tool of the interface the experiment's baseline serves (spec section 9).
+_BASELINE_DESCRIBE_HELP = ("The composed entity type_name: its attributes, roles, intents, constraints, the module "
+                           "that defined or modified each element (provenance), certification and sensitivity.")
+
+#: The description of the describe tool: the baseline's, with the version it reads (Task 22i, D95).
+_DESCRIBE_HELP = _BASELINE_DESCRIBE_HELP + (
+    "  as_of (the 'ref' of a version an answer gave: a query's, or a statement's in history) describes the model as "
+    "that version declared it, and the answer adds that \"version\".")
+
+#: The description of the history tool (Task 22i, D95).
+_HISTORY_HELP = (
+    "Who changed the model and why: the statements about subject over time, in commit order.  subject is an element "
+    "path (Type, Type.name: an attribute, a role, an intent, a rule, a defined concept) or a statement id (its chain: "
+    "a verified query's proposal, acceptance, replacements).  Each statement: id, kind, subject, status (proposed, "
+    "accepted, replaced, retracted or withdrawn: what it did), supersedes, superseded_by, in_force, version "
+    "({number, ref}: describe and query take the ref as as_of), attribution (who proposed it, or who decided), and "
+    "what it states: value, qualifiers, reason, evidence.  A statement about what agents may not read (a personal or "
+    "secret attribute, or what reads one) keeps all but what it states, and says why in \"redacted\".")
 
 
 def _dump(value) -> str:
@@ -174,12 +195,14 @@ def _usage_recorder(usage_log: str | None):
 
 def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
                  agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False):
-    """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``
-    and ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
+    """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``,
+    ``history`` (the statements about an element over time, Task 22i; ``describe`` then also takes ``as_of``) and
+    ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
     to ``{"agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"}``: the agent cannot choose it,
     so it cannot present itself as a person, and no tool accepts (spec section 4.8).  With ``baseline`` the server
     is exactly the 2026-11-18 interface (four tools, its instructions, its ``describe`` answers) that the agent
-    experiment's modes compare against (spec section 9): no ``propose`` and no ``verified_queries``; with ``checked`` (catalog mode
+    experiment's modes compare against (spec section 9): no ``propose``, no ``verified_queries``, no ``history``,
+    no ``as_of`` on ``describe``; with ``checked`` (catalog mode
     only) ``query`` runs :func:`~proto_db.agent.operations.check_query` first and ``check_query``, one more tool,
     says what it found without running the query (mode C of the agent experiment).  ``usage_log`` names a file
     each tool call appends its usage line to (see :func:`_usage_recorder`); ``None``: not measured."""
@@ -202,12 +225,21 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     def list_entities(filter: str | None = None, limit: int = operations.LIST_LIMIT, after: str | None = None) -> str:
         return _dump(follow(lambda: operations.list_entities(db, filter, limit=limit, after=after, raw=raw)))
 
-    @server.tool(name="describe", description="The composed entity type_name: its attributes, roles, intents, "
-                 "constraints, the module that defined or modified each element (provenance), certification "
-                 "and sensitivity.")
-    @recorded
-    def describe(type_name: str) -> str:
-        return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, baseline=baseline)))
+    if baseline:
+        @server.tool(name="describe", description=_BASELINE_DESCRIBE_HELP)
+        @recorded
+        def describe(type_name: str) -> str:
+            return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, baseline=True)))
+    else:
+        @server.tool(name="describe", description=_DESCRIBE_HELP)
+        @recorded
+        def describe(type_name: str, as_of: str | None = None) -> str:
+            return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, as_of=as_of)))
+
+        @server.tool(name="history", description=_HISTORY_HELP)
+        @recorded
+        def history(subject: str) -> str:
+            return _dump(follow(lambda: operations.history(db, subject, raw=raw)))
 
     if not baseline:
         @server.tool(name="verified_queries", description="The questions a person verified about the entity type_name, "

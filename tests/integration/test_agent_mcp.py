@@ -61,7 +61,7 @@ def test_mcp_server_lists_the_tools_and_answers_describe(tmp_path):
         space.close()
     tools, described, missing, listed, raw = asyncio.run(_session_calls(path))
     assert sorted(tool.name for tool in tools.tools) == [
-        "check_answerable", "describe", "list_entities", "propose", "query", "verified_queries"]
+        "check_answerable", "describe", "history", "list_entities", "propose", "query", "verified_queries"]
     assert not described.isError
     order = json.loads(described.content[0].text)
     assert order["type_name"] == "acme.sales.Order" and order["meaning"].startswith("A customer's order")
@@ -137,7 +137,7 @@ def test_both_modes_present_the_same_server_to_the_agent(tmp_path):
         space.close()
     catalog = asyncio.run(_what_the_agent_sees(path))
     raw = asyncio.run(_what_the_agent_sees(path, "--raw"))
-    assert catalog[0] == "proto_db" and len(catalog[2]) == 6
+    assert catalog[0] == "proto_db" and len(catalog[2]) == 7
     assert raw == catalog
 
 
@@ -302,3 +302,50 @@ def test_a_live_server_that_cannot_load_a_new_module_tells_the_agent_what_to_do(
     for answer in (described, counted, after):
         assert answer.startswith("ERROR") and "operator" in answer and "acme_delivery" in answer, answer
         assert "reload_registry" not in answer, answer
+
+
+# -- Task 22i: history, describe as of a version (D95) ----------------------------------------------------------------
+
+async def _history_calls(path: str, statement: str) -> tuple:
+    async with stdio_client(_parameters(path)) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            meaning = await session.call_tool("history", {"subject": "acme.sales.Customer"})
+            personal = await session.call_tool("history", {"subject": "acme.sales.Customer.name"})
+            chain = await session.call_tool("history", {"subject": statement})
+            ref = json.loads(meaning.content[0].text)["statements"][0]["version"]["ref"]
+            old = await session.call_tool("describe", {"type_name": "acme.sales.Customer", "as_of": ref})
+            now = await session.call_tool("describe", {"type_name": "acme.sales.Customer"})
+            value = await session.call_tool("history", {"subject": "acme.sales.Order.state=open"})
+    return meaning, personal, chain, old, now, value
+
+
+def test_history_and_describe_as_of_over_stdio(tmp_path):
+    """Task 22i (D95): who changed a definition and why, over the real server; a statement about a personal attribute
+    keeps its status and attribution and loses its content; describe reads the model as of a statement's version."""
+    from tests.support.semantic_statements import MEANING
+    path = str(tmp_path / "space")
+    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    try:
+        db = space.new_database("acme")
+        db.run(lambda tr: tr.install_module("acme_sales"))
+        proposal = db.run(lambda tr: semantic(tr).propose("definition", "acme.sales.Customer", {"en": MEANING},
+                                                          reason="finance asked"),
+                          attribution={"agent": "mcp-agent", "on_behalf_of": "dana", "activity": "propose"})
+        db.run(lambda tr: semantic(tr).accept(proposal, reason="agreed"), attribution={"agent": "carla"})
+        secret = db.run(lambda tr: semantic(tr).propose("example", "acme.sales.Customer.name",
+                                                        {"en": "Bob Marley"}), attribution={"agent": "carla"})
+    finally:
+        space.close()
+    meaning, personal, chain, old, now, value = asyncio.run(_history_calls(path, proposal))
+    entries = json.loads(meaning.content[0].text)["statements"]
+    assert [(e["status"], e["attribution"]["agent"], e["reason"]) for e in entries] == [
+        ("proposed", "mcp-agent", "finance asked"), ("accepted", "carla", "agreed")]
+    assert entries[0]["attribution"]["on_behalf_of"] == "dana" and entries[1]["value"] == {"en": MEANING}
+    [redacted] = json.loads(personal.content[0].text)["statements"]
+    assert redacted["id"] == secret and redacted["redacted"]["reads"]["sensitivity"] == "personal"
+    assert "Bob" not in personal.content[0].text and "value" not in redacted
+    assert [e["id"] for e in json.loads(chain.content[0].text)["statements"]][0] == proposal
+    assert json.loads(old.content[0].text)["meaning"] != MEANING == json.loads(now.content[0].text)["meaning"]
+    assert json.loads(old.content[0].text)["version"]["ref"] == entries[0]["version"]["ref"]
+    assert value.isError and "history of the attribute" in value.content[0].text
