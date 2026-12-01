@@ -5,10 +5,11 @@ their own database installs them together. Catches: two modules that give one pe
 name declared twice, as ``erp.KeyAccount`` was by ``erp_forecast`` and ``erp_sales``), and two modules whose
 contributions do not compose (a structural field stated two ways).
 
-Two pairs are, by design, alternatives of one element that a chapter compares: ``erp_regions_required`` states the
-``region`` of ``erp_regions`` required (chapter 6) and ``erp_positive`` states the rule of ``erp_positive_warned``
-structural (chapter 4). A structural field differs between the two of a pair, so a pair never composes (that is the
-lesson); every module is installed with every module that is not its alternative, in two databases.
+Some modules are, by design, alternatives of one element that a chapter compares: ``erp_regions_required`` states the
+``region`` of ``erp_regions`` required (chapter 6), and ``erp_positive`` states structural the rule ``positive_amount``
+that ``erp_positive_warned`` (chapter 4) and ``erp_rules`` (chapter 10) state operational. A structural field differs
+between two alternatives, so they never compose (that is the lesson); every module is installed with every module
+that is not its alternative, in two databases.
 """
 from __future__ import annotations
 
@@ -25,9 +26,12 @@ TUTORIAL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.
                         "examples", "tutorial")
 
 #: Every registry module of the tutorials, in an order its dependencies allow, but for the alternatives.
-COMMON = ("erp_model", "erp_labels", "erp_crm", "erp_forecast", "erp_rules", "erp_unknown", "erp_sales")
-#: The alternatives of one element: each first one is installed in one database, each second one in the other.
-ALTERNATIVES = (("erp_regions", "erp_regions_required"), ("erp_positive_warned", "erp_positive"))
+COMMON = ("erp_model", "erp_labels", "erp_crm", "erp_forecast", "erp_unknown", "erp_sales")
+#: The two databases: COMMON and the first alternatives, COMMON and the second ones.
+VARIANTS = (("erp_rules", "erp_regions", "erp_positive_warned"), ("erp_regions_required", "erp_positive"))
+#: The alternatives of one element, which never compose: the first installed, the second refused.
+ALTERNATIVES = (("erp_regions", "erp_regions_required"), ("erp_positive_warned", "erp_positive"),
+                ("erp_rules", "erp_positive"))
 
 
 @pytest.fixture(autouse=True)
@@ -45,12 +49,12 @@ def tutorial_on_path():
 def test_every_registry_module_file_is_listed():
     found = {name[:-3] for name in os.listdir(TUTORIAL)
              if name.startswith("erp_") and name.endswith(".py") and name != "erp_app.py"}
-    assert found == set(COMMON) | {name for pair in ALTERNATIVES for name in pair}
+    assert found == set(COMMON) | {name for variant in VARIANTS for name in variant}
 
 
 @pytest.mark.parametrize("variant", (0, 1), ids=("first-alternatives", "second-alternatives"))
 def test_every_tutorial_module_installs_into_one_database(variant):
-    modules = COMMON + tuple(pair[variant] for pair in ALTERNATIVES)
+    modules = COMMON + VARIANTS[variant]
     space = ObjectSpace(MemoryStorage())
     try:
         db = space.new_database("erp")
@@ -71,7 +75,7 @@ def test_every_tutorial_module_installs_into_one_database(variant):
         space.close()
 
 
-@pytest.mark.parametrize("pair", ALTERNATIVES, ids=lambda pair: pair[1])
+@pytest.mark.parametrize("pair", ALTERNATIVES, ids=lambda pair: "-".join(pair))
 def test_the_alternatives_of_one_element_do_not_compose(pair):
     space = ObjectSpace(MemoryStorage())
     try:

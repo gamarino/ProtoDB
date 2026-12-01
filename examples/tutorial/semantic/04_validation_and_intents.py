@@ -189,40 +189,40 @@ zero = db.run(lambda tr: semantic(tr).create("erp.Opportunity", number=5, title=
 try:
     db.run(lambda tr: tr.install_module("erp_positive"))
 except ProtoValidationError as error:
-    print(re.sub(r"#[0-9a-f]{32}", "#...", str(error)))
+    print(re.sub(r"#[0-9a-f]{32}", "#...", str(error)).split(": nothing stricter")[0])
 print("installed:", "erp_positive" in db.new_transaction().installed_modules())
 _expect("""
-The install adds to the stored type 'erp.Opportunity' the structural invariant 'amount_positive' (An opportunity has a positive amount), which 1 stored entity does not satisfy (first: erp.Opportunity#...): nothing stricter takes effect over stored data without an audit (D84).  Install it as an operational rule first (Invariant(..., enforced=False, level 'warned' or 'audited')), give the stored entities conforming values, then make it structural with SemanticSession.promote('erp.Opportunity.amount_positive', reason=...)
+The install adds to the stored type 'erp.Opportunity' the structural invariant 'positive_amount' (An opportunity has a positive amount), which 1 stored entity does not satisfy (first: erp.Opportunity#...)
 installed: False
 """)
 
-# -- 04-validation-and-intents.md, line 283 ----------------------------------------
+# -- 04-validation-and-intents.md, line 288 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_positive_warned"))
-report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_positive"))
+report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.positive_amount"))
 print("audit:", report["checked"], "checked,", len(report["violators"]), "violate")
 
 def promote(s):
-    s.promote("erp.Opportunity.amount_positive", reason="Every deal has a positive amount")
+    s.promote("erp.Opportunity.positive_amount", reason="Every deal has a positive amount")
 
 try:
     db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
 except ProtoValidationError as error:
-    print("promote before the fix:", f"{type(error).__name__}: {error}")
+    print("promote before the fix:", str(error).split(";")[0])
 db.run(lambda tr: semantic(tr).update(zero, amount=Decimal("1500")), attribution={"agent": "ann"})
 db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
 
 tr = db.new_transaction()
-print([line for line in semantic(tr).verbalization("erp.Opportunity") if "amount_positive" in line])
+print([line for line in semantic(tr).verbalization("erp.Opportunity") if "positive_amount" in line])
 tr.abort()
 print("a new zero:", refused(lambda s: s.update(zero, amount=Decimal("0"))))
 _expect("""
 audit: 5 checked, 1 violate
-promote before the fix: ProtoValidationError: The rule 'erp.Opportunity.amount_positive' cannot be promoted: at version 9, 1 violator(s) and 0 exception(s) in force; a promotion needs none of either (an exempted entity counts as a violator, and an exception is resolved first, in an earlier committed transaction), so that every stored entity satisfies what becomes structural (spec section 6.4)
-['Rule amount_positive (structural): An opportunity has a positive amount.']
+promote before the fix: The rule 'erp.Opportunity.positive_amount' cannot be promoted: at version 9, 1 violator(s) and 0 exception(s) in force
+['Rule positive_amount (structural): An opportunity has a positive amount.']
 a new zero: ProtoConstraintError: The amount 0 is not positive
 """)
 
-# -- 04-validation-and-intents.md, line 332 ----------------------------------------
+# -- 04-validation-and-intents.md, line 338 ----------------------------------------
 print("a word:", refused(lambda s: s.update(zero, probability="high")))
 print("a decimal:", refused(lambda s: s.update(zero, probability=Decimal("0.5"))))
 _expect("""
@@ -230,7 +230,7 @@ a word: ProtoConstraintError: update('erp.Opportunity#...'): a value of the kind
 a decimal: accepted
 """)
 
-# -- 04-validation-and-intents.md, line 360 ----------------------------------------
+# -- 04-validation-and-intents.md, line 366 ----------------------------------------
 def detour(s):
     s.update(deal, probability=Decimal("1.5"))
     s.update(deal, probability=Decimal("0.5"))
@@ -240,7 +240,7 @@ _expect("""
 ProtoConstraintError: The probability 1.5 is not between 0 and 1
 """)
 
-# -- 04-validation-and-intents.md, line 387 ----------------------------------------
+# -- 04-validation-and-intents.md, line 393 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 fourth = {"from": ["via", ["cell", ann.name], "opportunities"],
@@ -251,7 +251,7 @@ _expect("""
 move_to applies to deal 4: False
 """)
 
-# -- 04-validation-and-intents.md, line 414 ----------------------------------------
+# -- 04-validation-and-intents.md, line 420 ----------------------------------------
 attempts = []
 def overconfident(tr):
     attempts.append(1)

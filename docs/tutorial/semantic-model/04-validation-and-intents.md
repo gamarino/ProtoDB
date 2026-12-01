@@ -250,8 +250,8 @@ never thought of the rule, and the model applied it anyway. The form may keep it
 A rule usually arrives after the data. When a later module adds a structural invariant to a type that already has
 entities, "structural" would be a false sentence if one stored entity violated it: the model would state what the
 data contradicts. So the install **evaluates the rule over the stored entities first** and is refused while any
-violates it; nothing stricter takes effect over stored data without an audit. `examples/tutorial/erp_positive.py`
-adds the structural rule "an opportunity has a positive amount", and a free pilot was stored with an amount of zero:
+violates it. `examples/tutorial/erp_positive.py` adds the structural rule `positive_amount`, "an opportunity has a
+positive amount", and a free pilot was stored with an amount of zero:
 
 ```python
 zero = db.run(lambda tr: semantic(tr).create("erp.Opportunity", number=5, title="free pilot",
@@ -259,44 +259,49 @@ zero = db.run(lambda tr: semantic(tr).create("erp.Opportunity", number=5, title=
 try:
     db.run(lambda tr: tr.install_module("erp_positive"))
 except ProtoValidationError as error:
-    print(re.sub(r"#[0-9a-f]{32}", "#...", str(error)))
+    print(re.sub(r"#[0-9a-f]{32}", "#...", str(error)).split(": nothing stricter")[0])
 print("installed:", "erp_positive" in db.new_transaction().installed_modules())
 ```
 
 Output:
 
 ```text
-The install adds to the stored type 'erp.Opportunity' the structural invariant 'amount_positive' (An opportunity has a positive amount), which 1 stored entity does not satisfy (first: erp.Opportunity#...): nothing stricter takes effect over stored data without an audit (D84).  Install it as an operational rule first (Invariant(..., enforced=False, level 'warned' or 'audited')), give the stored entities conforming values, then make it structural with SemanticSession.promote('erp.Opportunity.amount_positive', reason=...)
+The install adds to the stored type 'erp.Opportunity' the structural invariant 'positive_amount' (An opportunity has a positive amount), which 1 stored entity does not satisfy (first: erp.Opportunity#...)
 installed: False
 ```
 
-The refusal counts the violators, names the first one, and gives the way there. That way has three steps, and the
-model records each:
+The refusal counts the violators and names the first one; the rest of its message (not printed here) gives the way
+to get there. That is all this chapter needs: **a structural rule never takes effect over stored data that breaks
+it.** The way, in one sentence, is to install the rule as an *operational* rule first (one that reports instead of
+refusing), fix the data, then *promote* it to structural, which audits the stored entities again. Chapter 10 teaches
+each of those words; the box below runs the three steps for readers who want to see them now.
 
-1. **Install the rule operational.** `examples/tutorial/erp_positive_warned.py` declares the same rule with
-   `enforced=False, level="warned"`: it takes effect over any data, because it reports instead of refusing
-   (chapter 10), and its name is already the one the structural rule will keep.
-2. **Fix the data.** The violators are known: the audit of the rule lists them.
-3. **Promote it.** `promote` audits the stored entities again, is refused while a violator remains, and records
-   the change of level as an attributed `tighten` (chapter 11).
+<details>
+<summary>The three steps, run (taught in chapters 10 and 11)</summary>
+
+`examples/tutorial/erp_positive_warned.py` declares the same rule, with the same name, at the level `warned`; it
+installs over any data, because it reports instead of refusing. `audit` lists the violators; `promote` is refused
+while one remains, and records the change of level as an attributed statement once none does. (`erp_rules` of
+chapter 10 states the same rule at the level `audited`: three modules, one rule, three strengths, of which a model
+installs one.)
 
 ```python
 db.run(lambda tr: tr.install_module("erp_positive_warned"))
-report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_positive"))
+report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.positive_amount"))
 print("audit:", report["checked"], "checked,", len(report["violators"]), "violate")
 
 def promote(s):
-    s.promote("erp.Opportunity.amount_positive", reason="Every deal has a positive amount")
+    s.promote("erp.Opportunity.positive_amount", reason="Every deal has a positive amount")
 
 try:
     db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
 except ProtoValidationError as error:
-    print("promote before the fix:", f"{type(error).__name__}: {error}")
+    print("promote before the fix:", str(error).split(";")[0])
 db.run(lambda tr: semantic(tr).update(zero, amount=Decimal("1500")), attribution={"agent": "ann"})
 db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
 
 tr = db.new_transaction()
-print([line for line in semantic(tr).verbalization("erp.Opportunity") if "amount_positive" in line])
+print([line for line in semantic(tr).verbalization("erp.Opportunity") if "positive_amount" in line])
 tr.abort()
 print("a new zero:", refused(lambda s: s.update(zero, amount=Decimal("0"))))
 ```
@@ -305,15 +310,16 @@ Output:
 
 ```text
 audit: 5 checked, 1 violate
-promote before the fix: ProtoValidationError: The rule 'erp.Opportunity.amount_positive' cannot be promoted: at version 9, 1 violator(s) and 0 exception(s) in force; a promotion needs none of either (an exempted entity counts as a violator, and an exception is resolved first, in an earlier committed transaction), so that every stored entity satisfies what becomes structural (spec section 6.4)
-['Rule amount_positive (structural): An opportunity has a positive amount.']
+promote before the fix: The rule 'erp.Opportunity.positive_amount' cannot be promoted: at version 9, 1 violator(s) and 0 exception(s) in force
+['Rule positive_amount (structural): An opportunity has a positive amount.']
 a new zero: ProtoConstraintError: The amount 0 is not positive
 ```
 
-Now "structural" is true of every stored opportunity, and every write path keeps it true. The same holds for the
-other requirements a module can add to a type with data: a required field, a `one` end or a bound is audited at
-install the same way (chapter 6), and making a stored type abstract or an enumeration enforced is only a
-promotion (chapter 13).
+</details>
+
+The same holds for the other requirements a module can add to a type with data: a required field, a `one` end or a
+bound is audited at install the same way (chapter 6), and making a stored type abstract or an enumeration enforced
+is only a promotion (chapter 13).
 
 ## What is not checked
 

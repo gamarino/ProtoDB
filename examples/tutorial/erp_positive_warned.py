@@ -15,6 +15,6 @@ positive_warned = module("erp_positive_warned", depends=("erp_model",))
 class OpportunityPositiveWarned(Extension):
     __extends__ = "erp.Opportunity"
     __constraints__ = (
-        Invariant("amount > 0", name="amount_positive", meaning="An opportunity has a positive amount",
+        Invariant("amount > 0", name="positive_amount", meaning="An opportunity has a positive amount",
                   message="The amount {amount} is not positive", enforced=False, level="warned"),
     )
