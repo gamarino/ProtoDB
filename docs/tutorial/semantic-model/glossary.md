@@ -361,11 +361,6 @@ to "where does this come from?". Taught in [5](05-modules-and-composition.md).
 
 ## Q
 
-### Q1-Q9
-The maintainer's nine rulings on the open questions of the evolving-model design (name, acceptance authority, one
-C3, statement unit, attribution field, unknown values, phase order, erasure, access control), named Q to keep them
-apart from the principles *E1-E6*. Q6 is cited in [10](10-rules-and-reports.md).
-
 ### qualifier
 A map that scopes where a *statement* holds (`{"business_unit": "retail"}`); a read passes the qualifiers that
 apply to it. Taught in [9](09-statements-and-attribution.md).

@@ -299,6 +299,10 @@ refused: 'erp.KeyAccount' and 'erp.Distributor' are disjoint: no entity of one b
 Globex is now erp.KeyAccount
 ```
 
+(The `(D84)` that ends both refusals names the entry of the project's decision log that states the rule; you never
+need it to act on a message, and the [query
+reference](02a-query-reference.md#the-same-tree-from-an-agent-or-another-language) says more about such codes.)
+
 ## Stricter rules over stored data
 
 Each rule of this chapter can make the model *stricter*: a bound, an enforced enumeration, an abstract or complete
