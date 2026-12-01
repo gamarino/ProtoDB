@@ -98,3 +98,35 @@ def test_a_data_module_computed_attribute_over_a_float_field_is_refused(db):
         db.run(lambda tr: semantic(tr).extend(CUSTOMER, elements=[
             {"name": "half", "kind": "computed", "expression": {"ast": ["/", ["attr", "surface"], ["const", 2]]}}],
             module="shop"))
+
+
+# -- the kinds of the model in force: a change_type migration counts (fix round 1, I1) --------------------------
+
+def _retyped_surface(db):
+    proposal = db.run(lambda tr: semantic(tr).declare_migration(
+        "change_type", "acme.sales.Customer.surface", to={"value_type": "decimal"}, conversion=["const", Decimal(0)]),
+        attribution=PERSON)
+    db.run(lambda tr: semantic(tr).accept(proposal), attribution=PERSON)
+
+
+def test_an_expression_over_a_field_a_migration_retyped_is_judged_by_the_kind_in_force(db):
+    _install(db, "acme_float_field")
+    _retyped_surface(db)
+    _install(db, "acme_half_surface")             # the repair the refusal recommends
+
+    def create(tr):
+        s = semantic(tr)
+        company = s.create("acme.core.Company", name="ACME")
+        return s.create(CUSTOMER, name="Bob", company=company, credit_limit=Decimal("1000"), surface=Decimal("9"))
+    bob = db.run(create)
+    tr = db.new_transaction()
+    try:
+        assert semantic(tr).get(bob).half == Decimal("4.5")
+    finally:
+        tr.abort()
+
+
+def test_the_same_expression_over_the_float_field_is_still_refused(db):
+    _install(db, "acme_float_field")
+    with pytest.raises(ProtoValidationError, match=r"acme\.sales\.Customer\.half.*'surface' is a float"):
+        _install(db, "acme_half_surface")

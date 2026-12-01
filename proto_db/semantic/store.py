@@ -141,11 +141,10 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
         reused_enumeration_names(stored["entities"], model)
         stricter_on_stored(stored, model)                   # D84: stricter on stored data is an audited tighten
     check_enforceable(model["entities"])
-    check_expressions(model["entities"], added)             # D90: what the install adds can be evaluated
     if stored is not None and "ext" in stored:
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted
     try:
-        return compose_statements(model, statements or ())
+        composed = compose_statements(model, statements or ())
     except DataLayerRefusal:
         raise                   # the install disagrees with a data extension in force: refused, never corruption
     except ProtoValidationError as e:
@@ -153,6 +152,10 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
         # statement that does not compose is a malformed database, never a retryable conflict.
         raise ProtoCorruptionError(f"The stored statements in force do not compose over the semantic catalog: "
                                    f"{e}") from e
+    # D90: what the install adds can be evaluated, over the kinds of the model in force (a change_type accepted
+    # earlier counts: the composition with the statements, as describe shows it).
+    check_expressions(composed["entities"], added)
+    return composed
 
 
 def merged_semantic_catalog(current, registry: Registry, context, statements=None):
@@ -246,6 +249,23 @@ _STRENGTH_GROUPS = (("enforced", "level"), ("required",), ("cardinality",), ("ab
 _ABSENT = object()
 #: The order of a rule's levels, the structural one strongest (spec section 6.1).
 _LEVEL_ORDER = ("described", "warned", "audited", "structural")
+
+
+def _without_strength(item: dict) -> dict:
+    """The Module item ``item`` without the fields of :data:`_STRENGTH_GROUPS` in its types, elements and
+    enumerations: what a module file must state exactly as its install stored it."""
+    fields = {field for group in _STRENGTH_GROUPS for field in group}
+
+    def strip(part):
+        return {k: v for k, v in part.items() if k not in fields}
+    out = {k: v for k, v in item.items() if k not in ("extensions", "enumerations")}
+    # an extension's entity that states strengths only (an abstraction restated) is no entity
+    out["extensions"] = [{**{k: v for k, v in x.items() if k not in ("entity", "elements")},
+                          **({"entity": strip(x["entity"])} if strip(x.get("entity", {})) else {}),
+                          **({"elements": [strip(e) for e in x["elements"]]} if "elements" in x else {})}
+                         for x in item.get("extensions", [])]
+    out["enumerations"] = [strip(e) for e in item.get("enumerations", [])]
+    return out
 
 
 def _held_element(model: dict, extends: str, element: dict):
@@ -490,15 +510,18 @@ def verified_model(stored: dict | None, registry: Registry | None, listed: tuple
         stored_item = {k: v for k, v in _plain(stored["modules"][name]).items()
                        if k not in ("keys_enforced", "invariants_enforced", "value_types_enforced")}
         code_item = _plain(module_contributions(registry, name))
-        if stored_item != code_item:
+        if stored_item != code_item and _without_strength(stored_item) == _without_strength(code_item):
+            # The file differs only in how strongly it holds the data: a restatement of a stored level, or a refusal
+            # naming the path that changes it (any other difference is refused below first, naming it).
             refusal = _strength_refusal(stored_item, code_item, stored)
             if refusal is not None:
                 raise ProtoValidationError(refusal)
             code_item = _code_as_stored(stored_item, code_item, stored)
         if stored_item != code_item:
+            shape = (_without_strength(stored_item), _without_strength(code_item))
             raise ProtoValidationError(
                 f"The code of the installed modules differs from the stored semantic catalog: "
-                f"{_code_difference(name, stored_item, code_item)}.  The code is never applied over a stored "
+                f"{_code_difference(name, *(shape if shape[0] != shape[1] else (stored_item, code_item)))}.  The code is never applied over a stored "
                 f"catalog silently; module evolution is designed, not built")
     if key is not None:
         with _VERIFIED_LOCK:

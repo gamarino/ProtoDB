@@ -260,3 +260,22 @@ def test_a_module_file_that_states_a_bound_of_its_own_is_refused(uml, monkeypatc
     monkeypatch.setattr(store, "module_contributions", _restating(True, "2..4"))
     with pytest.raises(ProtoValidationError, match=r"acme\.uml\.Team\.members with cardinality '2\.\.4'.*'3\.\.5'"):
         _uml_strengths(uml)
+
+
+def test_a_file_with_another_difference_is_refused_for_that_difference_first(uml, monkeypatch):
+    """Fix round 1, M1: a strength refusal would tell the developer to promote, after which the file would still be
+    refused for its other difference; the other difference is named first."""
+    restating = _restating(True, "2..4")
+
+    def contributions(registry, name):
+        item = restating(registry, name)
+        if name == "acme_uml":
+            for extension in item["extensions"]:
+                if extension["extends"] == "acme.uml.Team":
+                    extension["elements"] = [{**e, "meaning": "Edited"} if e["name"] == "name" else e
+                                             for e in extension["elements"]]
+        return item
+    monkeypatch.setattr(store, "_VERIFIED", OrderedDict())
+    monkeypatch.setattr(store, "module_contributions", contributions)
+    with pytest.raises(ProtoValidationError, match=r"element 'name', field 'meaning'.*module evolution is designed"):
+        _uml_strengths(uml)

@@ -99,9 +99,11 @@ class _Kinds:
             if key in self._active:
                 return None
             self._active.add(key)
+            strict, self.strict = self.strict, False     # an element read is judged where it is declared, not here
             try:
                 return self.of(element["expression"]["ast"], type_name)
             finally:
+                self.strict = strict
                 self._active.discard(key)
         if "target" in element:
             return None

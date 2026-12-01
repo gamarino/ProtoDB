@@ -11,14 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   D90): a computed attribute, an aggregate or a rule that applies arithmetic, `sum` or `avg` to a declared kind other
   than int or decimal (a `float` field divided, a text summed), or `and`/`or`/`not` to a value that is not a boolean,
   is refused at install (`ProtoValidationError` naming the element, why, and what to write instead); so is such a
-  defined concept when proposed and such a data module's computed attribute. Before, it installed and failed on
+  defined concept when proposed and such a data module's computed attribute. The kinds are those of the model in
+  force: a field a `change_type` migration made decimal can be divided. Before, it installed and failed on
   every read. A comparison of two kinds keeps its meaning (false, D28) and installs. A catalog an earlier revision
   stored is not refused.
 - An aggregate answers in the declared kind of its term (Task 22g, decision D89): a sum of a decimal term over no
   member is the decimal 0 (the agent interface's string `"0"`, as every decimal), not the bare int 0, ungrouped,
   grouped and through a verified query whose parameter matches nothing; a computed attribute reads in its
   expression's kind (a maintained decimal aggregate, stored as the integer 0 until a member moves it, reads as
-  the decimal 0). An int sum stays an int; nothing stored changes. New module `proto_db.semantic.kinds`: the
+  the decimal 0). An int sum stays an int; a sum of a decimal term over ints an earlier writer stored now answers a decimal too;
+  nothing stored changes. Where the catalog does not state a term's kind (an alias, a root origin), answers are as before. New module `proto_db.semantic.kinds`: the
   kind of an expression's value from the kinds the catalog declares.
 - Caveats follow the expression's dependencies (Task 22g, decision D88): a query term that reads a computed
   attribute, an aggregate or a defined concept now carries the caveats of the operational rules over what that

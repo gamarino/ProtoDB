@@ -6,7 +6,9 @@ not take, for the install check of expression kinds (Task 22g, D90), and the wel
 - ``acme_float_field``: a ``float`` field and nothing that computes with it (installs);
 - ``acme_text_total``: an aggregate that sums the text field ``state`` of the customer's orders;
 - ``acme_date_text``: a computed attribute that compares the order's ``date`` with a text constant (false by D28, installs);
-- ``acme_not_boolean``: an operational rule whose ``and`` takes the decimal ``credit_limit``.
+- ``acme_not_boolean``: an operational rule whose ``and`` takes the decimal ``credit_limit``;
+- ``acme_half_surface`` (depends on ``acme_float_field``): a computed ``half`` that divides ``surface``, refused
+  while the field is a float and installed once a ``change_type`` migration made it a decimal.
 """
 from decimal import Decimal
 
@@ -16,6 +18,7 @@ from proto_db.semantic import Aggregate, Computed, Extension, Field, Invariant
 for _name in ("acme_float_ratio", "acme_decimal_ratio", "acme_float_field", "acme_text_total", "acme_date_text",
               "acme_not_boolean"):
     module(_name, depends=("acme_sales",))
+module("acme_half_surface", depends=("acme_float_field",))
 
 
 class FloatRatio(Extension):
@@ -59,3 +62,9 @@ class NotBoolean(Extension):
                   level="warned"),
     ]
     __registry_module__ = "acme_not_boolean"
+
+
+class HalfSurface(Extension):
+    __extends__ = "acme.sales.Customer"
+    __registry_module__ = "acme_half_surface"
+    half = Computed("surface / 2", meaning="Half the floor area")
