@@ -177,6 +177,8 @@ Persistence context (ruling R3)
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
 import copy
 import datetime
@@ -521,6 +523,18 @@ class _ClusterStamp:
         self.term = term
         self.epoch = epoch
         self.timings = {"validation": 0.0, "replay": 0.0, "path_copy": 0.0, "replication": 0.0}
+
+
+def _ref_bytes(ref):
+    """``ref`` as bytes: a ``str`` is the base64 text form of a reference (the ``ref`` of
+    ``version()``), decoded strictly; ``ProtoReferenceError`` when it is not base64.  Any other
+    value is returned as it is, for :func:`~proto_db.query.pager.decode_ref` to judge."""
+    if not isinstance(ref, str):
+        return ref
+    try:
+        return base64.b64decode(ref, validate=True)
+    except (binascii.Error, ValueError):
+        raise ProtoReferenceError("Malformed snapshot reference: text that is not base64") from None
 
 
 class DatabaseRoot(_Immutable, Atom):
@@ -2804,7 +2818,8 @@ class Database:
 
         ``ref`` is a reference (bytes) from :attr:`Transaction.snapshot_ref` or
         :attr:`Snapshot.ref`, a pager token (:meth:`Pager.token`), a :class:`Snapshot` or a
-        :class:`HistoryEntry`.  Any process of the space may open it; the version is read
+        :class:`HistoryEntry`; or the text form of a reference, its base64, as the semantic
+        layer and the agent interface give a version's ``ref`` (``version()["ref"]``, Task 22f).  Any process of the space may open it; the version is read
         through the space's atom cache, or from the object store when no local copy is
         left.  ``ProtoReferenceError`` (a client error) for a malformed reference, one that
         names no database version, or one of another database: the version's own identity
@@ -2818,7 +2833,7 @@ class Database:
         elif isinstance(ref, HistoryEntry):
             name, root = ref._database, ref.root
         else:
-            return self._snapshot_of(decode_ref(ref, self._space._space_load))
+            return self._snapshot_of(decode_ref(_ref_bytes(ref), self._space._space_load))
         self._check_owned(name, root)
         return Snapshot(self, root)
 
