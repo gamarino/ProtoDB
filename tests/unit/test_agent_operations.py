@@ -743,11 +743,13 @@ def test_a_scrubbed_failure_names_the_part_the_kind_and_the_operand_type(sentine
              ({"from": ["via", ["cell", "holder"], "note"]}, "the query's 'from'", "a str")]
     if not raw:
         # The holder's items are uncatalogued records, read as stored (their ``x`` is present); a declared
-        # attribute of a catalogued type holding a str fails the evaluation the same way.
+        # attribute of a catalogued type holding a str fails the evaluation the same way.  Arithmetic and a sum over
+        # its declared kind are refused before evaluation, from the catalog (Task 22h, D93), naming the kind.
         orgs = ["via", ["cell", person], "org"]
         cases += [({"from": orgs, "where": ["==", ["+", ["attr", "name"], ["const", 1]], ["const", 1]]},
-                   "the query's 'where'", "a str"),
-                  ({"from": orgs, "aggregate": ["sum", ["attr", "name"]]}, "the query's aggregate", "a str"),
+                   "the query's 'where'", "'name' is a text"),
+                  ({"from": orgs, "aggregate": ["sum", ["attr", "name"]]}, "the query's aggregate",
+                   "'name' is a text"),
                   ({"from": orgs, "where": ["attr", "name"]}, "the query's 'where'", "a str")]
     for tree, part, operand in cases:
         with pytest.raises(ProtoValidationError) as refused:
@@ -1644,12 +1646,16 @@ def test_a_missing_or_nil_operand_keeps_its_meaning_in_an_agent_query(db):
         nil = query(db, {"from": customers, "where": ["==", ["attr", "credit_limit"], ["const", None]],
                          "aggregate": ["count"]}, raw=raw)
         assert nil["rows"] == [{"count": 1}]
-        bob = query(db, {"from": ["via", ["cell", world["bob"].name], "orders"], "aggregate": ["count"],
-                         "where": ["<", ["attr", "customer", "credit_limit"], ["const", "text"]]}, raw=raw)
-        assert bob["rows"] == [{"count": 0}]                     # nil against a text: false, as before
+    bob = {"from": ["via", ["cell", world["bob"].name], "orders"], "aggregate": ["count"],
+           "where": ["<", ["attr", "customer", "credit_limit"], ["const", "text"]]}
+    assert query(db, bob, raw=True)["rows"] == [{"count": 0}]     # raw: nil against a text, false as before
+    _refused(db, bob, False, "number", "text")      # the catalog declares a decimal: refused whatever is stored (D93)
 
 
-def test_a_missing_attribute_compared_across_kinds_is_false_not_refused(db):
+def test_a_missing_attribute_compared_across_kinds(db):
+    """The gizmo's MISSING price once made the comparison with a text false, and the answer "no rows" depended on
+    which products were stored.  The catalog declares the price a decimal, so the comparison is refused before
+    reading, whatever is stored (D93)."""
     world = _load(db)
 
     def unset(tr):
@@ -1657,7 +1663,7 @@ def test_a_missing_attribute_compared_across_kinds_is_false_not_refused(db):
     db.run(unset)
     products = ["via", ["cell", world["company"].name], "products"]
     priced = ["and", ["==", ["attr", "name"], ["const", "gizmo"]], ["==", ["attr", "list_price"], ["const", "free"]]]
-    assert query(db, {"from": products, "where": priced, "aggregate": ["count"]})["rows"] == [{"count": 0}]
+    _refused(db, {"from": products, "where": priced, "aggregate": ["count"]}, False, "number", "text")
 
 
 def test_outside_agent_queries_a_comparison_across_kinds_stays_false(db):

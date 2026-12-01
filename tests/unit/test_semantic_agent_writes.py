@@ -378,3 +378,8 @@ def test_the_instructions_follow_the_answer_policy_and_the_baseline_texts_are_un
     assert digest(build_server(db, baseline=True).instructions) == \
         "b5af2caad6f4f0dff4dc82fbef305dd3b7c92b983869f3c296af33d5d1b6a615"
     assert digest(mcp_server._BASELINE_QUERY_HELP) == "2c973e7473a7c8d74ce8facde98bb85cc0772fdfab762dc9665e406816adbcf3"
+    tools = {t.name: t.description for t in asyncio.run(build_server(db, baseline=True, checked=True).list_tools())}
+    assert digest(tools["check_query"]) == "e5a307041c3de28eb929ef977efddf18821c368b59c9c71d109cedd1674988d3"
+    assert digest(tools["query"]) == digest(mcp_server._BASELINE_QUERY_HELP)
+    served = {t.name: t.description for t in asyncio.run(build_server(db, checked=True).list_tools())}
+    assert "wrong_kind" in served["check_query"] and "wrong_kind" not in tools["check_query"]

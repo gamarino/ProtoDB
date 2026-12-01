@@ -35,6 +35,13 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     before reading, with the same text (:func:`~proto_db.semantic.entities.many_step_refusal`).
 ``caveat`` (warning)
     A term reads an attribute that carries ``caveats``.
+``wrong_kind`` (error)
+    An operator applied to declared kinds it cannot take (Task 22h, D93; :func:`~proto_db.semantic.kinds.query_refusals`):
+    a comparison of two terms whose declared kinds are never equal or ordered (a date with a text; D28 makes it false
+    for every value), arithmetic, ``sum`` or ``avg`` over a kind other than int and decimal, ``and``, ``or`` or
+    ``not`` over a value that is not a boolean.  Static, from the declared kinds only: the finding never depends on
+    what is stored.  Its ``catalog`` adds the element's ``value_type``.  :func:`wrong_kinds` gives these findings
+    alone, without probing; the agent interface refuses such a query before anything is read.
 
 Diagnostics are advisory and never widen a transaction's conflict surface: the probing query of ``mixed_units``
 runs on a read-only snapshot of the session's version, so a session over a transaction records no read (D73) and
@@ -54,9 +61,9 @@ from collections.abc import Mapping
 from ..errors import ProtoDBError
 from .entities import _single as single_end, many_step_refusal
 
-__all__ = ["DIAGNOSTIC_CODES", "diagnose"]
+__all__ = ["DIAGNOSTIC_CODES", "diagnose", "wrong_kinds"]
 
-DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat")
+DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat", "wrong_kind")
 
 #: The catalog keys a finding reports about its element.
 _CATALOG_KEYS = ("meaning", "cardinality", "unit", "values", "level", "caveats")
@@ -77,12 +84,19 @@ class _Diagnosis:
 
     def __init__(self, session, tree: Mapping):
         self.session = session
-        self.probe_session = self._unrecorded(session)
+        self._probe_session = None
         self.schema = session._operations().schema
         self.tree = tree
         self.found: list = []
         self._seen: set = set()
         self.base = self._origin_type()
+
+    @property
+    def probe_session(self):
+        """The session the probing queries run on, opened on first need (:meth:`_unrecorded`)."""
+        if self._probe_session is None:
+            self._probe_session = self._unrecorded(self.session)
+        return self._probe_session
 
     @staticmethod
     def _unrecorded(session):
@@ -96,13 +110,21 @@ class _Diagnosis:
 
     # -- findings ---------------------------------------------------------------------------------------------
 
-    def report(self, code: str, severity: str, path: str, owner: str, element: Mapping, repair: str) -> None:
+    def report(self, code: str, severity: str, path: str, owner: str, element: Mapping, repair: str,
+               catalog: Mapping | None = None) -> None:
         name = f"{owner}.{element['name']}"
         if (code, path, name) in self._seen:
             return
         self._seen.add((code, path, name))
         self.found.append({"code": code, "severity": severity, "path": path, "element": name,
-                           "catalog": _catalog(element), "repair": repair})
+                           "catalog": {**_catalog(element), **(catalog or {})}, "repair": repair})
+
+    def wrong_kinds(self) -> None:
+        """Report each operator of the tree applied to declared kinds it cannot take (``wrong_kind``)."""
+        from .kinds import query_refusals
+        for path, why, repair, (owner, element) in query_refusals(self.schema.model["entities"], self.base, self.tree):
+            declared = {"value_type": element["value_type"]} if "value_type" in element else {}
+            self.report("wrong_kind", "error", path, owner, element, f"{why}; instead, {repair}", declared)
 
     # -- types ------------------------------------------------------------------------------------------------
 
@@ -334,6 +356,7 @@ class _Diagnosis:
                 self.walk(f"/order_by/{index}/0", term, owners)
         for index, name in enumerate(tree.get("select") or ()):
             self.walk(f"/select/{index}", ["attr", *name.split(".")], owners)
+        self.wrong_kinds()
         self.mixed_units(owners)
         return self.found
 
@@ -343,3 +366,16 @@ def diagnose(session, tree: Mapping) -> list[dict]:
     docstring); an empty list when the catalog finds nothing to say.  The tree is assumed well formed
     (:func:`~proto_db.semantic.entities.check_query`)."""
     return _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"}).run()
+
+
+def wrong_kinds(session, tree: Mapping) -> list[dict]:
+    """The ``wrong_kind`` findings of the query ``tree`` against the catalog of ``session``'s version (see the module
+    docstring), alone: static, from the declared kinds, with no probing query, so nothing is read but the catalog.
+    The agent interface refuses a query that has one before running it (Task 22h, D93).  The tree is assumed well
+    formed."""
+    diagnosis = _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"})
+    if diagnosis.base is None:
+        return []
+    diagnosis.found = []          # the origin's own findings (a wrong direction) are diagnose's to report
+    diagnosis.wrong_kinds()
+    return diagnosis.found

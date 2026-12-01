@@ -150,7 +150,7 @@ from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_cat
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..semantic import semantic
 from ..semantic import compose as _compose
-from ..semantic.diagnostics import diagnose
+from ..semantic.diagnostics import diagnose, wrong_kinds
 from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
 from ..semantic.statements import bind_parameters, without_parameters
 from ..semantic.store import checked_stored_model
@@ -1301,6 +1301,8 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dic
     found = _diagnosed(session, run, policy) if checked and not raw else []
     if any(d["severity"] == "error" for d in found):
         return {"ok": False, "diagnostics": to_json(found), "version": to_json(session.version())}
+    if not raw:
+        _refuse_wrong_kinds(session, run, policy)
     aggregate, select = tree.get("aggregate"), tree.get("select")
     default = select is None and aggregate is None
     chosen: dict = {}
@@ -1326,6 +1328,24 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dic
     with checking_reached(policy.check_member), agent_rules():
         answer = scrubbed("the query", answered, log=_LOG)
     return {**answer, "diagnostics": to_json(found)} if found else answer
+
+
+def _refuse_wrong_kinds(session, tree: Mapping, policy: _Strictest) -> None:
+    """Refuse, before anything is read, a query that applies an operator to declared kinds it cannot take (a date
+    compared with a text; :func:`~proto_db.semantic.diagnostics.wrong_kinds`, Task 22h): the refusal is decided by
+    the catalog's kinds, so it never depends on whether a stored value of the other kind exists.  The message names
+    the part of the tree, its path, the operator, the terms by attribute path or as "a constant", their kinds and
+    the repair, never a value; a finding about an element ``policy`` withholds is not used (the screen refused such
+    a tree before)."""
+    for found in wrong_kinds(session, tree):
+        if not policy.withheld(*_element_of(found)):
+            part = _PARTS[found["path"].split("/")[1]]
+            raise ProtoValidationError(f"{part} at {found['path']}: {found['repair']}")
+
+
+#: How a refusal names the part of a query tree, as the engine's evaluation failures name it.
+_PARTS = {"where": "the query's 'where'", "aggregate": "the query's aggregate", "group_by": "the query's 'group_by'",
+          "order_by": "the query's 'order_by'"}
 
 
 def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:

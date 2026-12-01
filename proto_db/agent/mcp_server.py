@@ -85,6 +85,19 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "skipped as a caveat {\"kind\": \"skipped_unknown\", \"skipped\": n, \"path\"}.  ")
 
 
+#: The description of the check_query tool (mode C) of the interface the experiment's baseline serves (spec section 9).
+_BASELINE_CHECK_QUERY_HELP = (
+    "Check a query tree against the catalog without running it: {\"ok\": bool, \"diagnostics\": [...]}, each "
+    "diagnostic with a code (mixed_units, undeclared_value, wrong_direction, many_step or caveat), a severity (error "
+    "or warning), the path in the tree, the catalog element, what the catalog says of it and a repair.  query "
+    "answers the same diagnostics instead of rows when one is an error.")
+
+#: The description of the check_query tool: the baseline's, with the code of Task 22h (D93).
+_CHECK_QUERY_HELP = _BASELINE_CHECK_QUERY_HELP.replace(
+    "many_step or caveat)", "many_step, caveat or wrong_kind: a comparison of two kinds that are never equal, or "
+    "arithmetic or a sum over a kind it does not take)")
+
+
 def _dump(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
@@ -186,11 +199,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
         return _dump(operations.query(db, operations.from_json(tree), raw=raw, checked=checked))
 
     if checked:
-        @server.tool(name="check_query", description="Check a query tree against the catalog without running it: "
-                     "{\"ok\": bool, \"diagnostics\": [...]}, each diagnostic with a code (mixed_units, "
-                     "undeclared_value, wrong_direction, many_step or caveat), a severity (error or warning), the "
-                     "path in the tree, the catalog element, what the catalog says of it and a repair.  query "
-                     "answers the same diagnostics instead of rows when one is an error.")
+        @server.tool(name="check_query", description=_BASELINE_CHECK_QUERY_HELP if baseline else _CHECK_QUERY_HELP)
         @recorded
         def check_query(tree: dict) -> str:
             return _dump(operations.check_query(db, operations.from_json(tree), raw=raw))

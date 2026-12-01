@@ -14,6 +14,11 @@ for most terms the kind of the value is known before anything is read:
   then failed on every read.  A comparison of two kinds that are never equal is not refused: D28 defines it (false),
   and a derived field may rely on that total function.
 
+- :func:`query_refusals` judges a query tree the same way before it is run (Task 22h, D93), and also refuses a
+  comparison of two terms whose declared kinds are never equal or ordered (a date with a text): D28 makes it false
+  for every value, which a query of a person's or an agent's question never means.  The agent interface refuses such
+  a query before anything is read, whatever is stored, and ``check_query`` reports it (``wrong_kind``).
+
 Only what the catalog declares is judged: a term whose kind is not known (an untyped field, a root origin, a step
 past a field) is never refused, and evaluation keeps its own checks.  Engine code over catalog records: nothing is
 evaluated and nothing is read (P-C).
@@ -28,7 +33,7 @@ from decimal import Decimal
 from ..errors import ProtoValidationError
 from .expressions import AGGREGATES, ARITHMETIC, COMPARISONS, PREDICATES
 
-__all__ = ["term_kind", "check_expression", "check_expressions", "in_kind"]
+__all__ = ["term_kind", "check_expression", "check_expressions", "in_kind", "query_refusals"]
 
 #: The kinds arithmetic, ``sum`` and ``avg`` take (R264).
 NUMBERS = frozenset({"int", "decimal"})
@@ -231,3 +236,134 @@ def check_expressions(entities: Mapping, modules: Collection[str]) -> None:
                         and set(element.get("provenance", ())) & set(modules):
                     check_expression(entities, type_name, element["name"], element["expression"]["ast"],
                                      rule=key == "constraints")
+
+
+# -- queries (Task 22h, D93) --------------------------------------------------------------------------------------
+
+#: The D28 type rank of the values of each declared kind, by the name a refusal gives it: values of two of them are
+#: never equal or ordered.  (A datetime with a time zone and one without are two ranks; the catalog declares one
+#: ``datetime`` kind for both, so they are not told apart here and evaluation keeps its own check.)
+_RANKS = {"int": "number", "decimal": "number", "float": "number", "bool": "boolean", "str": "text",
+          "bytes": "bytes", "date": "date", "time": "time", "datetime": "datetime", "timedelta": "duration",
+          "uuid": "uuid"}
+
+#: How the agent's JSON spells a constant of a kind JSON has no literal for (``operations.from_json``).
+_SPELLED = {"date": '{"date": "YYYY-MM-DD"}', "datetime": '{"datetime": "YYYY-MM-DDTHH:MM:SS"}',
+            "time": '{"time": "HH:MM:SS"}', "decimal": '{"decimal": "10.50"}', "bytes": '{"bytes": base64}'}
+
+
+def _shown(kind) -> str:
+    """The name a refusal gives the kind ``kind``: its rank's (a ``str`` is a text), a float by its own name."""
+    return "float" if kind == "float" else _RANKS.get(kind, kind)
+
+
+def _const(node) -> bool:
+    return isinstance(node, list) and bool(node) and node[0] == "const"
+
+
+class _Judge:
+    """One walk of :func:`query_refusals`: the refusals found so far, with the kinds of the composed ``entities``."""
+
+    def __init__(self, entities: Mapping):
+        self.kinds = _Kinds(entities, False)
+        self.found: list = []
+
+    def subject(self, node, type_name):
+        """``(owner type, element)`` of the catalog element the term ``node`` reads, by which a refusal is reported:
+        an attribute's, an aggregate's term's (or its role's), an arithmetic operand's; ``None`` for a constant."""
+        if not (isinstance(node, list) and node and isinstance(node[0], str)):
+            return None
+        op, args = node[0], node[1:]
+        if op == "attr" and args:
+            owner, element = self.kinds._path(type_name, list(args))
+            return None if element is None else (owner, element)
+        if op in AGGREGATES and args:
+            if len(args) > 1:
+                found = self.subject(args[1], self.kinds._members_type(args[0], type_name))
+                if found is not None:
+                    return found
+            element = self.kinds._element(type_name, args[0]) if isinstance(args[0], str) else None
+            return None if element is None else (type_name, element)
+        if op in ARITHMETIC:
+            return next((found for found in (self.subject(arg, type_name) for arg in args) if found), None)
+        return None
+
+    def refuse(self, path: str, node, type_name, why: str, repair: str) -> None:
+        subject = self.subject(node, type_name)
+        if subject is not None:         # only a kind the catalog declares is judged
+            self.found.append((path, why, repair, subject))
+
+    def number(self, path: str, op: str, term, type_name) -> None:
+        kind = self.kinds.of(term, type_name)
+        if kind is not None and kind not in NUMBERS:
+            self.refuse(path, term, type_name, f"operator {op!r} takes int and decimal operands only, and "
+                        f"{_what(term)} is a {_shown(kind)}", "compute over int and decimal terms only")
+
+    def compare(self, path: str, op: str, left, right, type_name) -> None:
+        kinds = self.kinds.of(left, type_name), self.kinds.of(right, type_name)
+        ranks = [_RANKS.get(kind) for kind in kinds]
+        if None in ranks or ranks[0] == ranks[1]:
+            return
+        why = (f"operator {op!r} compares {_what(left)}, a {ranks[0]}, with {_what(right)}, a {ranks[1]}: values of "
+               f"different kinds are never equal or ordered, so the comparison is false for every value")
+        if _const(left) != _const(right):
+            kind = kinds[1] if _const(left) else kinds[0]
+            spelled = f" (in JSON, {_SPELLED[kind]})" if kind in _SPELLED else ""
+            repair = f"write the constant as a {_shown(kind)}{spelled}"
+        else:
+            repair = "compare terms of one kind"
+        self.refuse(path, right if _const(left) else left, type_name, why, repair)
+
+    def visit(self, node, type_name, path: str) -> None:
+        if not (isinstance(node, list) and node and isinstance(node[0], str)) or node[0] in ("const", "attr"):
+            return
+        op, args = node[0], node[1:]
+        if op in COMPARISONS and len(args) == 2:
+            self.compare(path, op, args[0], args[1], type_name)
+        elif op in ARITHMETIC:
+            for arg in args:
+                self.number(path, op, arg, type_name)
+        elif op in ("and", "or", "not"):
+            for arg in args:
+                kind = self.kinds.of(arg, type_name)
+                if kind is not None and kind != "bool":
+                    self.refuse(path, arg, type_name, f"operator {op!r} takes booleans, and {_what(arg)} is a "
+                                f"{_shown(kind)}", _BOOLEAN_REPAIR)
+        if op in AGGREGATES and args:
+            members = self.kinds._members_type(args[0], type_name)
+            if op in ("sum", "avg") and len(args) > 1:
+                self.number(path, op, args[1], members)
+            for index, arg in enumerate(args[1:], start=2):
+                self.visit(arg, members, f"{path}/{index}")
+        elif op not in ("via", "root", "cell", "extent"):
+            for index, arg in enumerate(args, start=1):
+                self.visit(arg, type_name, f"{path}/{index}")
+
+
+def query_refusals(entities: Mapping, type_name, tree: Mapping) -> list:
+    """``[(path, why, repair, (owner type, element))]``: each operator of the query ``tree``, over members of
+    ``type_name`` in the composed ``entities``, applied to declared kinds it cannot take: a comparison of two kinds
+    whose values are never equal or ordered (a date with a text: false for every value by D28), arithmetic, ``sum`` or
+    ``avg`` over a kind other than int and decimal, ``and``, ``or`` or ``not`` over a value that is not a boolean.
+    ``path`` is the slash path of the operator in the tree (``"/where/2"``; ``"/aggregate"`` for the query's own
+    aggregate), ``why`` names the operator, the terms (an attribute by its path, a constant by its kind, never its
+    value) and their kinds, ``repair`` what to write instead, and the element is the catalog element the refused
+    term reads.  Only kinds the catalog declares are judged (a term of an unknown kind, or one that reads no
+    catalog element, such as two constants, is left to evaluation).  Static: nothing is read (P-C).  Never raises."""
+    judge = _Judge(entities)
+    try:        # a tree is checked for shape before (entities.check_query); a malformed one is left to that check
+        if tree.get("where") is not None:
+            judge.visit(tree["where"], type_name, "/where")
+        aggregate = tree.get("aggregate")
+        if aggregate and len(aggregate) > 1:
+            if aggregate[0] in ("sum", "avg"):
+                judge.number("/aggregate", aggregate[0], aggregate[1], type_name)
+            judge.visit(aggregate[1], type_name, "/aggregate/1")
+        for index, term in enumerate(tree.get("group_by") or ()):
+            judge.visit(term, type_name, f"/group_by/{index}")
+        for index, entry in enumerate(tree.get("order_by") or ()):
+            if isinstance(entry, (list, tuple)) and entry and entry[0] != "aggregate":
+                judge.visit(entry[0], type_name, f"/order_by/{index}/0")
+    except (TypeError, KeyError, IndexError, AttributeError):
+        pass
+    return judge.found

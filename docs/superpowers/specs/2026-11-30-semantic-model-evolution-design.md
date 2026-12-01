@@ -407,7 +407,10 @@ repair. `query` runs it first and returns the diagnostics instead of rows when i
 - summing an attribute whose unit differs across the rows grouped;
 - comparing an enumeration attribute with a value it does not declare;
 - following a role in the wrong direction or across a `many` end where the question implies one;
-- using a computed attribute where its `caveats` apply.
+- using a computed attribute where its `caveats` apply;
+- *(amended 2026-12-01, Task 22h, D93)* comparing two terms whose declared kinds are never equal or ordered (a
+  date with a text), or applying arithmetic, `sum`, `avg` or a boolean operator to a declared kind it does not take
+  (`wrong_kind`, an error). The agent's `query` refuses such a tree before anything is read, whatever is stored.
 
 This is the technique with the only external measured effect (proposal section 7), so it comes before the
 statement primitive.
