@@ -1283,7 +1283,7 @@ class Operations:
                 linked[name] = (element, value)
             elif kind == "field":
                 _check_absence(element, value, type_name, where)
-                check_value_type(type_name, element, value, where)
+                value = check_value_type(self.schema.model, type_name, element, value, where)
                 _check_enumeration(self.schema.model, element, value, type_name, where)
                 fields[name] = value
             elif kind == "computed_stored":
@@ -1370,7 +1370,7 @@ class Operations:
                 what = "a maintained aggregate" if kind == "computed_stored" else "computed"
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is {what}; it is never written")
             _check_absence(element, changes[name], type_name, where)
-            check_value_type(type_name, element, changes[name], where, handle.name)
+            changes[name] = check_value_type(self.schema.model, type_name, element, changes[name], where, handle.name)
             _check_enumeration(self.schema.model, element, changes[name], type_name, where, cell=handle.name)
             if element.get("transitions"):
                 _check_transition(element, self._evaluate(["attr", name], old), changes[name], type_name, where,

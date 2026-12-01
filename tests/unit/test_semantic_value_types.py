@@ -155,6 +155,43 @@ def test_a_refusal_never_quotes_the_value_of_a_personal_or_secret_field(db):
     assert caught.value.values == {"credit_limit": "lots"}               # an internal field: the program sees it
 
 
+# -- lossless widening (controller ruling) ------------------------------------------------------------------------
+
+def test_an_int_is_widened_losslessly_into_a_decimal_or_a_float_field(db):
+    cells = base(db)
+    db.run(lambda tr: tr.install_module("acme_typed_weight"))
+    db.run(lambda tr: semantic(tr).update(cells["customer"], credit_limit=1500))
+    db.run(lambda tr: semantic(tr).update(cells["product"], weight=3, ratio=2))
+    tr = db.new_transaction()
+    s = semantic(tr)
+    limit, product = s.get(cells["customer"]).credit_limit, s.get(cells["product"])
+    assert type(limit) is Decimal and limit == Decimal("1500")              # stored as the decimal value
+    assert type(product.weight) is Decimal and product.weight == 3
+    assert type(product.ratio) is float and product.ratio == 2.0
+    tr.abort()
+    handle = db.run(lambda tr: semantic(tr).create(PRODUCT, name="gear", list_price=12, company=cells["company"]))
+    assert type(semantic(db.new_transaction()).get(handle).list_price) is Decimal
+
+
+def test_a_lossy_or_cross_kind_value_is_refused(db):
+    cells = base(db)
+    db.run(lambda tr: tr.install_module("acme_typed_weight"))
+    for name, wrong in (("weight", True), ("weight", 2.5), ("ratio", 2 ** 53 + 1), ("ratio", Decimal("0.5")),
+                        ("ratio", False), ("list_price", "12")):
+        with pytest.raises(ProtoConstraintError, match=f"acme.catalog.Product.{name}.value_type"):
+            db.run(lambda tr: semantic(tr).update(cells["product"], **{name: wrong}))
+    handle = order(db, cells, 1)
+    for wrong in (True, Decimal("2"), 2.0):                                 # nothing narrows into an int
+        with pytest.raises(ProtoConstraintError, match=f"{NUMBER}.value_type"):
+            db.run(lambda tr: semantic(tr).update(handle, number=wrong))
+
+
+def test_a_described_field_stores_an_int_as_given(old):
+    cells = base(old)
+    old.run(lambda tr: semantic(tr).update(cells["customer"], credit_limit=1500))
+    assert type(semantic(old.new_transaction()).get(cells["customer"]).credit_limit) is int
+
+
 # -- describe -------------------------------------------------------------------------------------------------------
 
 def test_describe_states_per_field_whether_its_value_type_is_enforced(db, old):
@@ -258,12 +295,31 @@ def test_an_install_of_a_new_field_over_stored_entities_is_audited_too(db):
 
 # -- the format ---------------------------------------------------------------------------------------------------------
 
-def test_an_install_of_this_revision_marks_its_module_and_fields(db, old):
+def attribute_records(db, type_name: str) -> dict:
+    tr = db.new_transaction()
+    try:
+        entity = tr.get_root_object(SEMANTIC_CATALOG_ROOT).entities.get_at(type_name)
+        return {a.name: a for a in entity.attributes if type(a).__name__ == "Attribute"}
+    finally:
+        tr.abort()
+
+
+def test_an_install_of_this_revision_marks_its_module_and_no_field(db, old):
+    """One marker per Module record (controller ruling): the composed fields' records are written as before (format
+    6); only a promotion marks a field of its own."""
     tr = db.new_transaction()
     stored = tr.get_root_object(SEMANTIC_CATALOG_ROOT)
     module = stored.modules.get_at("acme_sales")
     assert module.value_types_enforced is True and module._record_features() == {"catalog", "semantic_evolution"}
     tr.abort()
+    records = attribute_records(db, ORDER)
+    assert not getattr(records["number"], "value_type_enforced", None)
+    assert records["number"]._record_features() == {"catalog"}
+    old.run(promote_number, attribution=ann)
+    promoted = attribute_records(old, ORDER)
+    assert promoted["number"].value_type_enforced is True
+    assert promoted["number"]._record_features() == {"catalog", "semantic_evolution"}
+    assert not getattr(promoted["state"], "value_type_enforced", None)
     tr = old.new_transaction()
     assert not getattr(tr.get_root_object(SEMANTIC_CATALOG_ROOT).modules.get_at("acme_sales"), "value_types_enforced",
                        False)

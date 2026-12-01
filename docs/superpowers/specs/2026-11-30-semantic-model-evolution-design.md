@@ -542,10 +542,12 @@ before the install conflicts it, R37.)*
 *(amended 2026-12-01, Task 22e: a declared value type is a structural rule. A semantic write (create, update, relate)
 of a value that is not of the kind a stored field declares is refused (`ProtoConstraintError` named
 `<type>.<field>.value_type`, naming the kind of the value and never the value); nil, an unset field and the opt-in
-`UNKNOWN` / `NO_VALUE` of section 12 stay allowed where they are today. As for keys and relationship invariants, an
-upgrade never makes stored data stricter: a field is enforced only when its composed Attribute carries
-`value_type_enforced`, which an install of this revision composes from the Module items it writes
-(`value_types_enforced`) and a `tighten` promotion (`to={"value_type_enforced": True}`) composes after auditing the
+`UNKNOWN` / `NO_VALUE` of section 12 stay allowed where they are today; an `int` written to a `decimal` field, or to a
+`float` field that holds it exactly, is widened losslessly and stored as the wider value (controller ruling of
+2026-12-01), and nothing else converts. As for keys and relationship invariants, an
+upgrade never makes stored data stricter: a field is enforced only when a module of its provenance carries
+`value_types_enforced` (one marker per Module record, written by an install of this revision) or its Attribute carries
+`value_type_enforced`, which a `tighten` promotion (`to={"value_type_enforced": True}`) composes after auditing the
 stored values. A field of a catalog stored before then is described (`describe` states `value_type_enforced: false`)
 and refuses nothing until that promotion, refused while a stored entity holds a value of another kind. An install that
 enforces a value type over a type with stored entities (a field it adds, or a stored field it restates) audits them at

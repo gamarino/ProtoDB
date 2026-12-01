@@ -293,15 +293,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   forecast's type is now `erp.KeyContact` (chapters 1 and 5 of the semantic model tutorial), and a test installs
   every tutorial module into one database (`tests/unit/test_semantic_tutorial_modules.py`).
 - Declared value types are enforced (Task 22e, decision D84; format 8, feature `semantic_evolution`): a semantic write
-  of a value that is not of the kind a stored field declares (`number="seven"` in an `int` field, `7` in a `decimal`
-  one) is refused with `ProtoConstraintError` named `<type>.<field>.value_type`, which names the value's kind and never
+  of a value that is not of the kind a stored field declares (`number="seven"` in an `int` field, `2.5` in a
+  `decimal` one, `True` in an `int` one) is refused with `ProtoConstraintError` named `<type>.<field>.value_type`, which names the value's kind and never
   quotes a personal or secret value. nil, an unset field and the opt-in `UNKNOWN`/`NO_VALUE` stay allowed. A catalog
   stored before this revision is not made stricter by the upgrade: its fields stay described (`describe` states
   `value_type_enforced` per field) until `promote(subject, reason=..., to={"value_type_enforced": True})`, which is
   refused while a stored entity holds a value of another kind. An install that enforces a value type over stored
-  entities audits them first, and the commit checks the transaction's own writes. Since every stored field of a new
-  install carries the marker, a semantic install of this revision writes format 8 catalog records (a reader of
-  2.0.0rc5 cannot open them).
+  entities audits them first, and the commit checks the transaction's own writes. An `int` written to a `decimal`
+  field (or to a `float` field that holds it exactly) is widened losslessly and stored as the wider value.
+- Databases installed by this revision cannot be opened by 2.0.0rc5 or earlier: a semantic install that states a
+  stored field writes its Module record with `value_types_enforced` (format 8), and an older writer, which would not
+  enforce the value types, refuses the database instead of ignoring the rule. The marker is one per Module record;
+  only a promotion marks an Attribute record.
 - A query whose `from` path names a step the catalog does not declare (a `via` through `deals` where the
   relation is `opportunities`) is refused with `ProtoValidationError` ("the query's 'from': the type 'erp.User'
   declares no attribute or role 'deals'"), as an undeclared attribute in a term already was, in

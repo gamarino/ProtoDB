@@ -60,11 +60,13 @@ Relationship keys and lifecycles (spec section 11, D84, Task 21)
 
 Declared value types (Task 22e)
     A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
-    stored field, :func:`mark_enforcing`) enforces the value type of every stored field it states: the composed field
-    gains ``value_type_enforced``, information added (any enforcing module enforces it), inherited with the field.  A
+    stored field, :func:`mark_enforcing`) enforces the value type of every stored field it states: a composed field
+    is enforced when any module of its ``provenance`` carries the marker (information added, inherited with the
+    field; :func:`value_type_enforced`), so the install writes one marker per Module record and none per field.  A
     Module item a catalog stored before value types were enforced does not carry it, so its fields stay described (any
-    value is stored) until a ``tighten`` promotion (``{"value_type_enforced": True}``) or a later module's install that
-    states the field, each audited over the stored entities, enforces it.  Like ``keys_enforced`` it is the install's,
+    value is stored) until a ``tighten`` promotion (``{"value_type_enforced": True}``, the one per-field marker, so a
+    field is promoted on its own) or a later module's install that states the field, each audited over the stored
+    entities, enforces it.  Like ``keys_enforced`` it is the install's,
     never the code's.  :func:`describe` states ``value_type_enforced`` (true or false) on every stored field.
 
 Maintained aggregates
@@ -403,6 +405,19 @@ def _typed_field(element: Mapping) -> bool:
         and "value_type" in element
 
 
+def value_type_enforced(model: Mapping, element: Mapping) -> bool:
+    """Whether the value type of the composed stored field ``element`` of ``model`` is enforced (Task 22e): a module
+    that states it carries ``value_types_enforced`` (any of its ``provenance``: information added, inherited with the
+    field), or a ``tighten`` promotion marked the field itself (``value_type_enforced``, a field of a catalog stored
+    before value types were enforced).  The install's marker is one per Module record, never one per field."""
+    if not _typed_field(element):
+        return False
+    if element.get("value_type_enforced"):
+        return True
+    modules = model.get("modules", {})
+    return any(modules.get(name, {}).get("value_types_enforced") for name in element.get("provenance", ()))
+
+
 def states_typed_field(item: Mapping) -> bool:
     """Whether the Module item ``item`` states a stored field with a value type (Task 22e)."""
     return any(_typed_field(element) for extension in item.get("extensions", ())
@@ -561,7 +576,6 @@ def _own_folds(modules: Mapping, order: tuple) -> dict:
             if modules[module].get("keys_enforced") and entity.get("kind") == "relationship" and entity.get("key"):
                 own.entity["key_enforced"] = True   # information added: any enforcing module enforces the key
             on_atoms = modules[module].get("invariants_enforced") and own.entity.get("kind") == "relationship"
-            typed = modules[module].get("value_types_enforced")
             for item in extension.get("elements", ()):
                 target = own.constraints if _element_type(item) == "constraint" else own.elements
                 found = target.get(item["name"])
@@ -571,8 +585,6 @@ def _own_folds(modules: Mapping, order: tuple) -> dict:
                     _merge(found, item, module=module, type_name=type_name, subtype=False)
                 if on_atoms and target is own.constraints and found.get("enforced", True) is not False:
                     found["atoms_enforced"] = True  # enforced on the atoms: its module's install marked it (Task 22c)
-                if typed and _typed_field(item) and _typed_field(found):
-                    found["value_type_enforced"] = True   # information added: any enforcing module enforces it (22e)
     for own in owns.values():
         kind = own.entity.get("kind", "entity")
         for name, element in own.elements.items():
@@ -988,9 +1000,10 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     for field in ("attributes", "roles"):
         if field in entity:
             entity[field] = [element for element in entity[field] if not element.get("retired")]
-    for element in entity.get("attributes", ()):
+    for described, element in zip(entity.get("attributes", ()), [e for e in composed.get("attributes", ())
+                                                                  if not e.get("retired")]):
         if _typed_field(element):           # every stored field says whether its value type is enforced (Task 22e)
-            element["value_type_enforced"] = element.get("value_type_enforced", False) is True
+            described["value_type_enforced"] = value_type_enforced(model, element)
     for described, constraint in zip(entity.get("constraints", ()), composed.get("constraints", ())):
         described.pop("atoms_enforced", None)   # an enforcement marker (Task 22c): the level says what it means
         reason = unenforced_reason(composed, constraint)

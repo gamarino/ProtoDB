@@ -118,9 +118,9 @@ KEY_ENFORCED = "key_enforced"
 #: by a promotion, so an invariant a catalog stored before relationship invariants were enforced stays described
 #: until an audit enforces it.
 ATOMS_ENFORCED = "atoms_enforced"
-#: The marker of a field whose declared value type is enforced (Task 22e): composed on an Attribute from a Module item
-#: that carries ``value_types_enforced`` (the installs of this revision write it) or by a promotion, so a field a
-#: catalog stored before value types were enforced keeps accepting any value until an audit enforces it.
+#: The marker of a field whose declared value type a promotion enforced (Task 22e).  An install of this revision marks
+#: its Module record instead (``value_types_enforced``: every field a module of the field's provenance states is
+#: enforced), so only a field of a catalog stored before value types were enforced, promoted after an audit, carries it.
 VALUE_TYPE_ENFORCED = "value_type_enforced"
 #: The cardinalities of format 6: a Role whose ``cardinality`` or ``inverse_cardinality`` is another value (a bound,
 #: D84) uses the feature ``semantic_evolution`` beside ``catalog``.
@@ -373,8 +373,8 @@ class Attribute(_CatalogRecord, _Immutable, Atom):
     ``transitions`` (Task 21, D84) is the field's lifecycle: each state, a value of ``values``, to the states an update
     may move it to; a value that is not a key is a final state.  It puts the record in ``semantic_evolution``.
     ``value_type_enforced`` (Task 22e; a stored field only, omitted when false) makes the field's ``value_type`` a
-    structural rule: a semantic write of a value of another kind is refused.  It puts the record in
-    ``semantic_evolution``; a field without it (a catalog stored before value types were enforced) is described."""
+    structural rule: a semantic write of a value of another kind is refused.  Only a ``tighten`` promotion writes it
+    (an install marks its Module record instead); it puts the record in ``semantic_evolution``."""
 
     __type_name__ = "proto_db.catalog.Attribute"
     _fields = dict(_ATTRIBUTE_FIELDS)

@@ -215,9 +215,7 @@ def test_the_catalog_record_of_an_opted_in_attribute_is_version_8(db):
     found = {a.name: a for a in customer.attributes if isinstance(a, atoms.Attribute)}
     assert found["tax_id"].unknown_allowed is True and stored_version(found["tax_id"]) == 8
     assert not hasattr(found["credit_limit"], "unknown_allowed") or found["credit_limit"].unknown_allowed is None
-    assert stored_version(found["credit_limit"]) == 8       # its enforced value type is version 8 too (Task 22e)
-    unmarked = [a for a in found.values() if not getattr(a, "value_type_enforced", None)]
-    assert unmarked and all(stored_version(a) == 6 for a in unmarked)      # e.g. a computed attribute: unchanged
+    assert stored_version(found["credit_limit"]) == 6       # its module's record marks its value type (Task 22e)
 
 
 def test_describe_shows_the_opt_in(db):

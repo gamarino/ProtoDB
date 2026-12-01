@@ -99,6 +99,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Mapping, Sequence
+from decimal import Decimal
 
 from ..catalog.atoms import LEGACY_CARDINALITIES, MIGRATION_OPS, MIGRATION_STATES
 from ..catalog.model import VALUE_KINDS, cardinality_bounds
@@ -254,13 +255,39 @@ def value_type_refusal(type_name: str, element: Mapping, value, where: str, cell
         entity=cell, values={} if withheld else {name: value})
 
 
-def check_value_type(type_name: str, element: Mapping, value, where: str, cell: str | None = None) -> None:
-    """Refuse (:func:`value_type_refusal`) a semantic write of ``value`` to the stored field ``element`` of
-    ``type_name`` when the field's value type is enforced (``value_type_enforced``) and ``value`` is not of it
-    (:func:`holds_value_type`).  A field whose value type is described (a catalog stored before value types were
-    enforced, awaiting a promotion) accepts any value."""
-    if element.get("value_type_enforced") and not holds_value_type(element, value):
+#: The lossless widenings a write of an enforced value type accepts (Task 22e, controller ruling): an ``int`` into a
+#: ``decimal`` field (always exact) or a ``float`` field (exact only within the float's 53-bit significand).  A
+#: ``bool`` is never an ``int``; every other kind, and a lossy value, is refused.
+_WIDENINGS = {("int", "decimal"): Decimal, ("int", "float"): float}
+
+
+def _widened(element: Mapping, value):
+    """``value`` widened losslessly to the kind of the stored field ``element``, or MISSING when no lossless widening
+    applies."""
+    try:
+        kind = value_kind(canonical(value))
+    except (ProtoValidationError, TypeError, ValueError):
+        return MISSING
+    widen = _WIDENINGS.get((kind, element.get("value_type")))
+    if widen is None:
+        return MISSING
+    widened = widen(value)
+    return widened if int(widened) == value else MISSING      # a float that cannot hold the int exactly is lossy
+
+
+def check_value_type(model: Mapping, type_name: str, element: Mapping, value, where: str, cell: str | None = None):
+    """The value a semantic write stores for ``value`` in the stored field ``element`` of ``type_name``: when the
+    field's value type is enforced (:func:`~proto_db.semantic.compose.value_type_enforced`), ``value`` itself if it is
+    of that kind (:func:`holds_value_type`), its lossless widening (an ``int`` into a ``decimal`` or ``float`` field,
+    stored as the wider value), or a refusal (:func:`value_type_refusal`).  A field whose value type is described (a
+    catalog stored before value types were enforced, awaiting a promotion) stores any value as given."""
+    from .compose import value_type_enforced
+    if not value_type_enforced(model, element) or holds_value_type(element, value):
+        return value
+    widened = _widened(element, value)
+    if widened is MISSING:
         raise value_type_refusal(type_name, element, value, where, cell)
+    return widened
 
 
 def _own(record, name: str):
@@ -738,9 +765,10 @@ def _added_value_types(stored: Mapping, model: Mapping) -> list:
         after = model["entities"].get(type_name)
         if after is None or is_retired(before):
             continue
-        enforced = {e["name"] for e in before.get("attributes", ()) if e.get("value_type_enforced")}
+        from .compose import value_type_enforced
+        enforced = {e["name"] for e in before.get("attributes", ()) if value_type_enforced(stored, e)}
         for element in after.get("attributes", ()):
-            if element.get("value_type_enforced") and "inherited_from" not in element and not is_retired(element) \
+            if value_type_enforced(model, element) and "inherited_from" not in element and not is_retired(element) \
                     and element["name"] not in enforced:
                 out.append((type_name, element))
     return out
@@ -1197,7 +1225,8 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
     if op == "tighten" and any(value is not True for key, value in to.items() if key != "cardinality"):
         raise _invalid(f"a tighten states a tighter element: 'enforced', 'required', 'abstract', 'complete', "
                        f"'key_enforced' or 'value_type_enforced' true, or a narrower 'cardinality', not {to!r}")
-    if op == "tighten" and to == {"value_type_enforced": True} and element.get("value_type_enforced"):
+    from .compose import value_type_enforced
+    if op == "tighten" and to == {"value_type_enforced": True} and value_type_enforced(model, element):
         raise _invalid(f"a tighten states a tighter element: {subject!r} has its value type enforced already")
     item = {"op": op, "from": before, "to": _expected_to(model, op, before, to, on_atoms=_on_atoms(model, found)),
             "state": "declared"}
@@ -1360,7 +1389,8 @@ def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapp
         if change != {"value_type_enforced": True} or collection != "attributes" or not _typed_field(element):
             raise _invalid(f"{tighter}: 'value_type_enforced' true of a stored field with a value type; {subject!r} "
                            f"is not one, or {change!r} is not that")
-        if element.get("value_type_enforced"):
+        from .compose import value_type_enforced
+        if value_type_enforced(model, element):
             raise _invalid(f"{tighter}: {subject!r} has its value type enforced already")
         return
     if "cardinality" in change:

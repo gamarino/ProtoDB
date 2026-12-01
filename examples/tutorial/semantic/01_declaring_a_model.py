@@ -167,7 +167,22 @@ maybe 7
 True
 """)
 
-# -- 01-declaring-a-model.md, line 270 ----------------------------------------
+# -- 01-declaring-a-model.md, line 262 ----------------------------------------
+db.run(lambda tr: semantic(tr).update(odd, amount=15000))
+tr.abort()
+tr = db.new_transaction()
+amount = semantic(tr).get(odd).amount
+print(type(amount).__name__, amount)
+try:
+    db.run(lambda tr: semantic(tr).update(odd, amount=15000.5))
+except ProtoConstraintError as refused:
+    print("refused:", refused.constraint)
+_expect("""
+Decimal 15000
+refused: erp.Opportunity.amount.value_type
+""")
+
+# -- 01-declaring-a-model.md, line 293 ----------------------------------------
 DATA_DICTIONARY = {"erp.Opportunity": ["number", "title", "stage", "amount", "probability", "expected",
                                        "owner", "contact", "quotes"]}           # written by hand, once
 
@@ -184,7 +199,7 @@ the dictionary misses: ['close_date']
 the catalog's label of title: {'und': 'Subject'}
 """)
 
-# -- 01-declaring-a-model.md, line 306 ----------------------------------------
+# -- 01-declaring-a-model.md, line 329 ----------------------------------------
 for entity in s.list_entities("contact"):
     print(f"{entity['type_name']:14} {entity['meaning']}")
 contact = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "contact")
@@ -196,14 +211,14 @@ erp.Quote      An offer sent to a contact for an opportunity, with the terms of 
 an opportunity's contact: erp.Person
 """)
 
-# -- 01-declaring-a-model.md, line 336 ----------------------------------------
+# -- 01-declaring-a-model.md, line 359 ----------------------------------------
 amount = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "amount")
 print(amount["unit"], "|", amount["meaning"])
 _expect("""
 currency:company | The amount of the sale if it is won
 """)
 
-# -- 01-declaring-a-model.md, line 359 ----------------------------------------
+# -- 01-declaring-a-model.md, line 382 ----------------------------------------
 expected = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
 print(expected["kind"], expected["expression"]["ast"])
 tr.abort()

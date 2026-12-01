@@ -254,12 +254,35 @@ True
 An unnamed `Enum` lists the values, but they are not checked when a value is stored. What is checked: required
 fields, unknown names, each field's value type (`describe` says, per field, whether it is enforced), the targets'
 types of relations, cardinalities, invariants and intents' preconditions (chapter 4), and named enumerations
-declared `enforced` (chapter 13). The value type is strict: `7` is not a `decimal`, and `True` is not an `int`. nil
-and an unset field stay allowed, as do the opt-in `UNKNOWN` and `NO_VALUE` (chapter 10). A database whose catalog was
-stored before value types were enforced keeps its fields described (`value_type_enforced` false) until a promotion
-audits the stored values, since an upgrade never makes stored data stricter (chapters 11 and 13). A rule that matters is
-written as a rule. This is the model being honest, not lax: it never claims a guarantee it does not give, and
-chapter 0's habit applies, ask the model which of its statements are rules before relying on them.
+declared `enforced` (chapter 13). nil and an unset field stay allowed, as do the opt-in `UNKNOWN` and `NO_VALUE`
+(chapter 10). One conversion is made for you, because it loses nothing: an `int` written to a `decimal` field (or to a
+`float` field, when the float holds it exactly) is stored as the wider value. Nothing else converts: `True` is not an
+`int`, `2.5` is not a `decimal`, and a decimal never narrows into an `int`:
+
+```python
+db.run(lambda tr: semantic(tr).update(odd, amount=15000))
+tr.abort()
+tr = db.new_transaction()
+amount = semantic(tr).get(odd).amount
+print(type(amount).__name__, amount)
+try:
+    db.run(lambda tr: semantic(tr).update(odd, amount=15000.5))
+except ProtoConstraintError as refused:
+    print("refused:", refused.constraint)
+```
+
+Output:
+
+```text
+Decimal 15000
+refused: erp.Opportunity.amount.value_type
+```
+
+A database whose catalog was stored before value types were enforced keeps its fields described
+(`value_type_enforced` false) until a promotion audits the stored values, since an upgrade never makes stored data
+stricter (chapters 11 and 13). A rule that matters is written as a rule. This is the model being honest, not lax: it
+never claims a guarantee it does not give, and chapter 0's habit applies, ask the model which of its statements are
+rules before relying on them.
 
 > **The copy that drifts.** The tempting way to document the model is a data dictionary kept by hand: a page, a
 > spreadsheet, or a constant in a reporting script that lists each type's fields. It is right the day it is
