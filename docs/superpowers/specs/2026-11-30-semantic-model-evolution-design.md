@@ -410,7 +410,8 @@ repair. `query` runs it first and returns the diagnostics instead of rows when i
 - using a computed attribute where its `caveats` apply;
 - *(amended 2026-12-01, Task 22h, D93)* comparing two terms whose declared kinds are never equal or ordered (a
   date with a text), or applying arithmetic, `sum`, `avg` or a boolean operator to a declared kind it does not take
-  (`wrong_kind`, an error). The agent's `query` refuses such a tree before anything is read, whatever is stored.
+  (`wrong_kind`, an error; an `in` among constants of another kind too). Every query over the catalog, a program's
+  and the agent's, refuses such a tree before anything is read, whatever is stored.
 
 This is the technique with the only external measured effect (proposal section 7), so it comes before the
 statement primitive.

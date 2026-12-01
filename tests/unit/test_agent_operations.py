@@ -1667,15 +1667,16 @@ def test_a_missing_attribute_compared_across_kinds(db):
 
 
 def test_outside_agent_queries_a_comparison_across_kinds_stays_false(db):
-    """The expression language is unchanged for constraints, derived fields and the session's own query
-    (D28; shared with protoBaseST through the conformance vectors)."""
+    """The expression language is unchanged for constraints and derived fields (D28; shared with protoBaseST through
+    the conformance vectors).  The session's own query refuses a comparison across declared kinds, as the agent's
+    does (Task 22h fix round, D93: one behaviour for every consumer)."""
     from proto_db.semantic.expressions import evaluate
     world = _load(db)
     assert evaluate([">=", ["const", date(2026, 6, 1)], ["const", "2026-01-01"]], None) is False
     snapshot = semantic(db.snapshot_at(_current_ref(db)))
-    answer = snapshot.query({"from": _orders_of(world), "where": [">=", ["attr", "date"], ["const", "2026-01-01"]],
-                             "aggregate": ["count"]})
-    assert answer["rows"] == [{"count": 0}]
+    with pytest.raises(ProtoValidationError, match="'date', a date, with a constant, a text"):
+        snapshot.query({"from": _orders_of(world), "where": [">=", ["attr", "date"], ["const", "2026-01-01"]],
+                        "aggregate": ["count"]})
     absent = snapshot.query({"from": ["root", "ordrs"], "aggregate": ["count"]})
     assert absent["rows"] == [{"count": 0}]                       # R265: an absent root has no members
 

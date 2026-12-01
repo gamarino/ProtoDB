@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   22h, decision D93): `close_date > "2026-11-01"` (a date with a text), a `sum` of a text, `+` over a date. The
   agent's `query` refuses it whatever is stored (before, over no dated deal it answered "no rows"), naming the
   part and path of the tree, the operator, the terms and their kinds and how to write the constant (with its JSON
-  spelling); `check_query` and `diagnose` report it as the new diagnostic code `wrong_kind` (an error). A
-  program's own query and every expression the model declares keep D28 (false); a term whose kind the catalog does
-  not state is left to evaluation, as before. New: `semantic.kinds.query_refusals`, `semantic.diagnostics.wrong_kinds`.
+  spelling); a program's `SemanticSession.query` refuses it the same way (one behaviour for every consumer), and
+  `check_query` and `diagnose` report it as the new diagnostic code `wrong_kind` (an error). An `in` whose list of
+  constants holds another kind than its term's is judged too. Every expression the model declares keeps D28 (false),
+  and so do queries over the stored structure alone and terms whose kind the catalog does not state. New:
+  `semantic.kinds.query_refusals`, `semantic.diagnostics.wrong_kinds` and `refuse_wrong_kinds`.
 - A live MCP server follows a module another process installs (Task 22h, decision D94): on the module-list mismatch
   or a module it could not load, it rebuilds its registry (`ObjectSpace.reload_registry`) and calls again, so
   `propose` keeps working without a restart once the code is where the server imports from; without the code,
@@ -22,9 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `describe` states `values_enforced` (true or false) on every field with `values` (Task 22h, decision D91): true
   for a field of an enforced enumeration, false for an unnamed `Enum` or an enumeration that is not enforced. The
   baseline `describe` leaves it out.
-- A required field missing at `create`, `relate` or a reclassification raises `ProtoConstraintError` named
-  `<type>.<field>.required` (Task 22h, decision D92), like every structural rule refused at write; it is still a
-  `ProtoValidationError`, and the message is unchanged.
+- A required field missing raises `ProtoConstraintError` named `<type>.<field>.required` (Task 22h, decision D92),
+  like every structural rule refused at write; it is still a `ProtoValidationError`. It is now required on every
+  write path by one check: `update(..., field=None)` and `create(..., field=None)`, accepted before, are refused, as
+  is an intent's, a migration's or a data module's write that leaves it without a value.
 - The agent's `propose` refusal names the fields a proposal lacks or does not take (`'attribution'`), instead of
   ending "it states no status"; the MCP server's instructions (outside the baseline) say that an unmatched word is
   settled from what `describe` states or that part is not answered. The experiment baseline's instructions and

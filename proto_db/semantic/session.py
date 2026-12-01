@@ -632,7 +632,13 @@ class SemanticSession:
         aggregate also answers ``"members"``, the :class:`~proto_db.semantic.entities.Version` each row reads.
         With ``selection`` (a callable from a member's type name to the paths to select), each row evaluates
         only the paths it gives for that member's type.  An evaluation failure propagates tagged with the part
-        of the query it arose in (see :func:`~proto_db.semantic.entities.scrubbed`)."""
+        of the query it arose in (see :func:`~proto_db.semantic.entities.scrubbed`).  A comparison or a computation
+        across the kinds the catalog declares (a date compared with a text) is refused before anything is read
+        (:func:`~proto_db.semantic.diagnostics.refuse_wrong_kinds`, Task 22h; D28's "false" stays where no kind is
+        declared)."""
+        from .diagnostics import refuse_wrong_kinds
+        _entities.check_query(tree)
+        refuse_wrong_kinds(self, tree)
         return self._operations().query(tree, with_members=members, selection=selection)
 
     def check_declared(self, tree) -> None:

@@ -485,9 +485,9 @@ agent's boundary:
   an aggregate answers in its term's declared kind, so a sum of a decimal attribute over no member is the decimal
   `"0"`, a string like every other sum of that attribute, never the number `0`. A row is `{"entity": {"cell": name}, "type_name": ..., "values": {...}}`, so the agent knows which entity each row
   is about. Personal and secret attributes are left out of `values`.
-* **The agent's boundary refuses silent empty answers**: comparing values of different kinds (a date with a text)
-  and naming a root or a cell that does not exist are refused, where a program's query would answer false or empty.
-  The kinds are those the model declares, so the refusal comes before anything is read, whatever is stored.
+* **The agent's boundary refuses silent empty answers**: naming a root or a cell that does not exist is refused,
+  where a program's query answers empty. Comparing terms of two kinds the model declares (a date with a text) is
+  refused by every query, a program's and the agent's, before anything is read, whatever is stored.
 
 ```python
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
@@ -499,9 +499,14 @@ as_text = {"from": DEALS, "where": [">", ["attr", "close_date"], ["const", "2026
 try:
     operations.query(db, as_text)
 except ProtoValidationError as error:
+    refused = error
     print("refused:", error)
+try:
+    s.query(as_text)
+except ProtoValidationError as error:
+    print("the program's query, refused too:", str(error) == str(refused))
 print([finding["code"] for finding in operations.check_query(db, as_text)["diagnostics"]],
-      [finding["code"] for finding in diagnose(s, as_text)], s.query(as_text)["rows"])
+      [finding["code"] for finding in diagnose(s, as_text)])
 print(operations.query(db, {"from": ["extent", "erp.User"], "select": ["login", "name"],
                             "order_by": [[["attr", "login"], "asc"]]})["rows"][0]["values"])
 tr.abort()
@@ -513,33 +518,30 @@ Output:
 ```text
 erp.Opportunity {'number': 1, 'amount': '12000', 'close_date': '2026-12-20'} erp.Opportunity
 refused: the query's 'where' at /where: operator '>' compares 'close_date', a date, with a constant, a text: values of different kinds are never equal or ordered, so the comparison is false for every value; instead, write the constant as a date (in JSON, {"date": "YYYY-MM-DD"})
-['wrong_kind'] ['wrong_kind'] []
+the program's query, refused too: True
+['wrong_kind'] ['wrong_kind']
 {'login': 'ann'}
 ```
 
-The second query wrote the date as text. A program's query compares a date with a text and answers "no rows" (the
-empty list printed above), a confident wrong answer; the agent interface refuses it and says why, and the repair
-says how to spell a date in JSON. Every refusal is written that way: it names what was refused and why, in words,
-so a person or an agent can act on it without another document. `check_query` reports the same mistake as a
-`wrong_kind` error, and so does `diagnose` in a program.
-
-Why does a program get the weaker behaviour? Because in a program the comparison has one fixed meaning that
-everything else relies on: values of different kinds are never equal and never ordered, so `date > text` is false
-for every value, the same in a scan, in an index and in a rule, and an index and a scan can never disagree. A
-program can see the constant it wrote, and is expected to write it in the attribute's kind (the `date(2026, 11,
-1)` of the section on missing values). An agent writes JSON, where a date and a text look alike, and cannot see
-that it wrote the wrong one, so its interface turns "false for every value" into a refusal. How far it reaches:
+The second query wrote the date as text. Compared with a date, a text is never equal and never ordered, so the
+comparison would be false for every value and the answer "no rows", a confident wrong answer. Every query over the
+model refuses it instead, the agent's and a program's with the same message, and the repair says how to spell a
+date in JSON. Every refusal is written that way: it names what was refused and why, in words, so a person or an
+agent can act on it without another document. `check_query` reports the same mistake as a `wrong_kind` error, and
+so does `diagnose` in a program. How far it reaches:
 
 * **The refusal is decided by the declared kinds, before anything is read.** `close_date` is declared a date, so
   the tree is refused over any deals, over deals that have no `close_date`, and over no deal at all: the answer
-  never depends on what happens to be stored. The same holds for arithmetic, `sum` or `avg` over a kind they do
-  not take (a sum of a text) and for `and`, `or`, `not` over a value that is not a boolean.
-* **Where the model states no kind, evaluation decides.** A term the catalog does not type (a root origin, a
-  record the model does not describe) is compared as it is read, and the agent's query is refused when it meets
-  values of two kinds, as before.
-* **A program opts in by asking.** `diagnose(s, tree)` gives a program the same finding without running anything;
-  `operations.query(db, tree)` is an ordinary Python function that gives the agent's refusals (with the same
-  screening of personal data, which a trusted program may not want).
+  never depends on what happens to be stored. The same holds for an `in` whose list holds a constant of another
+  kind, for arithmetic, `sum` or `avg` over a kind they do not take (a sum of a text), and for `and`, `or`, `not`
+  over a value that is not a boolean.
+* **Where the model states no kind, the comparison keeps its meaning: false.** A term the catalog does not type (a
+  root origin, a record the model does not describe) is compared as it is read: a program's query answers false
+  there, and the agent's is refused when it meets values of two kinds. The rules, computed attributes and
+  aggregates the model declares keep that meaning too, so an index and a scan never disagree.
+* **The agent's interface adds what a program does not need**: the screening of personal data, and the refusal of
+  a root or a cell that does not exist. `operations.query(db, tree)` is an ordinary Python function; a program
+  that builds trees from user input can run them through it.
 
 ## What the language does not have
 

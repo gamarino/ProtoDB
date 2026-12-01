@@ -302,9 +302,14 @@ as_text = {"from": DEALS, "where": [">", ["attr", "close_date"], ["const", "2026
 try:
     operations.query(db, as_text)
 except ProtoValidationError as error:
+    refused = error
     print("refused:", error)
+try:
+    s.query(as_text)
+except ProtoValidationError as error:
+    print("the program's query, refused too:", str(error) == str(refused))
 print([finding["code"] for finding in operations.check_query(db, as_text)["diagnostics"]],
-      [finding["code"] for finding in diagnose(s, as_text)], s.query(as_text)["rows"])
+      [finding["code"] for finding in diagnose(s, as_text)])
 print(operations.query(db, {"from": ["extent", "erp.User"], "select": ["login", "name"],
                             "order_by": [[["attr", "login"], "asc"]]})["rows"][0]["values"])
 tr.abort()
@@ -312,7 +317,8 @@ space.close()
 _expect("""
 erp.Opportunity {'number': 1, 'amount': '12000', 'close_date': '2026-12-20'} erp.Opportunity
 refused: the query's 'where' at /where: operator '>' compares 'close_date', a date, with a constant, a text: values of different kinds are never equal or ordered, so the comparison is false for every value; instead, write the constant as a date (in JSON, {"date": "YYYY-MM-DD"})
-['wrong_kind'] ['wrong_kind'] []
+the program's query, refused too: True
+['wrong_kind'] ['wrong_kind']
 {'login': 'ann'}
 """)
 

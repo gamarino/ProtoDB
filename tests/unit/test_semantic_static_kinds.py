@@ -81,13 +81,22 @@ def test_check_query_reports_it_as_an_error_whatever_is_stored(request, name):
     assert checked["ok"] is False and "rows" not in checked
 
 
-def test_a_program_diagnoses_it_and_its_query_keeps_d28(empty, full):
-    """A program's query keeps the total meaning (false, no rows); the program asks diagnose, which reports it."""
+def test_a_program_query_refuses_it_too_and_diagnose_reports_it(empty, full):
+    """Task 22h fix round, ruling 1: one behaviour for every consumer.  A program's query over declared kinds is
+    refused before reading, as the agent's is; ``diagnose`` reports it.  D28's "false" stays where no kind is
+    declared: a query over the stored structure alone (``query_stored``)."""
+    from proto_db.semantic.entities import query_stored
     for db in (empty, full):
-        s = semantic(db.new_transaction())
+        tr = db.new_transaction()
+        s = semantic(tr)
         tree = {"from": ORDERS, "where": AFTER_A_TEXT, "aggregate": ["count"]}
-        assert s.query(tree)["rows"] == [{"count": 0}]
+        with pytest.raises(ProtoValidationError, match=r"'date', a date, with a constant, a text"):
+            s.query(tree)
         assert [d["code"] for d in diagnose(s, tree)] == ["wrong_kind"]
+        tr.abort()
+    world = _load(full)
+    raw = {"from": ["via", ["cell", world["company"].name], "orders"], "where": AFTER_A_TEXT, "aggregate": ["count"]}
+    assert query_stored(full.snapshot_at(full.new_transaction().snapshot_ref), raw)["rows"] == [{"count": 0}]
 
 
 @pytest.mark.parametrize("where", [
@@ -95,7 +104,9 @@ def test_a_program_diagnoses_it_and_its_query_keeps_d28(empty, full):
     ["and", ["==", ["attr", "number"], ["const", 1]], ["<", ["attr", "date"], ["const", "x"]]],   # nested
     ["==", ["attr", "number"], ["const", "1"]],                                # a number with a text
     ["!=", ["attr", "date"], ["attr", "number"]],                              # two attributes
-    ["==", ["attr", "state"], ["const", 1]]])                                  # an enumerated text with a number
+    ["==", ["attr", "state"], ["const", 1]],                                   # an enumerated text with a number
+    ["in", ["attr", "date"], ["const", ["2026-11-01"]]],                       # a date among texts
+    ["in", ["attr", "number"], ["const", [1, "2"]]]])                          # one text among numbers
 def test_every_declared_cross_kind_comparison_is_refused_over_no_member(empty, where):
     _refusal(empty, {"from": ORDERS, "where": where})
 
@@ -104,7 +115,9 @@ def test_every_declared_cross_kind_comparison_is_refused_over_no_member(empty, w
     ([">", ["attr", "date"], ["const", date(2026, 6, 1)]], [{"count": 3}]),   # one kind
     (["==", ["attr", "number"], ["const", Decimal("1.0")]], [{"count": 1}]),  # int and decimal are one kind
     (["==", ["attr", "date"], ["const", None]], [{"count": 0}]),             # nil keeps its meaning
-    (["is_missing", ["attr", "date"]], [{"count": 0}])])
+    (["is_missing", ["attr", "date"]], [{"count": 0}]),
+    (["in", ["attr", "number"], ["const", [1, Decimal(2), None]]], [{"count": 2}]),   # numbers, and nil
+    (["in", ["attr", "date"], ["const", []]], [{"count": 0}])])                      # an empty list
 def test_what_one_kind_compares_is_answered(full, where, rows):
     assert operations.query(full, {"from": ORDERS, "where": where, "aggregate": ["count"]})["rows"] == rows
     assert operations.check_query(full, {"from": ORDERS, "where": where, "aggregate": ["count"]})["ok"] is True

@@ -39,9 +39,11 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     An operator applied to declared kinds it cannot take (Task 22h, D93; :func:`~proto_db.semantic.kinds.query_refusals`):
     a comparison of two terms whose declared kinds are never equal or ordered (a date with a text; D28 makes it false
     for every value), arithmetic, ``sum`` or ``avg`` over a kind other than int and decimal, ``and``, ``or`` or
-    ``not`` over a value that is not a boolean.  Static, from the declared kinds only: the finding never depends on
+    ``not`` over a value that is not a boolean, an ``in`` whose list of constants holds a kind its term never equals.
+    Static, from the declared kinds only: the finding never depends on
     what is stored.  Its ``catalog`` adds the element's ``value_type``.  :func:`wrong_kinds` gives these findings
-    alone, without probing; the agent interface refuses such a query before anything is read.
+    alone, without probing; every query over the catalog refuses such a tree before anything is read
+    (:func:`refuse_wrong_kinds`: a program's ``SemanticSession.query`` and the agent's alike).
 
 Diagnostics are advisory and never widen a transaction's conflict surface: the probing query of ``mixed_units``
 runs on a read-only snapshot of the session's version, so a session over a transaction records no read (D73) and
@@ -58,10 +60,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..errors import ProtoDBError
+from ..errors import ProtoDBError, ProtoValidationError
 from .entities import _single as single_end, many_step_refusal
 
-__all__ = ["DIAGNOSTIC_CODES", "diagnose", "wrong_kinds"]
+__all__ = ["DIAGNOSTIC_CODES", "diagnose", "wrong_kinds", "refuse_wrong_kinds"]
 
 DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat", "wrong_kind")
 
@@ -379,3 +381,22 @@ def wrong_kinds(session, tree: Mapping) -> list[dict]:
     diagnosis.found = []          # the origin's own findings (a wrong direction) are diagnose's to report
     diagnosis.wrong_kinds()
     return diagnosis.found
+
+
+#: How a refusal names the part of a query tree, as the engine's evaluation failures name it.
+_PARTS = {"where": "the query's 'where'", "aggregate": "the query's aggregate", "group_by": "the query's 'group_by'",
+          "order_by": "the query's 'order_by'"}
+
+
+def refuse_wrong_kinds(session, tree: Mapping, keep=None) -> None:
+    """Refuse (``ProtoValidationError``) the query ``tree`` when it has a ``wrong_kind`` finding (:func:`wrong_kinds`;
+    with ``keep``, the first finding ``keep(finding)`` accepts): one behaviour for every query over the catalog,
+    decided by the declared kinds before anything is read, so it never depends on what is stored (Task 22h, D93).
+    The message names the part of the tree and its path, the operator, the terms (an attribute by its path, a
+    constant as "a constant", never its value), their kinds and the repair; it holds no stored value, so it is
+    marked ``semantic_plain`` and an agent boundary reports it as it is."""
+    for found in wrong_kinds(session, tree):
+        if keep is None or keep(found):
+            error = ProtoValidationError(f"{_PARTS[found['path'].split('/')[1]]} at {found['path']}: {found['repair']}")
+            error.semantic_plain = True
+            raise error

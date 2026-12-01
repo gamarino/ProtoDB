@@ -315,6 +315,21 @@ class _Judge:
         # reported by the element of the side that reads one (the left's when both do)
         self.refuse(path, left if self.subject(left, type_name) is not None else right, type_name, why, repair)
 
+    def among(self, path: str, term, constants, type_name) -> None:
+        """An ``in`` of ``term`` among a list of ``constants``: refused when a constant's kind is of another rank than
+        the term's declared kind (it never equals any value of the term; nil keeps its meaning)."""
+        kind = self.kinds.of(term, type_name)
+        rank = _RANKS.get(kind)
+        if rank is None:
+            return
+        others = sorted({_RANKS.get(_constant_kind(value)) for value in constants} - {None, rank})
+        if others:
+            spelled = f" (in JSON, {_SPELLED[kind]})" if kind in _SPELLED else ""
+            self.refuse(path, term, type_name,
+                        f"operator 'in' looks for {_what(term)}, a {rank}, in a list of constants that holds a "
+                        f"{' and a '.join(others)}: values of different kinds are never equal, so those constants "
+                        f"never match", f"write the list's constants as a {_shown(kind)}{spelled}")
+
     def visit(self, node, type_name, path: str) -> None:
         if not (isinstance(node, list) and node and isinstance(node[0], str)) or node[0] in ("const", "attr"):
             return
@@ -324,6 +339,9 @@ class _Judge:
         elif op in ARITHMETIC:
             for arg in args:
                 self.number(path, op, arg, type_name)
+        elif op == "in" and len(args) == 2 and _const(args[1]) and len(args[1]) > 1 \
+                and isinstance(args[1][1], (list, tuple)):
+            self.among(path, args[0], args[1][1], type_name)
         elif op in ("and", "or", "not"):
             for arg in args:
                 kind = self.kinds.of(arg, type_name)
@@ -345,8 +363,8 @@ def query_refusals(entities: Mapping, type_name, tree: Mapping) -> list:
     """``[(path, why, repair, (owner type, element))]``: each operator of the query ``tree``, over members of
     ``type_name`` in the composed ``entities``, applied to declared kinds it cannot take: a comparison of two kinds
     whose values are never equal or ordered (a date with a text: false for every value by D28), arithmetic, ``sum`` or
-    ``avg`` over a kind other than int and decimal, ``and``, ``or`` or ``not`` over a value that is not a boolean.
-    ``path`` is the slash path of the operator in the tree (``"/where/2"``; ``"/aggregate"`` for the query's own
+    ``avg`` over a kind other than int and decimal, ``and``, ``or`` or ``not`` over a value that is not a boolean, an
+    ``in`` whose list of constants holds a kind of another rank than its term's.  ``path`` is the slash path of the operator in the tree (``"/where/2"``; ``"/aggregate"`` for the query's own
     aggregate), ``why`` names the operator, the terms (an attribute by its path, a constant by its kind, never its
     value) and their kinds, ``repair`` what to write instead, and the element is the catalog element the refused
     term reads.  Only kinds the catalog declares are judged (a term of an unknown kind, or one that reads no
