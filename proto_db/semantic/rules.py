@@ -525,6 +525,10 @@ class _Reads:
         self.found: list = []
         self._expanding: set = set()
         self._through = None
+        # (type, step) -> the reads of that element's expression, walked once per query (M3): steps relative to the
+        # member the element is read on, ``through`` as if the element were the query's term.
+        self._memo: dict = {}
+        self._cuts = 0          # self-reads skipped while expanding: an expansion that cut one is never memoized
 
     def _target(self, type_name, step: str, path: str, prefix):
         """Record the read of ``step`` on ``type_name`` (reached by the ``attr`` steps ``prefix``, or ``None``) and
@@ -535,20 +539,38 @@ class _Reads:
         element = next((e for e in entity.get("attributes", []) + entity.get("roles", []) if e["name"] == step), None)
         steps = None if prefix is None else (*prefix, step)
         self.found.append(Read(type_name, step, path, element, steps, self._through))
-        if element is not None and "expression" in element and (type_name, step) not in self._expanding:
-            self._expanding.add((type_name, step))         # an element read inside its own expression: never loop
-            outer, start = self._through, len(self.found)
-            if outer is None:
-                self._through = (type_name, element)
-            try:
-                self.walk(element["expression"]["ast"], path, type_name, prefix)
-            finally:
-                self._expanding.discard((type_name, step))
-                self._through = outer
-            # Every read of the expression is the read of the query's term: its path is the term's.
-            self.found[start:] = [read._replace(path=path) for read in self.found[start:]]
+        if element is not None and "expression" in element:
+            if (type_name, step) in self._expanding:
+                self._cuts += 1                             # an element read inside its own expression: never loop
+            else:
+                # Every read of the expression is the read of the query's term: its path is the term's, its
+                # steps continue the term's, and it is read through the outermost computed element.
+                through = self._through if self._through is not None else (type_name, element)
+                self.found += [read._replace(
+                    path=path, through=through,
+                    steps=None if prefix is None or read.steps is None else (*prefix, *read.steps))
+                    for read in self._expansion(type_name, step, element)]
         target = None if element is None else element.get("target")
         return target if target in self.entities else None
+
+    def _expansion(self, type_name: str, step: str, element: Mapping) -> list:
+        """The reads of the expression of the computed ``element`` (``step`` on ``type_name``), walked once per
+        query: a dependency several computed elements share (a diamond) is expanded once, never once per path."""
+        key = (type_name, step)
+        if key in self._memo:
+            return self._memo[key]
+        found, through, cuts = self.found, self._through, self._cuts
+        self.found, self._through = [], (type_name, element)
+        self._expanding.add(key)
+        try:
+            self.walk(element["expression"]["ast"], "", type_name, ())
+            reads = self.found
+        finally:
+            self._expanding.discard(key)
+            self.found, self._through = found, through
+        if self._cuts == cuts:
+            self._memo[key] = reads     # complete whatever walk reached it: reusable anywhere in the query
+        return reads
 
     def _via(self, node, path: str, current):
         origin = node[1]

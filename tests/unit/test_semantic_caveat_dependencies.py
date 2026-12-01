@@ -123,3 +123,32 @@ def test_a_computed_attribute_that_reads_no_unit_has_no_unit_warning(db):
     tree = {"from": ["extent", "erp.User"], "aggregate": ["count"],
             "where": ["==", ["attr", "login"], ["const", "ann"]]}
     assert _units(operations.check_query(db, tree)) == []
+
+
+# -- one walk per computed attribute: a shared dependency is expanded once (fix round 1, M3) ----------------------
+
+def _diamond(depth: int) -> dict:
+    """A type whose computed ``a<i>`` adds ``a<i-1>`` to itself, ``depth`` levels over the field ``a0``: walking each
+    reference separately visits ``a0`` 2**depth times."""
+    attributes = [{"name": "a0", "value_type": "int"}]
+    attributes += [{"name": f"a{i}", "computed": True,
+                    "expression": {"ast": ["+", ["attr", f"a{i - 1}"], ["attr", f"a{i - 1}"]]}}
+                   for i in range(1, depth + 1)]
+    return {"entities": {"t.T": {"attributes": attributes}}}
+
+
+def test_a_shared_dependency_is_walked_once_per_query(monkeypatch):
+    from proto_db.semantic import rules
+    depth = 16                                       # 2**16 walks without the memo: fails, never hangs
+    walks = []
+    walk = rules._Reads.walk
+
+    def counted(self, node, *args, **kwargs):
+        walks.append(node)
+        return walk(self, node, *args, **kwargs)
+    monkeypatch.setattr(rules._Reads, "walk", counted)
+    reads = rules.term_reads(_diamond(depth), "t.T", ["attr", f"a{depth}"], "/where")
+    assert len(walks) <= 4 * depth + 4                  # linear in the chain, never 2**depth
+    a0 = [read for read in reads if read.step == "a0"]
+    assert a0 and all(read.path == "/where" and read.through[1]["name"] == f"a{depth}" for read in a0)
+    assert {read.step for read in reads} == {f"a{i}" for i in range(depth + 1)}
