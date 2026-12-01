@@ -204,7 +204,10 @@ print("audit:", report["checked"], "checked,", len(report["violators"]), "violat
 def promote(s):
     s.promote("erp.Opportunity.amount_positive", reason="Every deal has a positive amount")
 
-print("promote before the fix:", refused(promote))
+try:
+    db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("promote before the fix:", f"{type(error).__name__}: {error}")
 db.run(lambda tr: semantic(tr).update(zero, amount=Decimal("1500")), attribution={"agent": "ann"})
 db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
 
@@ -219,7 +222,7 @@ promote before the fix: ProtoValidationError: The rule 'erp.Opportunity.amount_p
 a new zero: ProtoConstraintError: The amount 0 is not positive
 """)
 
-# -- 04-validation-and-intents.md, line 341 ----------------------------------------
+# -- 04-validation-and-intents.md, line 344 ----------------------------------------
 def detour(s):
     s.update(deal, probability=Decimal("1.5"))
     s.update(deal, probability=Decimal("0.5"))
@@ -229,7 +232,7 @@ _expect("""
 ProtoConstraintError: The probability 1.5 is not between 0 and 1
 """)
 
-# -- 04-validation-and-intents.md, line 368 ----------------------------------------
+# -- 04-validation-and-intents.md, line 371 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 fourth = {"from": ["via", ["cell", ann.name], "opportunities"],
@@ -240,7 +243,7 @@ _expect("""
 move_to applies to deal 4: False
 """)
 
-# -- 04-validation-and-intents.md, line 395 ----------------------------------------
+# -- 04-validation-and-intents.md, line 398 ----------------------------------------
 attempts = []
 def overconfident(tr):
     attempts.append(1)

@@ -678,9 +678,9 @@ class SemanticSession:
 
     def _write_statement(self, item: dict, *, changes: bool) -> str:
         """Check ``item`` against the catalog the transaction sees, evaluate the acceptance policy when it changes
-        the in-force set (outside every lock), audit the stored data when the change makes a structural rule evaluate
-        differently (:func:`~proto_db.semantic.migrations.audit_statement_change`, Task 22d), and add it to the
-        transaction; return its id."""
+        the in-force set (outside every lock), and add it to the transaction; return its id.  What the change makes
+        stricter over the stored data is audited once, by the commit, over the transaction's final composition
+        (:func:`~proto_db.semantic.migrations.audit_transaction`)."""
         tr = self._transaction()
         everything = None
         if item["kind"] == "data_extension":
@@ -689,16 +689,8 @@ class SemanticSession:
         _statements.check_statement(self._verified(), item, statements=everything)
         if changes:
             _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
-            what = ("retraction" if item["status"] == "retracted"
-                    else "acceptance" if self._target_status(item["supersedes"]) == "proposed" else "replacement")
-            _migrations.audit_statement_change(self, item, what)
         tr._add_statement(item, changes=changes)
         return item["id"]
-
-    def _target_status(self, statement_id: str) -> str:
-        """The status of the statement ``statement_id`` (stored or pending), which exists."""
-        stored, own = self._statement_items()
-        return next(item["status"] for item in stored + own if item["id"] == statement_id)
 
     @staticmethod
     def _reason(reason, what: str) -> str:
@@ -735,35 +727,28 @@ class SemanticSession:
         """Accept the open proposal ``statement_id``: write a statement ``accepted`` with its content that
         supersedes it, and return its id.  It changes the in-force set, so the space's acceptance policy is
         evaluated now (``ProtoValidationError`` "the acceptance policy refuses this statement" when it refuses;
-        the default refuses a transaction without attribution or attributed ``on_behalf_of`` someone)."""
-        return self._accept(statement_id, reason=reason, audited=False)
-
-    def _accept(self, statement_id: str, *, reason: str | None, audited: bool) -> str:
-        """:meth:`accept`; the acceptance of a ``tighten`` migration runs the promotion audit in this transaction
-        (:func:`~proto_db.semantic.migrations.check_promotable`, spec section 6.4) unless ``audited`` (the caller,
-        :meth:`promote`, ran it in this transaction already)."""
+        the default refuses a transaction without attribution or attributed ``on_behalf_of`` someone).  The
+        acceptance of a ``tighten`` is a promotion: the commit audits it over the stored data with every other change
+        of the transaction (:func:`~proto_db.semantic.migrations.audit_transaction`, spec section 6.4)."""
         self._writing()
         target = self._target(statement_id, "proposed")
         item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
         if reason is not None:
             item["reason"] = reason
-        if target["kind"] == "migration" and target["value"]["op"] == "tighten":
-            tr = self._transaction()        # the policy first: a refused acceptance needs no audit (a family scan)
-            _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
-            if not audited:
-                _migrations.audit_tighten(self, target["subject"], target["value"])
         return self._write_statement(item, changes=True)
 
     def promote(self, rule: str, *, reason: str, to: Mapping | None = None) -> str:
         """Promote ``rule`` to structural in this transaction (spec section 6.4; decisions D77, D78): an operational
-        rule (``Type.constraint``) becomes enforced, a field (``Type.attr``) required.  The promotion audit runs over
-        the version the transaction read and is refused (``ProtoValidationError`` naming the number of violators and
-        of exceptions in force) unless it finds neither; then a ``tighten`` migration is proposed and accepted in the
-        same commit, with the audit report, the acceptance subject to the acceptance policy.  Return the id of the
-        accepting statement (:func:`~proto_db.semantic.migrations.promote`).  A violating write committed meanwhile
-        conflicts the commit, whose retry audits again; a write committed after it conflicts on the catalog and its
-        retry meets the structural rule; the transaction's own writes are checked by its commit.  With ``to``, the
+        rule (``Type.constraint``) becomes enforced, a field (``Type.attr``) required.  A ``tighten`` migration is
+        proposed and accepted in this transaction, the acceptance subject to the acceptance policy; its commit runs
+        the promotion audit over the stored data of the version the transaction read, through the composition the
+        commit installs (so with every other statement change of the transaction, in any order), and is refused
+        (``ProtoValidationError`` naming the number of violators and of exceptions in force) unless it finds neither;
+        a rule's audit report is stored with the commit (:func:`~proto_db.semantic.migrations.audit_transaction`).
+        Return the id of the accepting statement (:func:`~proto_db.semantic.migrations.promote`).  A violating write
+        committed meanwhile conflicts the commit, whose retry audits again; a write committed after it conflicts on
+        the catalog and its retry meets the structural rule; the transaction's own writes are checked by its commit.  With ``to``, the
         stricter declaration of spec section 11 (D84): a type ``{"abstract": True}`` or ``{"complete": True}``, an end
         ``{"cardinality": "n..m"}`` narrower than its bound, each audited the same way."""
         return _migrations.promote(self, rule, reason=reason, to=to)
@@ -816,7 +801,9 @@ class SemanticSession:
         element (no defined concept of its subject stays in force: retracting a replacement restores the statement it
         replaced, and the element stays) while a statement in force in the transaction's view describes that element
         (its subject is the element, or a value of it): such a statement is about the element, which would be gone.
-        Retracting them first, in this transaction or before, retracts the concept cleanly."""
+        Retracting them first, in this transaction or before, retracts the concept cleanly.  Refused too while a rule
+        of the type or a subtype reads the element, directly or through a computed attribute: a rule never reads a
+        name that does not exist, so the rule is changed or retracted first."""
         stored, own = self._statement_items()
         path = retraction["subject"]
         after = _statements.in_force(stored + own + [dict(retraction, transaction=None, sequence=len(own))])
@@ -828,6 +815,17 @@ class SemanticSession:
             raise ProtoValidationError(f"The defined concept {path!r} is retracted only with the statements in force "
                                        f"that describe it: {', '.join(describing)}; retract them first, in this "
                                        f"transaction or before")
+        model = self._verified()
+        type_name, _, name = path.rpartition(".")
+        readers = [_rules.rule_name(owner, constraint)
+                   for owner in sorted(_compose.subtypes(model, type_name) | {type_name})
+                   for constraint in model["entities"][owner].get("constraints", ())
+                   if "inherited_from" not in constraint
+                   and name in _migrations._read_shape(model["entities"][owner], constraint["expression"]["ast"])]
+        if readers:
+            raise ProtoValidationError(f"The defined concept {path!r} is read by the rule{'s' if len(readers) > 1 else ''} "
+                                       f"{', '.join(readers)}: a rule never reads a name that does not exist, so change "
+                                       f"or retract the rule first")
 
     def withdraw(self, statement_id: str, *, reason: str) -> str:
         """Close the open proposal ``statement_id`` without accepting it: write a statement ``superseded`` that

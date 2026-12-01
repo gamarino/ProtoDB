@@ -114,7 +114,7 @@ def test_accepting_a_conflicting_concept_a_structural_rule_reads_is_refused(db, 
     """Two concepts of one name in force that disagree are a conflict (spec 4.6): neither composes, so ``vip`` leaves
     the model and the rule no longer holds for any stored customer; the acceptance is audited like a replacement."""
     proposal = db.run(lambda tr: semantic(tr).propose("defined_concept", VIP, limit_above(9000)), attribution=ann)
-    with pytest.raises(ProtoValidationError, match=r"acceptance of 'acme.sales.Customer.vip'.*2 stored entities"):
+    with pytest.raises(ProtoValidationError, match=r"no_vip.*2 stored entities"):
         db.run(lambda tr: semantic(tr).accept(proposal), attribution=ann)
     assert expression(db) == limit_above(5000)
 
@@ -156,3 +156,64 @@ def test_a_change_no_structural_rule_reads_runs_no_audit(db, structural, monkeyp
     assert seen == []
     assert rules.effective_level(next(c for c in semantic(db.new_transaction()).catalog()["entities"][CUSTOMER]
                                       ["constraints"] if c["name"] == "no_vip")) == "structural"
+
+
+# -- fix round 1: one audit over the transaction's final composition ----------------------------------------------
+
+@pytest.mark.parametrize("promote_first", [True, False])
+def test_a_promotion_and_a_concept_change_in_one_transaction_are_audited_together(db, world, promote_first):
+    """The promotion and the replacement are audited once, over the composition the commit installs, whatever their
+    order: the rule becomes structural over the new ``vip``, which Bob (1000 > 500) breaks."""
+    def both(tr):
+        s = semantic(tr)
+        steps = [lambda: s.promote(RULE, reason="no VIP customers"),
+                 lambda: s.replace(world["vip"], limit_above(500), reason="new threshold")]
+        for step in steps if promote_first else reversed(steps):
+            step()
+    with pytest.raises(ProtoValidationError, match=r"no_vip.*1 violator"):
+        db.run(both, attribution=ann)
+    assert expression(db) == limit_above(5000)
+    assert level(db) == "audited"
+
+
+@pytest.mark.parametrize("promote_first", [True, False])
+def test_a_promotion_and_a_concept_change_that_together_hold_are_accepted(db, world, promote_first):
+    def both(tr):
+        s = semantic(tr)
+        steps = [lambda: s.promote(RULE, reason="no VIP customers"),
+                 lambda: s.replace(world["vip"], limit_above(2000), reason="new threshold")]
+        for step in steps if promote_first else reversed(steps):
+            step()
+    db.run(both, attribution=ann)
+    assert expression(db) == limit_above(2000) and level(db) == "structural"
+
+
+def test_a_replacement_that_fixes_the_concept_lets_a_promotion_through_in_one_transaction(db, world):
+    """Order cannot matter: the promotion alone would be refused under ``vip`` = above 500, but the same transaction
+    restores a threshold nobody exceeds, and the final composition is what is audited."""
+    replace(db, world["vip"], 500)                       # operational: accepted, Bob reported
+
+    def both(tr):
+        s = semantic(tr)
+        current = s.statements(subject=VIP, kind="defined_concept", status="accepted")[-1]["id"]
+        s.promote(RULE, reason="no VIP customers")
+        s.replace(current, limit_above(2000), reason="new threshold")
+    db.run(both, attribution=ann)
+    assert level(db) == "structural"
+
+
+def level(db) -> str:
+    tr = db.new_transaction()
+    try:
+        return next(c for c in semantic(tr).describe(CUSTOMER)["constraints"] if c["name"] == "no_vip")["level"]
+    finally:
+        tr.abort()
+
+
+def test_describe_states_every_rule_level_structural_included(db, structural):
+    assert level(db) == "structural"
+
+
+def test_retracting_a_concept_any_rule_reads_is_refused_naming_the_rule(db, world):
+    with pytest.raises(ProtoValidationError, match=r"no_vip.*change or retract the rule first"):
+        db.run(lambda tr: semantic(tr).retract(world["vip"], reason="unused"), attribution=ann)

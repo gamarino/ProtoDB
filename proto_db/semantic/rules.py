@@ -266,16 +266,30 @@ def _tally(rule: str, constraint: Mapping, version: int, cells, exempt: frozense
             "exempted": exempted, "violators": violators[:REPORT_SAMPLE]}
 
 
-def _evaluated_over(session, label: str, type_name: str, constraint: Mapping, exempt: frozenset) -> tuple:
+def composition_operations(session, model: Mapping):
+    """The entity operations of ``session`` (a session over a snapshot) with the composition ``model`` in place of the
+    snapshot's: the stored records of that version read as the catalog ``model`` describes them (a defined concept or a
+    computed attribute evaluated from ``model``'s expression).  What an audit over the composition a transaction will
+    commit evaluates with (Task 22d)."""
+    from .entities import Operations, Schema
+    return Operations(session, session._source, Schema(model, session._closed_aliases(), session._retirements()))
+
+
+def _evaluated_over(session, label: str, type_name: str, constraint: Mapping, exempt: frozenset,
+                    model: Mapping | None = None) -> tuple:
     """``(report, the cell names read)`` of the rule ``constraint`` (named ``label`` in the report) over every
-    entity of ``type_name`` or a subtype in the version of ``session``, a session over a snapshot.  The entities are
+    entity of ``type_name`` or a subtype in the version of ``session``, a session over a snapshot, read through the
+    snapshot's composition or, with ``model``, through that composition (:func:`composition_operations`).  The entities are
     found in the cells of the type family (:func:`proto_db.semantic.migrations.family_records`: an entity
     reclassified into the type lives in a cell named for a supertype of its own type), and the cell names read are
     every cell of the family, so that a reclassification into the type is a change of a cell read."""
     from .migrations import family_records
     snapshot = session._source
-    names, records = family_records(session._verified(), type_name, snapshot)
-    operations = session._operations()
+    if model is None:
+        model, operations = session._verified(), session._operations()
+    else:
+        operations = composition_operations(session, model)
+    names, records = family_records(model, type_name, snapshot)
     with operations.reading():
         report = _tally(label, constraint, snapshot.version, records, exempt, operations.reader)
     return report, names
@@ -293,19 +307,22 @@ def _audit_over(snapshot, rule: str) -> tuple:
     return _evaluated_over(session, rule, type_name, constraint, exempted(stored + own, rule))
 
 
-def _atoms_over(session, rule: str, relationship: str, constraint: Mapping) -> tuple:
+def _atoms_over(session, rule: str, relationship: str, constraint: Mapping, model: Mapping | None = None) -> tuple:
     """``(report, the cell names read)`` of the rule ``constraint`` of ``relationship`` over its stored atoms in the
     version of ``session``, a session over a snapshot (Task 22c): ``checked`` counts the atoms, a violator is the owner
     whose end holds a violating atom, and the cell names read are every cell of the owner type's family (a
     ``relate`` or ``unrelate`` writes an owner, so it conflicts what reads them, P5).  An atom has no cell, so no
     ``rule_exception`` exempts one."""
     from .migrations import family_records
-    model = session._verified()
+    if model is None:
+        model, operations = session._verified(), session._operations()
+    else:
+        operations = composition_operations(session, model)
     snapshot = session._source
     found = atom_owner(model, relationship)
     names, records = ([], []) if found is None else family_records(model, found[0], snapshot)
     checked, violators = (0, []) if found is None else atom_tally(
-        constraint, found[1], records, session._operations(), what=f"The audit of {rule!r}")
+        constraint, found[1], records, operations, what=f"The audit of {rule!r}")
     return ({"rule": rule, "kind": "audit", "version": snapshot.version, "checked": checked,
              "conforming": checked - len(violators), "exempted": 0, "violators": sorted(set(violators))[:REPORT_SAMPLE]},
             names)
@@ -319,24 +336,26 @@ def _read_through(transaction, names) -> None:
         transaction.get_mutable(name)
 
 
-def audit_expression(session, label: str, type_name: str, tree) -> dict:
+def audit_expression(session, label: str, type_name: str, tree, model: Mapping | None = None) -> dict:
     """The audit report (named ``label``) of the predicate ``tree`` over every entity of ``type_name`` or a subtype,
     as :func:`audit` computes one for a rule, in the transaction of ``session``: evaluated over the snapshot of the
     version the transaction read, outside every lock, and the cells read through the transaction.  Nothing is
-    written; no entity is exempted.  The audit of a field a promotion makes required (D77)."""
-    report, names = _evaluated_over(_unrecorded(session), label, type_name, {"expression": {"ast": tree}}, frozenset())
+    written; no entity is exempted.  The audit of a field a promotion makes required (D77).  With ``model``, the
+    records are read through that composition (the one the transaction will commit)."""
+    report, names = _evaluated_over(_unrecorded(session), label, type_name, {"expression": {"ast": tree}}, frozenset(),
+                                    model)
     _read_through(session._transaction(), names)
     return report
 
 
-def audit_direct(session, label: str, type_name: str) -> dict:
+def audit_direct(session, label: str, type_name: str, model: Mapping | None = None) -> dict:
     """The audit report (named ``label``) of "the entity is not of ``type_name`` itself" over every entity of the type
     or a subtype, as :func:`audit_expression` computes one: the audit that making a type abstract or complete needs
     (D84), whose violators are the entities of the type itself.  Nothing is written."""
     from .migrations import family_records
     unrecorded = _unrecorded(session)
     snapshot = unrecorded._source
-    names, records = family_records(unrecorded._verified(), type_name, snapshot)
+    names, records = family_records(unrecorded._verified() if model is None else model, type_name, snapshot)
     violators = [cell for cell, record in records if getattr(type(record), "__type_name__", None) == type_name]
     _read_through(session._transaction(), names)
     return {"rule": label, "kind": "audit", "version": snapshot.version, "checked": len(records),

@@ -720,7 +720,7 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
             return scrubbed("describe", lambda: _without_query_notes(_without_additions(
                 {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
-                 if k not in ("reports", "migrations")}), _Strictest(_Withholding(model))), log=_LOG)
+                 if k not in ("reports", "migrations")}, model, type_name), _Strictest(_Withholding(model))), log=_LOG)
         return scrubbed("describe", lambda: _described(session, model, type_name, qualifiers), log=_LOG)
     answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
     if not answer["cells"] and not answer["records"]:
@@ -776,8 +776,18 @@ _ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced",
 _ADDED_ELEMENT_FIELDS = ("enumeration", "transitions")
 
 
-def _without_additions(answer: dict) -> dict:
-    """``answer`` (a description) without the fields the ER and UML additions brought (D84), for the baseline."""
+def _without_additions(answer: dict, model: Mapping | None = None, type_name: str | None = None) -> dict:
+    """``answer`` (a description) without the fields the ER and UML additions brought (D84), for the baseline, and
+    with each rule's ``level`` as the catalog states it (absent on a rule that states none): every rule's derived level
+    in ``describe`` came after the baseline (Task 22d)."""
+    if model is not None and "constraints" in answer:
+        stated = {c["name"]: c for c in model["entities"].get(type_name, {}).get("constraints", ())}
+        for constraint in answer["constraints"]:
+            level = stated.get(constraint["name"], {}).get("level")
+            if level is None:
+                constraint.pop("level", None)
+            else:
+                constraint["level"] = level
     for field in _ADDED_ENTITY_FIELDS:
         answer.pop(field, None)
     if "roles" in answer:

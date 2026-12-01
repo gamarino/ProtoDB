@@ -140,11 +140,12 @@ def consumers():
     described = operations.describe(db, "erp.Opportunity")
     booked = next(a for a in described["attributes"] if a["name"] == "booked")
     lines["agent describe"] = (booked["meaning"], booked["expression"]["ast"])
-    if "Rule booked_dated (structural)" in " ".join(lines["verbalization"]):
-        lines["finance rule"] = "structural: nothing to audit, the commit refuses a violation"
+    rule = next(c for c in described["constraints"] if c["name"] == "booked_dated")
+    if rule["level"] == "structural":           # nothing to audit: the commit refuses a violation
+        lines["finance rule"] = "structural"
     else:
         report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.booked_dated"), attribution={"agent": "dana"})
-        lines["finance rule"] = f"audited: {report['checked']} checked, {len(report['violators'])} violate"
+        lines["finance rule"] = f"{rule['level']}: {report['checked']} checked, {len(report['violators'])} violate"
     db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, follow-up"), attribution={"agent": "ann"})
     tr = db.new_transaction()
     lines["commit report"] = [(r["rule"], len(r["violators"])) for r in semantic(tr).commit_report()]
@@ -165,7 +166,7 @@ finance rule    audited: 5 checked, 3 violate
 commit report   [('erp.Opportunity.booked_dated', 1)]
 """)
 
-# -- 14-one-truth-many-consumers.md, line 178 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 179 ----------------------------------------
 FINANCE_SAYS = ["==", ["attr", "stage"], ["const", "won"]]
 proposal = operations.propose(db, {"kind": "defined_concept", "subject": "erp.Opportunity.booked",
                                    "value": FINANCE_SAYS,
@@ -177,7 +178,7 @@ _expect("""
 every consumer unchanged: True
 """)
 
-# -- 14-one-truth-many-consumers.md, line 204 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 205 ----------------------------------------
 def change(tr):
     s = semantic(tr)
     new = s.replace(booked_definition, FINANCE_SAYS,
@@ -201,7 +202,7 @@ finance rule    audited: 5 checked, 1 violate
 commit report   []
 """)
 
-# -- 14-one-truth-many-consumers.md, line 252 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 253 ----------------------------------------
 today = operations.query(db, BY_OWNER)
 old = db.snapshot_at(changed_at)                # the version the last report read, before the change
 as_reported = operations.query(db, {**BY_OWNER, "as_of": semantic(old).version()["ref"]})
@@ -212,7 +213,7 @@ today:        [{'group': ['bob'], 'sum': '8000'}, {'group': ['ann'], 'sum': '300
 as reported:  [{'group': ['ann'], 'sum': '15000'}, {'group': ['bob'], 'sum': '13000'}] at version 12
 """)
 
-# -- 14-one-truth-many-consumers.md, line 277 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 278 ----------------------------------------
 def booked_at(session):
     return next(a["expression"]["ast"] for a in session.describe("erp.Opportunity")["attributes"]
                 if a["name"] == "booked")
@@ -239,7 +240,7 @@ now:    ['==', ['attr', 'stage'], ['const', 'won']]
   v13 defined_concept superseded by carla  for -     | applied by the replacement of the definition of booked
 """)
 
-# -- 14-one-truth-many-consumers.md, line 319 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 320 ----------------------------------------
 def board_deck(session):                       # the deck's formula, copied from the sales team in March
     return sum(o.amount for user in (ann, bob) for o in session.get(user).opportunities if o.stage != "lost")
 
@@ -252,7 +253,7 @@ _expect("""
 the deck: 28000 | the model: 11000 | the deck is stale: True
 """)
 
-# -- 14-one-truth-many-consumers.md, line 345 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 346 ----------------------------------------
 import re
 
 from proto_db import ProtoConstraintError
@@ -275,10 +276,10 @@ db.run(promote, attribution={"agent": "carla"})
 print("finance rule:", consumers()["finance rule"])
 _expect("""
 promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: at version 15, 1 violator(s) and 0 exception(s) in force
-finance rule: structural: nothing to audit, the commit refuses a violation
+finance rule: structural
 """)
 
-# -- 14-one-truth-many-consumers.md, line 383 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 384 ----------------------------------------
 SIGNED_TOO = ["or", FINANCE_SAYS, ["==", ["attr", "stage"], ["const", "proposal"]]]
 
 def count_proposals(tr):
@@ -290,10 +291,10 @@ try:
 except ProtoValidationError as error:
     print("replacement refused:", named(error).split(": nothing")[0])
 _expect("""
-replacement refused: The replacement of 'erp.Opportunity.booked' changes what the structural rule 'erp.Opportunity.booked_dated' (A booked deal has a close date) evaluates, which 1 stored entity does not satisfy under the new composition (deal 1)
+replacement refused: The statements this transaction changes alter what the structural rule 'erp.Opportunity.booked_dated' (A booked deal has a close date) evaluates, which 1 stored entity does not satisfy under the new composition (deal 1)
 """)
 
-# -- 14-one-truth-many-consumers.md, line 406 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 407 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(deals[0], close_date=date(2026, 12, 15)), attribution={"agent": "ann"})
 db.run(count_proposals, attribution={"agent": "carla"})
 signed = consumers()
@@ -310,12 +311,12 @@ verbalization   ['Rule booked_dated (structural): A booked deal has a close date
 agent query     ([{'sum': '23000'}], [])
 verified query  [('ann', '15000'), ('bob', '8000')]
 agent describe  ('A deal that counts as revenue', ['or', ['==', ['attr', 'stage'], ['const', 'won']], ['==', ['attr', 'stage'], ['const', 'proposal']]])
-finance rule    structural: nothing to audit, the commit refuses a violation
+finance rule    structural
 commit report   (same)
 write refused: booked_dated
 """)
 
-# -- 14-one-truth-many-consumers.md, line 486 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 487 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 tr = db.new_transaction()
@@ -327,10 +328,10 @@ db.run(lambda tr: semantic(tr).replace(current["id"], WON_AND_DATED, reason="fin
 now = consumers()
 print(now["user attribute"], "|", now["finance rule"])
 _expect("""
-{'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural: nothing to audit, the commit refuses a violation
+{'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural
 """)
 
-# -- 14-one-truth-many-consumers.md, line 516 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 517 ----------------------------------------
 [match] = operations.check_answerable(db, ["revenue"])["matches"]["revenue"]
 user = operations.describe(db, match["type_name"])
 revenue = next(a for a in user["attributes"] if a["name"] == "revenue")
@@ -343,7 +344,7 @@ erp.User | The total amount of the user's booked deals | ['sum', 'opportunities'
 booked | A deal that counts as revenue | ['and', ['==', ['attr', 'stage'], ['const', 'won']], ['not', ['is_missing', ['attr', 'close_date']]]]
 """)
 
-# -- 14-one-truth-many-consumers.md, line 544 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 545 ----------------------------------------
 statements_before = len(semantic(db.new_transaction()).statements())
 db.run(lambda tr: semantic(tr).update(deals[3], stage="won", close_date=date(2026, 11, 30)),
        attribution={"agent": "bob"})
@@ -352,7 +353,7 @@ print(now["user attribute"], "|", now["finance rule"])
 print("new statements:", len(semantic(db.new_transaction()).statements()) - statements_before)
 space.close()
 _expect("""
-{'ann': Decimal('3000'), 'bob': Decimal('13000')} | structural: nothing to audit, the commit refuses a violation
+{'ann': Decimal('3000'), 'bob': Decimal('13000')} | structural
 new statements: 0
 """)
 

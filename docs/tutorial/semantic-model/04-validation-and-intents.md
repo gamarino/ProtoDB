@@ -288,7 +288,10 @@ print("audit:", report["checked"], "checked,", len(report["violators"]), "violat
 def promote(s):
     s.promote("erp.Opportunity.amount_positive", reason="Every deal has a positive amount")
 
-print("promote before the fix:", refused(promote))
+try:
+    db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("promote before the fix:", f"{type(error).__name__}: {error}")
 db.run(lambda tr: semantic(tr).update(zero, amount=Decimal("1500")), attribution={"agent": "ann"})
 db.run(lambda tr: promote(semantic(tr)), attribution={"agent": "carla"})
 

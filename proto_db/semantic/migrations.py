@@ -1711,33 +1711,29 @@ def _bound_tree(name: str, cardinality: str) -> list:
     return tree if upper is None else ["and", tree, ["<=", ["count", name], ["const", upper]]]
 
 
-def check_promotable(session, subject: str, to: Mapping | None = None) -> dict:
-    """The audit that accepting a ``tighten`` of ``subject`` needs (spec section 6.4), run in the transaction of
-    ``session``, and its report; ``ProtoValidationError`` naming the number of violators and of exceptions in force
-    when either is not zero.  For a rule (``Type.constraint``), :func:`proto_db.semantic.rules.audit`, whose report
-    the commit stores; the exceptions counted are the ``rule_exception`` statements in force in the transaction's
-    view (stored and its own).  For a field (``Type.attr``), :func:`proto_db.semantic.rules.audit_expression` of "the
-    entity holds the field", which stores no report (a report is about a rule).  Either evaluates over the snapshot
-    of the version the transaction read, outside every lock (P-C), and reads the cell names and every cell of the
-    type family through the transaction, so a write that lands before the commit conflicts it (P5)."""
+def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict:
+    """The audit of the ``tighten`` of ``subject`` to ``to`` (spec section 6.4) when ``subject`` is not a rule (a rule
+    is audited with every other rule the transaction makes stricter, :func:`audit_transaction`): a field made required,
+    a type made abstract or complete, an end's narrower bound, an enumeration enforced, a relationship's key enforced.
+    The stored entities of the version the transaction read are evaluated through ``model``, the composition the
+    transaction will commit, outside every lock (P-C), and the cell names and every cell of the type family are read
+    through the transaction, so a write that lands before the commit conflicts it (P5).  ``ProtoValidationError``
+    naming the number of violators when it is not zero; else the report."""
     from . import rules
-    model = session._verified()
     found = _element(model["entities"], subject, constraints=True)
     if found is None or found[1] not in ("constraints", "attributes", None):
         raise _invalid(f"a promotion takes an operational rule ('Type.constraint'), a field ('Type.attr'), an end "
                        f"('Type.end') or a type, not {subject!r}")
     type_name, collection, element = found
-    if collection is None and to is not None and to.get("key_enforced"):
+    if collection is None and to.get("key_enforced"):
         report = rules.audit_key(session, f"{type_name}.key", record=False)
-        exceptions = 0
         what = "key of the relationship"
     elif collection is None:
-        report = rules.audit_direct(session, subject, type_name)
-        exceptions = 0
+        report = rules.audit_direct(session, subject, type_name, model)
         what = "type"
-    elif to is not None and "cardinality" in to:
-        report = rules.audit_expression(session, subject, type_name, _bound_tree(element["name"], to["cardinality"]))
-        exceptions = 0
+    elif "cardinality" in to:
+        report = rules.audit_expression(session, subject, type_name, _bound_tree(element["name"], to["cardinality"]),
+                                        model)
         what = "end"
     elif collection == "attributes" and to == {"enforced": True} and "enumeration" in element:
         name = element["enumeration"]
@@ -1745,33 +1741,22 @@ def check_promotable(session, subject: str, to: Mapping | None = None) -> dict:
         report = None
         for owner, field in enumeration_fields(model, name):
             part = rules.audit_expression(session, f"{owner}.{field['name']}.enumeration", owner,
-                                          member_tree(field["name"], values))
+                                          member_tree(field["name"], values), model)
             report = part if report is None else {
                 **report, "checked": report["checked"] + part["checked"],
                 "conforming": report["conforming"] + part["conforming"],
                 "violators": (report["violators"] + part["violators"])[:rules.REPORT_SAMPLE]}
         report["rule"] = subject
-        exceptions = 0      # an enumeration is not a constraint: no rule_exception statement names it
         what = "enumeration of the field"
-    elif collection == "constraints":
-        report = rules.audit(session, subject)
-        stored, own = session._statement_items()
-        # The exceptions in force in the version read or in the transaction's own view: a retraction in the
-        # promoting transaction does not clear one, since the audit skipped the entities it exempted there.
-        exceptions = len(rules.exempted(stored, subject) | rules.exempted(stored + own, subject))
-        what = "rule"
     else:
-        report = rules.audit_expression(session, subject, type_name, _required_tree(element["name"]))
-        exceptions = 0
+        report = rules.audit_expression(session, subject, type_name, _required_tree(element["name"]), model)
         what = "field"
-    # An entity the audit exempted was not shown to conform: it counts as a violator for the decision.
-    violators = report["checked"] - report["conforming"] + report["exempted"]
-    if violators or exceptions:
+    violators = report["checked"] - report["conforming"]
+    if violators:
         raise ProtoValidationError(
             f"The {what} {subject!r} cannot be promoted: at version {report['version']}, {violators} violator(s) "
-            f"and {exceptions} exception(s) in force; a promotion needs none of either (an exempted entity counts as "
-            f"a violator, and an exception is resolved first, in an earlier committed transaction), so that every "
-            f"stored entity satisfies what becomes structural (spec section 6.4)")
+            f"and 0 exception(s) in force; a promotion needs none of either, so that every stored entity satisfies "
+            f"what becomes structural (spec section 6.4)")
     return report
 
 
@@ -1799,17 +1784,8 @@ def promote(session, subject: str, *, reason: str, to: Mapping | None = None) ->
         raise _invalid(f"to is the tighter element, a map, not {to!r}")
     to = dict(to)
     value = declared(model, "tighten", subject, to=to)
-    audit_tighten(session, subject, value)
     proposal = session._propose_migration(subject, value, reason=reason)
-    return session._accept(proposal, reason=reason, audited=True)
-
-
-def audit_tighten(session, subject: str, value: Mapping) -> dict:
-    """The audit a ``tighten`` (the Migration item ``value`` about ``subject``) needs before it is accepted: the one
-    function :func:`promote` and an acceptance (:meth:`~proto_db.semantic.session.SemanticSession.accept` of a
-    declared ``tighten``) both run, so the two paths audit the same change the same way (:func:`check_promotable` of
-    the change the item states, :func:`_change_of`)."""
-    return check_promotable(session, subject, _change_of("tighten", value))
+    return session.accept(proposal, reason=reason)
 
 
 def _enforced_enumeration(model: Mapping, item: Mapping):
@@ -1896,10 +1872,7 @@ def check_tightened(session, touched: Mapping) -> None:
                             f"The {record_type} {handle.name} has no {name}, which this transaction made required",
                             constraint=f"{item['subject']}.required", meaning=f"Every {type_name} has a {name}",
                             entity=handle.name, values={name: MISSING})
-                else:
-                    for constraint in entity.get("constraints", ()):
-                        if constraint["name"] == name:
-                            check_invariant(model, record_type, entity, constraint, handle, record, operations.reader)
+                # a rule made structural is checked with every rule the transaction makes stricter (check_reaudited)
 
 
 # -- statement changes that alter what a structural rule evaluates (Task 22d) -------------------------------------
@@ -1933,13 +1906,14 @@ def _read_shape(entity: Mapping, tree) -> dict:
     return shape
 
 
-def rules_reread(before: Mapping, after: Mapping) -> list:
-    """``(type name, constraint)`` of each structural rule (enforced, enforceable, :func:`~proto_db.semantic.constraints.
-    unenforced_reason`) that both compositions hold as structural, declared on the type itself, and that the
-    composition ``after`` makes evaluate differently from ``before`` on the type or one of its subtypes
-    (:func:`_read_shape`): a statement change (the acceptance, replacement or retraction of a defined concept, for
-    instance) altered a computed attribute the rule reads.  A rule that becomes structural in ``after`` is a promotion
-    or an install, audited by their own paths; an operational rule reports, so it is never listed."""
+def rules_reaudited(before: Mapping, after: Mapping) -> list:
+    """``(type name, constraint, newly)`` of each rule that the composition ``after`` holds structural (enforced and
+    enforceable, :func:`~proto_db.semantic.constraints.unenforced_reason`), declared on the type itself, and that is
+    stricter over stored data than in the composition ``before``: absent from it, not structural in it (a promotion, an
+    install), or evaluating differently on the type or one of its subtypes (:func:`_read_shape`: a statement change,
+    such as the acceptance, replacement or retraction of a defined concept, altered a computed attribute it reads).
+    ``newly`` is true when ``before`` does not hold the rule structural.  An operational rule is never listed: it
+    reports."""
     from .compose import subtypes
     from .constraints import unenforced_reason
     from .rules import effective_level
@@ -1949,110 +1923,130 @@ def rules_reread(before: Mapping, after: Mapping) -> list:
 
     out = []
     for type_name, entity in sorted(after["entities"].items()):
-        old = before["entities"].get(type_name)
-        if old is None or is_retired(entity):
+        if is_retired(entity):
             continue
+        old = before["entities"].get(type_name)
         for constraint in entity.get("constraints", ()):
             if "inherited_from" in constraint or not structural(entity, constraint):
                 continue
-            previous = next((c for c in old.get("constraints", ()) if c["name"] == constraint["name"]), None)
+            previous = None if old is None else next(
+                (c for c in old.get("constraints", ()) if c["name"] == constraint["name"]), None)
             if previous is None or not structural(old, previous):
+                out.append((type_name, constraint, True))
                 continue
             tree = constraint["expression"]["ast"]
             for kind in sorted(subtypes(after, type_name) | {type_name}):
                 if kind in before["entities"] and \
                         _read_shape(after["entities"][kind], tree) != _read_shape(before["entities"][kind], tree):
-                    out.append((type_name, constraint))
+                    out.append((type_name, constraint, False))
                     break
     return out
 
 
-def audit_statement_change(session, item: Mapping, what: str) -> None:
-    """Before the statement change ``item`` (an acceptance, a replacement or a retraction; ``what`` names it) joins
-    the transaction of ``session``: refuse it (``ProtoValidationError``, naming the rule and the violators) when the
-    composition it gives (the statements in force of the transaction's view with ``item``) makes a structural rule
-    evaluate differently (:func:`rules_reread`, against the composition of the version the transaction read) and a
-    stored entity of the rule's type family, or an atom of a relationship's, does not satisfy the rule under it.
-    Nothing stricter takes effect over stored data without an audit, whatever changes: the rule or what it reads.
+def audit_transaction(session) -> list:
+    """The one audit of what a transaction makes stricter over stored data (spec section 6.4; D77, D84, Task 22d),
+    run once, by its commit (:func:`proto_db.semantic.constraints.check_commit`), outside the root lock, when the
+    transaction changed the statements in force: so the order of its promotions and statement changes cannot matter,
+    since the composition audited is the one the commit installs.  It compares the composition of the version the
+    transaction read (``stored``) with the transaction's final composition (``final``):
 
-    The audit is the promotion's (spec section 6.4): the records are those of the version the transaction read, read
-    from a snapshot without a precondition and evaluated outside every lock through the guarded
-    :func:`~proto_db.semantic.rules.evaluate_rule` (P-C), with the reader of a session over that snapshot whose catalog
-    is the new composition; then the family's cell names and cells are read through the transaction, so a write that
-    lands before the commit conflicts it, and one after it holds ``__semanticCatalog`` (R37), which the change
-    rewrites, so it conflicts and its retry meets the new composition (P5).  The transaction's own writes are checked
-    by its commit (:func:`check_reread`)."""
-    from .entities import Operations, Schema
-    from .rules import _read_through, _unrecorded, atom_owner, atom_tally, evaluate_rule, rule_name
-    from .statements import compose_statements
-    from .store import code_model
+    * each rule :func:`rules_reaudited` lists (made structural by a ``tighten``, or structural before and now
+      evaluating differently because a defined concept it reads changed) is evaluated over the stored entities of its
+      type family (a relationship's over the atoms its owners' ends hold) through ``final``; refused
+      (``ProtoValidationError``) while one violates it, or, for a rule this transaction makes structural, while an
+      exception to it is in force in the version read or in the transaction's view (an entity the audit exempted
+      counts as a violator).  A promoted rule's report is stored with the commit (``__semanticReports``);
+    * each other ``tighten`` the transaction accepts (a field required, a type abstract or complete, a narrower bound,
+      an enforced enumeration or key) is audited by :func:`check_promotable` through ``final``.
+
+    The records are read from a snapshot of the version read, without a precondition, and evaluated outside every lock
+    through the guarded :func:`~proto_db.semantic.rules.evaluate_rule` (P-C); then the family's cell names and cells are
+    read through the transaction, so a write that lands before the commit conflicts it, and one after it holds
+    ``__semanticCatalog`` (R37), which this commit rewrites, so it conflicts and its retry meets ``final`` (P5).  Return
+    the rules audited (``(type name, constraint)``), which the commit then checks on the transaction's own writes
+    (:func:`check_reaudited`)."""
+    from .rules import (_read_through, _tally, _unrecorded, atom_owner, atom_tally, composition_operations,
+                        exempted, rule_name, REPORT_SAMPLE)
+    transaction = session._transaction()
+    if not transaction._statements_change:
+        return []
     unrecorded = _unrecorded(session)
-    before = unrecorded._verified()
-    if before is None:
-        return
-    stored, own = session._statement_items()
-    after = compose_statements(code_model(session._verified()),
-                               stored + own + [dict(item, transaction=None, sequence=len(own))])
-    found = rules_reread(before, after)
-    if not found:
-        return
+    stored = unrecorded._verified()
+    final = session._verified()
+    if stored is None or final is None:
+        return []
+    stored_items, own = session._statement_items()
+    found = rules_reaudited(stored, final)
+    promoted = {rule_name(type_name, constraint) for type_name, constraint, newly in found if newly}
     snapshot = unrecorded._source
-    schema = Schema(after, unrecorded._closed_aliases(), unrecorded._retirements())
-    operations = Operations(unrecorded, snapshot, schema)
+    operations = composition_operations(unrecorded, final)
     families: dict = {}
     refusal = None
-    for type_name, constraint in found:
+    for type_name, constraint, _ in found:
         rule = rule_name(type_name, constraint)
-        label = f"The audit of {rule!r} under a statement change"
-        if "roles" in after["entities"][type_name]:
-            owner = atom_owner(after, type_name)
-            if owner is None:
-                continue
-            if owner[0] not in families:
-                families[owner[0]] = family_records(before, owner[0], snapshot)
-            _, violators = atom_tally(constraint, owner[1], families[owner[0]][1], operations, what=label)
+        label = f"The audit of {rule!r}"
+        if "roles" in final["entities"][type_name]:
+            owner = atom_owner(final, type_name)
+            if owner is not None and owner[0] not in families:
+                families[owner[0]] = family_records(final, owner[0], snapshot)
+            checked, cells = (0, []) if owner is None else atom_tally(constraint, owner[1], families[owner[0]][1],
+                                                                       operations, what=label)
+            cells = sorted(set(cells))
+            report = {"rule": rule, "kind": "audit", "version": snapshot.version, "checked": checked,
+                      "conforming": checked - len(cells), "exempted": 0, "violators": cells[:REPORT_SAMPLE]}
+            violators, exceptions = len(cells), 0
         else:
             if type_name not in families:
-                families[type_name] = family_records(before, type_name, snapshot)
+                families[type_name] = family_records(final, type_name, snapshot)
+            exempt = exempted(stored_items, rule) if rule in promoted else frozenset()
             with operations.reading():
-                violators = [cell for cell, record in families[type_name][1]
-                             if not evaluate_rule(constraint, record, operations.reader, what=label)]
-        if violators and refusal is None:
-            refusal = (rule, constraint, sorted(set(violators)))
+                report = _tally(rule, constraint, snapshot.version, families[type_name][1], exempt, operations.reader)
+            # An entity the audit exempted was not shown to conform: it counts as a violator for the decision.
+            violators = report["checked"] - report["conforming"] + report["exempted"]
+            exceptions = len(exempted(stored_items, rule) | exempted(stored_items + own, rule))
+        if rule in promoted:
+            transaction._add_audit_report(rule, report)
+        if (violators or exceptions) and refusal is None:
+            refusal = (rule, constraint, report, violators, exceptions)
     for names, _ in families.values():
-        _read_through(session._transaction(), names)
+        _read_through(transaction, names)
     if refusal is not None:
-        rule, constraint, violators = refusal
-        count = len(violators)
+        rule, constraint, report, violators, exceptions = refusal
+        if rule in promoted:
+            raise ProtoValidationError(
+                f"The rule {rule!r} cannot be promoted: at version {report['version']}, {violators} violator(s) and "
+                f"{exceptions} exception(s) in force; a promotion needs none of either (an exempted entity counts as a "
+                f"violator, and an exception is resolved first, in an earlier committed transaction), so that every "
+                f"stored entity satisfies what becomes structural (spec section 6.4)")
         meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
-        sample = ", ".join(violators[:5]) + (", ..." if count > 5 else "")
+        sample = ", ".join(report["violators"][:5]) + (", ..." if violators > 5 else "")
         raise ProtoValidationError(
-            f"The {what} of {item['subject']!r} changes what the structural rule {rule!r}{meaning} evaluates, which "
-            f"{count} stored entit{'y does' if count == 1 else 'ies do'} not satisfy under the new composition "
-            f"({sample}): nothing stricter takes effect over stored data without an audit.  Give those entities "
-            f"conforming values first (or relax the rule to an operational level, where it reports), then make the "
-            f"{what} again")
+            f"The statements this transaction changes alter what the structural rule {rule!r}{meaning} evaluates, "
+            f"which {violators} stored entit{'y does' if violators == 1 else 'ies do'} not satisfy under the new "
+            f"composition ({sample}): nothing stricter takes effect over stored data without an audit.  Give those "
+            f"entities conforming values first, or relax the rule to an operational level (where it reports)")
+    for item in own:
+        if item["kind"] == "migration" and item["status"] == "accepted" and item["value"]["op"] == "tighten":
+            change = _change_of("tighten", item["value"])
+            located = _element(final["entities"], item["subject"], constraints=True)
+            if located is not None and located[1] == "constraints":
+                continue                    # a rule: audited above, with every rule this transaction makes stricter
+            check_promotable(session, item["subject"], change, final)
+    return [(type_name, constraint) for type_name, constraint, _ in found]
 
 
-def check_reread(transaction, model: Mapping, touched: Mapping, reader) -> None:
-    """At commit (:func:`proto_db.semantic.constraints.check_commit`): when this transaction changes the statements in
-    force, the entities ``touched`` (handle -> the record the commit writes) must satisfy every structural rule that
-    the transaction's composition ``model`` makes evaluate differently from the version it read (:func:`rules_reread`).
-    :func:`audit_statement_change` read the version the transaction started from, so it did not see the transaction's
-    own writes, and a write before the change was checked against the old composition; this check does, every operand
-    counted as changed, as :func:`check_tightened` does for a promotion.  ``ProtoConstraintError`` naming the rule.  A
+def check_reaudited(model: Mapping, rules: list, touched: Mapping, reader) -> None:
+    """At commit (:func:`proto_db.semantic.constraints.check_commit`): the entities ``touched`` (handle -> the record
+    the commit writes) must satisfy each rule of ``rules`` (:func:`audit_transaction`'s, ``(type name, constraint)``)
+    under the transaction's composition ``model``, every operand counted as changed: the audit read the version the
+    transaction started from, so it did not see the transaction's own writes, and a write before a promotion or a
+    statement change was checked against the old composition.  ``ProtoConstraintError`` naming the rule.  A
     relationship's atoms the transaction adds are checked against the catalog it commits by
     :func:`proto_db.semantic.constraints.check_relationship_invariants`."""
     from .compose import subtypes
     from .constraints import check_invariant
-    from .store import read_stored
-    if not transaction._statements_change:
-        return
-    stored = read_stored(transaction._objects)[0]
-    if stored is None:
-        return
     entities = model["entities"]
-    for type_name, constraint in rules_reread(stored, model):
+    for type_name, constraint in rules:
         if "roles" in entities[type_name]:
             continue
         kinds = subtypes(model, type_name) | {type_name}

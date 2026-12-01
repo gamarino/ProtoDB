@@ -134,11 +134,12 @@ def consumers():
     described = operations.describe(db, "erp.Opportunity")
     booked = next(a for a in described["attributes"] if a["name"] == "booked")
     lines["agent describe"] = (booked["meaning"], booked["expression"]["ast"])
-    if "Rule booked_dated (structural)" in " ".join(lines["verbalization"]):
-        lines["finance rule"] = "structural: nothing to audit, the commit refuses a violation"
+    rule = next(c for c in described["constraints"] if c["name"] == "booked_dated")
+    if rule["level"] == "structural":           # nothing to audit: the commit refuses a violation
+        lines["finance rule"] = "structural"
     else:
         report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.booked_dated"), attribution={"agent": "dana"})
-        lines["finance rule"] = f"audited: {report['checked']} checked, {len(report['violators'])} violate"
+        lines["finance rule"] = f"{rule['level']}: {report['checked']} checked, {len(report['violators'])} violate"
     db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, follow-up"), attribution={"agent": "ann"})
     tr = db.new_transaction()
     lines["commit report"] = [(r["rule"], len(r["violators"])) for r in semantic(tr).commit_report()]
@@ -369,7 +370,7 @@ Output:
 
 ```text
 promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: at version 15, 1 violator(s) and 0 exception(s) in force
-finance rule: structural: nothing to audit, the commit refuses a violation
+finance rule: structural
 ```
 
 Deal 3 was won without a date, so the promotion is refused until Bob records the date; then the rule is
@@ -396,7 +397,7 @@ except ProtoValidationError as error:
 Output:
 
 ```text
-replacement refused: The replacement of 'erp.Opportunity.booked' changes what the structural rule 'erp.Opportunity.booked_dated' (A booked deal has a close date) evaluates, which 1 stored entity does not satisfy under the new composition (deal 1)
+replacement refused: The statements this transaction changes alter what the structural rule 'erp.Opportunity.booked_dated' (A booked deal has a close date) evaluates, which 1 stored entity does not satisfy under the new composition (deal 1)
 ```
 
 The replacement is refused, and the refusal names the rule and the deal that would break it. Nothing changed: the
@@ -424,7 +425,7 @@ verbalization   ['Rule booked_dated (structural): A booked deal has a close date
 agent query     ([{'sum': '23000'}], [])
 verified query  [('ann', '15000'), ('bob', '8000')]
 agent describe  ('A deal that counts as revenue', ['or', ['==', ['attr', 'stage'], ['const', 'won']], ['==', ['attr', 'stage'], ['const', 'proposal']]])
-finance rule    structural: nothing to audit, the commit refuses a violation
+finance rule    structural
 commit report   (same)
 write refused: booked_dated
 ```
@@ -499,7 +500,7 @@ print(now["user attribute"], "|", now["finance rule"])
 Output:
 
 ```text
-{'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural: nothing to audit, the commit refuses a violation
+{'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural
 ```
 
 </details>
@@ -554,7 +555,7 @@ space.close()
 Output:
 
 ```text
-{'ann': Decimal('3000'), 'bob': Decimal('13000')} | structural: nothing to audit, the commit refuses a violation
+{'ann': Decimal('3000'), 'bob': Decimal('13000')} | structural
 new statements: 0
 ```
 

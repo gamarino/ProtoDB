@@ -4227,7 +4227,7 @@ class Transaction:
         this thread.
         """
         with self._lock:
-            if self._semantic_touched:
+            if self._semantic_touched or self._statements_change:
                 self._check_semantic_commit()
             self._end("commit")
             committed = False
