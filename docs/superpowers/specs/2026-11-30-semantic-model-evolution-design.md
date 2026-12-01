@@ -476,7 +476,7 @@ In scope, because the ERP example uses them:
 
 | Concept | Design |
 |---|---|
-| Multiplicity bounds per role | `cardinality` gains `n..m` forms; the four current values stay valid |
+| Multiplicity bounds per role | `cardinality` gains `n..m` forms; the four current values stay valid *(amended 2026-11-30, Task 20, ruled by the controller: `n..m` with `m >= 2` and `n..*` with `n >= 2`; `0..0` is refused as meaningless, `1..1` and `0..*` because `one` and `many` already say them)* |
 | Named enumeration | an `Enumeration` record with values and `value_meaning` statements; validation is a structural rule when declared so, operational otherwise |
 | Abstract types; disjoint and complete generalization | Entity fields `abstract`, `disjoint_with`, `complete` |
 | Relationship key | a relationship may declare a key; the relationship atom stays identity-less, the key is enforced at commit |
@@ -487,6 +487,13 @@ Out of scope, recorded as deferred: relationships that play roles in other relat
 identity, a format change of their own), weak entities, OCL beyond the expression language, behaviour diagrams,
 code generation. The choice between attributes-and-relations and an underlying fact model (proposal section 6)
 is kept as today: attributes and relations, with `attribute_to_role` as the declared migration between them.
+
+*(amended 2026-11-30, Task 20 fix round 2, ruled by the controller: nothing stricter takes effect over stored data
+without an audit. An install that adds a required field, a `one` or `1..*` end or a bound to a type with stored
+entities audits them at `install_module` call time, against the snapshot, with the reads recorded as D73
+preconditions, and is refused while any would violate it; the way there is an optional declaration, a backfill
+and a `promote`. Making a stored type abstract or complete, or a stored field's enumeration enforced, is only a
+`tighten` promotion, audited the same way.)*
 
 ## 12. Absent, unknown and no value (phase 4, opt-in)
 

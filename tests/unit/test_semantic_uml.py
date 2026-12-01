@@ -20,6 +20,7 @@ import pytest
 from proto_db import FileStorage, ObjectSpace
 from proto_db.agent import operations
 from proto_db.catalog.atoms import SEMANTIC_CATALOG_ROOT
+from proto_db.collections.lists import List
 from proto_db.errors import (ProtoConflictError, ProtoConstraintError, ProtoNotSupportedError,
                              ProtoValidationError)
 from proto_db.semantic import Enum, Field, Relation, semantic
@@ -348,9 +349,65 @@ def test_a_later_module_cannot_close_a_stored_field(uml):
         uml.run(lambda tr: tr.install_module("acme_uml_closed"))
 
 
-def test_a_later_module_cannot_add_a_lower_bound_to_a_stored_type(uml):
-    with pytest.raises(ProtoValidationError, match="tighten"):
+# -- an install that adds a requirement to a stored type audits the stored entities (fix round 2) -------------------
+
+def test_an_install_adding_a_lower_bound_is_refused_over_a_stored_entity_that_violates_it(uml):
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Vehicle", name="v"))
+    with pytest.raises(ProtoValidationError, match="1 stored entity does not satisfy") as refused:
         uml.run(lambda tr: tr.install_module("acme_uml_bound"))
+    assert "promote" in str(refused.value) and "optional" in str(refused.value)
+    assert "acme_uml_bound" not in uml.new_transaction().installed_modules()
+
+
+def test_an_install_adding_a_lower_bound_counts_the_subtypes_entities(uml):
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Truck"))
+    with pytest.raises(ProtoValidationError, match="1 stored entity"):
+        uml.run(lambda tr: tr.install_module("acme_uml_bound"))
+
+
+def test_an_install_adding_a_lower_bound_to_a_type_without_entities_is_accepted(uml):
+    uml.run(lambda tr: tr.install_module("acme_uml_bound"))
+    assert element(uml, "acme.uml.Vehicle", "wheels")["cardinality"] == "2..*"
+
+
+def test_an_install_adding_a_lower_bound_is_accepted_over_conforming_entities(uml):
+    def vehicle(tr):
+        s = semantic(tr)
+        v = s.create("acme.uml.Vehicle", name="v")
+        tr.set_mutable(v.name, tr.get_mutable(v.name).with_(wheels=List(context=tr).append_last(
+            s.create("acme.uml.Wheel", size=1)).append_last(s.create("acme.uml.Wheel", size=2))))
+    uml.run(vehicle)
+    uml.run(lambda tr: tr.install_module("acme_uml_bound"))
+    assert element(uml, "acme.uml.Vehicle", "wheels")["cardinality"] == "2..*"
+
+
+def test_a_concurrent_violating_write_conflicts_the_auditing_install(uml):
+    installing = uml.new_transaction()
+    installing.install_module("acme_uml_bound")
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Vehicle", name="late"))
+    with pytest.raises(ProtoConflictError):
+        installing.commit()
+    with pytest.raises(ProtoValidationError, match="1 stored entity"):
+        uml.run(lambda tr: tr.install_module("acme_uml_bound"))
+
+
+def test_an_install_adding_a_required_field_is_audited(uml):
+    wheel = uml.run(lambda tr: semantic(tr).create("acme.uml.Wheel", size=1))
+    with pytest.raises(ProtoValidationError, match="the required field 'maker'"):
+        uml.run(lambda tr: tr.install_module("acme_uml_required"))
+    # The stored wheel is given its maker first (an engine write: the field is not declared yet), then it installs.
+    uml.run(lambda tr: tr.set_mutable(wheel.name, tr.get_mutable(wheel.name).with_(maker="Acme")))
+    uml.run(lambda tr: tr.install_module("acme_uml_required"))
+    assert element(uml, "acme.uml.Wheel", "maker")["required"] is True
+
+
+def test_an_install_adding_a_one_end_is_audited_only_over_stored_entities(uml, space):
+    uml.run(lambda tr: semantic(tr).create("acme.uml.Player", name="p"))
+    with pytest.raises(ProtoValidationError, match="the end 'spare' of cardinality 'one'"):
+        uml.run(lambda tr: tr.install_module("acme_uml_one"))
+    fresh = space.new_database("fresh")
+    fresh.run(lambda tr: tr.install_module("acme_uml"))
+    fresh.run(lambda tr: tr.install_module("acme_uml_one"))      # no stored player: unaffected
 
 
 def promote(db, subject, to):

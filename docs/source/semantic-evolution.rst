@@ -181,8 +181,9 @@ its ends as ``<inverse end>-to-<this end>``) is checked at commit for every enti
 enumeration (``Enum(*values, name=..., enforced=..., meaning=...)``) is an ``Enumeration`` record (alias 39) that
 every field naming it shares; an enforced one refuses another value on every write
 (``SemanticSession.describe_enumeration``). ``__abstract__``, ``__complete__`` and ``__disjoint_with__`` refuse a
-direct instance, and a reclassification into such a type or between disjoint types. An install never makes a stored
-type stricter: an abstract or complete type, a narrower bound and the enforcement of a described enumeration are
+direct instance, and a reclassification into such a type or between disjoint types. An install that adds a requirement (a required
+field, a ``one`` or ``1..*`` end, a bound) to a type with stored entities audits them and is refused while one would
+violate it; an abstract or complete type, a narrower bound and the enforcement of a described enumeration are
 ``tighten`` promotions
 (``SemanticSession.promote(subject, to=..., reason=...)``), audited over the stored data; a data module declares
 none of them. All of it uses the format-8 feature ``semantic_evolution``.

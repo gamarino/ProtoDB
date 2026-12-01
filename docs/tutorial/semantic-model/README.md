@@ -5,7 +5,7 @@ declares what each entity is, its fields, its relations in both directions, what
 checked; installing the module writes that description, the catalog, into the database, where any program,
 tool or agent can read it. The tutorial declares the ERP of the [complete tutorial](../README.md) (users,
 groups, persons, opportunities, quotes) in `examples/tutorial/erp_model.py`, and extends it with the modules
-`erp_forecast.py`, `erp_regions.py`, `erp_labels.py`, `erp_crm.py`, `erp_rules.py` and `erp_unknown.py` in the same directory.
+`erp_forecast.py`, `erp_regions.py`, `erp_regions_required.py`, `erp_labels.py`, `erp_crm.py`, `erp_rules.py` and `erp_unknown.py` in the same directory.
 
 It assumes chapters 1 and 3 of the complete tutorial; chapter 3 here also relies on its chapter 5
 (concurrency), and chapters 5 and 7 on its chapter 8 (the runtime registry). Every chapter is executed by the

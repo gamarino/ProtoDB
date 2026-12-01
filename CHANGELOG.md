@@ -24,7 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     promotion, `SemanticSession.promote(subject, reason=..., to={"abstract": True} | {"complete": True} |
     {"cardinality": "n..m"} | {"enforced": True})`, audited over the stored data; `{"enforced": True}` on a field
     that names a described enumeration makes it structural once every stored value is a member. Accepting a declared
-    `tighten` runs the same audit as `promote`. `1..*` is verbalized "one or more". Data modules declare none of the additions; the
+    `tighten` runs the same audit as `promote`. `1..*` is verbalized "one or more".
+  - An install that adds a required field, a `one` or `1..*` end or a bound to a type with stored entities audits
+    them at `install_module` call time and is refused while one would violate it (previously a new required field
+    was checked only at creation). The ERP's `erp_regions` declares its region optional; chapter 6 of the semantic
+    model tutorial backfills it and promotes it to required (`erp_regions_required` is the refused first draft). Data modules declare none of the additions; the
     agent's baseline `describe` leaves them out.
   - The ERP example (`examples/tutorial/erp_sales.py`) states them: `erp.Party` abstract and complete, disjoint
     companies and individuals, key accounts and distributors, the enforced `erp.OrderState`, an order's lines `1..*`

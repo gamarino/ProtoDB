@@ -581,10 +581,10 @@ def reused_enumeration_names(stored_entities: Mapping, model: Mapping) -> None:
 def stricter_on_stored(stored: Mapping, model: Mapping) -> None:
     """Refuse (``ProtoValidationError``) an install whose composition ``model`` makes the model stricter on the data
     a type of the ``stored`` composition may already hold (spec section 11, D84): a stored type made abstract or
-    complete, a stored field given an enforced enumeration, an end with a lower bound (``n..m``, ``n..*``) added to a
-    stored type.  Each needs an audit of the stored data, which an install does not run (it composes under the root
-    lock, P-C): it is a ``tighten`` promotion (:func:`promote`), audited over the version it reads.  Catalog-only:
-    no record is read."""
+    complete, or a stored field given an enforced enumeration: each is a ``tighten`` promotion (:func:`promote`),
+    audited over the version it reads.  Catalog-only: no record is read.  A new required field, ``one`` or ``1..*``
+    end or bound on a stored type is not refused here: the install audits it over the stored entities
+    (:func:`audit_install`)."""
     hint = ("it is stricter on the data the stored type may hold, so it is a 'tighten' promotion "
             "(SemanticSession.promote(subject, reason=..., to=...)), audited over the stored data, never an install")
     enumerations = model.get("enumerations", {})
@@ -608,12 +608,78 @@ def stricter_on_stored(stored: Mapping, model: Mapping) -> None:
                     if was is not None and not (old is not None and stored_enumerations.get(old, {}).get("enforced")):
                         raise _invalid(f"the install gives the stored field {type_name}.{name} the enforced "
                                        f"enumeration {enumeration!r}: {hint}")
-                if was is None and "target" in element:
-                    value = element.get("cardinality")
-                    bounds = cardinality_bounds(value) if value not in LEGACY_CARDINALITIES else None
+
+
+def _added_requirements(stored: Mapping, model: Mapping) -> list:
+    """``(type name, element, what)`` of each element the composition ``model`` adds to a type of the ``stored``
+    composition that every stored entity must already satisfy: a required field without a default, an end of
+    cardinality ``one``, or a lower bound of at least one (``1..*``, ``n..m``, ``n..*``), declared on the type itself
+    (an inherited copy is audited with the type that declares it, whose family holds the subtypes)."""
+    out = []
+    for type_name, before in sorted(stored["entities"].items()):
+        after = model["entities"].get(type_name)
+        if after is None or is_retired(before):
+            continue
+        known = {element["name"] for collection in ("attributes", "roles") for element in before.get(collection, ())}
+        for collection in ("attributes", "roles"):
+            for element in after.get(collection, ()):
+                if element["name"] in known or "inherited_from" in element or is_retired(element):
+                    continue
+                if "target" in element:
+                    bounds = cardinality_bounds(element.get("cardinality"))
                     if bounds is not None and bounds[0] >= 1:
-                        raise _invalid(f"the install adds to the stored type {type_name!r} the end {name!r} "
-                                       f"with the lower bound {value!r}: {hint}")
+                        out.append((type_name, element, f"the end {element['name']!r} of cardinality "
+                                                        f"{element['cardinality']!r}"))
+                elif element.get("kind", "field") == "field" and element.get("required") and "default" not in element:
+                    out.append((type_name, element, f"the required field {element['name']!r}"))
+    return out
+
+
+def _holds(element: Mapping, record) -> bool:
+    """Whether the stored ``record`` satisfies the requirement of the new ``element`` (:func:`_added_requirements`),
+    read from the record's own state (engine code: no expression of the model is evaluated)."""
+    from ..collections.lists import List
+    from ..collections.sets import Set
+    from ..indexing.keyspec import _step as stored_step
+    value = stored_step(record, element.get("storage", element["name"]))
+    if "target" not in element:
+        return value is not MISSING and value is not None
+    lower, upper = cardinality_bounds(element["cardinality"])
+    if upper == 1:
+        return value is not MISSING and value is not None
+    count = value.count if isinstance(value, (List, Set)) else 0
+    return lower <= count and (upper is None or count <= upper)
+
+
+def audit_install(transaction, stored: Mapping | None, model: Mapping | None) -> None:
+    """At ``install_module`` call time, outside every lock: refuse (``ProtoValidationError``) an install whose
+    composition ``model`` adds to a type of the ``stored`` catalog a requirement some stored entity of the type family
+    does not satisfy (:func:`_added_requirements`: nothing stricter takes effect over stored data without an audit,
+    D84).  The entities are read from a snapshot of the version ``transaction`` read (no precondition while
+    evaluating), then the family's cell names and cells are read through ``transaction`` (D73 preconditions), so a
+    write that lands before its commit conflicts it.  A type without stored entities is unaffected."""
+    if stored is None or model is None:
+        return
+    found = _added_requirements(stored, model)
+    if not found:
+        return
+    from .rules import _read_through
+    snapshot = transaction.database.snapshot_at(transaction.snapshot_ref)
+    families: dict = {}
+    for type_name, element, what in found:
+        if type_name not in families:
+            families[type_name] = family_records(stored, type_name, snapshot)
+        names, records = families[type_name]
+        violators = [cell for cell, record in records if not _holds(element, record)]
+        if violators:
+            raise ProtoValidationError(
+                f"The install adds to the stored type {type_name!r} {what}, which {len(violators)} stored entit"
+                f"{'y does' if len(violators) == 1 else 'ies do'} not satisfy (first: {violators[0]}): nothing "
+                f"stricter takes effect over stored data without an audit (D84).  Declare it optional first "
+                f"(a field not required, an end '0..1' or 'many'), give the stored entities their values, then make "
+                f"it stricter with SemanticSession.promote(subject, reason=..., to=...)")
+    for names, _ in families.values():
+        _read_through(transaction, names)
 
 
 # -- declaring --------------------------------------------------------------------------------------------------

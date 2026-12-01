@@ -2142,6 +2142,11 @@ published. Raw cell writes are not checked: these rules bind the semantic operat
   of an Entity of ``cardinality`` ``one`` **MUST** hold a target (absent and nil violate it); a ``1..*`` end
   **MUST** hold at least one member. A relationship atom holds every role by construction. ``0..1`` and
   ``many`` always hold. The rule is named ``<type name>.<role>.cardinality``.
+* **Requirements an install adds** (D84). An install that adds to a type with stored entities a required field
+  without a default, an end of cardinality ``one`` or ``1..*`` or a bound with a lower bound of at least one
+  **MUST** first check every stored entity of the type and its subtypes, from each record's own state, against the
+  version the installing transaction read, and **MUST** refuse the install (``ProtoValidationError``) while one
+  violates it. The cells it reads are preconditions of the commit. A type without stored entities is unaffected.
 * **Enforced invariants** (a Constraint whose ``enforced`` is true) are evaluated on every entity whose
   operands changed (an entity created counts as changed), when each operation is applied, on the transaction's
   view, the reads it makes recorded as preconditions validated at commit. The tree is evaluated on the entity's record (`The expression
@@ -2495,9 +2500,8 @@ name of a type (one namespace of perennial names, E3). An enforced enumeration r
 (``ProtoConstraintError`` named ``Type.field.enumeration``; nil, unknown and no-value are accepted); one that is not
 enforced is published only. A record that carries ``enumerations`` or ``enumeration`` uses ``semantic_evolution``.
 
-**Stricter on stored data.** An install never makes a stored type abstract or complete, gives a stored field an
-enforced enumeration, or adds a bounded end with a lower bound of at least one to a stored type: each is a
-``tighten`` migration (`Migrations`_) whose ``to`` states ``abstract`` or ``complete`` true (its subject a type) or a
+**Stricter on stored data.** An install never makes a stored type abstract or complete or gives a stored field an
+enforced enumeration (a new requirement it adds is audited instead, `Constraints`_): each is a ``tighten`` migration (`Migrations`_) whose ``to`` states ``abstract`` or ``complete`` true (its subject a type) or a
 narrower ``cardinality`` (its subject an end), accepted after an audit of the stored data. Its composition sets the
 field on the type, or the bound on the end, its subtype copies and the inverse end's ``inverse_cardinality``. A
 ``tighten`` of a field that names a described enumeration, whose ``to`` is its ``from`` (the field does not change),

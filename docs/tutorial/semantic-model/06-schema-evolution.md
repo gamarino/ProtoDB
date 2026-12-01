@@ -12,7 +12,7 @@ regions = module("erp_regions", depends=("erp_model",))
 
 class OpportunityRegion(Extension):
     __extends__ = "erp.Opportunity"
-    region = Field(str, required=True, label="Region")
+    region = Field(str, label="Region")
 
 class UserWon(Extension):
     __extends__ = "erp.User"
@@ -20,6 +20,10 @@ class UserWon(Extension):
 ```
 
 ## A database with history
+
+Three opportunities are stored, then the change is installed. The first attempt is the natural first draft,
+`examples/tutorial/erp_regions_required.py`, which declares the region **required**; it is refused, for the reason
+the section on required fields explains. The second, `erp_regions`, declares it optional and installs:
 
 ```python
 from decimal import Decimal
@@ -41,6 +45,10 @@ def load(tr):
     return ann, pat, deals
 
 ann, pat, deals = db.run(load)
+try:
+    db.run(lambda tr: tr.install_module("erp_regions_required"))
+except ProtoValidationError as error:
+    print("refused:", str(error).split(" (first: ")[0])
 db.run(lambda tr: tr.install_module("erp_regions"))
 
 tr = db.new_transaction()
@@ -54,6 +62,7 @@ tr.abort()
 Output:
 
 ```text
+refused: The install adds to the stored type 'erp.Opportunity' the required field 'region', which 3 stored entities do not satisfy
 ('base', 'erp_model', 'erp_regions')
 ann won: 8000 | stored: False
 regions: [None, None, None]
@@ -81,34 +90,20 @@ ann won: 8500 | stored: True
 
 ## A new required field
 
-`region` is required, but the three opportunities were created before it existed. A required field is checked
-when an entity is **created**, so new opportunities must have it, while the old ones remain valid and can still
-be changed without it:
+Every opportunity should have a region, so the natural first draft declares it required:
+`erp_regions_required` is `erp_regions` with `region = Field(str, required=True)`. But the three opportunities were
+stored before the field existed, and none has a region. A model that says "every opportunity
+has a region" over a database where none does would be a model that lies, and every reader that trusts it (the
+planner, `describe`, an agent, a report) would be wrong about the data.
 
-```python
-def create_without(tr):
-    semantic(tr).create("erp.Opportunity", number=4, title="deal 4", amount=Decimal(1), owner=ann, contact=pat)
-
-try:
-    db.run(create_without)
-except ProtoValidationError as error:
-    print("a new one without a region:", str(error).split(": ", 1)[1])
-db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, revised"))
-print("an old one changed without a region: committed")
-```
-
-Output:
-
-```text
-a new one without a region: 'erp.Opportunity' has the required fields ['region'] with no value; required fields are given at creation
-an old one changed without a region: committed
-```
-
-The [format spec](../../source/format-spec.rst) states the rule ("Constraints"). Checking a new requirement
-against every existing entity would make installing a module a full scan and a write of the whole database,
-and would refuse the installation of any requirement the old data cannot meet yet. The same holds for an
-invariant that a later module adds. The consequence is the one to plan for: until the data is migrated, a
-reader must expect `None` where the catalog says "required" for entities older than the module.
+So an install that adds a requirement to a type with stored entities (a required field, a `one` or `1..*` end, a
+bound) **audits** those entities before anything is written: it reads them from the version the transaction
+started from, outside every lock, and is refused while any of them would violate the new requirement. A
+concurrent write to them conflicts the install, so the audit is never out of date when the catalog changes. A type
+with no stored entities is not affected, and nothing is rewritten. That is the refusal the first block printed,
+and that is why `erp_regions` declares the region **optional**. The path to a required field is the one the refusal
+names, in three steps: declare it optional, give the stored entities their values, then make it required with an
+audited promotion.
 
 ## Migrating the data
 
@@ -144,6 +139,36 @@ backfilled: 3
 A large migration is better split into batches, each its own `Database.run`: one transaction that writes every
 entity conflicts with every concurrent writer of any of them (the [concurrency chapter](../05-concurrency.md)
 of the complete tutorial).
+
+## Making the field required
+
+Once every opportunity has a region, `promote` makes the field required. It runs the same audit as the install
+(every stored opportunity holds a region), records it as a `tighten` migration (chapter 11), and from then on the
+requirement is structural: a new opportunity without a region is refused, on every write path.
+
+```python
+db.run(lambda tr: semantic(tr).promote("erp.Opportunity.region", reason="Every deal has a region"),
+       attribution={"agent": "carla"})
+
+def create_without(tr):
+    semantic(tr).create("erp.Opportunity", number=4, title="deal 4", amount=Decimal(1), owner=ann, contact=pat)
+
+try:
+    db.run(create_without)
+except ProtoValidationError as error:
+    print("a new one without a region:", str(error).split(": ", 1)[1])
+```
+
+Output:
+
+```text
+a new one without a region: 'erp.Opportunity' has the required fields ['region'] with no value; required fields are given at creation
+```
+
+The [format spec](../../source/format-spec.rst) states the rules ("Constraints"). The audit reads the entities of
+one type family when a requirement is added to it, once; it writes nothing, and it costs nothing for a type that
+has no entities yet. Had the promotion found an opportunity without a region, it would have been refused naming
+the number of violators, and the model would have stayed as it was.
 
 ## What a module cannot change
 

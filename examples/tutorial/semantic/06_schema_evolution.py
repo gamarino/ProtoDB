@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 06-schema-evolution.md, line 24 ----------------------------------------
+# -- 06-schema-evolution.md, line 28 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -69,6 +69,10 @@ def load(tr):
     return ann, pat, deals
 
 ann, pat, deals = db.run(load)
+try:
+    db.run(lambda tr: tr.install_module("erp_regions_required"))
+except ProtoValidationError as error:
+    print("refused:", str(error).split(" (first: ")[0])
 db.run(lambda tr: tr.install_module("erp_regions"))
 
 tr = db.new_transaction()
@@ -78,12 +82,13 @@ print("ann won:", s.get(ann).won, "| stored:", s.get(ann).record.has_defined_att
 print("regions:", [s.get(deal).region for deal in deals])
 tr.abort()
 _expect("""
+refused: The install adds to the stored type 'erp.Opportunity' the required field 'region', which 3 stored entities do not satisfy
 ('base', 'erp_model', 'erp_regions')
 ann won: 8000 | stored: False
 regions: [None, None, None]
 """)
 
-# -- 06-schema-evolution.md, line 68 ----------------------------------------
+# -- 06-schema-evolution.md, line 77 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("5500")))
 tr = db.new_transaction()
 s = semantic(tr)
@@ -93,22 +98,7 @@ _expect("""
 ann won: 8500 | stored: True
 """)
 
-# -- 06-schema-evolution.md, line 88 ----------------------------------------
-def create_without(tr):
-    semantic(tr).create("erp.Opportunity", number=4, title="deal 4", amount=Decimal(1), owner=ann, contact=pat)
-
-try:
-    db.run(create_without)
-except ProtoValidationError as error:
-    print("a new one without a region:", str(error).split(": ", 1)[1])
-db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, revised"))
-print("an old one changed without a region: committed")
-_expect("""
-a new one without a region: 'erp.Opportunity' has the required fields ['region'] with no value; required fields are given at creation
-an old one changed without a region: committed
-""")
-
-# -- 06-schema-evolution.md, line 119 ----------------------------------------
+# -- 06-schema-evolution.md, line 114 ----------------------------------------
 def backfill(tr):
     s = semantic(tr)
     changed = 0
@@ -129,7 +119,22 @@ backfilled: 3
 [(1, 'south'), (2, 'north'), (3, 'south')]
 """)
 
-# -- 06-schema-evolution.md, line 162 ----------------------------------------
+# -- 06-schema-evolution.md, line 149 ----------------------------------------
+db.run(lambda tr: semantic(tr).promote("erp.Opportunity.region", reason="Every deal has a region"),
+       attribution={"agent": "carla"})
+
+def create_without(tr):
+    semantic(tr).create("erp.Opportunity", number=4, title="deal 4", amount=Decimal(1), owner=ann, contact=pat)
+
+try:
+    db.run(create_without)
+except ProtoValidationError as error:
+    print("a new one without a region:", str(error).split(": ", 1)[1])
+_expect("""
+a new one without a region: 'erp.Opportunity' has the required fields ['region'] with no value; required fields are given at creation
+""")
+
+# -- 06-schema-evolution.md, line 187 ----------------------------------------
 space.close()
 
 print("06_schema_evolution: OK")

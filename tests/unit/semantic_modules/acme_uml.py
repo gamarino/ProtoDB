@@ -11,7 +11,9 @@ dependencies) and, each depending on it, the later modules whose installs the te
 - ``acme_uml_enum``: declares ``acme.uml.Priority`` again with other values (a structural disagreement);
 - ``acme_uml_same_enum``: declares ``acme.uml.Priority`` again, identically, on a new field (agreement);
 - ``acme_uml_closed``: restates the stored field ``note`` with an enforced enumeration (stricter on existing data);
-- ``acme_uml_bound``: adds to the stored type ``acme.uml.Vehicle`` an end with a lower bound (stricter);
+- ``acme_uml_bound``: adds to the stored type ``acme.uml.Vehicle`` an end with a lower bound (audited at install);
+- ``acme_uml_required``: adds a required field ``maker`` to the stored type ``acme.uml.Wheel`` (audited at install);
+- ``acme_uml_one``: adds an end ``spare`` of cardinality ``one`` to the stored type ``acme.uml.Player`` (audited);
 - ``acme_uml_both``: a type under two disjoint types (refused by the composition);
 - ``acme_uml_clash``: an enumeration named like a type (one namespace of perennial names, E3).
 """
@@ -27,6 +29,8 @@ later_closed = module("acme_uml_closed", depends=("acme_uml",))
 later_bound = module("acme_uml_bound", depends=("acme_uml",))
 both = module("acme_uml_both", depends=("acme_uml",))
 clash = module("acme_uml_clash", depends=("acme_uml",))
+required = module("acme_uml_required", depends=("acme_uml",))
+one = module("acme_uml_one", depends=("acme_uml",))
 
 PRIORITY = Enum("low", "high", name="acme.uml.Priority", enforced=True, meaning="How soon a ticket is handled")
 
@@ -139,3 +143,15 @@ class TicketKind(Extension):
     __extends__ = "acme.uml.Ticket"
     __registry_module__ = "acme_uml_clash"
     kind = Field(Enum("x", "y", name="acme.uml.Vehicle"))
+
+
+class WheelMaker(Extension):
+    __extends__ = "acme.uml.Wheel"
+    __registry_module__ = "acme_uml_required"
+    maker = Field(str, required=True)
+
+
+class PlayerSpare(Extension):
+    __extends__ = "acme.uml.Player"
+    __registry_module__ = "acme_uml_one"
+    spare = Relation("acme.uml.Wheel", cardinality="one")

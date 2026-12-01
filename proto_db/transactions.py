@@ -3686,8 +3686,14 @@ class Transaction:
             # The semantic additions, composed outside every lock: a refused composition (a forbidden
             # change, R282, or a disagreement with a data extension in force, D76) raises here, so nothing of
             # a refused install stays pending.  The commit composes again over the statements current then.
-            semantic = registry is not None and store.merged_model(
-                stored, registry, self._snapshot_statements() if stored is not None else None) is not None
+            merged = None if registry is None else store.merged_model(
+                stored, registry, self._snapshot_statements() if stored is not None else None)
+            semantic = merged is not None
+            if semantic and stored is not None:
+                # D84: a requirement added to a stored type is audited over its stored entities, here (outside
+                # every lock, engine code); the cells it read are preconditions of the commit.
+                from .semantic.migrations import audit_install
+                audit_install(self, stored, merged)
             with self._lock:
                 if self._state != _ACTIVE:
                     self._check_active()
