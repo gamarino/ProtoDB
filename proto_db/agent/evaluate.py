@@ -434,8 +434,13 @@ def _check(db, report: dict, base: str) -> list:
     except (KeyError, TypeError, OSError, EvaluationError) as error:
         return [f"the inputs cannot be read again ({type(error).__name__}: {error})"]
     if inputs != report["inputs"]:
-        problems.append(f"the inputs changed since the report: their digests are {inputs}, the report says "
-                        f"{report['inputs']}")
+        recorded_inputs = report["inputs"]
+        logs = recorded_inputs.get("usage_logs", {}) if isinstance(recorded_inputs, dict) else {}
+        changed = [inputs[name]["path"] for name in ("cases", "answers")
+                   if not isinstance(recorded_inputs, dict) or inputs[name] != recorded_inputs.get(name)]
+        changed += [path for path in sorted(set(inputs["usage_logs"]) | set(logs))
+                    if inputs["usage_logs"].get(path) != logs.get(path)]
+        problems.append(f"the inputs changed since the report (their SHA-256 differs): {changed}")
     try:
         again = evaluate(db, cases, answers, version=report["version"]["ref"])
     except (KeyError, TypeError, EvaluationError) as error:
@@ -447,9 +452,14 @@ def _check(db, report: dict, base: str) -> list:
     if len(recorded) != len(report.get("cases", [])):
         problems.append("a case is recorded twice")
     for case in again["cases"]:
-        if recorded.get(case["id"]) != case:
-            problems.append(f"case {case['id']}: re-evaluated as {case['verdict']!r} (tree: "
-                            f"{case['tree_verdict']!r}); the report says {recorded.get(case['id'])!r}")
+        said = recorded.get(case["id"])
+        if said is None:
+            problems.append(f"case {case['id']} is missing from the report")
+        elif said != case:
+            fields = sorted(key for key in set(case) | set(said) if case.get(key) != said.get(key))
+            problems.append(f"case {case['id']}: re-evaluated as {case['verdict']!r} (trees: "
+                            f"{case['tree_verdict']!r}); the report says {said.get('verdict')!r} (trees: "
+                            f"{said.get('tree_verdict')!r}); the fields that differ: {fields}")
     for extra in sorted(set(recorded) - {case["id"] for case in again["cases"]}, key=str):
         problems.append(f"case {extra!r} is not a case of the evaluation set")
     if summarize(report.get("cases", [])) != report.get("summary"):
