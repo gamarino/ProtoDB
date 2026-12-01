@@ -1,16 +1,23 @@
 # 11. Migrations
 
-> **Draft.** The prose is complete, and every sample of this chapter runs: they are generated into the chapter's
-> script, `examples/tutorial/semantic/11_migrations.py`, with their outputs.
+A source of truth has to survive its own mistakes. The field that was called `amount` and should have been called
+`contract_value`, the number that should have been a decimal, the attribute that turned out to be a relationship,
+the rule that should have been structural from the start: every model that lives long enough needs to rename,
+retype and move what it says. Chapter 6 changed a model by *adding* to it. This chapter is about the changes that
+hurt, and about a property that makes them safe: **the model says what changed, and every reader, old or new,
+sees the data through that statement**, so no program has to know the history of a name to read it correctly.
 
-Chapter 6 changed a model by installing a module over a database that already held data: a new field with a
-default, a new aggregate. Those are changes that add. The changes that hurt are the ones that *rename*, *retype*
-or *move*: the field that was called `amount` and should have been called `contract_value`, the number that
-should have been a decimal, the attribute that turned out to be a relationship. Every database that lives long
-enough needs them, and the first design that comes to mind for them is wrong in an instructive way.
+The tool is the **[migration](glossary.md#migration)**: a [statement](glossary.md#statement) (chapter 9) that
+declares a change of the model (a `rename`, a `change_type`, a `retire`, a `reclassify`, a `tighten`...), is
+proposed and accepted like any other, and is applied on read by a pure [conversion](glossary.md#conversion), never
+by rewriting history. A name it replaces stays as an [alias](glossary.md#alias), because names are
+[perennial](glossary.md#perennial-name) (principle [E3](glossary.md#e1-e6)). The stored data catches up when
+someone chooses, by a resumable [backfill](glossary.md#backfill), and a migration whose effect is uncertain is
+first seen by a [dry run](glossary.md#dry-run). The first design that comes to mind for all of this is wrong in an
+instructive way, and the chapter starts there.
 
 The design is the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
-section 7. The ERP of chapters 1 to 7 is the example throughout.
+section 7. The ERP of chapters 1 to 7 is the example throughout, with three deals:
 
 ```python
 from decimal import Decimal
@@ -247,6 +254,71 @@ price of a check that cannot be fooled is that it conflicts with every write to 
 on a type under a steady stream of writes, the completing commit retries like any commit that reads what others
 write.
 
+## Ask the model: what is this field called, and is the data converted?
+
+A developer maintaining an old report finds `amount` in it and needs to know whether that is still right. The
+obvious answers are a changelog, a ticket or a colleague. The model answers from its own statements: the element's
+aliases, the migrations of the type, the state of each, and who wrote the statement that put it in that state (for
+the rename, the backfill's last batch, which moved it to `complete`):
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+described = s.describe("erp.Opportunity")
+value = next(a for a in described["attributes"] if a["name"] == "contract_value")
+print("contract_value, also read as", value["aliases"])
+for item in described["migrations"]:
+    accepted_at = next(st["transaction"] for st in s.statements(kind="migration") if st["id"] == item["id"])
+    by = next(entry.attribution for entry in db.history() if entry.version == accepted_at)
+    print(f"{item['op']:7} {item['from']['name']:7} -> {item['to'].get('name', '-'):15} {item['state']:9}",
+          "| by", by["agent"])
+answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
+                  "aggregate": ["sum", ["attr", "amount"]]})
+print("the old report's sum, by the old name:", answer["rows"])
+tr.abort()
+```
+
+Output:
+
+```text
+contract_value, also read as ['amount']
+rename  amount  -> contract_value  complete  | by carla
+retire  title   -> title           declared  | by carla
+the old report's sum, by the old name: [{'sum': Decimal('6000')}]
+```
+
+The report still works: a query that reads `amount` reads `contract_value` through the alias. The developer
+learns that the name is old, that the stored data is fully converted (`complete`), and that `title` is retired;
+the report can be updated at leisure, and nothing it printed was wrong meanwhile.
+
+> **The copy that drifts.** The tempting record of a migration is outside the model: a changelog entry, a ticket
+> marked "done", a mapping table in the ETL. Each one is a claim nobody checks. The ticket says "rename done" the
+> day the script ran, though a late writer may have stored a record in the old shape since; the ETL's table does
+> not know that `title` was retired. In the model, a migration's state is a checked claim (`complete` is refused
+> while one record still holds the old shape), and every reader converts through it, so the copy can only be
+> compared with the model, never trusted over it:
+
+```python
+TICKETS = {"rename amount": "done", "retire title": "done"}        # the tracker's copy
+
+tr = db.new_transaction()
+states = {f"{m['op']} {m['from']['name']}": m["state"] for m in semantic(tr).describe("erp.Opportunity")["migrations"]}
+tr.abort()
+for ticket, status in TICKETS.items():
+    print(f"{ticket:14} ticket: {status:5} | the model: {states[ticket]}")
+```
+
+Output:
+
+```text
+rename amount  ticket: done  | the model: complete
+retire title   ticket: done  | the model: declared
+```
+
+> The retirement was accepted, so the model already hides `title` from current reads and refuses writes to it;
+> what is not done is the rewrite of the stored records, which nothing requires. The ticket's "done" cannot say
+> which of the two it meant. The model can.
+
 ## Dry run
 
 A migration that cannot be undone by hand should be seen before it is made. A migration proposed but not
@@ -404,5 +476,87 @@ operational, and every semantic write holds the catalog as a precondition, so it
 structural rule. A write of the promoting transaction itself is checked by that transaction's commit. A field is
 promoted the same way: `promote("Type.attr", reason=...)` makes a stored field required, once every entity of the
 type holds a value for it.
+
+
+## Exercises
+
+**1.** Read the model as it was before the rename: which name did version 2 give the deal's value, and what did
+deal 1 hold under it?
+
+<details>
+<summary>Solution</summary>
+
+A snapshot of a version reads that version's catalog and records, and an earlier catalog has no migration to
+apply. Version 2 is the load:
+
+```python
+old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
+print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
+print(old.get(deals[0]).amount)
+```
+
+Output:
+
+```text
+['amount']
+1000
+```
+
+Nothing that version said was changed by the rename, the backfill or the promotion: an old report re-run at its
+version gives the figure it gave.
+
+</details>
+
+**2.** The rename is complete. A program written before it writes `amount=Decimal("1100")`. Predict what happens,
+and say why it is different from a read by the same name.
+
+<details>
+<summary>Solution</summary>
+
+```python
+try:
+    db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[1])
+```
+
+Output:
+
+```text
+refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
+```
+
+An alias is read forever, so old reports and old code keep *reading* correctly. Once the migration is complete, it
+is never *written*: new data uses the new name, so the stored records never drift back to the old shape and the
+`complete` claim stays true.
+
+</details>
+
+**3.** An agent proposes to rename `contract_value` to `amount` again ("the old name was better"). What does the
+model answer, and what would the agent have to do instead?
+
+<details>
+<summary>Solution</summary>
+
+```python
+try:
+    db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
+                                                     to={"name": "amount"}),
+           attribution={"agent": "claude", "on_behalf_of": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[1].split(" (")[0])
+```
+
+Output:
+
+```text
+refused: the name 'amount' is perennial: erp.Opportunity.contract_value keeps it as an alias
+```
+
+`amount` is taken for ever, as an alias: giving it back as a name would make every record that says `amount`
+ambiguous. If the team prefers another word, it is a new name (a further rename) or a synonym, which a statement
+adds (`alt_label`, chapter 9) without touching the name.
+
+</details>
 
 Next: [12. Data modules and notes](12-data-modules-and-notes.md)

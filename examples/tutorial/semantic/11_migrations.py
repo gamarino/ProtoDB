@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 11-migrations.md, line 15 ----------------------------------------
+# -- 11-migrations.md, line 22 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -68,7 +68,7 @@ def load(tr):
 
 deals = db.run(load, attribution={"agent": "loader", "activity": "crm-import"})
 
-# -- 11-migrations.md, line 64 ----------------------------------------
+# -- 11-migrations.md, line 71 ----------------------------------------
 def rename_amount(tr):
     return semantic(tr).declare_migration("rename", "erp.Opportunity.amount", to={"name": "contract_value"})
 
@@ -88,7 +88,7 @@ stored as amount: True
 [('rename', 'amount', 'contract_value', 'declared')]
 """)
 
-# -- 11-migrations.md, line 103 ----------------------------------------
+# -- 11-migrations.md, line 110 ----------------------------------------
 tr = db.new_transaction()
 semantic(tr).update(deals[1], amount=Decimal(2500))
 stored = tr.get_mutable(deals[1].name)
@@ -98,7 +98,7 @@ _expect("""
 2500 False
 """)
 
-# -- 11-migrations.md, line 157 ----------------------------------------
+# -- 11-migrations.md, line 164 ----------------------------------------
 def reuse(tr):
     return semantic(tr).propose("defined_concept", "erp.Opportunity.amount", ["const", 0])
 
@@ -128,7 +128,7 @@ title before: True
 refused: 'title' of 'erp.Opportunity' is retired (the 'retire' migration of erp.Opportunity.title)
 """)
 
-# -- 11-migrations.md, line 211 ----------------------------------------
+# -- 11-migrations.md, line 218 ----------------------------------------
 from proto_db.semantic.migrations import backfill
 
 batches = []
@@ -148,7 +148,42 @@ stored as amount: False
 ['complete', 'declared']
 """)
 
-# -- 11-migrations.md, line 260 ----------------------------------------
+# -- 11-migrations.md, line 264 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+described = s.describe("erp.Opportunity")
+value = next(a for a in described["attributes"] if a["name"] == "contract_value")
+print("contract_value, also read as", value["aliases"])
+for item in described["migrations"]:
+    accepted_at = next(st["transaction"] for st in s.statements(kind="migration") if st["id"] == item["id"])
+    by = next(entry.attribution for entry in db.history() if entry.version == accepted_at)
+    print(f"{item['op']:7} {item['from']['name']:7} -> {item['to'].get('name', '-'):15} {item['state']:9}",
+          "| by", by["agent"])
+answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
+                  "aggregate": ["sum", ["attr", "amount"]]})
+print("the old report's sum, by the old name:", answer["rows"])
+tr.abort()
+_expect("""
+contract_value, also read as ['amount']
+rename  amount  -> contract_value  complete  | by carla
+retire  title   -> title           declared  | by carla
+the old report's sum, by the old name: [{'sum': Decimal('6000')}]
+""")
+
+# -- 11-migrations.md, line 301 ----------------------------------------
+TICKETS = {"rename amount": "done", "retire title": "done"}        # the tracker's copy
+
+tr = db.new_transaction()
+states = {f"{m['op']} {m['from']['name']}": m["state"] for m in semantic(tr).describe("erp.Opportunity")["migrations"]}
+tr.abort()
+for ticket, status in TICKETS.items():
+    print(f"{ticket:14} ticket: {status:5} | the model: {states[ticket]}")
+_expect("""
+rename amount  ticket: done  | the model: complete
+retire title   ticket: done  | the model: declared
+""")
+
+# -- 11-migrations.md, line 332 ----------------------------------------
 from proto_db.semantic.migrations import dry_run
 
 def retype(tr):
@@ -165,7 +200,7 @@ _expect("""
 a value of the kind 'decimal', not a 'int'
 """)
 
-# -- 11-migrations.md, line 301 ----------------------------------------
+# -- 11-migrations.md, line 373 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_sales"))
 globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
 db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})
@@ -184,7 +219,7 @@ erp.KeyAccount True Rosa Vega
 refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
 """)
 
-# -- 11-migrations.md, line 351 ----------------------------------------
+# -- 11-migrations.md, line 423 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 RULE = "erp.Opportunity.positive_amount"
@@ -222,6 +257,35 @@ agent: the acceptance policy refuses this statement
 proposed accepted True True 1
 3 3 []
 refused: positive_amount
+""")
+
+# -- 11-migrations.md, line 492 ----------------------------------------
+old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
+print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
+print(old.get(deals[0]).amount)
+_expect("""
+['amount']
+1000
+""")
+
+# -- 11-migrations.md, line 516 ----------------------------------------
+try:
+    db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[1])
+_expect("""
+refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
+""")
+
+# -- 11-migrations.md, line 541 ----------------------------------------
+try:
+    db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
+                                                     to={"name": "amount"}),
+           attribution={"agent": "claude", "on_behalf_of": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[1].split(" (")[0])
+_expect("""
+refused: the name 'amount' is perennial: erp.Opportunity.contract_value keeps it as an alias
 """)
 
 print("11_migrations: OK")

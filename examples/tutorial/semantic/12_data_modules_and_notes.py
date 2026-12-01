@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 12-data-modules-and-notes.md, line 15 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 20 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -68,7 +68,7 @@ def load(tr):
 
 licences = db.run(load)
 
-# -- 12-data-modules-and-notes.md, line 58 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 63 ----------------------------------------
 def propose_competitor(tr):
     return semantic(tr).extend("erp.Opportunity", module="sales_q3", elements=[
         {"name": "competitor", "kind": "field", "value_type": "str",
@@ -94,7 +94,7 @@ _expect("""
 data:sales_q3 The vendor we are competing against
 """)
 
-# -- 12-data-modules-and-notes.md, line 100 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 105 ----------------------------------------
 def ship(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[{"name": "ship", "meaning": "Ship the order"}])
 
@@ -106,7 +106,7 @@ _expect("""
 refused: 'ship' is an intent: a data module declares no behaviour (an intent's implementation is code)
 """)
 
-# -- 12-data-modules-and-notes.md, line 139 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 144 ----------------------------------------
 def retype(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[{"name": "amount", "kind": "field", "value_type": "int"}])
 
@@ -118,7 +118,7 @@ _expect("""
 refused: its field 'value_type' is 'decimal'
 """)
 
-# -- 12-data-modules-and-notes.md, line 172 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 177 ----------------------------------------
 def annotate(tr):
     s = semantic(tr)
     s.get(licences).note("region", "EMEA")
@@ -134,7 +134,7 @@ _expect("""
 None
 """)
 
-# -- 12-data-modules-and-notes.md, line 204 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 209 ----------------------------------------
 def typo(tr):
     semantic(tr).update(licences, amout=Decimal("1"))
 
@@ -146,7 +146,7 @@ _expect("""
 refused: 'erp.Opportunity' has no attribute or role 'amout'
 """)
 
-# -- 12-data-modules-and-notes.md, line 230 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 235 ----------------------------------------
 print(db.run(lambda tr: semantic(tr).notes_usage("erp.Opportunity")))
 
 carla = {"agent": "carla"}
@@ -163,10 +163,95 @@ tr = db.new_transaction()
 deal = semantic(tr).get(licences)
 print(deal.region, deal.notes())
 tr.abort()
-space.close()
 _expect("""
 {'erp.Opportunity': {'region': 1}}
 EMEA {'region': 'EMEA'}
+""")
+
+# -- 12-data-modules-and-notes.md, line 275 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+authors = {entry.version: entry.attribution for entry in db.history()}
+for name in ("competitor", "large", "region"):
+    element = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == name)
+    module, statement = element["provenance"][0], element["provenance"][1]
+    accepted = next(st for st in s.statements(kind="data_extension") if st["id"] == statement)
+    print(f"{name:10} {element['kind']:8} from {module:15} accepted by {authors[accepted['transaction']]['agent']}")
+print("still notes:", s.notes_usage("erp.Opportunity"))
+tr.abort()
+_expect("""
+competitor field    from data:sales_q3   accepted by carla
+large      computed from data:sales_q3   accepted by carla
+region     field    from data:regions    accepted by carla
+still notes: {'erp.Opportunity': {'region': 1}}
+""")
+
+# -- 12-data-modules-and-notes.md, line 305 ----------------------------------------
+SPREADSHEET = {1: "EMEA"}                         # deal number -> region, kept by hand
+
+db.run(lambda tr: semantic(tr).update(licences, region="APAC"), attribution={"agent": "ann"})
+tr = db.new_transaction()
+s = semantic(tr)
+print("spreadsheet:", SPREADSHEET[s.get(licences).number])
+answer = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+                  "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "region"]]})
+print("the model:  ", answer["rows"], "at version", answer["version"]["number"])
+tr.abort()
+_expect("""
+spreadsheet: EMEA
+the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 11
+""")
+
+# -- 12-data-modules-and-notes.md, line 336 ----------------------------------------
+RULE = {"name": "large_names_competitor", "scope": "entity", "enforced": False, "level": "warned",
+        "meaning": "A large deal names its competitor",
+        "expression": {"ast": ["or", ["not", ["attr", "large"]], ["not", ["is_missing", ["attr", "competitor"]]]]}}
+reminder = db.run(lambda tr: semantic(tr).extend("erp.Opportunity", module="sales_q3_rules", elements=[RULE]),
+                  attribution={"agent": "ann"})
+db.run(lambda tr: semantic(tr).accept(reminder), attribution={"agent": "carla"})
+
+def big_deal(tr):
+    s = semantic(tr)
+    owner = s.get(licences).owner
+    s.create("erp.Opportunity", number=2, title="Data centre", amount=Decimal("40000"), owner=owner.entity,
+             contact=s.get(licences).contact.entity)
+
+db.run(big_deal, attribution={"agent": "ann"})
+tr = db.new_transaction()
+s = semantic(tr)
+print([line for line in s.verbalization("erp.Opportunity") if "large_names_competitor" in line])
+print([(report["rule"], len(report["violators"])) for report in s.commit_report()])
+tr.abort()
+_expect("""
+['Rule large_names_competitor (warned): A large deal names its competitor.']
+[('erp.Opportunity.large_names_competitor', 1)]
+""")
+
+# -- 12-data-modules-and-notes.md, line 372 ----------------------------------------
+def required(tr):
+    return semantic(tr).extend("erp.Opportunity", elements=[
+        {"name": "competitor", "kind": "field", "value_type": "str", "required": True}])
+
+try:
+    db.run(required, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 3)[-1])
+_expect("""
+refused: its field 'required' is False, and the extension states True
+""")
+
+# -- 12-data-modules-and-notes.md, line 406 ----------------------------------------
+def misspelt(tr):
+    s = semantic(tr)
+    deal = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+                    "where": ["==", ["attr", "number"], ["const", 2]]}, members=True)["members"][0]
+    s.get(deal.entity).note("regoin", "LATAM")
+
+db.run(misspelt, attribution={"agent": "claude", "on_behalf_of": "ann"})
+print(db.run(lambda tr: semantic(tr).notes_usage("erp.Opportunity")))
+space.close()
+_expect("""
+{'erp.Opportunity': {'region': 1, 'regoin': 1}}
 """)
 
 print("12_data_modules_and_notes: OK")

@@ -1,11 +1,11 @@
 # 13. Richer models
 
-> **Draft.** The prose is complete and every sample runs: the samples are generated into the chapter's script,
-> `examples/tutorial/semantic/13_richer_models.py`, with their outputs.
-
 The models of chapters 1 to 7 say what an entity has and how entities relate, in four cardinalities. Anyone
 who has drawn an entity-relationship or UML diagram will miss things the diagram says and the catalog does not.
-This chapter adds the ones the ERP uses, and, as important, names the ones it does not add and why.
+This chapter adds the ones the ERP uses: [multiplicity bounds](glossary.md#cardinality), named
+[enumerations](glossary.md#enum-enumeration), [abstract](glossary.md#abstract-type) and
+[disjoint](glossary.md#disjoint) types, relationship [keys](glossary.md#key) and
+[lifecycles](glossary.md#lifecycle); and, as important, it names the ones it does not add and why.
 
 The rule for what is in scope is a discipline, not a taste: **an addition is made only if the example uses
 it.** A modelling feature nobody uses is a declaration nothing reads, and principle S2 (meaning is operational)
@@ -265,12 +265,20 @@ may be false of them: an abstract type whose entities were created as that type,
 exceeds. The obvious way, install the stricter module and let the next write find out, leaves a database whose
 model says something its data contradicts, and a reader who trusts the model is wrong about the data.
 
-So an install never makes a type the stored catalog already holds stricter, whether or not it has entities yet
-(the install composes the catalog and reads no data, so it cannot tell): it is refused, and the change is a
-`tighten` promotion (chapter 10), which audits the stored data over the version the transaction read and is refused while any entity violates
-it. The audit runs outside every lock, and a write that lands meanwhile conflicts the promotion, so the stricter rule
-never holds over data nobody checked. A promotion and a migration declared and accepted later (chapter 11) run the
-same audit: there is no way around it. Narrowing the delivery's bound to 1..2 packages finds the delivery of 3; 1..10
+So nothing stricter takes effect over stored data without an audit, and which audit depends on the addition:
+
+* **A new requirement an install adds** (a required field, a `one` or `1..*` end, a bound, a relationship key, a
+  structural invariant) is audited by the install itself: it reads the stored entities of the type over the version
+  the transaction read, and the install is refused while one would violate it (chapters 4 and 6 show the refusal).
+* **Making a stored type abstract or complete, or a stored field's enumeration enforced**, is never an install: the
+  install composes the catalog and reads no data, so it is refused, and the change is a `tighten` promotion (chapter
+  11), audited the same way.
+* **Narrowing what is already declared** (a bound from 1..20 to 1..10) is a change of an element's structure, which
+  a module may not make (chapter 6): it is a promotion with `to=`, audited over the stored data.
+
+Every one of these audits runs outside every lock, and a write that lands meanwhile conflicts the install or the
+promotion, so the stricter rule never holds over data nobody checked. A promotion and a migration declared and
+accepted later (chapter 11) run the same audit: there is no way around it. Narrowing the delivery's bound to 1..2 packages finds the delivery of 3; 1..10
 finds none:
 
 ```python
@@ -483,7 +491,6 @@ except ProtoConstraintError as error:
     print("refused:", error.constraint)
     print(str(error).split(": ", 1)[-1])
 print("state:", semantic(db.new_transaction()).get(first).state)
-space.close()
 ```
 
 Output:
@@ -512,3 +519,152 @@ Two things the diagrams draw are recorded as **deferred**, not forgotten.
 OCL beyond the expression language, behaviour diagrams and code generation are out of scope, and the choice
 between attributes-and-relations and an underlying fact model is kept as it is: attributes and relations, with
 `attribute_to_role` as the declared migration (chapter 11) between them.
+
+## Ask the model: what must an order have, and how strongly is it held?
+
+A developer writing an order import asks what the database will refuse, so that the import can fix the data
+first rather than fail on it. The obvious source is the code of the forms, which knows the rules one door applies.
+The model knows all of them, with their strength: its sentences say what an order and a delivery must have and how
+an order's state may change, and `describe` gives the level of each rule (enforced, or only described):
+
+```python
+s = semantic(db.new_transaction())
+for type_name in ("erp.SalesOrder", "erp.Delivery"):
+    for line in s.verbalization(type_name):
+        if any(word in line for word in ("lines", "packages", "state")):
+            print(line)
+print("order states:", s.describe_enumeration("erp.OrderState")["level"],
+      "| carriers:", s.describe_enumeration("erp.Carrier")["level"])
+line_type = s.describe("erp.OrderLine")
+print("one line per product:", line_type["key_level"])
+print("a party is abstract:", s.describe("erp.Party").get("abstract"))
+```
+
+Output:
+
+```text
+Each Sales order has one or more lines: an OrderLine.
+Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final.
+Each Delivery has from 1 to 10 packages: a Package.
+order states: structural | carriers: structural
+one line per product: structural
+a party is abstract: True
+```
+
+Every rule the import will meet is there, with the level at which the database holds it. Here all of them are
+structural: the carrier list was promoted earlier in the chapter, and the key was declared by an install of this
+release. Asked of a database written by an earlier release, the same lines would say `not_enforced` for the key,
+and the import would know that duplicates may already be stored. Nothing had to be read from a form, and nothing
+the import learns from this can be out of date: it is the catalog the commit checks.
+
+> **The copy that drifts.** The tempting copy of a list of values is the drop-down of a form, or the constant of an
+> import script: `CARRIERS = ["truck", "rail", "air", "ship"]`, written when the list was still being argued
+> about. The form offers "ship"; the database refuses it, because the model's list was promoted to an enforced
+> enumeration without "ship". The copy can be checked against the model, never the other way round:
+
+```python
+CARRIERS = ["truck", "rail", "air", "ship"]              # the form's copy
+
+s = semantic(db.new_transaction())
+model = s.describe_enumeration("erp.Carrier")
+print("the form offers what the model refuses:", sorted(set(CARRIERS) - set(model["values"])), model["level"])
+try:
+    db.run(lambda tr: semantic(tr).update(shipped, carrier=CARRIERS[-1]))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
+```
+
+Output:
+
+```text
+the form offers what the model refuses: ['ship'] structural
+refused: erp.Delivery.carrier.enumeration
+```
+
+> A form that reads `describe_enumeration` instead of keeping its own list offers exactly what the database
+> accepts, today and after the next promotion.
+
+## Exercises
+
+**1.** Before promoting a relationship key on a database written by an earlier release, one audits it. A colleague
+asks for the same audit here, "to be sure". What does the model answer, and why?
+
+<details>
+<summary>Solution</summary>
+
+```python
+try:
+    db.run(lambda tr: semantic(tr).audit("erp.OrderLine.key"), attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", error)
+```
+
+Output:
+
+```text
+refused: 'erp.OrderLine.key' is an enforced key: the commit refuses what violates it, so there is nothing to audit
+```
+
+The key's level here is `structural` (the Ask section above), so every stored order already satisfies it: the
+commit refused each duplicate this chapter tried. An audit is the tool for what is *not* enforced: on a database
+where the key reads `not_enforced`, the same call lists the orders with duplicates, to clean with `unrelate`
+before the promotion. The model's answer to "be sure" is the level, not a scan.
+
+</details>
+
+**2.** Order 2 is active. Put it on hold, reactivate it, close it, and then try to put it on hold again. Predict
+which write is refused before running it.
+
+<details>
+<summary>Solution</summary>
+
+A to H, H to A and A to C are transitions of the lifecycle; C is final, so the last write is refused, whatever
+path makes it:
+
+```python
+for state in ("H", "A", "C", "H"):
+    try:
+        db.run(lambda tr: semantic(tr).update(second, state=state))
+        print("now", state)
+    except ProtoConstraintError as error:
+        print("refused:", str(error).split(": ", 1)[-1])
+```
+
+Output:
+
+```text
+now H
+now A
+now C
+refused: C -> H is not a transition of the lifecycle of erp.SalesOrder.state (from C: none, C is a final state)
+```
+
+</details>
+
+**3.** Globex became a key account. Can it become a plain company again? And a party?
+
+<details>
+<summary>Solution</summary>
+
+Its cell is named for `erp.Company`, so it may move anywhere between `erp.Company` and its subtypes, and never
+above it. No link requires a key account (its orders' `customer` end holds any company), so moving back up is
+allowed; `erp.Party` is above the cell's type and is refused:
+
+```python
+db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.Company"), attribution={"agent": "carla"})
+print("Globex is", type(semantic(db.new_transaction()).get(erp["globex"]).record).__type_name__)
+try:
+    db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.Party"))
+except ProtoValidationError as error:
+    print("refused:", str(error).split("): ", 1)[-1])
+space.close()
+```
+
+Output:
+
+```text
+Globex is erp.Company
+refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
+```
+
+</details>

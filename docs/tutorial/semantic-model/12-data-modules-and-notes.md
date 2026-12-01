@@ -1,16 +1,21 @@
 # 12. Data modules and notes
 
-> **Draft.** The prose is complete, and every sample of this chapter runs: they are generated into the chapter's
-> script, `examples/tutorial/semantic/12_data_modules_and_notes.py`, with their outputs.
+A model is changed by the people who know the domain, and they do not always have a code release at hand. A sales
+team learns that every opportunity needs a "competitor" this quarter; an agent reading the data notices that half
+the titles carry a region nobody declared. If the model can only change by a code release, those facts go where
+they can be written today: a spreadsheet beside the database, a free-form dictionary on the entity, a column the
+model does not know. Each is a copy outside the source of truth, invisible to queries, rules and agents.
 
-A model is changed by the people who know the domain, and they do not always have a code release at hand.
-A sales team learns that every opportunity needs a "competitor" and a "next step date" this quarter; an agent
-reading the data notices that half the titles carry a region nobody declared. This chapter is about the two
-ways a database can take a fact its code does not know yet, and the line between them: **data modules** (a
-declared change, without code) and **notes** (a value, without a declaration).
+This chapter gives such facts two homes inside the database, and draws the line between them. A
+**[data module](glossary.md#data-module)** is a *declaration* without code: fields, roles, computed attributes and
+operational rules, written as a statement (chapter 9) and composed into the model as its own
+[layer](glossary.md#layer) once a person accepts it. A **[note](glossary.md#note)** is a *value* without a
+declaration: something an entity carries under a name its type does not declare, kept apart from its fields until
+the model decides what it is. Both keep the model the place where the truth is, and neither lets a typo become a
+field.
 
 The design is the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
-section 10.
+section 10. The data is one deal:
 
 ```python
 from decimal import Decimal
@@ -244,7 +249,6 @@ tr = db.new_transaction()
 deal = semantic(tr).get(licences)
 print(deal.region, deal.notes())
 tr.abort()
-space.close()
 ```
 
 Output:
@@ -260,5 +264,163 @@ earlier version, whose catalog has no such migration, still reads `None`. A migr
 which reads the note under the field's name, and its result must be of the field's type, as for a change of
 type. The note itself stays: notes are history too, and a backfill (chapter 11) writes the field into each
 record without removing them.
+
+## Ask the model: where does this field come from, and what is not declared yet?
+
+An analyst finds `competitor` and `region` in a query result and has never seen either in the code. Before using
+them, the analyst asks where they come from. The obvious answer is to search the repositories, which finds nothing,
+because neither was declared by code. The model answers from its provenance and the history of the statements that
+declared them, and says which values are still only notes:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+authors = {entry.version: entry.attribution for entry in db.history()}
+for name in ("competitor", "large", "region"):
+    element = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == name)
+    module, statement = element["provenance"][0], element["provenance"][1]
+    accepted = next(st for st in s.statements(kind="data_extension") if st["id"] == statement)
+    print(f"{name:10} {element['kind']:8} from {module:15} accepted by {authors[accepted['transaction']]['agent']}")
+print("still notes:", s.notes_usage("erp.Opportunity"))
+tr.abort()
+```
+
+Output:
+
+```text
+competitor field    from data:sales_q3   accepted by carla
+large      computed from data:sales_q3   accepted by carla
+region     field    from data:regions    accepted by carla
+still notes: {'erp.Opportunity': {'region': 1}}
+```
+
+All three were declared without code, each by an accepted statement whose author the history names; the note
+`region` is still carried, and still counted, beside the field it was promoted to.
+
+> **The copy that drifts.** The tempting home for a value the model does not know is beside the database: a
+> spreadsheet of deal numbers and regions, or a free dictionary in the entity's `ext`. Neither is seen by a query,
+> a rule, an aggregate or an agent, and nothing keeps it in step with the deals. Here a region is corrected in the
+> model; the spreadsheet still says what it said, and only the model's answer can be grouped, checked and dated:
+
+```python
+SPREADSHEET = {1: "EMEA"}                         # deal number -> region, kept by hand
+
+db.run(lambda tr: semantic(tr).update(licences, region="APAC"), attribution={"agent": "ann"})
+tr = db.new_transaction()
+s = semantic(tr)
+print("spreadsheet:", SPREADSHEET[s.get(licences).number])
+answer = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+                  "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "region"]]})
+print("the model:  ", answer["rows"], "at version", answer["version"]["number"])
+tr.abort()
+```
+
+Output:
+
+```text
+spreadsheet: EMEA
+the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 11
+```
+
+## Exercises
+
+**1.** The sales team wants a reminder, not a refusal: "a large deal names its competitor". Declare it without code
+and show what a commit that breaks it reports.
+
+<details>
+<summary>Solution</summary>
+
+A data module may declare an operational rule, as an expression; it warns and never refuses (a data module never
+makes the model stricter):
+
+```python
+RULE = {"name": "large_names_competitor", "scope": "entity", "enforced": False, "level": "warned",
+        "meaning": "A large deal names its competitor",
+        "expression": {"ast": ["or", ["not", ["attr", "large"]], ["not", ["is_missing", ["attr", "competitor"]]]]}}
+reminder = db.run(lambda tr: semantic(tr).extend("erp.Opportunity", module="sales_q3_rules", elements=[RULE]),
+                  attribution={"agent": "ann"})
+db.run(lambda tr: semantic(tr).accept(reminder), attribution={"agent": "carla"})
+
+def big_deal(tr):
+    s = semantic(tr)
+    owner = s.get(licences).owner
+    s.create("erp.Opportunity", number=2, title="Data centre", amount=Decimal("40000"), owner=owner.entity,
+             contact=s.get(licences).contact.entity)
+
+db.run(big_deal, attribution={"agent": "ann"})
+tr = db.new_transaction()
+s = semantic(tr)
+print([line for line in s.verbalization("erp.Opportunity") if "large_names_competitor" in line])
+print([(report["rule"], len(report["violators"])) for report in s.commit_report()])
+tr.abort()
+```
+
+Output:
+
+```text
+['Rule large_names_competitor (warned): A large deal names its competitor.']
+[('erp.Opportunity.large_names_competitor', 1)]
+```
+
+</details>
+
+**2.** Can a data module make the new field `competitor` required? Try it, and explain the answer.
+
+<details>
+<summary>Solution</summary>
+
+```python
+def required(tr):
+    return semantic(tr).extend("erp.Opportunity", elements=[
+        {"name": "competitor", "kind": "field", "value_type": "str", "required": True}])
+
+try:
+    db.run(required, attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 3)[-1])
+```
+
+Output:
+
+```text
+refused: its field 'required' is False, and the extension states True
+```
+
+The field already exists (the first data module declared it), and of an existing element a data module changes
+only what describes it: `required` is structure, so the extension must state what the model already says, `False`.
+Behind the rule is the line of this chapter: "required" is a requirement over every stored deal (and the deal
+created above has no competitor), so a data module never states it, not even for a new field. Making a field
+required is a promotion, which audits the stored deals first (chapters 6 and 11).
+
+</details>
+
+**3.** An agent writes `note("regoin", "LATAM")` on the new deal. What happens, and how would anyone notice?
+
+<details>
+<summary>Solution</summary>
+
+A note is allowed under any name the type does not declare, so the misspelt note is stored: notes are the door for
+values the model does not know yet. It is not a field, so no query, rule or program reads it by accident, and the
+usage report shows it at once, beside the correct names:
+
+```python
+def misspelt(tr):
+    s = semantic(tr)
+    deal = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+                    "where": ["==", ["attr", "number"], ["const", 2]]}, members=True)["members"][0]
+    s.get(deal.entity).note("regoin", "LATAM")
+
+db.run(misspelt, attribution={"agent": "claude", "on_behalf_of": "ann"})
+print(db.run(lambda tr: semantic(tr).notes_usage("erp.Opportunity")))
+space.close()
+```
+
+Output:
+
+```text
+{'erp.Opportunity': {'region': 1, 'regoin': 1}}
+```
+
+</details>
 
 Next: [13. Richer models](13-richer-models.md)
