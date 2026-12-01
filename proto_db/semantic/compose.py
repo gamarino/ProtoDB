@@ -378,11 +378,27 @@ def states_relationship_key(item: Mapping) -> bool:
                for extension in item.get("extensions", ()))
 
 
-def mark_enforcing(item: dict) -> dict:
+def states_relationship_invariant(item: Mapping, relationships=frozenset()) -> bool:
+    """Whether the Module item ``item`` states a structural (enforced) invariant of a relationship: an Extension of a
+    relationship (its ``entity`` states ``kind`` ``relationship``, or it extends one of ``relationships``) that declares
+    a constraint not declared ``enforced`` false."""
+    return any((extension.get("entity", {}).get("kind") == "relationship" or extension["extends"] in relationships)
+               and any(_element_type(element) == "constraint" and element.get("enforced", True) is not False
+                       for element in extension.get("elements", ()))
+               for extension in item.get("extensions", ()))
+
+
+def mark_enforcing(item: dict, relationships=frozenset()) -> dict:
     """The Module item ``item`` as the install of this revision stores it: with ``keys_enforced`` true when it states a
-    relationship key, so the keys it states are enforced (Task 21, D84); unchanged otherwise (byte for byte)."""
+    relationship key, so the keys it states are enforced (Task 21, D84), and with ``invariants_enforced`` true when it
+    states a structural invariant of a relationship (one of ``relationships``, the relationship types the install
+    knows, or one it declares), so the invariants it states are enforced on the atoms (Task 22c); unchanged otherwise
+    (byte for byte).  A Module item a catalog stored before then carries neither: what it states stays described until
+    an audited promotion (an upgrade never makes stored data stricter)."""
     if states_relationship_key(item):
         item["keys_enforced"] = True
+    if states_relationship_invariant(item, relationships):
+        item["invariants_enforced"] = True
     return item
 
 
@@ -518,13 +534,16 @@ def _own_folds(modules: Mapping, order: tuple) -> dict:
             _fold_entity_fields(own, entity, module)
             if modules[module].get("keys_enforced") and entity.get("kind") == "relationship" and entity.get("key"):
                 own.entity["key_enforced"] = True   # information added: any enforcing module enforces the key
+            on_atoms = modules[module].get("invariants_enforced") and own.entity.get("kind") == "relationship"
             for item in extension.get("elements", ()):
                 target = own.constraints if _element_type(item) == "constraint" else own.elements
                 found = target.get(item["name"])
                 if found is None:
-                    target[item["name"]] = {**copy.deepcopy(item), "provenance": [module]}
+                    found = target[item["name"]] = {**copy.deepcopy(item), "provenance": [module]}
                 else:
                     _merge(found, item, module=module, type_name=type_name, subtype=False)
+                if on_atoms and target is own.constraints and found.get("enforced", True) is not False:
+                    found["atoms_enforced"] = True  # enforced on the atoms: its module's install marked it (Task 22c)
     for own in owns.values():
         kind = own.entity.get("kind", "entity")
         for name, element in own.elements.items():

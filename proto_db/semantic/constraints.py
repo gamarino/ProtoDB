@@ -81,7 +81,8 @@ from ..indexing.keyspec import _step as _stored_step
 from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, exact_token, is_atom
 from .expressions import _arithmetic, dependencies, describe_operand, evaluate
 
-__all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced_reason", "requires_error",
+__all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced_reason", "awaiting_audit",
+           "requires_error",
            "check_atom", "check_relationship_invariants", "enforced_invariants", "atom_ends", "added_atoms",
            "check_relationship_keys", "keyed_ends", "key_token", "key_counts", "key_violators"]
 
@@ -151,13 +152,9 @@ def check_commit(tr) -> list:
     operations = session._operations()
     operations.check_constraints(touched, None, invariants=False)
     with operations.reading():
-        check_relationship_keys(operations.schema.model,
-                                {handle: operations._convert(record, handle) for handle, record in touched.items()},
-                                operations.reader)
-    with operations.reading():
-        check_relationship_invariants(operations.schema.model,
-                                      {handle: operations._convert(record, handle) for handle, record in touched.items()},
-                                      operations.reader)
+        converted = {handle: operations._convert(record, handle) for handle, record in touched.items()}
+        check_relationship_keys(operations.schema.model, converted, operations.reader)
+        check_relationship_invariants(operations.schema.model, converted, operations.reader)
     check_tightened(session, touched)
     with operations.reading():
         check_installed(tr, operations.schema.model, touched, operations.reader)
@@ -552,10 +549,22 @@ def unenforced_reason(entity: Mapping, constraint: Mapping):
     if constraint.get("enforced", True) is False:
         return None
     found = _unsupported(entity, constraint["expression"]["ast"], set())
-    if found is None:
-        return None
-    return (f"an enforced invariant reads only its entity's own attributes in this revision, and it reads "
-            f"{found}, whose change would not check it again")
+    if found is not None:
+        return (f"an enforced invariant reads only its entity's own attributes in this revision, and it reads "
+                f"{found}, whose change would not check it again")
+    if awaiting_audit(entity, constraint):
+        return ("a structural invariant of a relationship that a catalog stored before relationship invariants were "
+                "enforced holds is described, as its stored atoms were never checked against it (an upgrade never "
+                "makes stored data stricter, D84); a promotion (SemanticSession.promote) audits the stored atoms and "
+                "enforces it")
+    return None
+
+
+def awaiting_audit(entity: Mapping, constraint: Mapping) -> bool:
+    """Whether ``constraint``, a structural invariant of the relationship ``entity``, is not enforced on the atoms
+    because no install or promotion of this revision marked it (``atoms_enforced``, Task 22c): a Module item a catalog
+    stored before relationship invariants were enforced states it.  Described until a promotion audits the atoms."""
+    return "roles" in entity and constraint.get("enforced", True) is not False and not constraint.get("atoms_enforced")
 
 
 def check_enforceable(entities: Mapping) -> None:
@@ -563,17 +572,20 @@ def check_enforceable(entities: Mapping) -> None:
     this revision enforces"), and an operational rule a commit checks (``warned``, ``audited``) that does
     (:func:`proto_db.semantic.rules.unchecked_reason`, D77): ``ProtoNotSupportedError`` naming the type, the
     constraint and what it reads.  The writer's refusal: called when a writer composes the modules it declares
-    or installs, never when a stored catalog is verified for use."""
+    or installs, never when a stored catalog is verified for use.  What this revision reads as described is never
+    refused, so a writer opens and extends a catalog it stored: a structural relationship invariant awaiting its audit
+    (:func:`awaiting_audit`), and a relationship rule at a checked level (no commit checks the atoms of a
+    relationship at a level; a promotion audits them and makes it structural)."""
     from .rules import unchecked_reason
     for type_name, entity in entities.items():
         for constraint in entity.get("constraints", ()):
             reason = unenforced_reason(entity, constraint)
-            if reason is not None:
+            if reason is not None and not awaiting_audit(entity, constraint):
                 raise ProtoNotSupportedError(
                     f"type {type_name!r}, constraint {constraint['name']!r}: {reason}; declare it enforced=False "
                     f"to publish it for agents only")
             reason = unchecked_reason(entity, constraint)
-            if reason is not None:
+            if reason is not None and "roles" not in entity:
                 raise ProtoNotSupportedError(
                     f"type {type_name!r}, constraint {constraint['name']!r}: {reason}; declare it at the level "
                     f"'described'")

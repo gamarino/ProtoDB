@@ -502,6 +502,14 @@ preconditions, and the install is refused while any entity violates it; the comm
 transaction's own entities. The way there is an operational declaration (`warned` or `audited`), a correction of
 the data and a `promote`.)*
 
+*(amended 2026-11-30, Task 22c fix rounds 2 and 4, ruled by the controller: a structural invariant of a relationship is
+enforced on its atoms (`relate`, the commit, the install audit), and, as for relationship keys, an upgrade never makes
+stored atoms stricter. It is enforced only when its composed Constraint carries `atoms_enforced`, which an install of
+this revision composes from the Module items it writes (`invariants_enforced`) and a `tighten` promotion composes after
+auditing the stored atoms. One a catalog stored before then holds reads as described (`not_enforced`) until that
+promotion; a `warned` or `audited` rule of a relationship reads as described (`not_checked`), and an audit counts its
+atoms.)*
+
 *(amended 2026-11-30, Task 21 fix round 1, ruled by the controller: an upgrade never makes stored data stricter. A
 relationship key is enforced only when the composed relationship carries `key_enforced`, which an install of this
 revision composes from the Module items it writes (`keys_enforced`, on a module that states a relationship key) and a

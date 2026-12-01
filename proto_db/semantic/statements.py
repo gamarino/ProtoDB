@@ -1156,6 +1156,8 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
             else:
                 target.pop("enforced", None)        # absent: enforced (the canonical form of a structural rule)
                 target.pop("level", None)
+                if to.get("atoms_enforced"):        # a relationship's rule, enforced on its atoms (Task 22c)
+                    target["atoms_enforced"] = True
         elif op == "relation_to_relationship":
             for key in ("target", "inverse", "inverse_cardinality"):
                 target[key] = to[key]

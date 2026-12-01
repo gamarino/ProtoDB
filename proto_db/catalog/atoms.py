@@ -28,7 +28,10 @@ keys and lifecycles of Task 21: a :class:`Relationship` that carries ``key_enfor
 enforced at commit; a key without it, as a catalog stored before keys were enforced holds, is described and keeps the
 record's feature, as an :class:`Entity`'s key does), a :class:`Module` that carries ``keys_enforced`` (the install of
 this revision wrote it, so the relationship keys it states are enforced), and an :class:`Attribute` that carries
-``transitions`` (a lifecycle).  A record without them is written as before, byte for byte.
+``transitions`` (a lifecycle); and the relationship invariants of Task 22c: a :class:`Constraint` that carries
+``atoms_enforced`` (a structural invariant of a relationship enforced on its atoms) and a :class:`Module` that carries
+``invariants_enforced`` (the install of this revision wrote it, so the relationship invariants it states are
+enforced).  A record without them is written as before, byte for byte.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
@@ -107,6 +110,11 @@ GENERALIZATION_FIELDS = ("abstract", "disjoint_with", "complete")
 #: The marker of an enforced relationship key (Task 21, D84): written by the installs and promotions of this revision
 #: only, so a key a catalog stored before keys were enforced stays described until an audit enforces it.
 KEY_ENFORCED = "key_enforced"
+#: The marker of a structural relationship invariant enforced on the atoms (Task 22c, D84): composed on a Constraint of
+#: a relationship from a Module item that carries ``invariants_enforced`` (the installs of this revision write it) or
+#: by a promotion, so an invariant a catalog stored before relationship invariants were enforced stays described
+#: until an audit enforces it.
+ATOMS_ENFORCED = "atoms_enforced"
 #: The cardinalities of format 6: a Role whose ``cardinality`` or ``inverse_cardinality`` is another value (a bound,
 #: D84) uses the feature ``semantic_evolution`` beside ``catalog``.
 LEGACY_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
@@ -162,7 +170,7 @@ COLLECTION_KINDS = frozenset({NAMES, ELEMENTS, LANGUAGE_MAP, VALUES, PARAMETERS,
 #: The fields that have a default other than "absent" or "empty" ("Omission").
 FIELD_DEFAULTS = {"required": False, "indexed": False, "unknown_allowed": False, "ordered": False,
                   "deprecated": False, "enforced": True, "retired": False, "abstract": False, "complete": False,
-                  "key_enforced": False, "keys_enforced": False,
+                  "key_enforced": False, "keys_enforced": False, "atoms_enforced": False, "invariants_enforced": False,
                   "participant": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
 #: The defaults of a record type that differ from :data:`FIELD_DEFAULTS` for a field of the same name: an
 #: :class:`Enumeration` is operational unless declared ``enforced`` (D84), where a Constraint is enforced unless
@@ -236,13 +244,13 @@ def evolved_fields(type_name: str) -> tuple:
     if type_name == "proto_db.catalog.Attribute":
         out = UNKNOWN_ATTRIBUTE_FIELDS + out + ("enumeration", "transitions")
     elif type_name == "proto_db.catalog.Constraint":
-        out = LEVELLED_CONSTRAINT_FIELDS
+        out = LEVELLED_CONSTRAINT_FIELDS + (ATOMS_ENFORCED,)   # a relationship invariant enforced on atoms (22c)
     elif type_name in ("proto_db.catalog.Entity", "proto_db.catalog.Relationship"):
         out = out + GENERALIZATION_FIELDS + (KEY_ENFORCED,)     # an enforced relationship key (Task 21)
     elif type_name == "proto_db.catalog.SemanticCatalog":
         out = ("enumerations", "code_enumerations")
     elif type_name == "proto_db.catalog.Module":
-        out = ("enumerations", "keys_enforced")
+        out = ("enumerations", "keys_enforced", "invariants_enforced")
     return out
 
 
@@ -294,11 +302,15 @@ class Module(_Migrated, _CatalogRecord, _Immutable, Atom):
     """A module's contributions: ``name``, ``version``, ``depends``, its ``extensions`` in declaration
     order and the ``enumerations`` it declares (:class:`Enumeration` records in name order, D84; omitted when
     none).  ``keys_enforced`` (Task 21; omitted when false) marks a module the install of a revision that enforces
-    relationship keys wrote: the relationship keys it states are enforced."""
+    relationship keys wrote: the relationship keys it states are enforced.  ``invariants_enforced`` (Task 22c; omitted
+    when false) marks one the install of a revision that enforces relationship invariants wrote: the structural
+    invariants it states on a relationship are enforced on the atoms (``atoms_enforced`` of the composed
+    Constraint)."""
 
     __type_name__ = "proto_db.catalog.Module"
     _fields = dict((("name", TEXT), ("version", TEXT), ("depends", NAMES), ("extensions", ELEMENTS),
-                    ("enumerations", ELEMENTS), ("keys_enforced", BOOL), ("ext", EXT)))
+                    ("enumerations", ELEMENTS), ("keys_enforced", BOOL), ("invariants_enforced", BOOL),
+                    ("ext", EXT)))
     _required_fields = ("name", "version")
 
 
@@ -388,13 +400,16 @@ class Constraint(_Migrated, _CatalogRecord, _Immutable, Atom):
     false): ``described``, ``warned`` or ``audited``.  ``examples_conforming`` and ``examples_violating`` (D77) are
     records (attribute name -> canonical value) the rule must accept and must refuse (``verify_model``).  A record
     that carries any of the three uses the feature ``semantic_evolution`` beside ``catalog`` (version 8); one without
-    them is written as before."""
+    them is written as before.  ``atoms_enforced`` (Task 22c, D84; omitted when false), on a structural invariant of a
+    relationship, states that it is enforced on the atoms (its module's install marked it, or a promotion audited
+    it); one without it, as a catalog stored before relationship invariants were enforced holds, is described.  It puts
+    the record in ``semantic_evolution`` too."""
 
     __type_name__ = "proto_db.catalog.Constraint"
     _fields = dict((("name", TEXT), ("inherited_from", TEXT), ("scope", TEXT), ("expression", EXPRESSION),
                     ("enforced", BOOL), ("level", TEXT),
                     ("meaning", TEXT), ("message", TEXT), ("examples_conforming", MAPS), ("examples_violating", MAPS),
-                    ("provenance", NAMES), ("ext", EXT)))
+                    ("atoms_enforced", BOOL), ("provenance", NAMES), ("ext", EXT)))
     _required_fields = ("name", "scope", "expression")
 
 

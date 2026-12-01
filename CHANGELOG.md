@@ -259,7 +259,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SemanticSession.unrelate(atom)` and `unrelate(type_name, **roles_and_fields)` (also `intent_context().unrelate`):
   remove one relationship atom from every end that holds it, as an ordinary semantic write (the owners are
   preconditions; the commit checks lower bounds such as `1..*`). The repair path of a duplicate under a relationship
-  key and of an atom that violates a rule, without a raw write (decision D84). Not available to agents.
+  key and of an atom that violates a rule, without a raw write (decision D84). Not available to agents. An atom read
+  through a migration of its relationship (a new record) is found by the stored atom it reads (`Version.stored`).
 
 ### Changed
 
@@ -280,8 +281,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   described as structural but never checked (`relate(..., qty=0)` under `qty > 0` was accepted). `relate` now refuses a
   violating atom (`ProtoConstraintError` named by the rule), the commit checks every atom it adds, and an install that
   adds such an invariant to a relationship with stored atoms audits them (refused while one violates it; a concurrent
-  `relate` conflicts the install). A `warned` or `audited` rule on a relationship, which no commit report or audit
-  checks, is refused at composition and described as `described` (decision D84).
+  `relate` conflicts the install). A `warned` or `audited` rule on a relationship, which no commit report checks,
+  reads as `described` (`not_checked`); `audit` counts its atoms and `promote` makes it structural (decision D84).
+  An upgrade never enforces such an invariant over stored atoms: one a database written by an earlier release holds
+  is described as `not_enforced` until `SemanticSession.promote("Rel.rule", reason=...)` audits the stored atoms
+  (refused while one violates it; remove the violators with `unrelate`). The install of this release marks what it
+  enforces (`invariants_enforced` on a Module record, `atoms_enforced` on a Constraint record; format 8).
 - Installs of enforced invariants over populated types are audited: an install that adds a structural (enforced)
   invariant to a type with stored entities evaluates it over them at `install_module` call time (outside every
   lock) and is refused while one violates it, naming the rule, the count and the first violator; a concurrent write

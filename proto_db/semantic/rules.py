@@ -128,7 +128,8 @@ def unchecked_reason(entity: Mapping, constraint: Mapping) -> str | None:
         return None
     if "roles" in entity:
         return ("a rule of a relationship is checked on its atoms only when it is structural (an atom never changes: "
-                "relate refuses a violating one), and no commit reports or audit counts its atoms at this level")
+                "relate refuses a violating one), so no commit reports its atoms at this level; an audit counts them, "
+                "and a promotion makes it structural")
     found = _unsupported(entity, constraint["expression"]["ast"], set())
     if found is None:
         return None
@@ -196,19 +197,56 @@ def _find_rule(model: Mapping, rule: str) -> tuple:
     """``(declaring type name, constraint)`` of the operational rule ``rule`` (``Type.constraint``) of ``model``.  A
     rule the catalog does not hold, a structural one (it refuses at commit, so there is nothing to audit) or one that
     cannot be checked is ``ProtoValidationError``."""
+    from .constraints import unenforced_reason
     type_name, _, name = rule.rpartition(".")
     entity = model["entities"].get(type_name)
-    constraint = None if entity is None or "roles" in entity else next(
+    constraint = None if entity is None else next(
         (c for c in entity.get("constraints", ()) if c["name"] == name and "inherited_from" not in c), None)
     if constraint is None:
         raise ProtoValidationError(f"The semantic catalog holds no rule {rule!r} (Type.constraint)")
-    if effective_level(constraint) == "structural":
+    relationship = "roles" in entity
+    if (reported_level(entity, constraint) if relationship else effective_level(constraint)) == "structural":
         raise ProtoValidationError(f"{rule!r} is a structural rule: the commit refuses what violates it, so there is "
                                    f"nothing to audit")
-    reason = unchecked_reason(entity, {**constraint, "level": "audited"})
+    if relationship:        # its atoms are audited (Task 22c): a rule through a role into another entity is not
+        reason = unenforced_reason(entity, {**constraint, "enforced": True, "atoms_enforced": True})
+    else:
+        reason = unchecked_reason(entity, {**constraint, "level": "audited"})
     if reason is not None:
         raise ProtoValidationError(f"{rule!r} cannot be audited: {reason.replace('checked at commit', 'audited')}")
     return type_name, constraint
+
+
+def atom_owner(model: Mapping, relationship: str):
+    """``(owner type, end element)`` of the end that holds the atoms of ``relationship`` an audit reads: the inverse
+    end of its first role with an inverse, on that role's target; ``None`` when no role has one (no end holds its
+    atoms, so none is stored where a read reaches it)."""
+    role = next((r for r in model["entities"][relationship]["roles"] if r.get("inverse")), None)
+    if role is None:
+        return None
+    owner = role["target"]
+    return owner, next(e for e in model["entities"][owner]["attributes"] if e["name"] == role["inverse"])
+
+
+def atom_tally(constraint: Mapping, end: Mapping, records, operations, *, what: str) -> tuple:
+    """``(checked, violators)`` of the rule ``constraint`` of a relationship over every atom the end ``end`` of the
+    owners ``records`` (``(cell name, record)`` pairs) holds: each owner converted as the session reads it, each atom
+    converted too and evaluated once, through :func:`evaluate_rule` (outside every lock, P-C; ``what`` names the
+    caller), with ``operations``' reader.  ``violators`` names the owner of each violating atom.  The one evaluation
+    of a relationship rule over stored atoms: the install audit and the audit of a rule (and so a promotion) use it."""
+    from ..values import MutableObject
+    from .constraints import _end_atoms
+    seen, checked, violators = set(), 0, []
+    with operations.reading():
+        for cell, record in records:
+            for atom in _end_atoms(operations._convert(record, MutableObject(cell)), end):
+                if id(atom) in seen:
+                    continue
+                seen.add(id(atom))
+                checked += 1
+                if not evaluate_rule(constraint, operations._convert(atom), operations.reader, what=what):
+                    violators.append(cell)
+    return checked, violators
 
 
 def _tally(rule: str, constraint: Mapping, version: int, cells, exempt: frozenset, reader) -> dict:
@@ -247,9 +285,30 @@ def _audit_over(snapshot, rule: str) -> tuple:
     """``(report, the cell names audited)`` of ``rule`` over ``snapshot``, the committed version alone."""
     from .session import semantic
     session = semantic(snapshot)
-    type_name, constraint = _find_rule(session._verified(), rule)
+    model = session._verified()
+    type_name, constraint = _find_rule(model, rule)
+    if "roles" in model["entities"][type_name]:
+        return _atoms_over(session, rule, type_name, constraint)
     stored, own = session._statement_items()
     return _evaluated_over(session, rule, type_name, constraint, exempted(stored + own, rule))
+
+
+def _atoms_over(session, rule: str, relationship: str, constraint: Mapping) -> tuple:
+    """``(report, the cell names read)`` of the rule ``constraint`` of ``relationship`` over its stored atoms in the
+    version of ``session``, a session over a snapshot (Task 22c): ``checked`` counts the atoms, a violator is the owner
+    whose end holds a violating atom, and the cell names read are every cell of the owner type's family (a
+    ``relate`` or ``unrelate`` writes an owner, so it conflicts what reads them, P5).  An atom has no cell, so no
+    ``rule_exception`` exempts one."""
+    from .migrations import family_records
+    model = session._verified()
+    snapshot = session._source
+    found = atom_owner(model, relationship)
+    names, records = ([], []) if found is None else family_records(model, found[0], snapshot)
+    checked, violators = (0, []) if found is None else atom_tally(
+        constraint, found[1], records, session._operations(), what=f"The audit of {rule!r}")
+    return ({"rule": rule, "kind": "audit", "version": snapshot.version, "checked": checked,
+             "conforming": checked - len(violators), "exempted": 0, "violators": sorted(set(violators))[:REPORT_SAMPLE]},
+            names)
 
 
 def _read_through(transaction, names) -> None:

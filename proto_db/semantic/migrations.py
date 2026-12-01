@@ -797,39 +797,30 @@ def _audit_atoms(stored: Mapping, model: Mapping, relationship: str, constraint:
                  operations) -> None:
     """The install audit of the structural invariant ``constraint`` added to the stored ``relationship`` (Task 22c fix
     round 2): its atoms live in the ends of its roles' targets, so the stored entities of the family of the target of
-    its first role with an inverse (the owners) are read (into ``families``, whose cells the caller reads through the
-    transaction: a concurrent ``relate`` writes an owner, so it conflicts the install, P5), each converted as the
-    session reads it, and every atom their end holds is evaluated once, outside every lock, through the guarded
-    :func:`~proto_db.semantic.rules.evaluate_rule`.  Refused while one does not satisfy it."""
-    from .constraints import _end_atoms
-    from .rules import evaluate_rule, rule_name
-    role = next((r for r in model["entities"][relationship]["roles"] if r.get("inverse")), None)
-    if role is None:
+    its first role with an inverse (the owners, :func:`~proto_db.semantic.rules.atom_owner`) are read (into
+    ``families``, whose cells the caller reads through the transaction: a concurrent ``relate`` writes an owner, so it
+    conflicts the install, P5), and every atom their end holds is evaluated once, outside every lock
+    (:func:`~proto_db.semantic.rules.atom_tally`, through the guarded
+    :func:`~proto_db.semantic.rules.evaluate_rule`).  Refused while one does not satisfy it."""
+    from .rules import atom_owner, atom_tally, rule_name
+    found = atom_owner(model, relationship)
+    if found is None:
         return                              # no end holds its atoms: none is stored where a read reaches it
-    owner = role["target"]
-    end = next(e for e in model["entities"][owner]["attributes"] if e["name"] == role["inverse"])
+    owner, end = found
     if owner not in families:
         families[owner] = family_records(stored, owner, snapshot)
     rule = rule_name(relationship, constraint)
-    what = f"The install audit of the invariant {rule!r}"
-    checked, violators = set(), []
-    with operations.reading():
-        for cell, record in families[owner][1]:
-            for atom in _end_atoms(operations._convert(record, MutableObject(cell)), end):
-                if id(atom) in checked:
-                    continue
-                checked.add(id(atom))
-                if not evaluate_rule(constraint, atom, operations.reader, what=what):
-                    violators.append(cell)
+    _, violators = atom_tally(constraint, end, families[owner][1], operations,
+                              what=f"The install audit of the invariant {rule!r}")
     if violators:
         count = len(violators)
         meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
         raise ProtoValidationError(
             f"The install adds to the stored relationship {relationship!r} the structural invariant "
             f"{constraint['name']!r}{meaning}, which {count} stored atom{' does' if count == 1 else 's do'} not satisfy "
-            f"(first: an atom the end {role['inverse']!r} of {violators[0]} holds): nothing stricter takes effect over "
-            f"stored data without an audit (D84).  An atom never changes and a rule of a relationship is checked only "
-            f"when structural, so replace the violating atoms first, then install")
+            f"(first: an atom the end {end['name']!r} of {violators[0]} holds): nothing stricter takes effect over "
+            f"stored data without an audit (D84).  An atom never changes, so remove the violating atoms first "
+            f"(SemanticSession.unrelate), then install")
 
 
 def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list, families: dict, snapshot) -> None:
@@ -963,7 +954,7 @@ _CHANGE_KEYS = {"rename": ({"name"},), "change_type": ({"value_type"},), "retire
                 "relation_to_relationship": ({"relationship", "role", "member"},), "promote_note": (set(),)}
 
 
-def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> dict:
+def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None, *, on_atoms: bool = False) -> dict:
     """The element after ``op`` with the change ``to`` (as :func:`declared` takes it) over ``before``, with its
     storage key (see the module docstring): a rename moves the element to its new name unless it already has a
     storage key or a persisted index files records by its key (:func:`filed_names`), which then stays; a change of
@@ -971,7 +962,8 @@ def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> d
     ``relax`` states the looser element; an ``attribute_to_role`` the new role (stored under its name); a
     ``relation_to_relationship`` the end as the relationship's (its target the relationship, its inverse the holder
     role).  A ``tighten`` of a type states it ``abstract`` or ``complete`` (of a relationship, ``key_enforced``: its
-    key enforced, Task 21); of an end, its narrower bound (D84)."""
+    key enforced, Task 21); of an end, its narrower bound (D84); of a rule, the structural rule, which ``on_atoms`` (a
+    rule of a relationship) states enforced on the atoms (``atoms_enforced``, Task 22c)."""
     if op == "tighten" and to is not None and ({"abstract", "complete", "cardinality", "key_enforced"} & set(to)):
         return {**before, **dict(to)}
     if "name" not in before:
@@ -995,12 +987,21 @@ def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None) -> d
     if op == "tighten":
         if "required" in to:
             return {**before, "required": True}
-        return {key: value for key, value in before.items() if key not in ("enforced", "level")}   # enforced
+        after = {key: value for key, value in before.items() if key not in ("enforced", "level")}   # enforced
+        if on_atoms:
+            after["atoms_enforced"] = True      # a relationship's rule, enforced on its atoms (Task 22c)
+        return after
     if op == "attribute_to_role":
         return {"name": to["name"], "target": to["target"], "cardinality": "0..1", "inverse_cardinality": "many"}
     if op == "relation_to_relationship":
         return {**before, "target": to["relationship"], "inverse": to["role"], "inverse_cardinality": "one"}
     return {**before, "retired": True, "storage": before["name"] + KEY_SEPARATOR + "retired"}
+
+
+def _on_atoms(model: Mapping, found: tuple) -> bool:
+    """Whether ``found`` (``(type name, collection, element)``) is a rule of a relationship: a ``tighten`` of it
+    enforces it on the atoms (Task 22c)."""
+    return found[1] == "constraints" and "roles" in model["entities"][found[0]]
 
 
 def _change_of(op: str, item: Mapping) -> dict | None:
@@ -1098,7 +1099,8 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
     if op == "tighten" and any(value is not True for key, value in to.items() if key != "cardinality"):
         raise _invalid(f"a tighten states a tighter element: 'enforced', 'required', 'abstract', 'complete' or "
                        f"'key_enforced' true, or a narrower 'cardinality', not {to!r}")
-    item = {"op": op, "from": before, "to": _expected_to(model, op, before, to), "state": "declared"}
+    item = {"op": op, "from": before, "to": _expected_to(model, op, before, to, on_atoms=_on_atoms(model, found)),
+            "state": "declared"}
     if op == "relation_to_relationship":
         item["conversion"] = _atom_conversion({} if conversion is None else conversion, to["member"])
     elif conversion is not None:
@@ -1201,7 +1203,7 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
         _check_promote_note(model, subject, collection, element)
     else:
         _check_relation_to_relationship(model, subject, type_name, collection, element, change, item)
-    if item.get("to") != _expected_to(model, op, before, change):
+    if item.get("to") != _expected_to(model, op, before, change, on_atoms=_on_atoms(model, found)):
         raise _invalid(f"its 'to' is not {subject!r} after the {op!r}")
     if "conversion" in item and op in ("change_type", "attribute_to_role", "promote_note"):
         _check_conversion(item["conversion"], element["name"])
@@ -1239,7 +1241,7 @@ def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapp
     described enumeration (an operational rule, spec section 6.4: the enumeration becomes structural for every field
     that names it; each one's default is one of its values).  Whether the stored entities already satisfy it is the
     acceptance's audit (:func:`check_promotable`)."""
-    from .constraints import unenforced_reason
+    from .constraints import awaiting_audit, unenforced_reason
     tighter = "a tighten states a tighter element"
     if collection is None:
         key = next(iter(change)) if len(change) == 1 else None
@@ -1282,10 +1284,12 @@ def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapp
             raise _invalid(f"{tighter}: 'required' true of a stored field that is not required; {subject!r} is not "
                            f"one, or {change['required']!r} is not true")
         return
-    if collection != "constraints" or element.get("enforced", True) is not False or change.get("enforced") is not True:
-        raise _invalid(f"{tighter}: 'enforced' true of an operational rule; {subject!r} is not one, or "
+    operational = element.get("enforced", True) is False or awaiting_audit(entity, element)
+    if collection != "constraints" or not operational or change.get("enforced") is not True:
+        raise _invalid(f"{tighter}: 'enforced' true of an operational rule (or of a relationship invariant a catalog "
+                       f"stored before relationship invariants were enforced); {subject!r} is not one, or "
                        f"{change.get('enforced')!r} is not true")
-    reason = unenforced_reason(entity, {**element, "enforced": True})
+    reason = unenforced_reason(entity, {**element, "enforced": True, "atoms_enforced": True})
     if reason is not None:
         raise _invalid(f"{subject!r} cannot become structural: {reason}")
 

@@ -278,7 +278,7 @@ order 2 lines: ['Widget']
 the last line: erp.SalesOrder.lines.cardinality
 """)
 
-# -- 13-richer-models.md, line 454 ----------------------------------------
+# -- 13-richer-models.md, line 457 ----------------------------------------
 from proto_db.semantic import Enum, Field
 
 state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A",
@@ -288,7 +288,7 @@ _expect("""
 {'A': ['H', 'X', 'C'], 'H': ['A', 'X']}
 """)
 
-# -- 13-richer-models.md, line 473 ----------------------------------------
+# -- 13-richer-models.md, line 476 ----------------------------------------
 s = semantic(db.new_transaction())
 print([line for line in s.verbalization("erp.SalesOrder") if "state" in line])
 db.run(lambda tr: semantic(tr).update(first, state="X"))

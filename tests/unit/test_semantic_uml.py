@@ -968,7 +968,7 @@ def installed_by_an_earlier_writer(db, module: str) -> None:
     """Install ``module`` as a writer of the revision before keys were enforced did: its Module item without
     ``keys_enforced``, so the relationship keys it states are described only."""
     from proto_db.semantic import store
-    with mock.patch.object(store, "mark_enforcing", lambda item: item):
+    with mock.patch.object(store, "mark_enforcing", lambda item, *args: item):
         db.run(lambda tr: tr.install_module(module))
 
 

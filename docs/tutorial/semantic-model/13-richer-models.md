@@ -435,7 +435,10 @@ the program is upgraded would make the stored data wrong without anyone having l
 does: the install of this release marks the modules it writes, and a key no marked module states is described only.
 `describe` gives its `key_level` as `not_enforced` (above, `structural`), `audit("erp.OrderLine.key")` lists the
 orders that hold duplicates, `unrelate` removes the extra lines (above), and
-`promote("erp.OrderLine", to={"key_enforced": True}, reason=...)` enforces it once the audit finds none, as a rule is promoted (chapter 11).
+`promote("erp.OrderLine", to={"key_enforced": True}, reason=...)` enforces it once the audit finds none, as a rule is
+promoted (chapter 11). A structural invariant of a relationship, such as a positive quantity on a line, follows the
+same path: earlier releases did not check it on the atoms, so after the upgrade `describe` marks it `not_enforced`
+until `promote("erp.OrderLine.<rule>", reason=...)` audits the stored lines and enforces it.
 
 ## Lifecycles
 

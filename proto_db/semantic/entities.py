@@ -267,8 +267,9 @@ def _handle_of(value):
 
 
 def _same_value(stored, given) -> bool:
-    """Whether the field value ``stored`` (read from an atom) is the value ``given`` (by equality; absent is none)."""
-    return stored is not MISSING and stored == given
+    """Whether the field value ``stored`` (read from an atom) is the value ``given``: the same exact token, as the key
+    check compares values (``True`` is not ``1``, ``Decimal("1")`` is not ``1``); absent is none."""
+    return stored is not MISSING and _constraints._same(stored, given)
 
 
 def _atomic(method):
@@ -580,13 +581,16 @@ class Version:
     """A version of an entity or a relationship atom, as a semantic session gives it (see "Versions and
     navigation" in the module docstring).  Immutable."""
 
-    __slots__ = ("_session", "_record", "_entity", "_bound")
+    __slots__ = ("_session", "_record", "_entity", "_bound", "_stored")
 
-    def __init__(self, session, record, entity: MutableObject | None = None, bound: bool = False):
+    def __init__(self, session, record, entity: MutableObject | None = None, bound: bool = False, stored=None):
         object.__setattr__(self, "_session", session)
         object.__setattr__(self, "_record", record)
         object.__setattr__(self, "_entity", entity)
         object.__setattr__(self, "_bound", bound)       # the version a role binds, not the cell's
+        # The stored record this version reads (``record`` is its conversion when a migration applies, a new record):
+        # what identifies a relationship atom, which has no cell (Task 22c fix round 4).
+        object.__setattr__(self, "_stored", record if stored is None else stored)
 
     @property
     def record(self):
@@ -597,6 +601,13 @@ class Version:
     def entity(self) -> MutableObject | None:
         """The handle of the entity this is a version of; ``None`` for a relationship atom."""
         return self._entity
+
+    @property
+    def stored(self):
+        """The stored record this version reads: :attr:`record` itself, or the record a migration converted into it
+        (the conversion is a new, unsaved record).  A relationship atom has no identity of its own, so this record is
+        how ``unrelate`` finds it in the ends that hold it."""
+        return self._stored
 
     @property
     def oid(self):
@@ -1007,7 +1018,7 @@ class Operations:
             return Version(self.session, self._convert(raw["version"], raw["entity"], notes=False), raw["entity"],
                            bound=True)
         if is_atom(raw):
-            return Version(self.session, self._convert(raw), None)
+            return Version(self.session, self._convert(raw), None, stored=raw)
         raise _operand_error(f"A role holds records, identity handles or version-bound references, not "
                              f"{describe_operand(raw)}", raw)
 
@@ -1518,7 +1529,7 @@ class Operations:
                 raise _invalid(f"{where}: the version is not an atom of a relationship of the catalog")
             ends = self._atom_ends(type_name, entity, {r["name"]: _handle_of(_stored_step(record, r["name"]))
                                                        for r in entity["roles"]}, where)
-            wanted = _identity(record)
+            wanted = _identity(atom.stored)      # the stored atom, not its conversion (a new record)
         elif isinstance(atom, str):
             type_name, where = atom, f"unrelate({atom!r})"
             entity = self.schema.entity(type_name)

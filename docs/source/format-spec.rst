@@ -1740,7 +1740,9 @@ parents (no ``p``).
        order; ``keys_enforced`` (Task 21, D84; bool, omitted when false): written true by an install of a writer
        that enforces relationship keys, for a module that states one, which puts the record in the feature
        ``semantic_evolution``, version 8 (`Generalization and enumerations`_). No code states it, and the loading
-       rule compares a stored item with the code's contributions without it.
+       rule compares a stored item with the code's contributions without it. ``invariants_enforced`` (Task 22c, D84;
+       bool, omitted when false): written true by an install of a writer that enforces relationship invariants, for a
+       module that states a structural invariant of a relationship; the same feature and the same loading rule.
    * - ``proto_db.catalog.Extension``
      - ``module``; ``extends``, a type name; ``entity``, a map of the entity-level elements it
        contributes and of ``kind``, the kind of the type (``entity`` or ``relationship``);
@@ -1783,7 +1785,9 @@ parents (no ``p``).
        semantic model (format 8)`_); ``meaning``; ``message``; ``examples_conforming`` and
        ``examples_violating`` (D77: each a ``@tup`` of ``@map`` from an attribute name to a canonical value, the
        records the rule must accept and must refuse; like ``level`` they put the record in the feature
-       ``semantic_evolution``, version 8);
+       ``semantic_evolution``, version 8); ``atoms_enforced`` (Task 22c, D84; bool, omitted when false: a
+       structural invariant of a relationship enforced on its atoms, composed from a Module item that carries
+       ``invariants_enforced`` or by a ``tighten``; one without it is described; the same feature, version 8);
        ``provenance``. A constraint declared without a name **MUST** be named ``invariant_`` followed by
        the first 8 lower-case hex digits of the SHA-256 of the MessagePack bytes of its tree's canonical
        encoding (`Canonical values`_), so that every language gives it the same name (R279).
@@ -2284,7 +2288,7 @@ root of the space version 8 (`Format stability`_). A reader that knows format 6 
 aliases therefore refuses the segment or root with ``ProtoNotSupportedError``; it never meets an alias
 it cannot decode. Data that uses none of them keeps its version, byte for byte. None carries parents (no
 ``p``). A catalog ``Constraint`` (alias 32) that carries ``level``, ``examples_conforming`` or
-``examples_violating`` (D77) also uses ``semantic_evolution`` beside ``catalog``, decided from its bytes (one of
+``examples_violating`` (D77), or ``atoms_enforced`` (Task 22c), also uses ``semantic_evolution`` beside ``catalog``, decided from its bytes (one of
 those keys in its state), so it is version 8 too and a reader of format 6 or 7 refuses it instead of reading a rule
 without its level or its examples; a Constraint without them is a version-6 record as before (`Rule levels and commit reports`_; the type of alias 37 is listed
 there). So do the catalog records a migration composes into (`Migrations`_, where the type of alias 38 is listed),
@@ -2530,6 +2534,13 @@ key. A Relationship record that carries ``key_enforced`` and a Module record tha
 ``semantic_evolution`` beside ``catalog`` (version 8), decided from the bytes; a key alone (of an Entity, which a
 message renders and nothing enforces, or of a relationship described only) keeps version 6. A ``change_type`` migration of a key field is
 refused; a rename keeps the key (a reader resolves the key's names through aliases).
+
+**Relationship invariants.** A structural invariant of a relationship (Task 22c, D84) is enforced on the atoms when
+its composed Constraint carries ``atoms_enforced``: composed from a Module item that carries ``invariants_enforced``
+(an install writes it on each Module item it adds that states a structural invariant of a relationship), or by a
+``tighten`` of the rule, whose ``to`` states it after an audit of the stored atoms. A Module item a writer stored
+before relationship invariants were enforced has none, so its invariants stay described (an upgrade never makes stored
+data stricter) until such a ``tighten`` enforces them.
 
 **Lifecycles.** An ``Attribute`` of kind ``field`` with ``values`` may carry ``transitions`` (Task 21): each key a
 declared value, each listing one or more distinct declared values (a state without transitions is final and is not a
@@ -3124,7 +3135,8 @@ Every change since format 1 and how a reader of this revision treats data writte
        ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML
        additions of D84: ``Enumeration`` (alias 39), the ``enumerations`` of a ``SemanticCatalog`` or ``Module``, an
        ``Attribute``'s ``enumeration`` or ``transitions``, a type's ``abstract``, ``complete`` or ``disjoint_with``, a
-       ``Relationship``'s ``key_enforced``, a ``Module``'s ``keys_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       ``Relationship``'s ``key_enforced``, a ``Module``'s ``keys_enforced`` and ``invariants_enforced``, a
+       ``Constraint``'s ``atoms_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it
