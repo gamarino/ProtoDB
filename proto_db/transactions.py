@@ -565,7 +565,7 @@ class DatabaseRoot(_Immutable, Atom):
             # Written before the mutable table existed (D35); no migration is provided.
             raise ProtoCorruptionError(
                 f"DatabaseRoot at {self.atom_pointer} has no mutable table: the database was written "
-                f"by a proto_db build older than decision D35 and cannot be opened")
+                f"by a proto_db build too old to record a mutable table, and cannot be opened")
         return super()._absent_attribute(name)
 
 
@@ -1037,7 +1037,7 @@ def _listed_modules(objects: Dictionary) -> Optional[tuple]:
 def _mismatch(database: str, bound: tuple, listed: tuple) -> ProtoValidationError:
     return ProtoValidationError(
         f"Database {database!r}: registry built for modules {list(bound)} but the database lists "
-        f"{list(listed)}; there is no automatic rebuild (spec Q2): call "
+        f"{list(listed)}; there is no automatic rebuild: call "
         f"ObjectSpace.reload_registry({database!r}) to rebuild it")
 
 
@@ -2297,7 +2297,7 @@ def _guard_error(label, current, committed_label, committed) -> ProtoCorruptionE
         f"{committed.epoch if committed else 0}); refusing to commit over it.  This follows the loss "
         f"of a majority of acceptor logs, which lost that commit.  Once an operator has established "
         f"that loss, call force_rejoin() on this node: it forgets the commit it cannot recover and "
-        f"continues from the highest root the cluster accepted (D46)")
+        f"continues from the highest root the cluster accepted")
 
 
 class _BaseUnreachable(ProtoConflictError):
@@ -2366,7 +2366,7 @@ def _cluster_tier(storage, node_id: str):
     if not getattr(storage, "root_lock_is_global", True):
         raise ProtoValidationError(
             "In cluster mode an object store is used through TieredStorage (local WAL tier plus "
-            "asynchronous replication), so that it stays off the commit path (D46)")
+            "asynchronous replication), so that it stays off the commit path")
     from .cluster.persister import PlainTier
     return PlainTier(storage, node_id)
 
@@ -4367,7 +4367,7 @@ class Transaction:
         except ProtoUnexpectedError as e:
             if not self._prepass_unavailable(e):
                 raise
-            logger.info("The pre-pass of a commit to database %r could not read R0 (%s); validating under "
+            logger.info("The pre-pass of a commit to database %r could not read the last published root (%s); validating under "
                         "the write permission only", self._database.name, e)
             return None
         finally:

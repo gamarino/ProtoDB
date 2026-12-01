@@ -227,7 +227,7 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
     resolved = _resolve(entities, subject)
     if resolved is None and kind == "data_extension":
         raise _invalid(f"a data module extends a type the code declares, and {subject!r} is none (a new type needs "
-                       f"its class to create records, D57)")
+                       f"its class to create records)")
     if resolved is None:
         raise _invalid(f"the subject {subject!r} is not an element of the model (a type, or a type's attribute, "
                        f"role, intent or constraint: 'Type.name')")
@@ -235,7 +235,7 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
         from .migrations import is_retired
         if is_retired(entities[resolved[0]]) or is_retired(_element_of(entities, resolved)):
             raise _invalid(f"{subject!r} is retired: a statement about it states nothing current (its name is "
-                           f"perennial, E3)")
+                           f"perennial)")
     if kind == "data_extension" and resolved[1] is not None:
         raise _invalid(f"the subject of a 'data_extension' statement is the type it extends, not {subject!r}")
     if kind == "verified_query" and resolved[1] is not None:
@@ -301,7 +301,7 @@ def _check_free(model: Mapping, subject: str, stating: bool) -> None:
             for element in entities[owner].get(field, ()):
                 if name in element.get("aliases", ()) or (element["name"] == name and element.get("retired")):
                     raise _invalid(f"the name {name!r} is perennial on {owner!r} (an alias a rename left, or a "
-                                   f"retired element): a name in the model is never reused (E3)")
+                                   f"retired element): a name in the model is never reused")
     for owner in sorted(subtypes(model, type_name)):
         for field in _ELEMENT_FIELDS:
             if any(e["name"] == name and not is_defined_concept(e) for e in entities[owner].get(field, ())):
@@ -543,7 +543,7 @@ def _check_data_value(code_entities: Mapping, statement_id, value: Mapping, earl
     type_name = value["extends"]
     if type_name not in code_entities:
         raise _data_refusal(statement_id, value, "a data module extends a type the code declares (a type of the code "
-                                                 "layer: a type needs its class to create records, D57)")
+                                                 "layer: a type needs its class to create records)")
     for field in value.get("entity", {}):
         if field not in _DATA_ENTITY_FIELDS:
             raise _data_refusal(statement_id, value, f"the entity-level field {field!r} is not descriptive; a data "
@@ -564,22 +564,20 @@ def _check_data_value(code_entities: Mapping, statement_id, value: Mapping, earl
                                                      f"attributes, roles and rules")
         if "default" in element:
             raise _data_refusal(statement_id, value, f"{name!r} states a default, which code resolves; a "
-                                                     f"data-declared field reads None when absent (E5)")
+                                                     f"data-declared field reads None when absent")
         if "enumeration" in element:
             raise _data_refusal(statement_id, value, f"{name!r} names an enumeration: a named enumeration is "
                                                      f"declared by code, and one that is enforced makes the model "
-                                                     f"stricter on stored data, which only an audited tighten does "
-                                                     f"(D84)")
+                                                     f"stricter on stored data, which only an audited tighten does")
         if "transitions" in element:
             raise _data_refusal(statement_id, value, f"{name!r} states a lifecycle (transitions): a lifecycle is a "
-                                                     f"structural rule on writes, declared by code (Task 21, D84)")
+                                                     f"structural rule on writes, declared by code")
         bounded = [key for key in ("cardinality", "inverse_cardinality")
                    if key in element and element[key] not in LEGACY_CARDINALITIES]
         if bounded:
             raise _data_refusal(statement_id, value, f"{name!r} states a bound as its {bounded[0]} "
                                                      f"({element[bounded[0]]!r}): a bound is declared by code, and a "
-                                                     f"data-declared role is optional ('0..1' or 'many', at both ends; "
-                                                     f"D84)")
+                                                     f"data-declared role is optional ('0..1' or 'many', at both ends)")
         existing, owner = _existing(code_entities, earlier, type_name, element)
         if existing is None:
             if element.get("kind") == "computed" and ("languages" in element or "expression" not in element):
@@ -673,12 +671,12 @@ def _data_layer(model: Mapping, extensions: list) -> dict:
                 if field == "attributes" and element.get("required"):
                     raise DataLayerRefusal(f"Invalid statement: {type_name}.{element['name']} is declared by a data "
                                            f"module and required: a new field is required only through a tighten "
-                                           f"migration, audited over the stored data (spec section 6.4)")
+                                           f"migration, audited over the stored data")
                 if field == "constraints" and element.get("enforced", True) is not False:
                     raise DataLayerRefusal(f"Invalid statement: the rule {type_name}.{element['name']} is declared by a "
                                            f"data module and enforced: a rule a data module declares is operational "
                                            f"(enforced false); it becomes structural through a tighten migration, "
-                                           f"audited over the stored data (spec section 6.4)")
+                                           f"audited over the stored data")
     return entities
 
 

@@ -148,7 +148,7 @@ def language_map(where: str, value) -> dict:
 def _canonical(where: str, value):
     if value is UNKNOWN or value is NO_VALUE:
         raise _invalid(where, f"a catalogued value is never {value!r}: a writer stores it in a field that declares "
-                              f"unknown_allowed (D83)")
+                              f"unknown_allowed")
     try:
         value = canonical(value)
     except ProtoValidationError as e:

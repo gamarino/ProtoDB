@@ -74,8 +74,8 @@ def deferred_dunder_refusal(where: str, name: str) -> Exception:
     (a semantic class, an ``Extension`` subclass, the ``extends`` decorator)."""
     from ..errors import ProtoNotSupportedError
     return ProtoNotSupportedError(
-        f"{where}: {name} declares the Validity descriptor (valid time, D72), which is designed and deferred: "
-        f"it is not part of the MVP")
+        f"{where}: {name} declares the Validity descriptor (valid time), which is designed and deferred: "
+        f"it is not part of this release")
 
 #: The checked declaration of each semantic class being created, from its check (before its type name is
 #: registered) to its application (after): keyed by the class, within the one ``class`` statement.

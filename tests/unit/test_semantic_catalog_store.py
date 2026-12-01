@@ -235,9 +235,9 @@ def test_code_that_differs_from_the_stored_catalog_raises(monkeypatch):
             patched.setattr(store, "module_contributions", _relabelled)
             _install(db, "acme_sales")
         assert _stored(db)["modules"]["acme_sales"] != _code("acme_sales")["modules"]["acme_sales"]
-        with pytest.raises(ProtoValidationError, match=r"acme_sales.*acme\.sales\.Order.*number.*label.*R263"):
+        with pytest.raises(ProtoValidationError, match=r"acme_sales.*acme\.sales\.Order.*number.*label.*module evolution is designed, not built"):
             db.run(lambda tr: semantic(tr).catalog())
-        with pytest.raises(ProtoValidationError, match="R263"):
+        with pytest.raises(ProtoValidationError, match="module evolution is designed, not built"):
             db.run(lambda tr: Order.describe(tr))
     finally:
         space.close()
@@ -307,7 +307,7 @@ def test_an_extending_module_with_a_forbidden_change_fails_the_install():
         _install(db, "acme_sales")
         versions = len(db.history())
         tr = db.new_transaction()
-        with pytest.raises(ProtoValidationError, match="R282"):
+        with pytest.raises(ProtoValidationError, match="may not change an inherited element.s structure"):
             tr.install_module("r282_value_type")
         assert tr.installed_modules() == ("base", "acme_sales")
         assert not tr._registry_pending()

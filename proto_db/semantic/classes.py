@@ -407,7 +407,7 @@ def _invoke(version, name: str, arguments: Mapping, context):
     where = f"The intent {name!r} of {type(version).__type_name__!r}"
     check_not_holding_root(where)
     if context is None:
-        raise ProtoUserError(f"{where} is invoked on a version obtained from a SemanticSession (spec section 4); "
+        raise ProtoUserError(f"{where} is invoked on a version obtained from a SemanticSession; "
                              f"this version was not")
     if not isinstance(context, IntentContext):
         raise ProtoUserError(f"{where}: the context is an IntentContext, not {type(context).__name__}")

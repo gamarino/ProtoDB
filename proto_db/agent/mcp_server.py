@@ -70,8 +70,10 @@ _BASELINE_QUERY_HELP = (
     "\"withheld\": true and 'withheld_because': {\"reads\": {type_name, name, sensitivity}} or "
     "{\"python_only\": true}.")
 
-#: The description of the query tool: the baseline's, with the type extents (Task 22e) and the value kinds of D83.
+#: The description of the query tool: the baseline's, with the type extents (Task 22e) and the value kinds of D83,
+#: and without the spec reference the baseline keeps (a code in a message, Task 22f).
 _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
+    "Run a query tree (spec section 11): ", "Run a query tree: ").replace(
     "[\"root\", <name>], \"of_type\"",
     "[\"root\", <name>] or [\"extent\", <type name>] (every current entity of the type and its subtypes, in cell "
     "name order: \"all the orders\"), \"of_type\"").replace(

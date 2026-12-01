@@ -365,7 +365,7 @@ def test_reclassify_keeps_identity_and_links(erp_db, erp_cells):
 
 
 def test_reclassify_above_the_cell_type_is_refused(erp_db, erp_cells):
-    with pytest.raises(ProtoValidationError, match="R260"):
+    with pytest.raises(ProtoValidationError, match="the cell is named for .*, and holds an entity of that type or one of its subtypes;"):
         erp_db.run(lambda tr: semantic(tr).reclassify(MutableObject(erp_cells["key_account"]), "erp.Party"))
 
 

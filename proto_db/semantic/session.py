@@ -120,7 +120,7 @@ class SemanticSession:
     def _writing(self) -> None:
         """Refuse a write while an intent runs in this context: its effects go through ``intent_context()``."""
         if _RUNNING.get() is not None:
-            raise ProtoUserError("A running intent changes entities through intent_context() (R278), not through "
+            raise ProtoUserError("A running intent changes entities through intent_context(), not through "
                                  "the semantic session")
         self._store()
 
@@ -769,7 +769,7 @@ class SemanticSession:
         target = self._target(statement_id, "in force")
         if target["kind"] == "data_extension":
             raise ProtoValidationError(f"The data extension {statement_id!r} is never replaced: what it declared stays "
-                                       f"declared (E3); extend the type again, or declare a migration")
+                                       f"declared; extend the type again, or declare a migration")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         value = _state_change(target, value) if target["kind"] == "migration" else canonical(value)
         if target["kind"] == "migration" and value["state"] == "complete":
@@ -788,11 +788,11 @@ class SemanticSession:
         target = self._target(statement_id, "in force")
         if target["kind"] == "migration":
             raise ProtoValidationError(f"The migration {statement_id!r} is never retracted: the names it made "
-                                       f"perennial stay so (E3), and records already written in its new shape stay "
+                                       f"perennial stay so, and records already written in its new shape stay "
                                        f"so; declare another migration instead")
         if target["kind"] == "data_extension":
             raise ProtoValidationError(f"The data extension {statement_id!r} is never retracted: the names it "
-                                       f"declared are perennial (E3); retire an element with a migration")
+                                       f"declared are perennial; retire an element with a migration")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "retracted", "supersedes": statement_id,
                      "reason": reason})

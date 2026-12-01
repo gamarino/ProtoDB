@@ -561,7 +561,7 @@ def unenforced_reason(entity: Mapping, constraint: Mapping):
     if awaiting_audit(entity, constraint):
         return ("a structural invariant of a relationship that a catalog stored before relationship invariants were "
                 "enforced holds is described, as its stored atoms were never checked against it (an upgrade never "
-                "makes stored data stricter, D84); a promotion (SemanticSession.promote) audits the stored atoms and "
+                "makes stored data stricter); a promotion (SemanticSession.promote) audits the stored atoms and "
                 "enforces it")
     return None
 

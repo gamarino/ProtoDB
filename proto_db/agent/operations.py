@@ -570,7 +570,7 @@ class _Withholding:
             why = (f"is {sensitivity}" if sensitivity is not None else
                    "is computed in Python only, so what it reads cannot be checked")
             raise ProtoValidationError(f"The query's {part} reads the attribute {name!r} of {type_name}, which {why}: "
-                                       f"personal and secret attributes are kept from agents (spec section 11)")
+                                       f"personal and secret attributes are kept from agents")
 
     def term(self, term: dict) -> dict:
         """``term`` of the engine with the element's own ``sensitivity``; a withheld element adds
@@ -1083,8 +1083,7 @@ def _check_origins(snapshot, tree: Mapping, version: str) -> None:
         present = snapshot.has_root_object(name) if kind == "root" else snapshot.has_mutable(name)
         if not present:
             raise ProtoValidationError(f"{part}: the {kind} {name!r} does not exist in {version}; an agent query "
-                                       f"refuses an absent origin instead of answering it as empty (spec section 11, "
-                                       f"R283)")
+                                       f"refuses an absent origin instead of answering it as empty")
 
 
 def _check_raw_origin(tree: Mapping, raw: bool) -> None:

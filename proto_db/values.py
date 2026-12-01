@@ -564,7 +564,7 @@ def fold_hybrid(value, expand, _depth: int = 0):
 
 
 def _absence_error(value) -> str:
-    return (f"{value!r} is valid only as the direct value of a record attribute (D83), never inside a list, tuple "
+    return (f"{value!r} is valid only as the direct value of a record attribute, never inside a list, tuple "
             f"or map, nor as a root, a cell or a collection's element, key or value")
 
 
@@ -707,7 +707,7 @@ def _canonical_map(value, pairs: list):
         check_map_keys(k for k, _ in pairs)   # Python's dict already told these apart
     out = FrozenDict(pairs)
     if len(out) != len(pairs):                # subclass keys that are one base value
-        raise ProtoValidationError("Two keys of one map conflict as map keys (D58): "
+        raise ProtoValidationError("Two keys of one map conflict as map keys: "
                                    "they hold one base value")
     return out
 
@@ -1053,5 +1053,5 @@ def check_map_keys(keys, zone_forms=None) -> None:
     for key in keys:
         ids = map_key_ids(key, reading=reading, zone_form=reading and next(flags))
         if not seen.isdisjoint(ids):
-            raise ProtoValidationError(f"Two keys of one map conflict as map keys (D58): {key!r}")
+            raise ProtoValidationError(f"Two keys of one map conflict as map keys: {key!r}")
         seen |= ids

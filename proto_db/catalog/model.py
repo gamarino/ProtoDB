@@ -267,13 +267,12 @@ def _check_record(cls, item, path: str) -> None:
     if cls is _a.Attribute and "value_type_enforced" in item and (item.get("kind") != "field"
                                                                    or "value_type" not in item):
         raise _invalid(f"{path}.value_type_enforced", "only a stored field (kind field) with a value type has its "
-                                                      "value type enforced (Task 22e)")
+                                                      "value type enforced")
     if cls is _a.Attribute and "unknown_allowed" in item and item.get("kind") != "field":
-        raise _invalid(f"{path}.unknown_allowed", "only a stored field (kind field) may hold UNKNOWN or NO_VALUE "
-                                                  "(D83)")
+        raise _invalid(f"{path}.unknown_allowed", "only a stored field (kind field) may hold UNKNOWN or NO_VALUE")
     if cls is _a.Constraint and "level" in item and item.get("enforced", True) is not False:
         raise _invalid(f"{path}.level", "a level is the level of an operational rule: a Constraint states it only "
-                                        "with enforced false (D77)")
+                                        "with enforced false")
     if cls is _a.Enumeration:
         if not TYPE_NAME_PATTERN.match(item["name"]):
             raise _invalid(f"{path}.name", f"{item['name']!r} is not a dotted name (an enumeration is named like a type)")
@@ -282,7 +281,7 @@ def _check_record(cls, item, path: str) -> None:
             raise _invalid(f"{path}.values", "an enumeration has one or more distinct, non-empty values")
     if cls is _a.Attribute and "enumeration" in item:
         if item.get("kind") != "field" or not item.get("values"):
-            raise _invalid(f"{path}.enumeration", "a stored field names an enumeration with its values (D84)")
+            raise _invalid(f"{path}.enumeration", "a stored field names an enumeration with its values")
         if not TYPE_NAME_PATTERN.match(item["enumeration"]):
             raise _invalid(f"{path}.enumeration", f"{item['enumeration']!r} is not an enumeration name")
     if cls is _a.Attribute and "transitions" in item:
@@ -343,7 +342,7 @@ def _check_text_map(path: str, value) -> None:
 def _check_value(path: str, value) -> None:
     if value is UNKNOWN or value is NO_VALUE:
         raise _invalid(path, f"not a catalog value: {value!r} is written by a writer to a field that declares "
-                             f"unknown_allowed, never stated by the model (D83)")
+                             f"unknown_allowed, never stated by the model")
     try:
         codec.encode_value(value, _refuse_atom)
     except ProtoValidationError as e:

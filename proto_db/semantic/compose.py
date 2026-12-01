@@ -543,10 +543,10 @@ def _merged_parameters(existing: list, new: list, module, type_name, name, subty
 def _refusal(module, type_name, element, field, detail, subtype) -> ProtoValidationError:
     if subtype:
         return _invalid(f"{_where(module, type_name, element, field)}: a subtype may not change an inherited "
-                        f"element's structure (R282: a role, query, aggregate or invariant typed by the supertype "
+                        f"element's structure (a role, query, aggregate or invariant typed by the supertype "
                         f"reads and writes the subtype's instances through the supertype's declaration); {detail}")
     return _invalid(f"{_where(module, type_name, element, field)}: a structural field is refused without a "
-                    f"declared migration (spec section 5); {detail}")
+                    f"declared migration; {detail}")
 
 
 def _fold_entity_fields(own: _Own, entity: Mapping, module: str) -> None:
@@ -656,7 +656,7 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         if "key" in node_own.entity:
             if key is not None and node_own.entity["key"] != key:
                 raise _invalid(f"type {node!r}, field 'key': a subtype inherits the key {key!r} of {key_from!r} and "
-                               f"may not redefine it (R282)")
+                               f"may not redefine it")
             key, key_from = node_own.entity["key"], node
         key_enforced = key_enforced or bool(node_own.entity.get("key_enforced"))
         for target, source in ((elements, node_own.elements), (constraints, node_own.constraints)):
@@ -744,7 +744,7 @@ def _compose_enumerations(modules: Mapping, order: tuple, entities: Mapping) -> 
             where = f"module {module!r}, enumeration {name!r}"
             if name in entities:
                 raise _invalid(f"{where}: the name is a type's; an enumeration is named in the namespace of the types, "
-                               f"and a name in the model is never reused (E3)")
+                               f"and a name in the model is never reused")
             found = out.get(name)
             if found is None:
                 out[name] = {**copy.deepcopy(item), "provenance": [module]}
@@ -752,7 +752,7 @@ def _compose_enumerations(modules: Mapping, order: tuple, entities: Mapping) -> 
             for field in ("values", "enforced"):
                 if found.get(field, False) != item.get(field, False):
                     raise _invalid(f"{where}, field {field!r}: a structural field is refused without a declared "
-                                   f"migration (spec section 5); the composed value is {found.get(field, False)!r} and "
+                                   f"migration; the composed value is {found.get(field, False)!r} and "
                                    f"the module states {item.get(field, False)!r}")
             if "meaning" in item:
                 found["meaning"] = item["meaning"]
@@ -827,7 +827,7 @@ def _check_aggregates(entities: Mapping) -> None:
                 raise _invalid(f"{where}: {tree[1]!r} is not a role of {type_name!r}")
             found = _python_only_read(entities, type_name, tree, set())
             if found is not None:
-                raise _invalid(f"{where}: its terms are neutral all the way down (R276), and it reads, through "
+                raise _invalid(f"{where}: its terms are neutral all the way down, and it reads, through "
                                f"{' -> '.join(found[:-1])}, {found[-1]}, a Python-only computed attribute")
 
 

@@ -238,8 +238,7 @@ def check_kinds(op: str, left, right) -> None:
     if lrank != rrank:
         error = ProtoValidationError(
             f"Operator {op!r} compares a {_RANK_NAMES[lrank]} with a {_RANK_NAMES[rrank]}: values of different kinds "
-            f"are never equal or ordered, so an agent query refuses the comparison instead of answering it as false "
-            f"(spec section 11, R283)")
+            f"are never equal or ordered, so an agent query refuses the comparison instead of answering it as false")
         error.semantic_plain = True
         raise error
 
@@ -280,7 +279,7 @@ def _check_query_origin(node, in_query: bool) -> None:
     _arity(op, node[1:], 1, 1)
     _name(node[1], "a name", op)
     if not in_query:
-        raise ProtoValidationError(f"The origin {op!r} is valid in queries only (R265)")
+        raise ProtoValidationError(f"The origin {op!r} is valid in queries only")
 
 
 def _too_deep() -> ProtoValidationError:
@@ -342,7 +341,7 @@ def _children(node, in_query: bool) -> list:
         raise ProtoValidationError(f"{op!r} is valid only as the origin of a 'via'")
     if op in RESERVED:
         raise ProtoNotSupportedError(f"Operator {op!r} is reserved by the format and not specified by this revision")
-    raise ProtoValidationError(f"Operator {op!r} is not in the expression language (spec section 7)")
+    raise ProtoValidationError(f"Operator {op!r} is not in the expression language")
 
 
 def check_ast(ast, *, in_query: bool = False) -> None:

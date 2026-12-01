@@ -339,7 +339,7 @@ class _EndIndex:
         self.indexes, self.key, self.refusal = [], None, None
         where = f"The end {end!r} of {owner!r}"
         if element.get("binding", "identity") != "identity":
-            self.refusal = f"{where} is a many end bound by version; the MVP binds a one end only"
+            self.refusal = f"{where} is a many end bound by version; this release binds a one end only"
             return
         inverse = None if self.inverse is None else schema.element(self.member_type, self.inverse)
         paths = list(element.get("index_by", ()))
@@ -357,7 +357,7 @@ class _EndIndex:
             if len(steps) != 2 or role is None or "target" not in role or not _single(role) \
                     or role.get("binding", "identity") != "identity" or target is None or _kind(target) != "field":
                 self.refusal = (f"{where}: the index path {path!r} is neither a member attribute nor an identity "
-                                f"role followed by a stored field of its target (R262)")
+                                f"role followed by a stored field of its target")
                 return
             if self.key is not None:
                 self.refusal = (f"{where} declares two maintained keys ({self.key.path!r}, {path!r}); an entry has "
@@ -1313,7 +1313,7 @@ class Operations:
             cls = None
         if cls is None or getattr(cls, "_implicit_parent", None) != type_name:
             raise ProtoNotSupportedError(f"{type_name!r} has no Python class in this process; a semantic session "
-                                         f"creates records of the semantic class registered for the type (D57)")
+                                         f"creates records of the semantic class registered for the type")
         return cls
 
     def _initial_aggregates(self, type_name: str, where: str) -> dict:
@@ -1615,7 +1615,7 @@ class Operations:
         cell_type = handle.name.rpartition("#")[0]
         if not self.schema.is_a(type_name, cell_type):
             raise _invalid(f"{where}: the cell is named for {cell_type!r}, and holds an entity of that type or one of "
-                           f"its subtypes (R260); {type_name!r} is not one")
+                           f"its subtypes; {type_name!r} is not one")
         if type_name == current:
             return
         _check_instantiable(self.schema, type_name, entity, where)
@@ -2346,7 +2346,7 @@ def _check_instantiable(schema, type_name: str, entity: Mapping, where: str) -> 
         if entity.get(field):
             below = sorted(name for name in schema.subtypes(type_name) if name != type_name)
             raise _invalid(f"{where}: {type_name!r} is {field}: {why}; an entity is of one of its subtypes "
-                           f"{below} (D84)")
+                           f"{below}")
 
 
 def _check_not_disjoint(model: Mapping, current: str, type_name: str, where: str) -> None:
@@ -2358,7 +2358,7 @@ def _check_not_disjoint(model: Mapping, current: str, type_name: str, where: str
         clash = sorted(set(entities[node].get("disjoint_with", ())) & targets)
         if clash:
             raise _invalid(f"{where}: {node!r} and {clash[0]!r} are disjoint: no entity of one becomes one of the "
-                           f"other (D84)")
+                           f"other")
 
 
 def _check_enumeration(model: Mapping, element: Mapping, value, type_name: str, where: str,
@@ -2410,7 +2410,7 @@ def _check_absence(element: Mapping, value, type_name: str, where: str) -> None:
     the distinction is opt-in per attribute, so every other field keeps reading ``None`` for absent (E5)."""
     if (value is UNKNOWN or value is NO_VALUE) and not element.get("unknown_allowed"):
         raise _invalid(f"{where}: {element['name']!r} of {type_name!r} does not declare unknown_allowed, so it "
-                       f"cannot hold {value!r} (D83)")
+                       f"cannot hold {value!r}")
 
 
 def _checked_order(clause: str, value) -> None:
@@ -2426,7 +2426,7 @@ def check_query(tree) -> None:
     expressions of the language, an ``aggregate`` that is ``["count"]`` or ``[op, term]``, ``group_by``, ``order_by`` and ``limit``, a ``select``
     that is a list of attribute paths.  ``ProtoValidationError`` names what is wrong."""
     if not isinstance(tree, Mapping):
-        raise _invalid(f"A query is a mapping (spec section 11), not {type(tree).__name__}")
+        raise _invalid(f"A query is a mapping, not {type(tree).__name__}")
     unknown = sorted(set(tree) - _QUERY_KEYS)
     if unknown:
         raise _invalid(f"A query has the keys {sorted(_QUERY_KEYS)}; unknown keys {unknown}")

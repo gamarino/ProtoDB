@@ -673,7 +673,7 @@ class ClusterCoordinator:
             raise ProtoValidationError(
                 f"drift_margin must be at least {MIN_MARGIN_FRACTION:.3g} x lease_duration "
                 f"({self._duration * MIN_MARGIN_FRACTION:g} s): a holder believes its lease for at most a third "
-                f"of the granters' promise, so timers may run at rates up to 3x apart (ruling R78b)")
+                f"of the granters' promise, so timers may run at rates up to 3x apart")
         self._margin = margin
         self._belief = self._duration - margin
         self._request_timeout = _number("request_timeout", request_timeout)

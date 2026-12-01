@@ -616,10 +616,10 @@ def check_free_name(model: Mapping, type_name: str, name: str) -> None:
             for element in entity.get(field, ()):
                 if name in element.get("aliases", ()):
                     raise _invalid(f"the name {name!r} is perennial: {owner}.{element['name']} keeps it as an alias "
-                                   f"(renamed); a name in the model is never reused (E3)")
+                                   f"(renamed); a name in the model is never reused")
                 if element["name"] == name and is_retired(element):
                     raise _invalid(f"the name {name!r} is perennial: {owner}.{name} is retired; a name in the model "
-                                   f"is never reused (E3)")
+                                   f"is never reused")
     for owner in related:
         entity = entities[owner]
         for field in ("attributes", "roles", "intents", "constraints"):
@@ -642,7 +642,7 @@ def reused_names(stored_entities: Mapping, modules: Mapping, model: Mapping) -> 
             where = f"the module {module_name!r} extends {type_name!r}"
             stored = stored_entities.get(type_name)
             if stored is not None and is_retired(stored):
-                raise _invalid(f"{where}, which is retired; its name is perennial (E3)")
+                raise _invalid(f"{where}, which is retired; its name is perennial")
             related = [type_name]
             if type_name in model["entities"]:
                 related = sorted(set(linearization(model, type_name)) | set(subtypes(model, type_name)))
@@ -657,7 +657,7 @@ def reused_names(stored_entities: Mapping, modules: Mapping, model: Mapping) -> 
             for element in extension.get("elements", ()):
                 if element["name"] in taken:
                     raise _invalid(f"{where} with an element {element['name']!r}: the name is perennial, "
-                                   f"{taken[element['name']]}; a name in the model is never reused (E3)")
+                                   f"{taken[element['name']]}; a name in the model is never reused")
 
 
 def reused_enumeration_names(stored_entities: Mapping, model: Mapping) -> None:
@@ -667,7 +667,7 @@ def reused_enumeration_names(stored_entities: Mapping, model: Mapping) -> None:
         if name in stored_entities:
             raise _invalid(f"the enumeration {name!r} is named like a type of the stored catalog"
                            f"{' (retired)' if is_retired(stored_entities[name]) else ''}; a name in the model is "
-                           f"never reused (E3)")
+                           f"never reused")
 
 
 def stricter_on_stored(stored: Mapping, model: Mapping) -> None:
@@ -902,7 +902,7 @@ def _audit_keys(transaction, stored: Mapping, model: Mapping, found: list, famil
                 f"The install gives the stored relationship {relationship!r} the key ({', '.join(key)}), which "
                 f"{len(violators)} stored entit{'y does' if len(violators) == 1 else 'ies do'} not satisfy (first: "
                 f"{violators[0]}, whose end {end!r} holds two atoms with one value of the key): nothing stricter "
-                f"takes effect over stored data without an audit (D84).  Remove the duplicates first, then install")
+                f"takes effect over stored data without an audit.  Remove the duplicates first, then install")
 
 
 def _new_aggregates_read(stored: Mapping, model: Mapping, type_name: str, constraint: Mapping) -> list:
@@ -945,7 +945,7 @@ def _audit_atoms(stored: Mapping, model: Mapping, relationship: str, constraint:
             f"The install adds to the stored relationship {relationship!r} the structural invariant "
             f"{constraint['name']!r}{meaning}, which {count} stored atom{' does' if count == 1 else 's do'} not satisfy "
             f"(first: an atom the end {end['name']!r} of {violators[0]} holds): nothing stricter takes effect over "
-            f"stored data without an audit (D84).  An atom never changes, so remove the violating atoms first "
+            f"stored data without an audit.  An atom never changes, so remove the violating atoms first "
             f"(SemanticSession.unrelate), then install")
 
 
@@ -986,8 +986,8 @@ def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list,
                 f"which reads the maintained aggregate{'s' if len(unstored) > 1 else ''} "
                 f"{', '.join(map(repr, unstored))} that the same install adds: {count} stored "
                 f"entit{'y holds' if count == 1 else 'ies hold'} no value of it yet, so the invariant cannot be "
-                f"audited over them at install, and nothing stricter takes effect over stored data without an audit "
-                f"(D84).  Install the aggregate with the invariant as an operational rule (Invariant(..., "
+                f"audited over them at install, and nothing stricter takes effect over stored data without an audit.  "
+                f"Install the aggregate with the invariant as an operational rule (Invariant(..., "
                 f"enforced=False, level 'warned' or 'audited')), then make it structural with "
                 f"SemanticSession.promote({rule!r}, reason=...), whose audit reads the aggregate over the stored "
                 f"entities")
@@ -1001,7 +1001,7 @@ def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list,
             raise ProtoValidationError(
                 f"The install adds to the stored type {type_name!r} the structural invariant {constraint['name']!r}"
                 f"{meaning}, which {count} stored entit{'y does' if count == 1 else 'ies do'} not satisfy (first: "
-                f"{violators[0]}): nothing stricter takes effect over stored data without an audit (D84).  Install "
+                f"{violators[0]}): nothing stricter takes effect over stored data without an audit.  Install "
                 f"it as an operational rule first (Invariant(..., enforced=False, level 'warned' or 'audited')), give "
                 f"the stored entities conforming values, then make it structural with "
                 f"SemanticSession.promote({rule!r}, reason=...)")
@@ -1041,7 +1041,7 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
             raise ProtoValidationError(
                 f"The install adds to the stored type {type_name!r} {what}, which {len(violators)} stored entit"
                 f"{'y does' if len(violators) == 1 else 'ies do'} not satisfy (first: {violators[0]}): nothing "
-                f"stricter takes effect over stored data without an audit (D84).  Declare it optional first "
+                f"stricter takes effect over stored data without an audit.  Declare it optional first "
                 f"(a field not required, an end '0..1' or 'many'), give the stored entities their values, then make "
                 f"it stricter with SemanticSession.promote(subject, reason=..., to=...)")
     for type_name, element in typed:
@@ -1055,7 +1055,7 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
                 f"The install enforces on the stored type {type_name!r} the value type of its field "
                 f"{element['name']!r}, {element['value_type']!r}, which {count} stored entit"
                 f"{'y does' if count == 1 else 'ies do'} not hold (first: {violators[0]}, whose value is of another "
-                f"kind): nothing stricter takes effect over stored data without an audit (D84, Task 22e).  First "
+                f"kind): nothing stricter takes effect over stored data without an audit.  First "
                 f"{_rewrite(element)}, then install")
     _audit_invariants(transaction, stored, model, invariants, families, snapshot)
     for names, _ in families.values():
@@ -1262,9 +1262,9 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
 def _check_built(op: str) -> None:
     if op == "reclassify":
         raise ProtoNotSupportedError("A reclassification changes the type of one entity, a data write: "
-                                     "SemanticSession.reclassify(handle, type_name) (spec section 7.6, D78)")
+                                     "SemanticSession.reclassify(handle, type_name)")
     if op not in BUILT_OPS:
-        raise ProtoNotSupportedError(f"A {op!r} migration is designed (spec section 7.1) and built by a later phase; "
+        raise ProtoNotSupportedError(f"A {op!r} migration is designed and built by a later phase; "
                                      f"this revision declares {list(BUILT_OPS)}")
 
 
@@ -1303,7 +1303,7 @@ def check_declarable(model: Mapping, subject: str, item: Mapping) -> None:
     if op == "change_type" and collection == "attributes" and name in entities[type_name].get("key", ()) \
             and "roles" in entities[type_name]:
         raise _invalid(f"{subject!r} is a part of the key of the relationship {type_name!r}: a conversion may give two "
-                       f"atoms of one owner one value, and the key would no longer be unique (Task 21)")
+                       f"atoms of one owner one value, and the key would no longer be unique")
     if op == "change_type" and name in filed_names(model, keys=True):
         raise _invalid(f"{subject!r} files records in a persisted index (an index path or a maintained key reads "
                        f"it): its stored entries hold values of the old kind, and re-filing them is not built by "
@@ -1912,7 +1912,7 @@ def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict
         raise ProtoValidationError(
             f"The {what} {subject!r} cannot be promoted: at version {report['version']}, {violators} violator(s) "
             f"and 0 exception(s) in force; a promotion needs none of either, so that every stored entity satisfies "
-            f"what becomes structural (spec section 6.4){hint}")
+            f"what becomes structural{hint}")
     return report
 
 
@@ -2229,7 +2229,7 @@ def audit_transaction(session) -> list:
             f"field {element['name']!r}, {element['value_type']!r} (a data extension accepted by this revision "
             f"states it), which {count} stored entit{'y does' if count == 1 else 'ies do'} not hold (first: "
             f"{violators[0]}, whose value is of another kind): nothing stricter takes effect over stored data "
-            f"without an audit (D84, Task 22e).  First {_rewrite(element)}, then accept it")
+            f"without an audit.  First {_rewrite(element)}, then accept it")
     if refusal is not None:
         rule, constraint, report, violators, exceptions = refusal
         if rule in promoted:
@@ -2237,7 +2237,7 @@ def audit_transaction(session) -> list:
                 f"The rule {rule!r} cannot be promoted: at version {report['version']}, {violators} violator(s) and "
                 f"{exceptions} exception(s) in force; a promotion needs none of either (an exempted entity counts as a "
                 f"violator, and an exception is resolved first, in an earlier committed transaction), so that every "
-                f"stored entity satisfies what becomes structural (spec section 6.4)")
+                f"stored entity satisfies what becomes structural")
         meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
         sample = ", ".join(report["violators"][:5]) + (", ..." if violators > 5 else "")
         raise ProtoValidationError(

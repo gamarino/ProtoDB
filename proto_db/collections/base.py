@@ -875,7 +875,7 @@ class IndexedCollection(_Immutable, Atom):
         raise ProtoMisfiledError(
             f"{type(self).__name__} holds a misfiled entry: {detail}. Format 3 wrote built-in "
             f"subclasses (a (str, Enum) member, a subclass overriding __str__, __float__ or __bytes__) "
-            f"through their own conversion but filed them by their base value (D58); the collection "
+            f"through their own conversion but filed them by their base value; the collection "
             f"must be rebuilt: replace it with collection.rebuilt()")
 
     def rebuilt(self) -> "IndexedCollection":

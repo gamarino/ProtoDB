@@ -332,7 +332,7 @@ def verified_model(stored: dict | None, registry: Registry | None, listed: tuple
             raise ProtoValidationError(
                 f"The code of the installed modules differs from the stored semantic catalog: "
                 f"{_code_difference(name, stored_item, code_item)}.  The code is never applied over a stored "
-                f"catalog silently; module evolution is designed, not built (R263)")
+                f"catalog silently; module evolution is designed, not built")
     if key is not None:
         with _VERIFIED_LOCK:
             _VERIFIED[(key, registry)] = stored

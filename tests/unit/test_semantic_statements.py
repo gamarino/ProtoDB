@@ -477,7 +477,7 @@ def test_a_code_layer_that_differs_from_the_code_raises_on_a_database_with_state
             patched.setattr(store, "module_contributions", _relabelled)
             db.run(lambda tr: tr.install_module("acme_sales"))
             accepted(db, "definition", CUSTOMER, {"en": MEANING})
-        with pytest.raises(ProtoValidationError, match="R263"):
+        with pytest.raises(ProtoValidationError, match="module evolution is designed, not built"):
             db.run(lambda tr: semantic(tr).catalog())
     finally:
         space.close()

@@ -563,7 +563,7 @@ def _contract_error(cls, missing, extra) -> ProtoUserError:
         f"{cls.__type_name__}._restore broke the residency contract: it must install exactly the "
         f"keys of the decoded state (history links under _links), because an unload deletes those "
         f"and a load reads them back; missing {sorted(missing)}, extra {sorted(extra)} "
-        f"(Atom._restore docstring, D53)")
+        f"(Atom._restore docstring)")
 
 
 def _restore_checked(atom, state: dict, names: tuple) -> None:
@@ -679,7 +679,7 @@ class Atom:
             if not isinstance(name, str) or not TYPE_NAME_PATTERN.match(name):
                 raise ProtoUserError(
                     f"{cls.__qualname__}.__type_name__ must be a dotted name of ASCII identifiers with at "
-                    f"least two parts, such as 'acme.sales.Order', not {name!r} (D57)")
+                    f"least two parts, such as 'acme.sales.Order', not {name!r}")
         else:
             cls.__type_name__ = f"{cls.__module__}.{cls.__qualname__}"     # legacy read name only
         cls._type_name_declared = declared
@@ -1039,7 +1039,7 @@ class Atom:
                 raise ProtoCorruptionError(
                     f"Invalid persisted attribute name {name!r} for {cls.__type_name__}: the Python class "
                     f"defines an attribute of that name, which would hide the field (in Python the field is "
-                    f"its own accessor, so even a property written as an accessor is refused; Task 10.P A4)")
+                    f"its own accessor, so even a property written as an accessor is refused)")
         osa = object.__setattr__
         links = cls._history_links
         for name, value in state.items():
@@ -1115,7 +1115,7 @@ class Atom:
         if not cls._type_name_declared:
             raise ProtoValidationError(
                 f"Cannot save an instance of {cls.__qualname__}: the class declares no __type_name__.  "
-                f"Declare a stable, language-neutral name in its body, such as 'acme.sales.Order' (D57); "
+                f"Declare a stable, language-neutral name in its body, such as 'acme.sales.Order'; "
                 f"to keep reading data written under its old default name, also declare "
                 f"__type_aliases__ = ({cls.__type_name__!r},)")
         from . import codec

@@ -587,7 +587,7 @@ def _decode_leaf(tag, body, depth: int, load_ref):
         raise ProtoCorruptionError(f"Unknown codec tag {_preview(tag)}")
     if depth and tag in _ATTRIBUTE_ONLY_TAGS:
         raise ProtoCorruptionError(f"{tag} inside a container: it is valid only as the direct value of an "
-                                   f"attribute (D83)")
+                                   f"attribute")
     if depth + 3 > MAX_VALUE_DEPTH and depth + _wire_containers({tag: body}) > MAX_VALUE_DEPTH:
         raise _too_deep_data()
     try:

@@ -227,7 +227,7 @@ def scan(data: bytes, kind: bytes, path: str) -> ScanResult:
             raise ProtoCorruptionError(f"The log {path} is a {found!r} log, not a {kind!r} log")
         raise ProtoCorruptionError(
             f"The log {path} does not start with a valid {kind!r} log header but holds other data (no entry "
-            f"offset applies: see D46 for the operator procedure, wipe and rejoin)")
+            f"offset applies: the operator procedure is to wipe the node and rejoin)")
     payloads = []
     pos = HEADER_SIZE
     while pos < size:

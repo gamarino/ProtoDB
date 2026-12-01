@@ -209,7 +209,7 @@ def test_multiple_semantic_bases_follow_c3():
 @pytest.mark.parametrize("field", ["value_type", "cardinality", "target", "binding", "kind"])
 def test_subclass_changing_an_inherited_element_is_refused(field):
     registry = build(f"r282_{field}")
-    with pytest.raises(ProtoValidationError, match="R282") as raised:
+    with pytest.raises(ProtoValidationError, match="may not change an inherited element.s structure") as raised:
         compose(registry)
     assert f"'{field}'" in str(raised.value) and f"'r282_{field}'" in str(raised.value)
 
