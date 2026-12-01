@@ -72,6 +72,7 @@ store itself (a closed store, a dangling reference) propagates.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from typing import NamedTuple
 
 from ..catalog.model import RULE_LEVELS
 from ..errors import (ProtoClosedError, ProtoNotSupportedError, ProtoReferenceError, ProtoUserError,
@@ -81,7 +82,7 @@ from .expressions import evaluate
 
 __all__ = ["LEVELS", "CHECKED_LEVELS", "REPORT_SAMPLE", "effective_level", "rule_name", "exempted",
            "unchecked_reason", "evaluate_rule", "commit_reports", "audit", "audit_at", "audit_expression",
-           "verify_model", "query_caveats"]
+           "verify_model", "query_caveats", "Read", "term_reads"]
 
 #: The levels of an operational rule, in increasing cost (spec section 6.1).
 LEVELS = RULE_LEVELS
@@ -497,34 +498,55 @@ def reported_level(entity: Mapping, constraint: Mapping) -> str:
     return effective_level(marked)
 
 
+class Read(NamedTuple):
+    """One read of a query tree's term (:func:`term_reads`): ``step`` read on ``type_name``, at ``path`` (the slash
+    path of the tree's term), with ``element`` the composed element (``None`` when not declared).  ``steps`` is the
+    ``attr`` path from the query's member to this read, or ``None`` when it is reached through an aggregate or a
+    ``via`` (many members, no single path).  ``through`` is ``(type, element)`` of the computed attribute the tree's
+    term reads and whose expression made this read, or ``None`` for a read the tree itself names."""
+    type_name: str
+    step: str
+    path: str
+    element: Mapping | None
+    steps: tuple | None
+    through: tuple | None
+
+
 class _Reads:
-    """The attribute and role reads of a query tree, ``(type, step, slash path of the node)``, each step of every
-    ``attr`` path, ``via`` and aggregate ``over`` resolved to the type it is read on through the composed model.  A
-    read of a computed attribute, an aggregate or a defined concept also reads what its expression reads, recorded
-    under the path of the term that reads it (D88): a rule's caveat follows the expression's dependencies, so a tree
-    that sums ``pipeline`` carries the caveats of the ``amount`` it adds up, as a tree that sums ``amount`` does."""
+    """The attribute and role reads of a query tree (:class:`Read`), each step of every ``attr`` path, ``via`` and
+    aggregate ``over`` resolved to the type it is read on through the composed model.  A read of a computed
+    attribute, an aggregate or a defined concept also reads what its expression reads, recorded under the path of
+    the term that reads it (D88): the caveats of a query and the unit warnings of its diagnostics follow the
+    expression's dependencies, so a tree that sums ``pipeline`` carries the caveats and the unit warning of the
+    ``amount`` it adds up, as a tree that sums ``amount`` does."""
 
     def __init__(self, model: Mapping):
         self.entities = model["entities"]
         self.found: list = []
         self._expanding: set = set()
+        self._through = None
 
-    def _target(self, type_name, step: str, path: str):
-        """Record the read of ``step`` on ``type_name`` and return the type it reaches (``None`` when not known)."""
+    def _target(self, type_name, step: str, path: str, prefix):
+        """Record the read of ``step`` on ``type_name`` (reached by the ``attr`` steps ``prefix``, or ``None``) and
+        return the type it reaches (``None`` when not known)."""
         if type_name is None:
             return None
-        self.found.append((type_name, step, path))
         entity = self.entities.get(type_name, {})
         element = next((e for e in entity.get("attributes", []) + entity.get("roles", []) if e["name"] == step), None)
+        steps = None if prefix is None else (*prefix, step)
+        self.found.append(Read(type_name, step, path, element, steps, self._through))
         if element is not None and "expression" in element and (type_name, step) not in self._expanding:
             self._expanding.add((type_name, step))         # an element read inside its own expression: never loop
-            start = len(self.found)
+            outer, start = self._through, len(self.found)
+            if outer is None:
+                self._through = (type_name, element)
             try:
-                self.walk(element["expression"]["ast"], path, type_name)
+                self.walk(element["expression"]["ast"], path, type_name, prefix)
             finally:
                 self._expanding.discard((type_name, step))
+                self._through = outer
             # Every read of the expression is the read of the query's term: its path is the term's.
-            self.found[start:] = [(read_type, read, path) for read_type, read, _ in self.found[start:]]
+            self.found[start:] = [read._replace(path=path) for read in self.found[start:]]
         target = None if element is None else element.get("target")
         return target if target in self.entities else None
 
@@ -538,29 +560,40 @@ class _Reads:
         else:
             type_name = None
         for role in node[2:]:
-            type_name = self._target(type_name, role, path)
+            type_name = self._target(type_name, role, path, None)
         return type_name
 
-    def walk(self, node, path: str, current) -> None:
+    def walk(self, node, path: str, current, prefix=()) -> None:
+        """Record the reads of ``node`` at ``path`` on members of ``current``, reached by the ``attr`` steps
+        ``prefix`` (``None``: through many members)."""
         if not isinstance(node, list) or not node or not isinstance(node[0], str):
             return
         op = node[0]
         if op == "attr":
             for step in node[1:]:
-                current = self._target(current, step, path)
+                current = self._target(current, step, path, prefix)
+                prefix = None if prefix is None else (*prefix, step)
         elif op == "via":
             self._via(node, path, current)
         elif op in ("const", "root"):
             return
         elif op in ("sum", "count", "min", "max", "avg"):
             over = node[1]
-            member = self._target(current, over, f"{path}/1") if isinstance(over, str) else \
+            member = self._target(current, over, f"{path}/1", None) if isinstance(over, str) else \
                 self._via(over, f"{path}/1", current) if over[0] == "via" else None
             for index, operand in enumerate(node[2:], start=2):
-                self.walk(operand, f"{path}/{index}", member)
+                self.walk(operand, f"{path}/{index}", member, None)
         else:
             for index, child in enumerate(node[1:], start=1):
-                self.walk(child, f"{path}/{index}", current)
+                self.walk(child, f"{path}/{index}", current, prefix)
+
+
+def term_reads(model: Mapping, type_name: str, term, path: str) -> list:
+    """The :class:`Read` items of the query term ``term`` at ``path`` over members of ``type_name``, through the
+    expressions of the computed attributes it reads (the one dependency walk of caveats and unit warnings)."""
+    reads = _Reads(model)
+    reads.walk(term, path, type_name)
+    return reads.found
 
 
 def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
@@ -602,7 +635,7 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
             names = dependencies(constraint["expression"]["ast"])
             if related is None:
                 related = subtypes(model, type_name) | {n for n in model["entities"] if type_name in subtypes(model, n)}
-            paths = [path for read_type, step, path in reads.found if read_type in related and step in names]
+            paths = [read.path for read in reads.found if read.type_name in related and read.step in names]
             if paths:
                 caveats[rule_name(type_name, constraint)] = {
                     "kind": "rule", "rule": rule_name(type_name, constraint), "level": level, "report": None,

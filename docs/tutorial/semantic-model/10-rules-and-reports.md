@@ -306,8 +306,9 @@ reason.
 
 A caveat follows what the answer depends on, not the words of the tree. The users' `pipeline` is a computed
 attribute that adds up their deals' `amount`, so a sum of `pipeline` reads `amount` through the expression and
-carries the same caveats, at the path of the term that reads `pipeline`. Asking the question another way never
-drops what the model knows about the figures:
+carries the same caveats, at the path of the term that reads `pipeline` (and `check_query` gives it the unit
+warning of `amount`, by the same walk of the expression). Asking the question another way never drops what the
+model knows about the figures:
 
 ```python
 tr = db.new_transaction()

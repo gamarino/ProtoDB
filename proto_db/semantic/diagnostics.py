@@ -21,7 +21,10 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     attribute, and the members of a group reach more than one such entity (the catalog does not state an
     entity's unit, such as a company's currency; members that reach one entity share its unit, which is a
     check), when ``<path>`` is not a path of the attribute's type (the catalog cannot say what each value is
-    in), and when the probing query fails.
+    in), and when the probing query fails.  An aggregate term that reads a computed attribute declaring no unit of
+    its own is judged by the units of the attributes its expression reads (D88: the dependency walk of the caveats,
+    :func:`~proto_db.semantic.rules.term_reads`); one read through many members of it is a ``unit not checked``
+    warning, since one probe cannot group its values.
 ``undeclared_value`` (error)
     A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them.
 ``wrong_direction`` (error)
@@ -253,12 +256,30 @@ class _Diagnosis:
             values.setdefault(repr(group), set()).add(repr(value))
         return any(len(group) > 1 for group in values.values())
 
+    def _derived(self, path: str, term) -> list:
+        """``(path, owner, element, steps)`` of the attributes with a unit that ``term`` (at ``path``) reads through
+        the expression of a computed attribute it names (:func:`~proto_db.semantic.rules.term_reads`, the walk the
+        caveats follow), the computed attribute declaring no unit of its own (its unit, when it states one, is what
+        its values are in).  ``steps`` is the path from the member to the attribute, ``None`` through many members."""
+        from .rules import term_reads
+        out = []
+        for read in term_reads(self.schema.model, self.base, term, path):
+            if read.through is None or read.element is None or "unit" in read.through[1]:
+                continue
+            unit = read.element.get("unit")
+            if isinstance(unit, str) and ":" in unit:
+                out.append((path, read.type_name, read.element, read.steps))
+        return out
+
     def mixed_units(self, owners: dict) -> None:
         aggregate = self.tree.get("aggregate")
         if not aggregate or aggregate[0] not in _AGGREGATES:
             return
         group_by = list(self.tree.get("group_by") or ())
-        for path, (owner, element, steps) in owners.items():
+        reads = [(path, owner, element, steps) for path, (owner, element, steps) in owners.items()]
+        if len(aggregate) > 1:
+            reads += self._derived("/aggregate/1", aggregate[1])
+        for path, owner, element, steps in reads:
             unit = element.get("unit")
             if not path.startswith("/aggregate") or not isinstance(unit, str) or ":" not in unit:
                 continue
@@ -273,6 +294,12 @@ class _Diagnosis:
                 continue
             unit_steps, entity = found
             source = ".".join(unit_steps)
+            if steps is None:
+                self.report("mixed_units", "warning", path, owner, element,
+                            f"unit not checked: {name} is in {unit!r} and is read through a computed attribute over "
+                            f"many members, so one probe cannot group its values by {source}: check that they "
+                            f"share one")
+                continue
             mixed = self._distinct_per_group(group_by, ["attr", *steps[:-1], *unit_steps])
             if mixed is None:
                 self.report("mixed_units", "warning", path, owner, element,

@@ -98,3 +98,28 @@ def test_the_agent_interface_carries_the_same_caveats(db):
     direct, through = operations.query(db, DIRECT), operations.query(db, THROUGH)
     assert _rules(direct) == _rules(through) == GOVERNING
     assert operations.query(db, THROUGH)["rows"] == [{"sum": "15000"}]      # 12000 + 3000, the lost deal excluded
+
+
+# -- unit warnings follow the same dependencies (coordinator ruling on Task 22g, concern 5) ----------------------
+
+def _units(answer) -> list:
+    return [(d["element"], d["path"], d["severity"]) for d in answer["diagnostics"] if d["code"] == "mixed_units"]
+
+
+def test_a_sum_of_a_computed_attribute_warns_of_the_unit_of_what_it_adds_up(db):
+    direct, through = operations.check_query(db, DIRECT), operations.check_query(db, THROUGH)
+    assert _units(direct) == [("erp.Opportunity.amount", "/aggregate/1", "warning")]
+    assert _units(through) == _units(direct)
+    [warning] = [d for d in through["diagnostics"] if d["code"] == "mixed_units"]
+    assert warning["repair"].startswith("unit not checked: ")
+
+
+def test_a_computed_attribute_that_declares_its_own_unit_is_judged_by_it(db):
+    tree = {"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "expected"]]}
+    assert [element for element, _, _ in _units(operations.check_query(db, tree))] == ["erp.Opportunity.expected"]
+
+
+def test_a_computed_attribute_that_reads_no_unit_has_no_unit_warning(db):
+    tree = {"from": ["extent", "erp.User"], "aggregate": ["count"],
+            "where": ["==", ["attr", "login"], ["const", "ann"]]}
+    assert _units(operations.check_query(db, tree)) == []
