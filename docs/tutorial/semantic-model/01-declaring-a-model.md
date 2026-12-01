@@ -148,7 +148,8 @@ of the sales module (chapter 13), whose `amount` has the unit `currency:currency
 `currency` field names, and chapter 8's
 `check_query` uses that path to refuse a sum that adds two currencies. An opportunity has no `company` field, so
 here the source names the company that runs the ERP: one currency for every deal, which the model states in words
-and does not store. (Chapter 5 meets a `currency` value that a behaviour module adds without declaring it, and says
+and does not store. Since no stored value says which currency a deal is in, `check_query` cannot check this unit,
+and it says so in its result ("unit not checked", chapter 8) rather than passing a sum as checked. (Chapter 5 meets a `currency` value that a behaviour module adds without declaring it, and says
 why that one is not the model's.)
 
 The catalog is data in the database, under the root `__semanticCatalog`, and its format is specified ([format

@@ -96,9 +96,13 @@ what is physically stored), `tr.is_active` (whether a refused commit already end
 
 ### A read of a name the model does not have
 
-A query refuses a name the model does not declare (below, "An edge case"), and so do `create` and `update`. A
-**read** of a version does not: an attribute that is not declared reads `None`, exactly like a declared field that
-was never written, so a typo is a silent wrong answer:
+A query refuses a name the model does not declare (below, "An edge case"), and so do `create` and `update`: they
+state something, and a statement about a name the model lacks is a mistake. A **read** of a version answers
+`None` for such a name, exactly as for a declared field that was never written. That is how objects evolve: a
+record written before a module added a field has no value for it, a program written against a newer model reads an
+older version, and `None` is the answer "there is no previous value" (chapter 10 calls it the evolution signal). A
+read cannot refuse a name without breaking that, so the name a program reads is its own to check, and the habit is
+to ask the model which names it declares:
 
 ```python
 tr = db.new_transaction()
@@ -128,10 +132,10 @@ amount: 12000 | amout (a typo): None
 refused: erp.Opportunity declares no attribute 'amout'
 ```
 
-This asymmetry is a property of the current release, stated so that nobody relies on the opposite: `None` is how a
-version reads every absent value (chapter 10 explains why absence must stay `None`), and the version does not tell
-an absent value from an unknown name. A program or an agent that reads names it did not take from the model checks
-them against `describe` first, as `read` does, or asks with a query, which refuses them.
+`amout` reads `None` like any absent value, and `describe` is where the difference lives: it lists what the model
+declares, so a program or an agent that reads names it did not take from the model checks them there first, as
+`read` does, or asks with a query, which refuses them. Taking names from `describe` in the first place is better
+still: a name the model gave you cannot be misspelt.
 
 Fields change with `update`; relations do not:
 

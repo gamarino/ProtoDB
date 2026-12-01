@@ -92,7 +92,7 @@ _expect("""
 erp.User | the field: Ann Lee | the same entity: True
 """)
 
-# -- 02-entities-and-relations.md, line 103 ----------------------------------------
+# -- 02-entities-and-relations.md, line 107 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 deal = s.get(licences)
@@ -116,7 +116,7 @@ amount: 12000 | amout (a typo): None
 refused: erp.Opportunity declares no attribute 'amout'
 """)
 
-# -- 02-entities-and-relations.md, line 138 ----------------------------------------
+# -- 02-entities-and-relations.md, line 142 ----------------------------------------
 def change(tr):
     s = semantic(tr)
     s.update(licences, title="ERP licences, 40 seats", probability=Decimal("0.4"))
@@ -130,7 +130,7 @@ _expect("""
 update(owner=...): 'owner' is a role of 'erp.Opportunity'; change it with link and unlink
 """)
 
-# -- 02-entities-and-relations.md, line 165 ----------------------------------------
+# -- 02-entities-and-relations.md, line 169 ----------------------------------------
 def reassign(tr):
     s = semantic(tr)
     s.unlink(licences, "owner", ann)
@@ -150,7 +150,7 @@ ann's: [] | bob's: [1]
 navigate: bob Members
 """)
 
-# -- 02-entities-and-relations.md, line 192 ----------------------------------------
+# -- 02-entities-and-relations.md, line 196 ----------------------------------------
 import re
 
 def wrong(tr, action):
@@ -170,7 +170,7 @@ a second owner     the end 'owner' of 'erp.Opportunity' is linked to 'erp.User#.
 a person as owner  the target 'erp.Person#...' is a 'erp.Person', not a 'erp.User' (or one of its subtypes)
 """)
 
-# -- 02-entities-and-relations.md, line 234 ----------------------------------------
+# -- 02-entities-and-relations.md, line 238 ----------------------------------------
 def groups(tr):
     s = semantic(tr)
     sales = s.create("erp.Group", name="sales")
@@ -189,7 +189,7 @@ sales: [('ann', 'manager'), ('bob', 'member')]
 ann: [('sales', 'manager')]
 """)
 
-# -- 02-entities-and-relations.md, line 268 ----------------------------------------
+# -- 02-entities-and-relations.md, line 272 ----------------------------------------
 db.run(lambda tr: semantic(tr).relate("erp.Quote", opportunity=licences, recipient=pat, amount=Decimal("12000")))
 db.run(lambda tr: semantic(tr).update(pat, company="Initech"))       # the contact moves
 db.run(lambda tr: semantic(tr).relate("erp.Quote", opportunity=licences, recipient=pat, amount=Decimal("11500")))
@@ -206,7 +206,7 @@ _expect("""
 the contact now: Initech
 """)
 
-# -- 02-entities-and-relations.md, line 295 ----------------------------------------
+# -- 02-entities-and-relations.md, line 299 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 answer = s.query({"from": ["via", ["cell", sales.name], "memberships"],
@@ -225,7 +225,7 @@ _expect("""
 [{'sum': Decimal('12000')}] ['memberships', 'user', 'opportunities', 'amount']
 """)
 
-# -- 02-entities-and-relations.md, line 324 ----------------------------------------
+# -- 02-entities-and-relations.md, line 328 ----------------------------------------
 tr = db.new_transaction()
 print(semantic(tr).query({"from": ["extent", "erp.Opportunity"], "aggregate": ["count"]})["rows"])
 tr.abort()
@@ -233,7 +233,7 @@ _expect("""
 [{'count': 1}]
 """)
 
-# -- 02-entities-and-relations.md, line 347 ----------------------------------------
+# -- 02-entities-and-relations.md, line 351 ----------------------------------------
 from proto_db.agent import operations
 
 tr = db.new_transaction()
@@ -255,7 +255,7 @@ query refused:       the query's 'from': the type 'erp.User' declares no attribu
 check_query refused: the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
 """)
 
-# -- 02-entities-and-relations.md, line 387 ----------------------------------------
+# -- 02-entities-and-relations.md, line 391 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 for sentence in s.verbalization("erp.Quote"):
@@ -270,7 +270,7 @@ Each Quote has exactly one recipient: a Person.
   recipient   -> erp.Person      one  binding: version
 """)
 
-# -- 02-entities-and-relations.md, line 416 ----------------------------------------
+# -- 02-entities-and-relations.md, line 420 ----------------------------------------
 def keep_a_copy(tr):
     semantic(tr).update(ann, deal_numbers=[1])
 
@@ -282,7 +282,7 @@ _expect("""
 refused: 'erp.User' has no attribute or role 'deal_numbers'
 """)
 
-# -- 02-entities-and-relations.md, line 447 ----------------------------------------
+# -- 02-entities-and-relations.md, line 451 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", sales.name], "memberships", "user", "opportunities"],
                              "select": ["number", "contact.company"]})
@@ -292,7 +292,7 @@ _expect("""
 [{'number': 1, 'contact.company': 'Initech'}]
 """)
 
-# -- 02-entities-and-relations.md, line 472 ----------------------------------------
+# -- 02-entities-and-relations.md, line 476 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     s.unlink(licences, "owner", bob)
@@ -308,7 +308,7 @@ _expect("""
 owner: ann | ann's: [1] | bob's: []
 """)
 
-# -- 02-entities-and-relations.md, line 503 ----------------------------------------
+# -- 02-entities-and-relations.md, line 507 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(pat, company="Umbrella"))
 tr = db.new_transaction()
 s = semantic(tr)

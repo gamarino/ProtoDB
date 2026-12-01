@@ -231,17 +231,30 @@ Output:
 
 ```text
 refused: the query's 'where': the type 'erp.Opportunity' declares no attribute or role 'stagee'
-refused: The attribute 'amount' is not stored in a collection (Set)
+refused: the query's 'where': erp.User.opportunities is a many end, so the path does not name one value: use a via over 'opportunities' (and read the attribute of its members)
 ["erp.User.opportunities is a many end, so the path does not name one value: use a via over 'opportunities' (and read the attribute of its members)"]
 ```
 
-The two refusals are not alike, and the difference is a known defect, stated here rather than hidden. The unknown
-name is refused by a check of the tree, before anything is read. The step through a `many` end is not checked
-before the query runs: it fails when evaluation reaches a user whose `opportunities` hold deals, with a message
-about storage that does not say what to do, and over users with no deals at all it answers no rows instead of
-refusing. The check that catches it, with the repair printed last, is `diagnose` (in a session) or `check_query` (in
-the agent interface), shown [below](#checking-before-running). Until the query itself refuses it, check a tree
-that crosses a relation before trusting an empty answer.
+Both are refused by a check of the tree against the model, before anything is read, so neither can turn into an
+empty answer: over users who have no deals at all, the second tree is refused just the same. The second message
+names the `many` end and says what to write instead, and it is word for word the repair that the checks of
+[Checking before running](#checking-before-running) give for the same tree (printed last). A `via` over
+`opportunities` from one user reaches that user's deals; for every user's deals at once the members are simply the
+deals, and the user is a step from each deal (`owner` is a `one` end, so `["attr", "owner", "login"]` names one
+value):
+
+```python
+deals_per_owner = {"from": DEALS, "where": [">", ["attr", "amount"], ["const", 0]], "aggregate": ["count"],
+                   "group_by": [["attr", "owner", "login"]], "order_by": [[["attr", "owner", "login"], "asc"]]}
+print(s.query(deals_per_owner)["rows"])
+```
+
+Output:
+
+```text
+[{'group': ['ann'], 'count': 2}, {'group': ['bob'], 'count': 3}]
+```
+
 
 ## Missing values
 
@@ -365,18 +378,16 @@ against `...432`). Divide once, after both sums.
 Every answer names its version. Its `ref` reads that version again, with the model of that time, from any process
 and at any later date. A program opens a session over `db.snapshot_at(ref)` (a transaction's session reads the one
 version it started from, and refuses `as_of`); a tree sent to the agent interface, or as JSON, carries
-`"as_of": ref`. The `ref` is base64 text so that it travels in JSON; `snapshot_at` takes its bytes:
+`"as_of": ref`. The `ref` is text so that it travels in JSON, and `snapshot_at` takes it as it is:
 
 ```python
-import base64
-
 first = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})
 tr.abort()
 db.run(lambda tr: semantic(tr).update(deals[3], amount=Decimal("50000")))
 tr = db.new_transaction()
 s = semantic(tr)
 print("now:       ", s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})["rows"])
-then = semantic(db.snapshot_at(base64.b64decode(first["version"]["ref"])))  # a session over that version
+then = semantic(db.snapshot_at(first["version"]["ref"]))       # a session over that version
 print("as before: ", then.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})["rows"],
       "at version", then.version()["number"])
 print("as_of:     ", operations.query(db, {"from": DEALS, "aggregate": ["sum", ["attr", "amount"]],
@@ -495,14 +506,13 @@ Output:
 
 ```text
 erp.Opportunity {'number': 1, 'amount': '12000', 'close_date': '2026-12-20'} erp.Opportunity
-refused: the query's 'where': Operator '>' compares a date with a text: values of different kinds are never equal or ordered, so an agent query refuses the comparison instead of answering it as false (spec section 11, R283)
+refused: the query's 'where': Operator '>' compares a date with a text: values of different kinds are never equal or ordered, so an agent query refuses the comparison instead of answering it as false
 {'login': 'ann'}
 ```
 
 The second query wrote the date as text. A program's query would compare a date with a text and answer "no rows",
-a confident wrong answer; the agent interface refuses it and says why. The parenthesis that ends some messages,
-`(spec section 11, R283)`, cites the design document and the entry of the project's decision log that state the
-rule; you never need them to act on a message, which says what was refused and why on its own.
+a confident wrong answer; the agent interface refuses it and says why. Every refusal is written that way: it names
+what was refused and why, in words, so a person or an agent can act on it without another document.
 
 ## What the language does not have
 

@@ -153,10 +153,13 @@ Status: implemented (decisions D79, D80, D81), with the experiment's measurement
 is ``check_query`` (Task 7, decision D80): ``python -m proto_db.agent --checked`` serves it, ``query`` then answers the
 diagnostics instead of rows when one is an error, and the agent experiment has it as mode C (``checked``; not
 measured yet). A ``from`` step, or an attribute a term reads, that the catalog does not declare is refused by
-``query`` and ``check_query`` alike, never answered as an empty set. ``describe(..., baseline=True)`` (the server's
+``query`` and ``check_query`` alike, never answered as an empty set; so is an ``attr`` step, not the last, through a
+``many`` end (``query`` refuses it, ``check_query`` answers it as the ``many_step`` error), and a unit the catalog
+cannot check is a ``mixed_units`` warning, "unit not checked" (Task 22f). ``describe(..., baseline=True)`` (the server's
 ``--baseline``) serves the 2026-11-18 interface, which the experiment's ``catalog`` mode keeps as its baseline. The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
 accepts), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference
-(``{"verified": id}``), and ``describe`` adds a ``verbalization`` of each role and rule, derived from the catalog on
+(``{"verified": id, "parameters": {name: value}}``: a verified query may declare named parameters, each with a value
+kind, which a reference binds; Task 22f, decision D86), and ``describe`` adds a ``verbalization`` of each role and rule, derived from the catalog on
 every call (Task 11, decision D81). In an ``order_by`` a
 member whose term is missing sorts last, ascending or descending; in a ``group_by`` the members that lack the term
 form one group whose value is ``None`` (``null`` in the agent's JSON).

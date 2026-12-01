@@ -293,6 +293,7 @@ cardinality, unit or rule level) and a suggested repair:
 | Code | Severity | What it catches | Repair it suggests |
 |---|---|---|---|
 | `mixed_units` | error | a `sum`, `min`, `max` or `avg` over an attribute whose `unit` names a source that varies inside one group (`currency:currency` over payments in two currencies) | group by the unit's source, or convert first |
+| `mixed_units` | warning | the same aggregate over a unit the catalog **cannot check**: its source is not a path of the type (`currency:company` on a deal), or reaches an entity the catalog states no unit for, and the members reach more than one | none: the repair starts "unit not checked" and says why |
 | `undeclared_value` | error | a comparison with a constant outside the attribute's declared `values` (`stage == "maybe"`) | the declared values |
 | `wrong_direction` | error | a step that is not a relation of this type but is the inverse of one (`opportunity` from an `erp.Opportunity`, where `quotes` is meant) | the inverse's name |
 | `many_step` | error | an `attr` path that goes through a `many` end before its last step (`quotes.amount`) | a `via` over the relation, which yields the members |
@@ -321,8 +322,16 @@ Output:
 ```text
 undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them
 many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path does not name one value: use a via over 'quotes' (and read the attribute of its members)
+mixed_units /aggregate/1 | unit not checked: erp.Quote.amount is in 'currency:company', and 'company' is not a path of erp.Quote, so the catalog does not say which unit each value is in: check that the values share one, or filter to one
 wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
 ```
+
+The second tree has two findings. Besides the `many` step, the sum reads `erp.Quote.amount`, whose unit is
+`currency:company`; `company` is not a path of a quote, so nothing stored says which currency each amount is in,
+and the check cannot tell one currency from two. It does not pass the unit in silence: the warning says "unit not
+checked", and an answer built on the sum carries that qualification (chapter 15 turns it into a sentence for the
+reader). A unit whose source is a stored path, as `currency:currency` on a payment, is checked, and a sum that
+mixes two is an error.
 
 **Why errors and warnings differ.** An error means the answer cannot mean what the question meant: summing
 two currencies has no value to be right about. The query is refused, and the diagnostics come back in place of
@@ -523,11 +532,13 @@ space.close()
 Output:
 
 ```text
-False ['undeclared_value']
+False ['undeclared_value', 'mixed_units']
 True [{'sum': '26500'}]
 ```
 
-The agent interface answers in JSON, so the decimal sum comes back as a string, exactly as stored.
+The first check holds the `undeclared_value` error and the "unit not checked" warning on `amount`; the repaired
+tree keeps the warning, which leaves `ok` true. The agent interface answers in JSON, so the decimal sum comes back
+as a string, exactly as stored.
 
 </details>
 

@@ -153,7 +153,7 @@ the marking conflicts: a deal it read changed
 leader now: [{'group': ['ann'], 'sum': Decimal('23000')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 306 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 307 ----------------------------------------
 from proto_db.semantic.diagnostics import diagnose
 
 tr = db.new_transaction()
@@ -167,10 +167,11 @@ tr.abort()
 _expect("""
 undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them
 many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path does not name one value: use a via over 'quotes' (and read the attribute of its members)
+mixed_units /aggregate/1 | unit not checked: erp.Quote.amount is in 'currency:company', and 'company' is not a path of erp.Quote, so the catalog does not say which unit each value is in: check that the values share one, or filter to one
 wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
 """)
 
-# -- 08-one-question-one-tree.md, line 342 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 351 ----------------------------------------
 OFF_LIST = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
                                              ["const", ["lead", "qualified", "proposal", "won", "lost"]]]],
             "aggregate": ["count"]}
@@ -182,7 +183,7 @@ _expect("""
 [] [{'count': 0}]
 """)
 
-# -- 08-one-question-one-tree.md, line 380 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 389 ----------------------------------------
 from proto_db.agent import operations
 
 answer = operations.query(db, LEADER, checked=True)
@@ -200,7 +201,7 @@ as answered: [{'group': ['ann'], 'sum': '23000'}]
 erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them
 """)
 
-# -- 08-one-question-one-tree.md, line 413 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 422 ----------------------------------------
 tr = db.new_transaction()
 rows = semantic(tr).query({"from": DEALS, "select": ["owner.login", "amount"]})["rows"]
 tr.abort()
@@ -219,7 +220,7 @@ the copy:  {'ann': 23000.0, 'bob': 25500.0} (no version)
 the model: [{'group': ['ann'], 'sum': Decimal('29000')}, {'group': ['bob'], 'sum': Decimal('25500')}] at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 451 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 460 ----------------------------------------
 tr = db.new_transaction()
 print(semantic(tr).query({"from": DEALS,
                           "where": ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]],
@@ -230,7 +231,7 @@ _expect("""
 [{'group': ['ann'], 'sum': Decimal('8000.0')}, {'group': ['bob'], 'sum': Decimal('2000.00')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 480 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 489 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 [won] = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]],
@@ -243,7 +244,7 @@ _expect("""
 24000 / 54500 = 0.4403669724770642201834862385 at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 513 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 522 ----------------------------------------
 checked = operations.check_query(db, {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]],
                                       "aggregate": ["sum", ["attr", "amount"]]})
 print(checked["ok"], [d["code"] for d in checked["diagnostics"]])
@@ -252,7 +253,7 @@ repaired = {"from": DEALS, "where": ["in", ["attr", "stage"], ["const", ["won", 
 print(operations.check_query(db, repaired)["ok"], operations.query(db, repaired)["rows"])
 space.close()
 _expect("""
-False ['undeclared_value']
+False ['undeclared_value', 'mixed_units']
 True [{'sum': '26500'}]
 """)
 

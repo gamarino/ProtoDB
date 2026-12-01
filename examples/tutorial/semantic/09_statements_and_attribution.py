@@ -228,7 +228,28 @@ What is the amount of the ERP licences deal?
 [{'sum': '12500'}]
 """)
 
-# -- 09-statements-and-attribution.md, line 445 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 424 ----------------------------------------
+import re
+
+BY_NUMBER = {"question": "What is the amount of a deal, by its number?", "parameters": {"number": "int"},
+             "tree": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "number"], ["param", "number"]],
+                      "aggregate": ["sum", ["attr", "amount"]]}}
+by_number = db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity",
+                                                                        BY_NUMBER)),
+                   attribution={"agent": "carla"})
+print(operations.query(db, {"verified": by_number, "parameters": {"number": 1}})["rows"])
+for parameters in ({}, {"number": "one"}):
+    try:
+        operations.query(db, {"verified": by_number, "parameters": parameters})
+    except ProtoValidationError as error:
+        print("refused:", re.sub(r"stmt#\w+", "<id>", str(error)))
+_expect("""
+[{'sum': '12500'}]
+refused: The verified query <id> needs the parameters ['number']; it declares {'number': 'int'}
+refused: The parameter 'number' takes a value of the kind 'int'; the value given is not one
+""")
+
+# -- 09-statements-and-attribution.md, line 474 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 described = s.describe("erp.Opportunity", qualifiers={"business_unit": "retail"})
@@ -247,7 +268,7 @@ proposed by ann at version 11
 accepted by carla at version 12
 """)
 
-# -- 09-statements-and-attribution.md, line 478 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 507 ----------------------------------------
 WIKI = {"erp.Opportunity.amount": "The amount of the sale if it is won"}       # copied once, never updated
 
 tr = db.new_transaction()
@@ -262,7 +283,7 @@ retail    the wiki agrees: False | the model: The invoiced amount of the sale, t
 projects  the wiki agrees: False | the model: The contract value of the sale, over its whole term
 """)
 
-# -- 09-statements-and-attribution.md, line 511 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 540 ----------------------------------------
 def synonyms():
     tr = db.new_transaction()
     found = semantic(tr).describe("erp.Opportunity")["synonyms"]
@@ -277,7 +298,7 @@ before: ['deal']
 after:  ['deal', 'prospect']
 """)
 
-# -- 09-statements-and-attribution.md, line 546 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 575 ----------------------------------------
 accepted("definition", "erp.Opportunity.amount", {"en": "The invoiced amount of a retail sale in Argentina"},
          business_unit="retail", country="AR")
 tr = db.new_transaction()
@@ -288,7 +309,7 @@ _expect("""
 None | The invoiced amount of a retail sale in Argentina
 """)
 
-# -- 09-statements-and-attribution.md, line 572 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 601 ----------------------------------------
 print(next(entry.attribution for entry in db.history() if entry.version == 4))
 space.close()
 _expect("""

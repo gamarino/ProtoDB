@@ -400,12 +400,10 @@ Output:
 
 ```text
 erp.KeyAccount True Rosa Vega
-refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
+refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes; 'erp.Party' is not one
 ```
 
-(The `(R260)` in the message names the decision-log entry of the rule; the [query
-reference](02a-query-reference.md#the-same-tree-from-an-agent-or-another-language) says what such codes are.) The one
-limit is the cell's name. A cell is named for the type it was created as (`erp.Company#...`), and a reader
+The one limit is the cell's name. A cell is named for the type it was created as (`erp.Company#...`), and a reader
 that sees the name must be able to trust it: the entity in it is of that type or one of its subtypes. So an entity
 moves down from the type of its cell and back, never above it. Moving back up has a second condition: no link may still
 designate the entity through a role that requires the narrower type (an end declared to hold a `KeyAccount`

@@ -15,7 +15,6 @@ through today's rules.
 ## A history with a model change in it
 
 ```python
-import base64
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoUserError
@@ -158,8 +157,8 @@ have meant it.
 
 ## Reading a version again later
 
-`version()` names the version a session read, as a number and a reference that `Database.snapshot_at` accepts
-once decoded. Stored with a report, it lets anyone reread exactly what the report read. A session over a
+`version()` names the version a session read, as a number and a reference (text) that `Database.snapshot_at`
+accepts as it is. Stored with a report, it lets anyone reread exactly what the report read. A session over a
 snapshot is read-only:
 
 ```python
@@ -168,7 +167,7 @@ read = semantic(tr).version()
 tr.abort()
 db.run(lambda tr: semantic(tr).update(deal, probability=Decimal("0.9")))
 
-again = semantic(db.snapshot_at(base64.b64decode(read["ref"])))
+again = semantic(db.snapshot_at(read["ref"]))
 print("version", read["number"], "probability then:", again.get(deal).probability)
 try:
     again.update(deal, probability=Decimal("0.1"))
@@ -209,7 +208,7 @@ kept = {"probability": "0.5", "version": read["ref"]}                  # the rep
 tr = db.new_transaction()
 print("now:", semantic(tr).get(deal).probability, "| the export says:", exported["probability"])
 tr.abort()
-then = semantic(db.snapshot_at(base64.b64decode(kept["version"])))
+then = semantic(db.snapshot_at(kept["version"]))
 print("the kept report checks:", str(then.get(deal).probability) == kept["probability"])
 ```
 

@@ -481,7 +481,8 @@ as tools, over stdio, with the agent's attribution fixed at start. It offers `pr
 
 ### unit
 What a numeric attribute is measured in, written `<dimension>:<source>` (`currency:company`, "a currency amount, in
-the company's currency"); when the source is a path of the entity, `check_query` refuses a sum that mixes units. Taught in [1](01-declaring-a-model.md) and [8](08-one-question-one-tree.md).
+the company's currency"); when the source is a path of the entity, `check_query` refuses a sum that mixes units,
+and when it cannot check the unit (the source is not a path, or reaches an entity), it says "unit not checked". Taught in [1](01-declaring-a-model.md) and [8](08-one-question-one-tree.md).
 
 ## V
 
@@ -498,8 +499,9 @@ Plain sentences that say what a type's roles and rules state, derived from the m
 stored. Taught in [0](00-why-a-model.md) and [9](09-statements-and-attribution.md).
 
 ### verified_query
-A *statement* that holds a question and the query tree that answers it, offered to agents for reuse. It takes no
-parameters. Taught in [9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md) and
+A *statement* that holds a question and the query tree that answers it, offered to agents for reuse. It may
+declare named parameters, each with a value kind, which its tree reads as `["param", name]` and a reference binds
+(`{"verified": id, "parameters": {name: value}}`). Taught in [9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md) and
 [15](15-agent-over-the-model.md).
 
 ### version

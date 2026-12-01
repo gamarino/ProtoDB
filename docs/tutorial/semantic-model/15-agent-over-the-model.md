@@ -15,7 +15,7 @@ returned, captured, never written by hand. You will see:
 * one full round trip, `check_answerable` → `describe` → `check_query` → `query` (with caveats) → `propose`;
 * where the boundary is, and why it holds: screening of personal data, no tool that accepts, and an attribution
   the agent cannot choose;
-* how a verified query is reused, and what replaces the parameters it does not have;
+* how a verified query is reused, with the parameters a person declared for it;
 * how `describe` fits in a context window, and how diagnostics and caveats feed a retry loop;
 * one definition changed by a person, followed by the agent in another process.
 
@@ -28,7 +28,8 @@ The chapter needs the optional extra `agent` (`pip install proto_db[agent]`, the
 ## The database the agent will serve
 
 A database in a directory (the server opens it from there), with the ERP, its operational rules
-(`erp_rules`, chapter 10), four deals, an audit of one rule, and one question the sales manager verified:
+(`erp_rules`, chapter 10), four deals, an audit of one rule, and two questions the sales manager verified, the
+second with a parameter:
 
 ```python
 import os
@@ -63,8 +64,14 @@ WON_BY_OWNER = {"question": "How much has each owner won?",
                 "tree": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]],
                          "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "owner", "login"]],
                          "order_by": [[["attr", "owner", "login"], "asc"]]}}
-db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity", WON_BY_OWNER)),
-       attribution={"agent": "carla"})
+WON_BY_ONE_OWNER = {"question": "How much has one owner won?", "parameters": {"login": "str"},
+                    "tree": {"from": ["extent", "erp.Opportunity"],
+                             "where": ["and", ["==", ["attr", "stage"], ["const", "won"]],
+                                       ["==", ["attr", "owner", "login"], ["param", "login"]]],
+                             "aggregate": ["sum", ["attr", "amount"]]}}
+for question in (WON_BY_OWNER, WON_BY_ONE_OWNER):
+    db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity", question)),
+           attribution={"agent": "carla"})
 space.close()
 ```
 
@@ -160,7 +167,7 @@ describe         ['type_name'] | The composed entity type_name: its attributes, 
 verified_queries ['type_name'] | The questions a person verified about the entity type_name, each with its id, the question...
 propose          ['statement'] | Propose a statement for a person to accept; you cannot accept one.  {"kind": definition | ...
 check_answerable ['terms'] | Whether the catalog names every term of a question: per term its exact matches (case-folde...
-query            ['tree'] | Run a query tree (spec section 11): {"from": ["via", ["cell", <cell name>], <role>, ...] o...
+query            ['tree'] | Run a query tree: {"from": ["via", ["cell", <cell name>], <role>, ...] or ["root", <name>]...
 check_query      ['tree'] | Check a query tree against the catalog without running it: {"ok": bool, "diagnostics": [.....
 ```
 
@@ -202,11 +209,11 @@ Output:
 
 ```text
 {"answerable": false, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": ["won"], "suggestions": {"won": []}}
-4012 characters of describe; its stage and amount:
+4346 characters of describe; its stage and amount:
 {"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true}
 {"name": "amount", "kind": "field", "value_type": "decimal", "required": true, "unit": "currency:company", "meaning": "The amount of the sale if it is won", "provenance": ["erp_model"], "value_type_enforced": true}
-{"ok": true, "diagnostics": [], "version": {"number": 5, "ref": "..."}}
-{"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 5, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}]}
+{"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 6, "ref": "..."}}
+{"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 6, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}]}
 ```
 
 Read it as the model does:
@@ -217,14 +224,18 @@ Read it as the model does:
    question to settle before answering: here, settled by `describe`.
 2. `describe` says what `amount` is (the amount of the sale *if it is won*, in the company's currency) and that
    `stage` takes five values, one of them `won`.
-3. `check_query` found nothing wrong (`ok: true`, no diagnostics).
+3. `check_query` found nothing wrong (`ok: true`) and states one thing it could **not** check: the unit. The model
+   declares `amount` in `currency:company`, and `company` is not a path of an opportunity (chapter 1 explains the
+   notation), so nothing in the catalog says which currency each amount is in, and a sum over two currencies would
+   look the same as a sum over one. The warning says so instead of letting the figure pass as checked; `query`,
+   with `--checked`, repeats it beside its rows.
 4. `query` answered the sum, **as a string**, `"11000"` (a decimal is never sent as a float), with the version it
    read and the catalog terms it used, and two **caveats**: the amount is governed by two operational rules
    (chapter 10). The audit of `positive_amount` over version 3 found one deal that breaks it; `amount_cap` has never
    been audited.
 
 So the honest answer to the manager is not "11000". It is the number *and* what the model knows about it. A host can
-turn the caveats into that sentence without a language model at all:
+turn the caveats and the warnings into that sentence without a language model at all:
 
 ```python
 def answer_text(answer):
@@ -239,6 +250,9 @@ def answer_text(answer):
         else:
             lines.append(f"The rule '{rule}' ({caveat['level']}) had {len(report['violators'])} violation(s) "
                          f"at its last audit, version {report['version']}.")
+    for diagnostic in payload.get("diagnostics", ()):
+        if diagnostic["repair"].startswith("unit not checked: "):
+            lines.append(f"The unit of {diagnostic['element']} ({diagnostic['catalog']['unit']}) is not checked.")
     return " ".join(lines)
 
 print(answer_text(won))
@@ -247,7 +261,7 @@ print(answer_text(won))
 Output:
 
 ```text
-Won: 11000 (as of version 5). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3.
+Won: 11000 (as of version 6). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
 A caveat is attached whenever an operational rule reads an attribute the answer depends on, including a rule nobody
@@ -270,7 +284,7 @@ print(shown(refused) == shown(diagnosed))
 Output:
 
 ```text
-{"ok": false, "diagnostics": [{"code": "undeclared_value", "severity": "error", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them"}], "version": {"number": 5, "ref": "..."}}
+{"ok": false, "diagnostics": [{"code": "undeclared_value", "severity": "error", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them"}], "version": {"number": 6, "ref": "..."}}
 True
 ```
 
@@ -344,7 +358,7 @@ Output:
 ```text
 [{'login': 'ann'}, {'login': 'bob'}]
 [{'type_name': 'erp.User', 'name': 'name', 'kind': 'field', 'certification': None, 'sensitivity': 'personal', 'withheld': True, 'withheld_because': {'reads': {'type_name': 'erp.User', 'name': 'name', 'sensitivity': 'personal'}}}]
-ERROR Error executing tool query: The query's 'where' reads the attribute 'name' of erp.User, which is personal: personal and secret attributes are kept from agents (spec section 11)
+ERROR Error executing tool query: The query's 'where' reads the attribute 'name' of erp.User, which is personal: personal and secret attributes are kept from agents
 ```
 
 **Propose only.** The agent suggests a sharper definition of `amount`. It can only propose; asking for `accept` is
@@ -418,36 +432,44 @@ This is chapter 14's experiment with a consumer outside the process: the server,
 no business definition, follows the change because it reads the catalog. An agent whose system prompt had
 *copied* the meaning of `amount` would still be saying the old one.
 
-## Verified queries, and what replaces parameters
+## Verified queries and their parameters
 
 A [verified query](glossary.md#verified_query) is a question a person checked, with its tree, offered to agents so
 that a common question is answered the way the business agreed, not rewritten by each agent. The agent lists the
-ones about a type and runs one by reference:
+ones about a type, with the parameters each declares, and runs one by reference:
 
 ```python
 _, _, (offered,) = ask(("verified_queries", {"type_name": "erp.Opportunity"}))
-[weekly] = json.loads(offered)
-print(weekly["question"])
-_, _, (rows,) = ask(("query", {"tree": {"verified": weekly["id"]}}))
-print(json.loads(rows)["rows"])
+by_owner, one_owner = json.loads(offered)
+for query in (by_owner, one_owner):
+    print(query["question"], query.get("parameters", {}))
+_, _, answers = ask(("query", {"tree": {"verified": by_owner["id"]}}),
+                    ("query", {"tree": {"verified": one_owner["id"], "parameters": {"login": "ann"}}}),
+                    ("query", {"tree": {"verified": one_owner["id"]}}),
+                    ("query", {"tree": {"verified": one_owner["id"], "parameters": {"login": 7}}}))
+for answer in answers:
+    print(shown(answer) if answer.startswith("ERROR") else json.loads(answer)["rows"])
 ```
 
 Output:
 
 ```text
-How much has each owner won?
+How much has each owner won? {}
+How much has one owner won? {'login': 'str'}
 [{'group': ['ann'], 'sum': '3000'}, {'group': ['bob'], 'sum': '8000'}]
+[{'sum': '3000'}]
+ERROR Error executing tool query: The verified query stmt#... needs the parameters ['login']; it declares {'login': 'str'}
+ERROR Error executing tool query: The parameter 'login' takes a value of the kind 'str'; the value given is not one
 ```
 
-A verified query **takes no parameters**: a reference is `{"verified": id}`, optionally with `as_of`, and nothing
-else. That is a limit, stated plainly; it keeps a verified query exactly the tree a person checked. Two patterns
-cover what parameters would:
-
-* **group by the parameter.** "How much has *Ann* won?" is the verified per-owner question above; the agent reads
-  Ann's row. One tree, checked once, answers it for every owner, and the agent adds nothing but a lookup.
-* **when the parameter cannot be a group** (one deal among thousands), the agent writes its own tree, and it is an
-  ordinary, unverified query: it goes through `check_query`, and the agent should say that it is not a verified
-  question.
+The second question declares one parameter, `login`, of the kind `str`, and its tree reads it as
+`["param", "login"]`. A reference binds every declared parameter and no other; a value is judged by its declared
+kind exactly as a write of that kind is (an `int` is accepted where a `decimal` is declared), and a refusal names
+the parameter and the kind, never the value. The bound tree is then screened like any tree the agent writes, so a
+parameter is no way around the withholding. The parameters are part of what the person verified: the tree stays
+exactly the one checked, only values of the declared kinds fill it, so one verified question serves every owner
+and the agent has no reason to compose its own. A question no verified query covers is answered with the
+agent's own tree, which `check_query` checks but nobody verified, and the agent says so.
 
 How does an agent find the right verified query for a question? By the same habit: `check_answerable` on the
 words, then `verified_queries` on the types the words matched, then reading each `question`. Matching a user's
@@ -472,11 +494,11 @@ Output:
 ```text
 erp.Group          578
 erp.Membership     837
-erp.Opportunity   4096
+erp.Opportunity   4430
 erp.Person         937
 erp.Quote          927
 erp.User          1268
-all: 8643
+all: 8977
 ```
 
 Three habits keep it small, and all three are the "ask the model first" habit applied to the context:

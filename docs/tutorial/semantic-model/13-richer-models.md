@@ -276,7 +276,7 @@ Output:
 Party: abstract complete
 Individual is disjoint with ['erp.Company']
 Distributor is disjoint with ['erp.KeyAccount']
-refused: 'erp.Party' is abstract: no entity is of the type itself; an entity is of one of its subtypes ['erp.Company', 'erp.Distributor', 'erp.Individual', 'erp.KeyAccount'] (D84)
+refused: 'erp.Party' is abstract: no entity is of the type itself; an entity is of one of its subtypes ['erp.Company', 'erp.Distributor', 'erp.Individual', 'erp.KeyAccount']
 ```
 
 This is also where chapter 11's reclassification earns its keep: an entity whose type changes keeps its identity,
@@ -295,13 +295,9 @@ print("Globex is now", type(semantic(db.new_transaction()).get(erp["globex"]).re
 Output:
 
 ```text
-refused: 'erp.KeyAccount' and 'erp.Distributor' are disjoint: no entity of one becomes one of the other (D84)
+refused: 'erp.KeyAccount' and 'erp.Distributor' are disjoint: no entity of one becomes one of the other
 Globex is now erp.KeyAccount
 ```
-
-(The `(D84)` that ends both refusals names the entry of the project's decision log that states the rule; you never
-need it to act on a message, and the [query
-reference](02a-query-reference.md#the-same-tree-from-an-agent-or-another-language) says more about such codes.)
 
 ## Stricter rules over stored data
 
@@ -710,7 +706,7 @@ Output:
 
 ```text
 Globex is erp.Company
-refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
+refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes; 'erp.Party' is not one
 ```
 
 </details>

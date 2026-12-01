@@ -215,10 +215,10 @@ except ProtoValidationError as error:
     print("refused:", str(error).split("): ", 1)[1])
 _expect("""
 erp.KeyAccount True Rosa Vega
-refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
+refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes; 'erp.Party' is not one
 """)
 
-# -- 11-migrations.md, line 435 ----------------------------------------
+# -- 11-migrations.md, line 433 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 RULE = "erp.Opportunity.positive_amount"
@@ -258,7 +258,7 @@ proposed accepted True True 1
 refused: positive_amount
 """)
 
-# -- 11-migrations.md, line 504 ----------------------------------------
+# -- 11-migrations.md, line 502 ----------------------------------------
 old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
 print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
 print(old.get(deals[0]).amount)
@@ -267,7 +267,7 @@ _expect("""
 1000
 """)
 
-# -- 11-migrations.md, line 528 ----------------------------------------
+# -- 11-migrations.md, line 526 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
 except ProtoValidationError as error:
@@ -276,7 +276,7 @@ _expect("""
 refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
 """)
 
-# -- 11-migrations.md, line 553 ----------------------------------------
+# -- 11-migrations.md, line 551 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
                                                      to={"name": "amount"}),

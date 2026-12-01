@@ -416,9 +416,38 @@ What is the amount of the ERP licences deal?
 [{'sum': '12500'}]
 ```
 
-A verified query is a fixed tree: it takes no parameters (a question about "this deal" names the deal, as Monday's
-does by its number). [Chapter 15](15-agent-over-the-model.md) shows the two patterns that cover what parameters
-would, and how an agent finds the verified question that matches the one it was asked.
+Monday's question names its deal by a constant. A question about *any* deal declares a parameter instead: a name
+and a value kind (one of the kinds a field's `value_type` takes), which the tree reads as `["param", name]` and a
+reference binds with `"parameters"`. The person who verifies the question decides its parameters, so what runs is
+still exactly the tree they checked:
+
+```python
+import re
+
+BY_NUMBER = {"question": "What is the amount of a deal, by its number?", "parameters": {"number": "int"},
+             "tree": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "number"], ["param", "number"]],
+                      "aggregate": ["sum", ["attr", "amount"]]}}
+by_number = db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity",
+                                                                        BY_NUMBER)),
+                   attribution={"agent": "carla"})
+print(operations.query(db, {"verified": by_number, "parameters": {"number": 1}})["rows"])
+for parameters in ({}, {"number": "one"}):
+    try:
+        operations.query(db, {"verified": by_number, "parameters": parameters})
+    except ProtoValidationError as error:
+        print("refused:", re.sub(r"stmt#\w+", "<id>", str(error)))
+```
+
+Output:
+
+```text
+[{'sum': '12500'}]
+refused: The verified query <id> needs the parameters ['number']; it declares {'number': 'int'}
+refused: The parameter 'number' takes a value of the kind 'int'; the value given is not one
+```
+
+[Chapter 15](15-agent-over-the-model.md) shows an agent listing the parameters and binding them over the tool
+server, and how it finds the verified question that matches the one it was asked.
 
 `describe` also says in plain sentences what the roles and rules of a type state ("Each Opportunity has exactly
 one owner: a User."): the [verbalization](glossary.md#verbalization). Those sentences are derived from the catalog
