@@ -92,6 +92,18 @@ promotion audits the stored atoms (chapter 13).
 
 ## Levels: described, warned, audited
 
+Two words of the declaration carry this line, and they are one idea, not two knobs:
+
+* **`enforced=True`** (the default) **is structural**: the rule refuses, and it has no other level. Declaring a
+  `level` on it is refused.
+* **`enforced=False` is operational**, and `level` says how: `described` (the default when no level is given),
+  `warned` or `audited`. Every operational rule spells `enforced=False`, in a module (`erp_rules` above) and in a
+  data module's rule alike (chapter 12), so that crossing the line is always written out where a reader sees it.
+
+So `enforced=False` alone, as chapter 4 put it, is a rule at the level `described`: catalogued and spoken, never
+evaluated on a write. A rule crosses the line only through the migrations named above: a `tighten` (a promotion)
+makes it structural, a `relax` makes a structural rule operational at the level it names.
+
 An operational rule has a level, and each one costs something different:
 
 | Level | What it does | What it costs |
@@ -323,9 +335,9 @@ Output:
 [('erp.Opportunity.amount_cap', ['/aggregate/1']), ('erp.Opportunity.positive_amount', ['/aggregate/1'])]
 ```
 
-Two questions a builder of agents asks here. **Is a caveat on every sum over `amount` noise?** Chapter 8 refused to
-warn on every ungrouped sum over a unit it cannot check, because such a warning says nothing the reader can act
-on. A caveat is different: it names a rule the model states about the very attribute summed, with its level and
+Two questions a builder of agents asks here. **Is a caveat on every sum over `amount` noise?** No more than the
+unit warning that comes with it (chapter 8's table says when that one appears, and why every sum of this ERP's
+`amount` carries it). A caveat names a rule the model states about the very attribute summed, with its level and
 what is known of it. "No audit yet" is not filler; it is the honest answer to "is this rule known to hold?", and
 the way to turn it into a better answer is to audit, after which the caveat carries a report with its version.
 **What should an agent say?** The figure, the version it is true of, and each caveat in a plain sentence: "Total

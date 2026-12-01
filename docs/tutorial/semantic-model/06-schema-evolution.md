@@ -254,7 +254,9 @@ Output:
 after the restart, region required: True
 ```
 
-What you do with the `.py` file after a promotion:
+In one sentence: **the file says what the model has; the database says how strongly it holds it**, and for the
+second, the stored catalog is the source of truth from the promotion on. What you do with the `.py` file after a
+promotion:
 
 * **Nothing is required.** Leave `erp_regions.py` as it is. The stored catalog is the source of truth for how
   strongly the model holds its data; `describe`, every write path, the agent interface and every process read the

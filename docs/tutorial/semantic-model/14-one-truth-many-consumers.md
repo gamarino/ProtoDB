@@ -497,7 +497,7 @@ Each question can be answered by asking the model, which is the point.
     what is computed; whoever accepts a definition reads both (chapter 0).
 11. **Does every program read only names the model declares?** A query refuses an unknown name; a read of a
     version answers `None`, the evolution signal ("no previous value"), so code takes its names from `describe` or
-    checks them there (chapter 2).
+    reads names that come from outside through a checked reader such as `read` of [1a](01a-your-first-model.md).
 12. **Do consumers outside your process reach the model?** Everything in this chapter ran in one Python process.
     An AI agent or a service in another language reaches the same model through the tool server of [chapter
     15](15-agent-over-the-model.md), which speaks JSON over stdio. There is no SQL endpoint and no BI connector: a

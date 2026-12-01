@@ -98,10 +98,12 @@ the collection, `len(packages) <= 20`, and it fails for the reason every undecla
 the planner, to `describe` and to an agent, and a second program can write a twenty-first package.
 
 So `cardinality` gains the bounds `n..m` (`1..20`) and `n..*` (`3..*`), and the four existing values stay valid and
-mean what they meant. A relation states its two ends as `<inverse end>-to-<this end>`: the delivery's
+mean what they meant. A cardinality reads as in chapter 2: on `A.r`,
+pointing at `B`, `X-to-Y` says "X of A for each B, and Y of B for each A". The delivery's
 `packages = Relation("erp.Package", cardinality="one-to-1..20", inverse="delivery")` says that a package belongs to
-one delivery and a delivery holds from 1 to 20 packages; the package's end, `cardinality="1..20-to-one"`, says the
-same from the other side, and composition checks that the two agree. An order states its lines as
+**one** delivery and a delivery holds **from 1 to 20** packages; the package's end, `cardinality="1..20-to-one"`, says
+the same from the other side (1 to 20 packages for each delivery, one delivery for each package), and composition
+checks that the two agree. An order states its lines as
 `RelationTo("erp.OrderLine", role="order", cardinality="1..*")`. A bound is checked at commit, for every entity the
 commit touched, as the four values are: the members are counted once the whole transaction is written, so an order
 and its lines are created together, in one commit, in any order.

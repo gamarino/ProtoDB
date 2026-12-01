@@ -106,7 +106,7 @@ _expect("""
 refused: 'ship' is an intent: a data module declares no behaviour (an intent's implementation is code)
 """)
 
-# -- 12-data-modules-and-notes.md, line 159 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 161 ----------------------------------------
 def retype(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[{"name": "amount", "kind": "field", "value_type": "int"}])
 
@@ -118,7 +118,7 @@ _expect("""
 refused: its field 'value_type' is 'decimal'
 """)
 
-# -- 12-data-modules-and-notes.md, line 192 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 197 ----------------------------------------
 def annotate(tr):
     s = semantic(tr)
     s.get(licences).note("region", "EMEA")
@@ -134,7 +134,7 @@ _expect("""
 None
 """)
 
-# -- 12-data-modules-and-notes.md, line 224 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 229 ----------------------------------------
 def typo(tr):
     semantic(tr).update(licences, amout=Decimal("1"))
 
@@ -146,7 +146,7 @@ _expect("""
 refused: 'erp.Opportunity' has no attribute or role 'amout'
 """)
 
-# -- 12-data-modules-and-notes.md, line 250 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 255 ----------------------------------------
 print(db.run(lambda tr: semantic(tr).notes_usage("erp.Opportunity")))
 
 carla = {"agent": "carla"}
@@ -168,7 +168,7 @@ _expect("""
 EMEA {'region': 'EMEA'}
 """)
 
-# -- 12-data-modules-and-notes.md, line 290 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 295 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 authors = {entry.version: entry.attribution for entry in db.history()}
@@ -186,7 +186,7 @@ region     field    from data:regions    accepted by carla
 still notes: {'erp.Opportunity': {'region': 1}}
 """)
 
-# -- 12-data-modules-and-notes.md, line 320 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 325 ----------------------------------------
 SPREADSHEET = {1: "EMEA"}                         # deal number -> region, kept by hand
 
 db.run(lambda tr: semantic(tr).update(licences, region="APAC"), attribution={"agent": "ann"})
@@ -202,7 +202,7 @@ spreadsheet: EMEA
 the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 11
 """)
 
-# -- 12-data-modules-and-notes.md, line 351 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 356 ----------------------------------------
 RULE = {"name": "large_names_competitor", "scope": "entity", "enforced": False, "level": "warned",
         "meaning": "A large deal names its competitor",
         "expression": {"ast": ["or", ["not", ["attr", "large"]], ["not", ["is_missing", ["attr", "competitor"]]]]}}
@@ -227,7 +227,7 @@ _expect("""
 [('erp.Opportunity.large_names_competitor', 1)]
 """)
 
-# -- 12-data-modules-and-notes.md, line 387 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 392 ----------------------------------------
 def required(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[
         {"name": "competitor", "kind": "field", "value_type": "str", "required": True}])
@@ -240,7 +240,7 @@ _expect("""
 refused: its field 'required' is False, and the extension states True
 """)
 
-# -- 12-data-modules-and-notes.md, line 423 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 428 ----------------------------------------
 def misspelt(tr):
     s = semantic(tr)
     deal = s.query({"from": ["extent", "erp.Opportunity"],

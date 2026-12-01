@@ -326,7 +326,9 @@ snapshot of a chosen version, and the result is a report of the entities convert
 A dry run writes nothing, not even to a scratch area, so it is safe to run on production and as often as
 wanted. A retyping that would fail says so *before* anything has been rewritten. The expression language has no
 cast from a decimal to an integer, so an agent's proposal to make `contract_value` an `int` by keeping the value
-gives a decimal, which is not of the new kind, on every deal:
+gives a decimal, which is not of the new kind, on every deal. (The "agent" here is a Python program writing in the
+assistant's name, as in chapter 9; `declare_migration` is not a tool of the agent server of chapter 15, whose only
+write is `propose`.)
 
 ```python
 from proto_db.semantic.migrations import dry_run

@@ -129,9 +129,11 @@ The elements are dictionaries in the shape `describe` shows them, so a data modu
 
 A rule's expression is a tree of the [query reference](02a-query-reference.md#expressions-where). One operator
 matters for rules over new fields: **`is_missing`** is true when the entity holds no value under the name, which
-is how a rule says "names its competitor" (`["not", ["is_missing", ["attr", "competitor"]]]`). A comparison over a
-missing value is not false but missing ([query reference](02a-query-reference.md#missing-values)), so a rule over
-an optional field tests for presence explicitly.
+is how a rule says "names its competitor" (`["not", ["is_missing", ["attr", "competitor"]]]`). A comparison with a
+missing value is false, `==` and `!=` alike, and so `not` of it is true ([query
+reference](02a-query-reference.md#missing-values)): a rule `competitor != "Acme"` would be *broken* by every deal
+that names no competitor, and its `not` would hold for them. A rule over an optional field therefore says what it
+means for an absent value explicitly, with `is_missing`.
 
 ### The loading rule
 
@@ -183,7 +185,10 @@ since that would free the names it declared.
 
 Sometimes there is no declaration to make. The agent found a region in half the titles; nobody has decided
 that `region` is a field. The entity needs to carry a value now, and the model will learn what it is later,
-or never.
+or never. (As in chapter 9, "the agent" in this chapter's samples is a Python program writing in the assistant's
+name with a transaction of its own: a note is a data write, and it is not a tool of the agent server of chapter 15,
+which only reads and proposes. An assistant behind that server that finds such a region proposes a field, or tells
+a person.)
 
 An entity may carry values under names its type does not declare, in a **separate namespace**: written only
 through `entity.note(name, value)`, read through `entity.notes()`, and stored beside the entity but never in

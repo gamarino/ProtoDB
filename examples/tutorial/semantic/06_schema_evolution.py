@@ -179,7 +179,7 @@ _expect("""
 after the restart, region required: True
 """)
 
-# -- 06-schema-evolution.md, line 305 ----------------------------------------
+# -- 06-schema-evolution.md, line 307 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 [tighten] = [st for st in s.statements(kind="migration", status="accepted") if st["value"]["op"] == "tighten"]
@@ -190,7 +190,7 @@ _expect("""
 erp.Opportunity.region | by carla at version 6 | Every deal has a region
 """)
 
-# -- 06-schema-evolution.md, line 329 ----------------------------------------
+# -- 06-schema-evolution.md, line 331 ----------------------------------------
 def deal_4(tr):
     s = semantic(tr)
     return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("4000"), region="north",
@@ -205,7 +205,7 @@ _expect("""
 ann won: 12500
 """)
 
-# -- 06-schema-evolution.md, line 358 ----------------------------------------
+# -- 06-schema-evolution.md, line 360 ----------------------------------------
 db.run(lambda tr: semantic(tr).create("erp.Person", name="Lou Kim"))
 try:
     db.run(lambda tr: semantic(tr).promote("erp.Person.company", reason="Every contact has a company"),

@@ -1,8 +1,11 @@
 # 0. Why a model: one truth, many readers
 
-This chapter has no new API. It states the problem the semantic model of `proto_db` exists to solve, says what the
-model is in plain terms, and says precisely what "the model is the [source of truth](glossary.md#source-of-truth)"
-means, including what it does *not* mean. It ends with the one habit every later chapter trains: **to answer a
+This chapter has no API to learn. It states the problem the semantic model of `proto_db` exists to solve, says what
+the model is in plain terms, and says precisely what "the model is the [source of truth](glossary.md#source-of-truth)"
+means, including what it does *not* mean. It runs code, as every chapter does, because every claim in this
+tutorial is shown, not asserted; but here the code is a **preview**: read each block's output, not its calls. Every
+call is taught later, in the chapter the table in "The habit: ask the model first" names, and none of it is needed
+to follow the argument. It ends with the one habit every later chapter trains: **to answer a
 question about the business, ask the model first.** Words in bold the first time are defined in the
 [glossary](glossary.md).
 
@@ -92,7 +95,8 @@ reports against*. That place is the model.
 In `proto_db`, the **semantic model** (an ontology, in the vocabulary of knowledge representation) is a
 description of the business that is stored *in the database*, next to the data it describes. It has six kinds
 of content, and every one of them is readable by any program, in any language, without the code that declared
-it:
+it (a Python program that opens the database also loads that code, to check that it agrees with what is stored,
+chapter 5; the answers come from what is stored):
 
 * **Concepts**: the kinds of things the business talks about, the **[entity types](glossary.md#entity-type)**
   (`erp.User`, `erp.Opportunity`), each with a **[meaning](glossary.md#meaning)** in words, a label and synonyms (an
@@ -256,7 +260,7 @@ five ways to ask:
 | What did the model say at a given moment, and who changed it? | a session over `snapshot_at(version)`, `statements` | 7, 9 |
 
 Two of them have not appeared yet. `check_answerable` takes the words of a question and says which ones the
-model knows, so that a question with an unknown word is not answered by guessing:
+model knows as terms, so that a question with an unknown word is not answered by guessing:
 
 ```python
 from proto_db.agent import operations
@@ -279,6 +283,11 @@ answerable: False | unknown: ['revenue']
 "Deal" is a synonym of opportunity, "pipeline" is an attribute of the user, and "revenue" is not in the model.
 The right answer to "what is Ann's revenue?" is therefore not a number: it is "the model does not define
 revenue", followed by a proposal to define it (chapter 9), not by a guess an agent invents and a report repeats.
+An unmatched word is not always the end of a question, though: "won" is no term of this model, but it is one of
+the values the model declares for a deal's `stage`, so `describe` settles it. The rule, which [chapter
+15](15-agent-over-the-model.md) states for agents as an answer policy, is that an unmatched word is settled from
+what the model states (a declared value, a meaning) or that part of the question is not answered, and the answer
+says so. "Revenue" is stated nowhere, so nothing of that question is answered.
 
 `coverage` says how many entities hold a value of each attribute, and where their current versions came from,
 read from the attribution of the commits:
@@ -367,6 +376,24 @@ in which every version of the data is read with the model of its time, **attribu
 (who said what, on whose behalf, why), and **agents that propose** while people accept (chapter 15). What it does not
 do: serve SQL, scale as a warehouse, reason like an OWL engine. A company can use both: the model as the source of
 truth of an operational database, a semantic layer over the warehouse it feeds.
+
+Three facts decide whether it fits, and they belong here, before fifteen chapters:
+
+* **The model governs the data stored in `proto_db`, and nothing else.** Its rules are checked at the commits of
+  this database, and its history is this database's history. Data that lives in PostgreSQL, a warehouse or a SaaS
+  application is not governed by putting this model "on top": adopting it means that `proto_db` is (or becomes)
+  the operational database of what you want governed. A model of a dataset you only read is a catalog, and the
+  tools in the table do that better.
+* **What an agent gets here, and what a semantic layer's own agent interface does not give it.** Several semantic
+  layers now serve metrics to language models too, and that is the right comparison. What this design adds for
+  an agent is in the database itself: changes of meaning that are attributed statements a person accepted, with
+  the old meaning readable as of any version; refusal of a query that cannot mean what it says *before* any data is
+  read (chapter 8); caveats from the model's rules returned with the rows (chapter 10); and answers that name the
+  version they are true of, so they can be replayed. It does not add a metrics catalog for BI tools.
+* **The gain for agents is argued, not yet measured.** Chapter 8 reports the one experiment run so far, in which
+  the catalog did not measurably help on its question set, and says which measurement (the checked mode, the ERP
+  question set) has not been made. Until it is, the case for the model rests on what these chapters show it does,
+  not on an accuracy figure.
 
 ## How the tutorial is organised
 

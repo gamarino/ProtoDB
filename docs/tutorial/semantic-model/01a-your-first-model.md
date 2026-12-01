@@ -104,11 +104,16 @@ Three things in the file are worth a second look, because they are where a first
 * **`__type_name__` is the name the database stores** (`library.Member`), not the Python class name. Choose it as
   you would choose a table name: it is perennial (chapter 11), so it never changes meaning.
 * **A relation is declared on both types, once each, naming each other as `inverse`.** `Member.loans` and
-  `Loan.member` are the two ends of one relation, and the cardinality reads `<the other end>-to-<this end>`:
-  `Loan.member` is `many-to-one` because a member has many loans and a loan has one member (chapter 2 explains
-  the four end values).
+  `Loan.member` are the two ends of one relation. On `A.r`, pointing at `B`, the cardinality `X-to-Y` says
+  "X of A for each B, and Y of B for each A" (the table after this list reads both ends; chapter 2 explains the four
+  end values, `one`, `optional`, `many` and `some`).
 * **The rule has a meaning and a message.** The meaning is the sentence a person reads; the message is what a
   refused write says. Both are stored in the catalog, so neither lives in your program.
+
+| End | Points at | Cardinality | Reads |
+|---|---|---|---|
+| `Loan.member` | `library.Member` | `many-to-one` | **many** loans for each member; **one** member for each loan |
+| `Member.loans` | `library.Loan` | `one-to-many` | **one** member for each loan; **many** loans for each member |
 
 ## Install it and ask it
 
@@ -200,6 +205,52 @@ Ada has 1 book(s) out; Ben has 1
 
 `on_loan` was never written by the program: it is the `Aggregate` you declared, kept up to date by the database on
 every loan that is created or changes state.
+
+### Reading a name the model does not declare
+
+One behaviour surprises every Python developer once, so meet it on your own model. A query refuses a name the model
+does not declare, and so do `create` and `update`; a **read** of a version does not. `s.get(ada).on_laon` (a typo)
+answers `None`, exactly as a declared field that was never written does. That is a feature, and the one that lets
+a model evolve: a version written before a module added a field has no value for it, a program written against a
+newer model reads older versions, and `None` is the answer "there is no value here" (chapter 2 explains it, and
+chapter 10 calls it the evolution signal). A read cannot refuse an absent name without breaking that.
+
+The other half of the feature is that the model knows which names it declares, so a program that reads names it
+did not take from the model checks them against `describe`. The helper below is the whole recipe; put it in your
+project beside the model, and read with it wherever a name comes from outside your code (a form, a configuration,
+a report definition, an agent):
+
+```python
+from proto_db import ProtoValidationError
+
+def read(session, version, name):
+    """The value of name on version, or a refusal when the model declares no such attribute."""
+    type_name = version.entity.name.split("#")[0]
+    if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
+tr = db.new_transaction()
+s = semantic(tr)
+print("plain read of a typo:", s.get(ada).on_laon)
+print("read():              ", read(s, s.get(ada), "on_loan"))
+try:
+    read(s, s.get(ada), "on_laon")
+except ProtoValidationError as error:
+    print("read() of the typo:  ", error)
+tr.abort()
+```
+
+Output:
+
+```text
+plain read of a typo: None
+read():               1
+read() of the typo:   library.Member declares no attribute 'on_laon'
+```
+
+There is no strict reader built into `Version`; `read` is the recipe, and asking `describe` once per type (not once
+per read, as this short version does) keeps it cheap.
 
 ## A write the model refuses
 

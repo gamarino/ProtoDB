@@ -230,6 +230,10 @@ erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements:
 * Every process that opens the database must be able to import the modules it lists, and their code must
   match the stored catalog: a process whose code declares an element differently is refused with
   `ProtoValidationError`, naming the module and the element (chapter 6 explains what follows for a deployment).
+  "Differently" means the *shape*: names, kinds, value types, targets, expressions. How *strongly* the model holds
+  an element (required or optional, a rule's level, a bound) is stored state that an audited promotion changes;
+  after one, the unchanged file still opens, and the stored catalog is the source of truth for the level (chapter
+  6, "After the promotion: the module file and a restart").
 * The parents of a registry name, their C3 linearization, `_super()` and the errors the registry raises are
   the subject of [extensible models](../../source/tutorials/extensible-models.rst), sections 5 to 8; the
   design and its trade-offs are in [the registry chapter of the design

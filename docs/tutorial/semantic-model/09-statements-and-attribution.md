@@ -94,6 +94,22 @@ hook.
 agent writing a proposal for a person. The two names are different facts, and a trail that kept one would lose
 the one a reviewer needs.
 
+**Who wrote a statement, as a recipe.** A statement records the version of the commit that wrote it
+(`transaction`), not its author: the author is the attribution of that commit, read from the history. Every
+"who changed it?" in this tutorial is that one join, and it is worth naming once:
+
+```python
+def written_by(db, statement):
+    """The attribution of the commit that wrote statement (None: unknown), read from the history."""
+    return next((entry.attribution for entry in db.history() if entry.version == statement["transaction"]), None)
+```
+
+Its cost is the cost of `db.history()`, which lists every version of the database, newest first: fine for an
+audit or a review screen, wasteful inside a loop over many statements. For many statements, build the map once,
+`authors = {entry.version: entry.attribution for entry in db.history()}`, and look each one up in it, as the
+sections below do. (A statement that carried its author would make this a field read; the design keeps the author
+on the commit, where it cannot disagree with the data, and pays this lookup for it.)
+
 ## Six mechanisms or one
 
 Meaning needs its own history. Consider what a growing model wants to record, and what the obvious design
@@ -366,6 +382,15 @@ So the agent interface has exactly one write, `propose`, which writes a statemen
 the agent's own attribution. Acceptance is outside its reach: the server always writes the attribution it was
 started with (`agent`, `on_behalf_of`), so an agent using it cannot present itself as a person. A proposal
 changes nothing anyone reads until a person accepts it.
+
+**Who "the agent" is in these chapters.** From here to chapter 14 the samples write attributions such as
+`{"agent": "claude", "on_behalf_of": "ann"}`. That names an AI assistant, but the code that writes it is a Python
+program holding a transaction, which may do anything the API allows: propose, and also write notes (chapter 12) or
+declare migrations (chapter 11). An agent behind the tool server of [chapter 15](15-agent-over-the-model.md) has
+much less: its tools read, check and propose, and nothing else, whatever name its attribution carries. The
+boundary is the **tool surface**, not the name in the attribution. When these chapters say "an agent proposes", it
+is the proposal that matters; when they show "claude" doing more, it is a program acting in the assistant's name,
+and the acceptance policy below is what still stops it from accepting.
 
 ```python
 from proto_db.agent import operations

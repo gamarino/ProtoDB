@@ -179,6 +179,7 @@ definition can be pasted into a query unchanged (chapter 4 does it with an inten
 | `+` `-` `*` `/` | `["*", ["attr", "amount"], ["attr", "probability"]]` | exact arithmetic over int and decimal values (a `float` operand is refused); `/` is exact to 28 digits and refuses division by zero |
 | `is_missing` | `["is_missing", ["attr", "close_date"]]` | the member has no value there |
 | `is_unknown`, `has_no_value` | `["is_unknown", ["attr", "expected_close"]]` | the opt-in unknown and no-value of chapter 10 |
+| `param` | `["==", ["attr", "owner", "login"], ["param", "login"]]` | a parameter of a [verified query](glossary.md#verified_query), filled when the query is run by reference; valid only in a verified query's tree (chapter 9) |
 
 ```python
 from proto_db.agent import operations
@@ -515,14 +516,32 @@ The second query wrote the date as text. A program's query would compare a date 
 a confident wrong answer; the agent interface refuses it and says why. Every refusal is written that way: it names
 what was refused and why, in words, so a person or an agent can act on it without another document.
 
+Why does a program get the weaker behaviour? Because in a program the comparison has one fixed meaning that
+everything else relies on: values of different kinds are never equal and never ordered, so `date > text` is false
+for every value, the same in a scan, in an index and in a rule, and an index and a scan can never disagree. A
+program can see the constant it wrote, and is expected to write it in the attribute's kind (the `date(2026, 11,
+1)` of the section on missing values). An agent writes JSON, where a date and a text look alike, and cannot see
+that it wrote the wrong one, so its interface turns "false for every value" into a refusal. Two limits, stated
+plainly:
+
+* **A program opts into the agent's strictness by calling the agent interface.** `operations.query(db, tree)` is
+  an ordinary Python function; a program that builds trees from user input can run them through it and get the
+  same refusals (with the same screening of personal data, which a trusted program may not want).
+* **The refusal is made when a stored value of the other kind is met, not before.** Over deals that have no
+  `close_date` at all, or over no deal, the same tree answers "no rows" through the agent interface too, and
+  `check_query` does not flag the constant's kind today. A tree whose constants are in the declared kinds is the
+  only complete protection, which is why the JSON form spells a date `{"date": ...}`.
+
 ## What the language does not have
 
 Stated so that nobody works around it by accident:
 
 * **a ratio of two aggregates** in one tree: two queries in one transaction, as above;
 * **an extent inside `via` or inside an expression**: an extent is an origin of `from` only;
-* **parameters**: a tree, and a [verified query](glossary.md#verified_query), is a fixed tree; a question about
-  "this user" names the user's cell in the tree, or groups by user and reads the user's row (chapter 15 shows both);
+* **parameters in a tree an agent or a program writes**: such a tree is fixed, and a question about "this user"
+  writes the user's login as a constant. Parameters belong to [verified queries](glossary.md#verified_query): a
+  person who verifies a question may declare typed parameters, which its tree reads as `["param", name]` and
+  which are filled, and judged by their declared kind, when the query is run by reference (chapters 9 and 15);
 * **joins on values**: entities are connected by declared relations, and a query follows them; two entities that
   only share a value (a company *name* typed on a person) are not related until the model says so.
 

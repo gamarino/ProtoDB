@@ -85,7 +85,10 @@ __constraints__ = [
 An invariant is an expression of the same language as a computed attribute, checked on the version an
 operation produces. Its `message` may name attributes, and its `meaning` is catalogued, so a program that is
 refused can explain the rule to its user. A refused operation changes nothing: the transaction stays usable.
-`enforced=False` catalogues a rule without checking it (a rule another system enforces, for instance).
+An invariant is **structural** by default (`enforced=True`): it refuses. `enforced=False` makes it an
+**operational** rule, one that never refuses: on its own it is only catalogued and spoken in the verbalization
+(the level `described`), and with a `level` of `warned` or `audited` it is checked and reported instead of refused.
+Chapter 10 is about those levels; until then, every rule in these chapters refuses.
 
 ## Refused by the commit
 
@@ -111,6 +114,26 @@ an owner removed:               ProtoConstraintError: The opportunity erp.Opport
 
 A refused commit ends the transaction, as any failed commit does: nothing of it is published. `Database.run`
 does not retry a `ProtoConstraintError`, because running the same function again would break the same rule.
+
+### Which exception, and what to catch
+
+Two exception types appear in this chapter, and the line between them is the model's:
+
+| Refused because | Exception | Examples in this chapter | What it carries |
+|---|---|---|---|
+| **a rule the model states does not hold** | `ProtoConstraintError` | an invariant (`probability_range`), a field's value type, a relation end's cardinality, an intent's `requires` | `.constraint` (the rule's name), `.meaning`, `.entity`, `.values`, and `.describe()` with all of it as data |
+| **the request does not fit the model**: a name it does not declare, a computed attribute written, a role changed with `update`, a change of the model itself refused (an install, a promotion, a migration) | `ProtoValidationError` | the first three cases above; chapters 6, 11 and 13 | the message |
+
+`ProtoConstraintError` is a subclass of `ProtoValidationError`, so `except ProtoValidationError` catches both, and
+code that only needs "refused, do not retry" catches that one. Catch `ProtoConstraintError` when you want to know
+*which rule* refused, to show its meaning to a user or to log its name. `Database.run` retries neither: it retries
+only a `ProtoConflictError` (a concurrent commit got there first), because only that one can succeed the second
+time.
+
+One case sits on the other side of the line from where you would expect it: a **required field missing at
+`create`** is a `ProtoValidationError` ("has the required fields ... with no value"), although `required` is a
+level the model holds and a promotion changes (chapter 6). Treat it as a refusal by the model all the same; its
+message names the fields.
 
 ## Intents
 

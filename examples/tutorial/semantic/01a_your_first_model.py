@@ -105,7 +105,7 @@ project = tempfile.TemporaryDirectory(prefix="my-library-")
 pathlib.Path(project.name, "library_model.py").write_text(LIBRARY_MODEL, encoding="utf-8")
 sys.path.insert(0, project.name)
 
-# -- 01a-your-first-model.md, line 118 ----------------------------------------
+# -- 01a-your-first-model.md, line 123 ----------------------------------------
 from proto_db import MemoryStorage, ObjectSpace
 from proto_db.semantic import semantic
 
@@ -134,7 +134,7 @@ Each Loan has exactly one book: a Book.
 Rule loan_length (structural): A loan lasts from 1 to 28 days.
 """)
 
-# -- 01a-your-first-model.md, line 160 ----------------------------------------
+# -- 01a-your-first-model.md, line 165 ----------------------------------------
 def lend(tr):
     s = semantic(tr)
     ada = s.create("library.Member", card=1, name="Ada Byron")
@@ -148,7 +148,7 @@ def lend(tr):
 
 ada, ben, books = db.run(lend)
 
-# -- 01a-your-first-model.md, line 181 ----------------------------------------
+# -- 01a-your-first-model.md, line 186 ----------------------------------------
 OUT = {"from": ["extent", "library.Loan"],
        "where": ["==", ["attr", "state"], ["const", "out"]],
        "select": ["book.title", "days"],
@@ -164,7 +164,32 @@ _expect("""
 Ada has 1 book(s) out; Ben has 1
 """)
 
-# -- 01a-your-first-model.md, line 208 ----------------------------------------
+# -- 01a-your-first-model.md, line 223 ----------------------------------------
+from proto_db import ProtoValidationError
+
+def read(session, version, name):
+    """The value of name on version, or a refusal when the model declares no such attribute."""
+    type_name = version.entity.name.split("#")[0]
+    if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
+tr = db.new_transaction()
+s = semantic(tr)
+print("plain read of a typo:", s.get(ada).on_laon)
+print("read():              ", read(s, s.get(ada), "on_loan"))
+try:
+    read(s, s.get(ada), "on_laon")
+except ProtoValidationError as error:
+    print("read() of the typo:  ", error)
+tr.abort()
+_expect("""
+plain read of a typo: None
+read():               1
+read() of the typo:   library.Member declares no attribute 'on_laon'
+""")
+
+# -- 01a-your-first-model.md, line 259 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 def long_loan(tr):
@@ -180,7 +205,7 @@ _expect("""
 refused: loan_length | A loan of 60 days is not between 1 and 28
 """)
 
-# -- 01a-your-first-model.md, line 246 ----------------------------------------
+# -- 01a-your-first-model.md, line 297 ----------------------------------------
 from proto_db.agent import operations
 
 known = operations.check_answerable(db, ["patron", "loan", "fine"])
@@ -197,7 +222,7 @@ out:  [{'book.title': 'Dune', 'days': 14}, {'book.title': 'Ulysses', 'days': 21}
 members: [{'card': 1, 'on_loan': 1}, {'card': 2, 'on_loan': 1}]
 """)
 
-# -- 01a-your-first-model.md, line 278 ----------------------------------------
+# -- 01a-your-first-model.md, line 329 ----------------------------------------
 FORM_LIMIT_TEXT = "Loans last up to 30 days."            # typed into the form's help text, once
 
 tr = db.new_transaction()
@@ -210,7 +235,7 @@ the form says:  Loans last up to 30 days.
 the model says: A loan lasts from 1 to 28 days | the form agrees: False
 """)
 
-# -- 01a-your-first-model.md, line 308 ----------------------------------------
+# -- 01a-your-first-model.md, line 359 ----------------------------------------
 tr = db.new_transaction()
 for attribute in semantic(tr).describe("library.Loan")["attributes"]:
     if "value_type" in attribute:
@@ -226,7 +251,7 @@ state  str  enforced: True
 refused: library.Loan.days.value_type
 """)
 
-# -- 01a-your-first-model.md, line 341 ----------------------------------------
+# -- 01a-your-first-model.md, line 392 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     [loan] = [loan for loan in s.get(ada).loans if loan.state == "out"]
@@ -241,7 +266,7 @@ _expect("""
 Ada: 0 | out: [{'book.title': 'Ulysses', 'days': 21}]
 """)
 
-# -- 01a-your-first-model.md, line 376 ----------------------------------------
+# -- 01a-your-first-model.md, line 427 ----------------------------------------
 print(operations.check_answerable(db, ["fine"])["unmatched"])
 space.close()
 sys.path.remove(project.name)

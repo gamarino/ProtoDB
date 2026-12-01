@@ -293,7 +293,7 @@ cardinality, unit or rule level) and a suggested repair:
 | Code | Severity | What it catches | Repair it suggests |
 |---|---|---|---|
 | `mixed_units` | error | a `sum`, `min`, `max` or `avg` over an attribute whose `unit` names a source that varies inside one group (`currency:currency` over payments in two currencies) | group by the unit's source, or convert first |
-| `mixed_units` | warning | the same aggregate over a unit the catalog **cannot check**: its source is not a path of the type (`currency:company` on a deal), or reaches an entity the catalog states no unit for, and the members reach more than one | none: the repair starts "unit not checked" and says why |
+| `mixed_units` | warning | the same aggregate over a unit the catalog **cannot check** (the table [below](#when-does-a-unit-warning-appear) says exactly when) | none: the repair starts "unit not checked" and says why |
 | `undeclared_value` | error | a comparison with a constant outside the attribute's declared `values` (`stage == "maybe"`) | the declared values |
 | `wrong_direction` | error | a step that is not a relation of this type but is the inverse of one (`opportunity` from an `erp.Opportunity`, where `quotes` is meant) | the inverse's name |
 | `many_step` | error | an `attr` path that goes through a `many` end before its last step (`quotes.amount`) | a `via` over the relation, which yields the members |
@@ -332,6 +332,30 @@ and the check cannot tell one currency from two. It does not pass the unit in si
 checked", and an answer built on the sum carries that qualification (chapter 15 turns it into a sentence for the
 reader). A unit whose source is a stored path, as `currency:currency` on a payment, is checked, and a sum that
 mixes two is an error.
+
+### When does a unit warning appear?
+
+A warning that appears unpredictably teaches a reader to ignore it, so here is the whole rule. It depends on two
+things only: how the attribute's unit is declared (chapter 1's notation), and whether the members the aggregate
+adds up (in one group, or in the whole answer when the query is not grouped) share the unit's source:
+
+| The aggregated attribute's unit | Example | When the members… | `check_query` says |
+|---|---|---|---|
+| no source: one unit for every value | `unit="day"` on a loan (1a) | always | nothing: there is nothing to mix |
+| `<dimension>:<attribute>`, a stored field of the member | `currency:currency` on a payment (chapter 13) | hold one value of that field | nothing: checked by one probe |
+| | | hold more than one | `mixed_units` **error**: group by the source, or filter to one |
+| `<dimension>:<role>`, a related entity | `currency:order` on an invoice (chapter 13) | reach one such entity | nothing: they share its unit |
+| | | reach more than one | **warning**, "unit not checked": the catalog states no unit for the entity itself |
+| `<dimension>:<name>` that is not a path of the type | `currency:company` on a deal or a quote (this ERP) | always, grouped or not | **warning**, "unit not checked", on every aggregate of it |
+| none of its own, on a computed attribute | `pipeline`, which sums `amount` | — | as the attributes its expression reads, found by the same walk as the caveats of chapter 10 |
+
+The consequence for the tutorial's ERP is worth saying plainly: **every sum of a deal's `amount` warns**, because
+`currency:company` names a currency the deal does not store. That is not noise, it is true: nothing in the database
+says that all the amounts are in one currency, only the meaning's words do. It is also not permanent in the sense
+of unavoidable. It is the modeller's choice, and it is changed in the model, never by filtering the warning out: a
+deal that stores its currency (a field `currency`, the unit `currency:currency`) is checked by the probe, warns
+nothing when the deals summed share a currency, and is refused when they do not. Chapter 15 turns the warning
+into one sentence of the agent's answer.
 
 **Why errors and warnings differ.** An error means the answer cannot mean what the question meant: summing
 two currencies has no value to be right about. The query is refused, and the diagnostics come back in place of
@@ -372,10 +396,9 @@ a unit `currency:currency` is a statement that the amount's currency is the memb
 way to know whether a group mixes two is one probing query on the same version. It never reads a value out
 loud: the diagnostic says that a group mixes units, not which ones. It cannot know that the agent meant the
 other currency, only that the tree sums two. A unit whose source is an entity (`currency:order`) names a
-dependency the catalog does not state; the check warns about it only in a grouped query, where the members of
-one group reach more than one such entity, because an ungrouped total over many orders is the ordinary case and
-a warning on every sum would teach the agent to ignore warnings. Its job is to remove the questions that no one
-could have meant. Whether it helps an agent measurably is what the experiment's third mode (`checked`: the
+dependency the catalog does not state, so a sum whose members reach more than one order is "not checked" (the table
+above), and a sum over the lines of one order is silent. Its job is to remove the questions that no one could have
+meant, and to say plainly which ones it could not judge. Whether it helps an agent measurably is what the experiment's third mode (`checked`: the
 catalog plus this tool) exists to measure; that measurement is not made yet.
 
 ## Ask the model: who leads, and can the answer be checked later?
@@ -471,6 +494,12 @@ Output:
 ```text
 [{'group': ['ann'], 'sum': Decimal('8000.0')}, {'group': ['bob'], 'sum': Decimal('2000.00')}]
 ```
+
+One part of this tree is still a copy: the list of open stages. The model of this chapter has no word "open", so
+the tree spells out what the manager meant, and the next person who asks spells it again, perhaps differently.
+The model's answer is to state the word once, as a defined concept (`open`, the stage in that list) with its
+meaning, accepted by a person (chapters 9 and 14); a tree then reads `["attr", "open"]`, and an agent finds the
+word with `check_answerable`. [Chapter 15](15-agent-over-the-model.md) starts from a database where Carla did that.
 
 </details>
 

@@ -162,9 +162,18 @@ update(owner=...): 'owner' is a role of 'erp.Opportunity'; change it with link a
 `owner` on the opportunity and `opportunities` on the user are the two ends of one relation, declared as
 `Relation("erp.User", cardinality="many-to-one", inverse="opportunities")` and its mirror. An end is one of four
 values: **`one`** (exactly one), **`optional`** (zero or one), **`many`** (any number) and **`some`** (at least one).
-A relation's `cardinality` names both ends, as `<the other end>-to-<this end>`: on `owner`, `many-to-one` says that
-a user has many opportunities and an opportunity has one owner; its mirror on the user is `one-to-many`.
-(Chapter 13 adds bounds such as `1..20`.) `link` and `unlink` change a relation, and both ends move together:
+A relation's `cardinality` names both ends. Read it the same way on every relation of this tutorial:
+
+> On `A.r`, a relation of the type `A` to the type `B`, the cardinality `X-to-Y` says: **X of A for each B, and Y
+> of B for each A.**
+
+| End | Points at | Cardinality | X of A for each B | Y of B for each A |
+|---|---|---|---|---|
+| `Opportunity.owner` | `erp.User` | `many-to-one` | a user has **many** opportunities | an opportunity has **one** owner |
+| `User.opportunities` | `erp.Opportunity` | `one-to-many` | an opportunity has **one** user | a user has **many** opportunities |
+
+The two ends of one relation state the same fact from each side, so one is the other read backwards, and
+composition checks that they agree. (Chapter 13 adds bounds such as `1..20` in place of a word.) `link` and `unlink` change a relation, and both ends move together:
 
 ```python
 def reassign(tr):
