@@ -485,7 +485,9 @@ so the promotion conflicts and audits again. A write that commits after it read 
 operational, and every semantic write holds the catalog as a precondition, so it conflicts and its retry meets the
 structural rule. A write of the promoting transaction itself is checked by that transaction's commit. A field is
 promoted the same way: `promote("Type.attr", reason=...)` makes a stored field required, once every entity of the
-type holds a value for it.
+type holds a value for it. `erp_rules.py`, which declares the rule `audited`, need not change (chapter 6, "After the
+promotion: the module file and a restart"): the structural level is stored state of the model; the file may
+restate the rule as structural, and is refused if it declares it lower than the stored model holds it.
 
 
 ## Exercises

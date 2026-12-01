@@ -31,7 +31,13 @@ Reading (:func:`verified_model`; the loading rule of spec section 4.4)
     contributions of the code this process loaded (but ``keys_enforced``, ``invariants_enforced`` and
     ``value_types_enforced``, which the install writes and no code states: Task 21, Task 22c, Task 22e, D84): a
     difference is ``ProtoValidationError`` naming the
-    module, the type, the element and the field (R263), never corrected silently.  Only the code layer is
+    module, the type, the element and the field (R263), never corrected silently.  How strongly the model holds its
+    data (a rule's ``enforced`` and ``level``, a field's ``required``, an end's ``cardinality``, a type's
+    ``abstract`` or ``complete``, the per-element enforcement markers) is stored state that audited promotions and
+    accepted relaxations change: a module file may state it as its install stored it or as the model holds it now,
+    and loads as the stored item either way; a file that states it otherwise is refused, naming the path that
+    changes it in the database (``promote``, or a ``relax`` migration), so a file never weakens the stored model and
+    never makes stored data stricter without an audit (D87).  Only the code layer is
     compared with the code: the statements, data extensions included, are read from the database and need no
     local code, so a database extended by data modules opens in a process with the code modules alone.
 
@@ -229,6 +235,160 @@ def _field_difference(stored: dict, code: dict):
     return None
 
 
+#: The fields that state how strongly the model holds its data, each group changed as a whole by an audited
+#: ``tighten`` promotion, an accepted ``relax`` migration or a ``rule_level`` statement (D77, D84).  They are stored
+#: state of the model: a module file may restate the value its install stored or the value the model holds now
+#: (D87), never another one.
+_STRENGTH_GROUPS = (("enforced", "level"), ("required",), ("cardinality",), ("abstract",), ("complete",),
+                    ("key_enforced",), ("value_type_enforced",), ("atoms_enforced",))
+_ABSENT = object()
+#: The order of a rule's levels, the structural one strongest (spec section 6.1).
+_LEVEL_ORDER = ("described", "warned", "audited", "structural")
+
+
+def _held_element(model: dict, extends: str, element: dict):
+    """The element of the composed type ``extends`` of ``model`` that the Module item element ``element`` composed
+    into (same name, same kind of element), or ``None``: for instance renamed by a migration since."""
+    from .compose import _element_type
+    entity = model["entities"].get(extends)
+    if entity is None:
+        return None
+    kind = _element_type(element)
+    for collection in entity.values():
+        if isinstance(collection, list):
+            for held in collection:
+                if isinstance(held, dict) and held.get("name") == element["name"] and _element_type(held) == kind:
+                    return held
+    return None
+
+
+def _strength_pairs(stored_item: dict, code_item: dict, model: dict):
+    """``(subject, stored part, code part, held part)`` for each element, each type and each enumeration of the
+    Module items ``stored_item`` and ``code_item`` that both declare, ``held`` being what the composed ``model``
+    holds for it now (``None`` when it holds nothing of that name).  Extensions are paired by position and type,
+    elements by name, enumerations by name."""
+    stored_ext, code_ext = stored_item.get("extensions", []), code_item.get("extensions", [])
+    for s, c in zip(stored_ext, code_ext):
+        if s.get("extends") != c.get("extends"):
+            continue
+        extends = c["extends"]
+        yield extends, s.get("entity", {}), c.get("entity", {}), model["entities"].get(extends)
+        s_elements = {e["name"]: e for e in s.get("elements", [])}
+        for element in c.get("elements", []):
+            if element["name"] in s_elements:
+                yield (f"{extends}.{element['name']}", s_elements[element["name"]], element,
+                       _held_element(model, extends, element))
+    stored_enums = {e["name"]: e for e in stored_item.get("enumerations", [])}
+    for enumeration in code_item.get("enumerations", []):
+        if enumeration["name"] in stored_enums:
+            yield (f"the enumeration {enumeration['name']}", stored_enums[enumeration["name"]], enumeration,
+                   model.get("enumerations", {}).get(enumeration["name"]))
+
+
+def _group(part: dict, group: tuple) -> tuple:
+    return tuple(part.get(field, _ABSENT) for field in group)
+
+
+def _code_as_stored(stored_item: dict, code_item: dict, model: dict) -> dict:
+    """``code_item`` with every strength group that restates what the composed ``model`` holds now given back as the
+    stored Module item ``stored_item`` states it (D87): a module file that restates a promoted level (or a relaxed
+    one) loads as the file its install stored."""
+    out = copy.deepcopy(code_item)
+    for s, c in zip(stored_item.get("extensions", []), out.get("extensions", [])):
+        if s.get("extends") != c.get("extends"):
+            continue
+        held_entity = model["entities"].get(c["extends"])
+        if "entity" in c or "entity" in s:
+            entity = _as_stored(s.get("entity", {}), c.get("entity", {}), held_entity)
+            if entity or "entity" in s:
+                c["entity"] = entity
+            else:
+                c.pop("entity", None)
+        s_elements = {e["name"]: e for e in s.get("elements", [])}
+        if "elements" in c:
+            c["elements"] = [_as_stored(s_elements[e["name"]], e, _held_element(model, c["extends"], e))
+                             if e["name"] in s_elements else e for e in c["elements"]]
+    stored_enums = {e["name"]: e for e in stored_item.get("enumerations", [])}
+    if "enumerations" in out:
+        out["enumerations"] = [_as_stored(stored_enums[e["name"]], e,
+                                          model.get("enumerations", {}).get(e["name"]))
+                               if e["name"] in stored_enums else e for e in out["enumerations"]]
+    return out
+
+
+def _as_stored(stored: dict, code: dict, held) -> dict:
+    """The code part ``code`` with each strength group that differs from ``stored`` and states what ``held`` holds
+    given ``stored``'s value."""
+    if held is None:
+        return code
+    out = dict(code)
+    for group in _STRENGTH_GROUPS:
+        if _group(code, group) != _group(stored, group) and _group(code, group) == _group(held, group):
+            for field in group:
+                out.pop(field, None)
+                if field in stored:
+                    out[field] = stored[field]
+    return out
+
+
+def _strength(group: tuple, part: dict) -> str:
+    """How ``part`` states the strength group ``group``, in words."""
+    if group == ("enforced", "level") and "scope" in part:
+        from .rules import effective_level
+        return f"at level {effective_level(part)!r}"
+    if group == ("required",):
+        return "required" if part.get("required") else "optional"
+    field = group[0]
+    if field == "enforced":
+        return "enforced" if part.get("enforced") else "described"
+    if field == "cardinality":
+        return f"with cardinality {part.get('cardinality')!r}"
+    return field if part.get(field) else f"not {field}"
+
+
+def _direction(group: tuple, code: dict, held: dict) -> int:
+    """``1`` when ``code`` states the group stricter than ``held``, ``-1`` looser, ``0`` when they cannot be
+    ordered (a cardinality)."""
+    if group == ("enforced", "level") and "scope" in code:
+        from .rules import effective_level
+        return (_LEVEL_ORDER.index(effective_level(code)) > _LEVEL_ORDER.index(effective_level(held))) * 2 - 1
+    if group == ("cardinality",):
+        return 0
+    return 1 if code.get(group[0]) else -1
+
+
+def _strength_refusal(stored_item: dict, code_item: dict, model: dict) -> str | None:
+    """The refusal of a module file that states the strength of an element (a rule's level, a field's requirement, a
+    bound, a type's abstraction) as neither its install stored it nor the composed ``model`` holds it now, or
+    ``None`` (D87).  A looser statement would weaken the stored model in silence, a stricter one would make stored
+    data stricter with no audit; each message names the path that does it in the database."""
+    for subject, stored, code, held in _strength_pairs(stored_item, code_item, model):
+        if held is None:
+            continue
+        for group in _STRENGTH_GROUPS:
+            if _group(code, group) in (_group(stored, group), _group(held, group)):
+                continue
+            stated, holds = _strength(group, code), _strength(group, held)
+            installed = _strength(group, stored)
+            since = "" if installed == holds else f"; its install stored it {installed}"
+            direction = _direction(group, code, held)
+            if direction < 0:
+                return (f"The module file declares {subject} {stated}, looser than the stored model, which holds it "
+                        f"{holds}{since}.  A module file never weakens the stored model: declare it {holds}, or as "
+                        f"its install stored it; to loosen the model, accept a 'relax' migration of {subject} "
+                        f"(declare_migration(\"relax\", ...) and accept), which records who loosened it and why, and "
+                        f"then the file may declare it")
+            if direction > 0:
+                return (f"The module file declares {subject} {stated}, stricter than the stored model, which holds it "
+                        f"{holds}{since}.  Nothing stricter takes effect over stored data without an audit: promote "
+                        f"it (promote({subject!r}, reason=...), audited over the stored data), and then the file "
+                        f"may declare it")
+            return (f"The module file declares {subject} {stated}, while the stored model holds it {holds}{since}.  "
+                    f"A module file states the shape of the model, not a new strength: change it in the database "
+                    f"(promote, audited, or an accepted 'relax' migration), and then the file may declare it")
+    return None
+
+
 def _code_difference(module: str, stored: dict, code: dict) -> str:
     """Where the stored Module item ``stored`` of ``module`` first differs from the code's ``code``."""
     found = _field_difference({k: v for k, v in stored.items() if k != "extensions"},
@@ -328,6 +488,11 @@ def verified_model(stored: dict | None, registry: Registry | None, listed: tuple
         stored_item = {k: v for k, v in _plain(stored["modules"][name]).items()
                        if k not in ("keys_enforced", "invariants_enforced", "value_types_enforced")}
         code_item = _plain(module_contributions(registry, name))
+        if stored_item != code_item:
+            refusal = _strength_refusal(stored_item, code_item, stored)
+            if refusal is not None:
+                raise ProtoValidationError(refusal)
+            code_item = _code_as_stored(stored_item, code_item, stored)
         if stored_item != code_item:
             raise ProtoValidationError(
                 f"The code of the installed modules differs from the stored semantic catalog: "

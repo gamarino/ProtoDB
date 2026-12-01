@@ -209,6 +209,65 @@ one type family when a requirement is added to it, once; it writes nothing, and 
 has no entities yet. Had the promotion found an opportunity without a region, it would have been refused naming
 the number of violators, and the model would have stayed as it was.
 
+## After the promotion: the module file and a restart
+
+`erp_regions.py` still says `region = Field(str, ...)`, optional, and the database now holds the region required.
+The two do not disagree: the file declares the **shape** of the model (that an opportunity has a region, of type
+`str`), and how strongly the model holds it (required or optional, a rule's level, a bound, an enforced list) is
+**stored state** of the model, which audited promotions change and the database keeps. Restarting with the file
+unchanged keeps the promoted level. The chapter's database lives in memory, so this block repeats the story on
+files in a temporary directory, closes the space, and opens the same files again with the same code, as a
+restarted process does:
+
+```python
+import tempfile
+
+from proto_db import FileStorage
+
+folder = tempfile.mkdtemp()
+with ObjectSpace(FileStorage(folder)) as before:
+    files = before.new_database("erp")
+    files.run(lambda tr: tr.install_module("erp_model"))
+    files.run(lambda tr: tr.install_module("erp_regions"))
+
+    def one_deal(tr):
+        s = semantic(tr)
+        lee = s.create("erp.User", login="lee", name="Lee Park")
+        sam = s.create("erp.Person", name="Sam Roe")
+        s.create("erp.Opportunity", number=1, title="deal 1", amount=Decimal(1), region="north", owner=lee,
+                 contact=sam)
+    files.run(one_deal)
+    files.run(lambda tr: semantic(tr).promote("erp.Opportunity.region", reason="Every deal has a region"),
+              attribution={"agent": "carla"})
+
+with ObjectSpace(FileStorage(folder)) as after:            # the restart: same files, same erp_regions.py
+    files = after.open_database("erp")
+    tr = files.new_transaction()
+    [region] = [a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "region"]
+    print("after the restart, region required:", region["required"])
+    tr.abort()
+```
+
+Output:
+
+```text
+after the restart, region required: True
+```
+
+What you do with the `.py` file after a promotion:
+
+* **Nothing is required.** Leave `erp_regions.py` as it is. The stored catalog is the source of truth for how
+  strongly the model holds its data; `describe`, every write path, the agent interface and every process read the
+  promoted level from it, whatever the file says.
+* **You may restate it.** Editing the file to `region = Field(str, required=True, ...)`, so that a reader of the
+  code sees the level too, loads the same model. A file may state a level either as its install stored it or as
+  the model holds it now; the stored catalog is never rewritten from the file.
+* **A file never changes the level.** A file that declares a lower level than the stored one (the field optional
+  again after a restatement, or a promoted rule back at `warned`) is refused when the process opens the database,
+  with a message that names the path that does it in the database: a `relax` migration (chapter 11), accepted by a
+  person, with a reason. A file that declares a higher level than the stored one, with no promotion, is refused
+  too, naming `promote`: nothing stricter takes effect over stored data without an audit.
+
 ## What a module cannot change
 
 * **Structure.** A later module may add elements, change labels, meanings and defaults, and add rules. It may
@@ -216,8 +275,8 @@ the number of violators, and the model would have stayed as it was.
   refused at installation ("a structural field is refused without a declared migration", chapter 5). Such a
   change is a new element (a new field, a new relation) and a migration that moves the data.
 * **The code in other processes.** The database stores module names, not code. A process whose code declares a
-  listed module differently from the stored catalog is refused with `ProtoValidationError`, naming the module
-  and the element (the refusal is in [extensible models](../../source/tutorials/extensible-models.rst),
+  listed module differently from the stored catalog (beyond restating a stored level, above) is refused with
+  `ProtoValidationError`, naming the module and the element (the refusal is in [extensible models](../../source/tutorials/extensible-models.rst),
   section 8, "A refused definition"). A process that started before an installation keeps the registry it
   built until `ObjectSpace.reload_registry(database)` is called; chapter 8 of the complete tutorial shows it.
   Deploy the module's code everywhere before installing it.

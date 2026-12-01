@@ -32,6 +32,7 @@ MAPPING = {
     "acme_late_count": f"{_PACKAGE}.acme_late_count",
     "acme_credit_cap": f"{_PACKAGE}.acme_credit_cap",
     "acme_tighten": f"{_PACKAGE}.acme_tighten",
+    "acme_promo": f"{_PACKAGE}.acme_promo",
     "acme_caveats": f"{_PACKAGE}.acme_caveats",
     "acme_overrides": f"{_PACKAGE}.acme_overrides",
     "acme_rules": f"{_PACKAGE}.acme_rules",

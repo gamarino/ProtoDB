@@ -148,7 +148,38 @@ _expect("""
 a new one without a region: 'erp.Opportunity' has the required fields ['region'] with no value; required fields are given at creation
 """)
 
-# -- 06-schema-evolution.md, line 246 ----------------------------------------
+# -- 06-schema-evolution.md, line 222 ----------------------------------------
+import tempfile
+
+from proto_db import FileStorage
+
+folder = tempfile.mkdtemp()
+with ObjectSpace(FileStorage(folder)) as before:
+    files = before.new_database("erp")
+    files.run(lambda tr: tr.install_module("erp_model"))
+    files.run(lambda tr: tr.install_module("erp_regions"))
+
+    def one_deal(tr):
+        s = semantic(tr)
+        lee = s.create("erp.User", login="lee", name="Lee Park")
+        sam = s.create("erp.Person", name="Sam Roe")
+        s.create("erp.Opportunity", number=1, title="deal 1", amount=Decimal(1), region="north", owner=lee,
+                 contact=sam)
+    files.run(one_deal)
+    files.run(lambda tr: semantic(tr).promote("erp.Opportunity.region", reason="Every deal has a region"),
+              attribution={"agent": "carla"})
+
+with ObjectSpace(FileStorage(folder)) as after:            # the restart: same files, same erp_regions.py
+    files = after.open_database("erp")
+    tr = files.new_transaction()
+    [region] = [a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "region"]
+    print("after the restart, region required:", region["required"])
+    tr.abort()
+_expect("""
+after the restart, region required: True
+""")
+
+# -- 06-schema-evolution.md, line 305 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 [tighten] = [st for st in s.statements(kind="migration", status="accepted") if st["value"]["op"] == "tighten"]
@@ -159,7 +190,7 @@ _expect("""
 erp.Opportunity.region | by carla at version 6 | Every deal has a region
 """)
 
-# -- 06-schema-evolution.md, line 270 ----------------------------------------
+# -- 06-schema-evolution.md, line 329 ----------------------------------------
 def deal_4(tr):
     s = semantic(tr)
     return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("4000"), region="north",
@@ -174,7 +205,7 @@ _expect("""
 ann won: 12500
 """)
 
-# -- 06-schema-evolution.md, line 299 ----------------------------------------
+# -- 06-schema-evolution.md, line 358 ----------------------------------------
 db.run(lambda tr: semantic(tr).create("erp.Person", name="Lou Kim"))
 try:
     db.run(lambda tr: semantic(tr).promote("erp.Person.company", reason="Every contact has a company"),

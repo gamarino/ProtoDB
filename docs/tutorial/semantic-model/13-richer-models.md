@@ -375,6 +375,11 @@ structural
 refused: erp.Delivery.carrier.enumeration {'carrier': 'ship'}
 ```
 
+`erp_sales.py` still declares `1..20` packages and a described carrier list, and nothing about it needs to change:
+as in chapter 6 ("After the promotion: the module file and a restart"), the promoted bound and the enforced list
+are stored state of the model, kept across restarts. The file may restate them (`1..10`, `enforced=True`); it may
+never declare them looser than the stored model holds them.
+
 ## Relationship keys
 
 Relationships that carry data (chapter 2) are atoms with no identity of their own: they are found by their

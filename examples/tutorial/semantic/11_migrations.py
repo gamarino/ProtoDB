@@ -258,7 +258,7 @@ proposed accepted True True 1
 refused: positive_amount
 """)
 
-# -- 11-migrations.md, line 502 ----------------------------------------
+# -- 11-migrations.md, line 504 ----------------------------------------
 old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
 print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
 print(old.get(deals[0]).amount)
@@ -267,7 +267,7 @@ _expect("""
 1000
 """)
 
-# -- 11-migrations.md, line 526 ----------------------------------------
+# -- 11-migrations.md, line 528 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
 except ProtoValidationError as error:
@@ -276,7 +276,7 @@ _expect("""
 refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
 """)
 
-# -- 11-migrations.md, line 551 ----------------------------------------
+# -- 11-migrations.md, line 553 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
                                                      to={"name": "amount"}),

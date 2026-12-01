@@ -253,7 +253,7 @@ structural
 refused: erp.Delivery.carrier.enumeration {'carrier': 'ship'}
 """)
 
-# -- 13-richer-models.md, line 396 ----------------------------------------
+# -- 13-richer-models.md, line 401 ----------------------------------------
 def second_widget(tr):
     semantic(tr).relate("erp.OrderLine", order=first, product=erp["widget"], quantity=Decimal(3),
                         agreed_price=Decimal("9.00"))
@@ -271,7 +271,7 @@ The sales order 1 holds 2 erp.OrderLine with one value of the key (order, produc
 key: ['order', 'product'] structural
 """)
 
-# -- 13-richer-models.md, line 425 ----------------------------------------
+# -- 13-richer-models.md, line 430 ----------------------------------------
 second = db.run(lambda tr: order(tr, 2, 1))                 # a widget line
 
 def gadget_line(tr):
@@ -294,7 +294,7 @@ the late writer conflicts
 its retry is refused: erp.OrderLine.key
 """)
 
-# -- 13-richer-models.md, line 458 ----------------------------------------
+# -- 13-richer-models.md, line 463 ----------------------------------------
 db.run(lambda tr: semantic(tr).unrelate("erp.OrderLine", order=second, product=erp["gadget"]))
 tr = db.new_transaction()
 print("order 2 lines:", [line.product.name for line in semantic(tr).get(second).lines])
@@ -308,7 +308,7 @@ order 2 lines: ['Widget']
 the last line: erp.SalesOrder.lines.cardinality
 """)
 
-# -- 13-richer-models.md, line 507 ----------------------------------------
+# -- 13-richer-models.md, line 512 ----------------------------------------
 from proto_db.semantic import Enum, Field
 
 state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A",
@@ -318,7 +318,7 @@ _expect("""
 {'A': ['H', 'X', 'C'], 'H': ['A', 'X']}
 """)
 
-# -- 13-richer-models.md, line 526 ----------------------------------------
+# -- 13-richer-models.md, line 531 ----------------------------------------
 s = semantic(db.new_transaction())
 print([line for line in s.verbalization("erp.SalesOrder") if "state" in line])
 db.run(lambda tr: semantic(tr).update(first, state="X"))
@@ -335,7 +335,7 @@ X -> A is not a transition of the lifecycle of erp.SalesOrder.state (from X: non
 state: X
 """)
 
-# -- 13-richer-models.md, line 572 ----------------------------------------
+# -- 13-richer-models.md, line 577 ----------------------------------------
 s = semantic(db.new_transaction())
 for type_name in ("erp.SalesOrder", "erp.Delivery"):
     for line in s.verbalization(type_name):
@@ -355,7 +355,7 @@ one line per product: structural
 a party is abstract: True
 """)
 
-# -- 13-richer-models.md, line 607 ----------------------------------------
+# -- 13-richer-models.md, line 612 ----------------------------------------
 CARRIERS = ["truck", "rail", "air", "ship"]              # the form's copy
 
 s = semantic(db.new_transaction())
@@ -370,7 +370,7 @@ the form offers what the model refuses: ['ship'] structural
 refused: erp.Delivery.carrier.enumeration
 """)
 
-# -- 13-richer-models.md, line 637 ----------------------------------------
+# -- 13-richer-models.md, line 642 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).audit("erp.OrderLine.key"), attribution={"agent": "carla"})
 except ProtoValidationError as error:
@@ -379,7 +379,7 @@ _expect("""
 refused: 'erp.OrderLine.key' is an enforced key: the commit refuses what violates it, so there is nothing to audit
 """)
 
-# -- 13-richer-models.md, line 666 ----------------------------------------
+# -- 13-richer-models.md, line 671 ----------------------------------------
 for state in ("H", "A", "C", "H"):
     try:
         db.run(lambda tr: semantic(tr).update(second, state=state))
@@ -393,7 +393,7 @@ now C
 refused: C -> H is not a transition of the lifecycle of erp.SalesOrder.state (from C: none, C is a final state)
 """)
 
-# -- 13-richer-models.md, line 695 ----------------------------------------
+# -- 13-richer-models.md, line 700 ----------------------------------------
 db.run(lambda tr: semantic(tr).reclassify(erp["globex"], "erp.Company"), attribution={"agent": "carla"})
 print("Globex is", type(semantic(db.new_transaction()).get(erp["globex"]).record).__type_name__)
 try:

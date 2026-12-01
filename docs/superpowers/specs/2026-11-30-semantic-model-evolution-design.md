@@ -156,6 +156,11 @@ stays an explicit `ProtoValidationError`.
 
 The stored `SemanticCatalog` gains a field `code_entities` (the code-layer composition), so the verification has
 something to compare against; `entities` remains the full composition and a cache, as today.
+*(amended 2026-12-01, Task 22g: how strongly the model holds its data (a rule's `enforced` and `level`, a field's
+`required`, an end's `cardinality`, a type's `abstract` or `complete`, the enforcement markers) is stored state that
+promotions and relaxations change; the code may state each of these as its install stored it or as the model holds
+it now, and verifies as the stored item; any other value is refused, naming `promote` or a `relax` migration.
+Recorded in D87.)*
 
 ### 4.5 Concurrency
 

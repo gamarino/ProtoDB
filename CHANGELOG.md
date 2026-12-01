@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A promoted level survives a restart, whatever the module file restates (Task 22g, decision D87): how strongly the
+  model holds its data (a field's `required`, a rule's `enforced` and `level`, an end's bound, a type's `abstract`
+  or `complete`, an enforced enumeration) is stored state, changed by audited promotions and accepted relaxations.
+  A process whose module file states such a level as its install stored it or as the model holds it now opens the
+  database with the stored level (before, restating a promoted level in the file was refused as "code that differs
+  from the stored semantic catalog"); a file that states a level lower than the stored one is refused naming a
+  `relax` migration, and one that states a higher level is refused naming `promote`. The stored catalog is never
+  rewritten from the file.
 - One audit of what a transaction makes stricter (Task 22d, decision D77): the commit of a transaction that
   changes the statements in force audits, over the stored data and the transaction's final composition, every rule
   it makes structural (`promote`, accepting a `tighten`) and every structural rule whose defined concepts it changes
