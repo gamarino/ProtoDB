@@ -259,10 +259,13 @@ def load_answers(path: str, cases: list) -> dict:
 
 def _snapshot(db, version):
     """The snapshot of ``version``: ``None`` the current one, an ``int`` a version number, a ``str`` a ``ref``."""
-    if version is None or isinstance(version, str):
-        return operations._snapshot(db, version)
-    if isinstance(version, int) and not isinstance(version, bool):
-        return operations._numbered(db, version)
+    try:
+        if version is None or isinstance(version, str):
+            return operations._snapshot(db, version)
+        if isinstance(version, int) and not isinstance(version, bool):
+            return operations._numbered(db, version)
+    except ProtoValidationError as error:
+        raise EvaluationError(f"no version {version!r} to evaluate at: {error}") from None
     raise EvaluationError(f"a version is a number or the 'ref' of a version, not {version!r}")
 
 

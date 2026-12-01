@@ -153,6 +153,9 @@ def test_the_ground_truth_is_the_verified_query_in_force_at_the_version_evaluate
     assert then["version"]["number"] == version and now["version"]["number"] > version
     by_ref = ev.evaluate(db, [case], _answers(c1="4"), version=then["version"]["ref"])
     assert by_ref["cases"][0]["verdict"] == "correct" and by_ref["version"] == then["version"]
+    for bad in (10_000, "not a ref", 1.5):
+        with pytest.raises(ev.EvaluationError, match="version"):
+            ev.evaluate(db, [case], _answers(), version=bad)
     later = dict(case, ground_truth={"verified": replacing})
     with pytest.raises(ev.EvaluationError, match="no verified query in force"):
         ev.evaluate(db, [later], _answers(), version=version)
