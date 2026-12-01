@@ -561,9 +561,9 @@ policy hook of section 4.8; the organizational policy stays the operator's), **Q
 shared by semantic subtyping and runtime resolution, or a recorded reason why not), **Q4** (ROOT unit),
 **Q5** (`DatabaseRoot.attribution`), **Q6** (build section 12, opt-in), **Q7** (phases 0 and 1
 first), **Q8** (crypto-shredding, designed separately; out of scope here), **Q9** (separate layer, out
+of scope here).
 
 *Note (2026-11-30): these rulings were first labelled E1-E9; they are renamed Q1-Q9 to avoid the clash with the design principles E1-E6 of section 2.*
-of scope here).
 
 - **Q1. Name.** "Evolving semantic model" rather than "ontology": the design describes, validates, explains and
   classifies by predicate, but does not infer new facts. Proposed: use "evolving semantic model".
