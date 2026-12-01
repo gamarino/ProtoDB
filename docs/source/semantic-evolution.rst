@@ -4,8 +4,9 @@ The evolving semantic model
 This page is the concept of how the semantic model of ``proto_db`` changes over time: its structure, its
 meaning and its rules. The normative text is the specification
 ``docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md``; the tutorial is chapters 8 to 13 of
-the semantic model tutorial (``docs/tutorial/semantic-model/``), which is written first and made runnable as
-each part lands. Each section below says where its part stands.
+the semantic model tutorial (``docs/tutorial/semantic-model/``), and its chapter 14 changes one business
+definition once and follows every consumer. Every sample of those chapters runs in the test suite. Each section
+below says where its part stands.
 
 .. contents::
    :local:
@@ -41,7 +42,7 @@ E6. Evidence before mechanism
 The statement primitive
 -----------------------
 
-Status: partly implemented (decisions D74, D76): the ``Statement`` record (alias 36) in the root
+Status: implemented (decisions D74, D76, D77, D78, D81, D82): the ``Statement`` record (alias 36) in the root
 ``__semanticStatements``, the lifecycle (``propose``, ``accept``, ``replace``, ``retract``, ``withdraw``,
 ``statements`` on the semantic session), composition in commit order, the loading rule that verifies only the
 code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace``. The kinds ``definition``,
@@ -50,8 +51,12 @@ code layer (``code_entities``), and the ``accept_policy`` hook of ``ObjectSpace`
 ``verified_query`` (the ones that do not compose are ``describe``'s ``notes``), qualified views with their
 ``conflicts`` (``describe(type, qualifiers=...)``) and ``coverage`` are implemented. The agent's ``propose``
 (the interface's only write, always under the server's own attribution, so an agent never accepts; decision D81) is
-implemented, and so are the rule kinds ``rule_level`` and ``rule_exception`` (decision D77); the migration and
-data-extension kinds land with their phases.
+implemented, and so are the rule kinds ``rule_level`` and ``rule_exception`` (decision D77), the kind
+``migration`` (decision D78, `Migrations`_) and the kind ``data_extension`` (decision D76, `Data modules and
+notes`_). Known gap (reported 2026-12-01): a ``defined_concept`` that a later accepted statement describes (a
+``definition``, for instance) cannot be replaced or retracted, because the composition meets the describing
+statement before the replaced concept; the change is made by retracting the describing statement in the same
+commit.
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which
@@ -96,6 +101,12 @@ operational rule to structural (or a field to required) is a ``tighten`` migrati
 in the accepting transaction finds no violation and no exception in force; a write that lands before the commit
 conflicts it, a write that lands after it conflicts on the catalog and meets the structural rule on its retry, and
 the promoting transaction's own writes are checked by its commit. Agents can propose a promotion, never accept one.
+A structural invariant that an install adds to a type with stored entities is a requirement too: the install
+evaluates it over the stored entities and is refused while one violates it, so the way there is an operational
+declaration, a correction of the data and a promotion. A structural invariant of a relationship is enforced on its
+atoms (``relate``, the commit, the install audit); one that a catalog written by an earlier release states reads as
+described (``not_enforced``) until a promotion audits the stored atoms. Known gap (reported 2026-12-01): replacing
+a ``defined_concept`` that a structural rule reads is not audited against that rule.
 
 Unknown and no value
 --------------------
@@ -135,12 +146,14 @@ keeps its identity.
 Agents
 ------
 
-Status: designed (spec section 8); phase 1 is partly implemented, and phase 2's query validation is implemented: expressions with exact division, ``in``,
+Status: implemented (decisions D79, D80, D81), with the experiment's measurement still to make: expressions with exact division, ``in``,
 ``is_missing`` and the aggregates ``min``, ``max`` and ``avg`` (Task 5), and the query keys ``group_by``,
 ``order_by`` and ``limit``, so that every question of the kit is one tree (Task 6, decision D79). Query validation
 is ``check_query`` (Task 7, decision D80): ``python -m proto_db.agent --checked`` serves it, ``query`` then answers the
 diagnostics instead of rows when one is an error, and the agent experiment has it as mode C (``checked``; not
-measured yet). The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
+measured yet). A ``from`` step, or an attribute a term reads, that the catalog does not declare is refused by
+``query`` and ``check_query`` alike, never answered as an empty set. ``describe(..., baseline=True)`` (the server's
+``--baseline``) serves the 2026-11-18 interface, which the experiment's ``catalog`` mode keeps as its baseline. The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
 accepts), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference
 (``{"verified": id}``), and ``describe`` adds a ``verbalization`` of each role and rule, derived from the catalog on
 every call (Task 11, decision D81). In an ``order_by`` a
@@ -173,7 +186,8 @@ ER and UML additions
 --------------------
 
 Status: implemented (decision D84): multiplicity bounds, named enumerations, generalization, relationship keys and
-lifecycles.
+lifecycles, ``unrelate`` (the removal of one relationship atom, an ordinary semantic write), and structural
+invariants of relationships enforced on their atoms.
 
 Multiplicity bounds, named enumerations, abstract types with disjoint and complete generalization, relationship
 keys and lifecycles, each added because the example model uses it. A bound (``n..m``, ``n..*``; a relation states
