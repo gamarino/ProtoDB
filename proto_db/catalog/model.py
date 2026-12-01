@@ -264,6 +264,10 @@ def _check_record(cls, item, path: str) -> None:
     for name, kind in cls._fields.items():
         if name in item:
             _check_field(cls, name, kind, item[name], f"{path}.{name}")
+    if cls is _a.Attribute and "value_type_enforced" in item and (item.get("kind") != "field"
+                                                                   or "value_type" not in item):
+        raise _invalid(f"{path}.value_type_enforced", "only a stored field (kind field) with a value type has its "
+                                                      "value type enforced (Task 22e)")
     if cls is _a.Attribute and "unknown_allowed" in item and item.get("kind") != "field":
         raise _invalid(f"{path}.unknown_allowed", "only a stored field (kind field) may hold UNKNOWN or NO_VALUE "
                                                   "(D83)")

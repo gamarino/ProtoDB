@@ -1,0 +1,285 @@
+"""Declared value types are a structural rule (Task 22e, part C).
+
+Catches: a field declared ``int`` that stores ``"seven"`` (at creation, update or ``relate``); a refusal that quotes the
+value of a personal or secret field; nil, an unset field or the opt-in ``UNKNOWN`` / ``NO_VALUE`` of D83 refused where
+they are accepted today; an upgrade that makes a catalog stored before this enforcement stricter (its fields must keep
+accepting any value until a promotion audits them); a promotion accepted while a stored entity holds a value of another
+kind; an install that enforces a value type over stored entities without auditing them, or one that leaves the
+installing transaction's own writes unchecked; a ``describe`` that does not say whether each field's value type is
+enforced, or a baseline ``describe`` that does; a record that carries the new markers and is not format 8.
+"""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from unittest import mock
+
+import pytest
+
+from proto_db.agent import operations
+from proto_db.catalog.atoms import SEMANTIC_CATALOG_ROOT
+from proto_db.errors import ProtoConstraintError, ProtoValidationError
+from proto_db.semantic import semantic
+from proto_db.storage import format as fmt
+from proto_db.storage.memory import MemoryStorage
+from proto_db.transactions import ObjectSpace
+from proto_db.values import NO_VALUE, UNKNOWN
+from tests.support.semantic_statements import ann
+from tests.unit.semantic_modules import MAPPING
+
+pytestmark = [pytest.mark.timeout(120)]
+
+ORDER, CUSTOMER, LINE, PRODUCT = "acme.sales.Order", "acme.sales.Customer", "acme.sales.OrderLine", \
+    "acme.catalog.Product"
+NUMBER = f"{ORDER}.number"
+
+
+@pytest.fixture
+def space():
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        yield space
+    finally:
+        space.close()
+
+
+@pytest.fixture
+def db(space):
+    database = space.new_database("db")
+    database.run(lambda tr: tr.install_module("acme_sales"))
+    return database
+
+
+@pytest.fixture
+def old(space):
+    """A database whose ``acme_sales`` was installed by a writer before value types were enforced."""
+    database = space.new_database("old")
+    installed_by_an_earlier_writer(database, "acme_sales")
+    return database
+
+
+def installed_by_an_earlier_writer(db, module: str) -> None:
+    """Install ``module`` as a writer of a revision before this enforcement did: its Module item without any marker
+    (``value_types_enforced`` included), so the value types it states are described only."""
+    from proto_db.semantic import store
+    with mock.patch.object(store, "mark_enforcing", lambda item, *args: item):
+        db.run(lambda tr: tr.install_module(module))
+
+
+def base(db) -> dict:
+    def build(tr):
+        s = semantic(tr)
+        company = s.create("acme.core.Company", name="ACME")
+        customer = s.create(CUSTOMER, name="Bob", credit_limit=Decimal("1000"), company=company)
+        product = s.create(PRODUCT, name="widget", list_price=Decimal("10"), company=company)
+        return {"company": company, "customer": customer, "product": product}
+    return db.run(build)
+
+
+def order(db, cells, number, **fields):
+    return db.run(lambda tr: semantic(tr).create(ORDER, number=number, company=cells["company"],
+                                                 customer=cells["customer"], **fields))
+
+
+def field(db, type_name: str, name: str) -> dict:
+    tr = db.new_transaction()
+    try:
+        return next(a for a in semantic(tr).describe(type_name)["attributes"] if a["name"] == name)
+    finally:
+        tr.abort()
+
+
+def promote_number(tr):
+    semantic(tr).promote(NUMBER, reason="an order number is an int", to={"value_type_enforced": True})
+
+
+# -- the rule ----------------------------------------------------------------------------------------------------
+
+def test_a_value_of_another_kind_is_refused_at_creation(db):
+    cells = base(db)
+    with pytest.raises(ProtoConstraintError, match="'str'.*'int'.*acme.sales.Order.number") as caught:
+        order(db, cells, "seven")
+    assert caught.value.constraint == "acme.sales.Order.number.value_type"
+    for wrong in (True, Decimal("7"), 7.0):
+        with pytest.raises(ProtoConstraintError, match="value_type|kind"):
+            order(db, cells, wrong)
+    with pytest.raises(ProtoConstraintError, match="'int'.*'date'"):
+        order(db, cells, 1, date=20260601)
+    order(db, cells, 7, date=date(2026, 6, 1))
+
+
+def test_a_value_of_another_kind_is_refused_at_update_and_relate(db):
+    cells = base(db)
+    handle = order(db, cells, 1)
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Order.number"):
+        db.run(lambda tr: semantic(tr).update(handle, number="1"))
+    with pytest.raises(ProtoConstraintError, match="acme.sales.OrderLine.quantity"):
+        db.run(lambda tr: semantic(tr).relate(LINE, order=handle, product=cells["product"], quantity="two",
+                                              price=Decimal("10")))
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Customer.credit_limit"):
+        db.run(lambda tr: semantic(tr).update(cells["customer"], credit_limit="lots"))
+    db.run(lambda tr: semantic(tr).update(handle, number=2))
+    assert semantic(db.new_transaction()).get(handle).number == 2
+
+
+def test_nil_and_unset_stay_allowed(db):
+    cells = base(db)
+    handle = order(db, cells, 1, date=date(2026, 6, 1))
+    db.run(lambda tr: semantic(tr).update(handle, date=None))
+    db.run(lambda tr: semantic(tr).update(cells["product"], list_price=None))
+    assert semantic(db.new_transaction()).get(handle).date is None
+
+
+def test_unknown_and_no_value_stay_allowed_where_the_field_opts_in(db):
+    cells = base(db)
+    db.run(lambda tr: tr.install_module("acme_unknown"))
+    db.run(lambda tr: semantic(tr).update(cells["customer"], score=UNKNOWN, tax_id=NO_VALUE))
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Customer.score.value_type"):
+        db.run(lambda tr: semantic(tr).update(cells["customer"], score="high"))
+    with pytest.raises(ProtoValidationError):
+        db.run(lambda tr: semantic(tr).update(cells["customer"], credit_limit=UNKNOWN))   # not opted in (D83)
+
+
+def test_a_refusal_never_quotes_the_value_of_a_personal_or_secret_field(db):
+    cells = base(db)
+    db.run(lambda tr: tr.install_module("acme_unknown"))
+    with pytest.raises(ProtoConstraintError) as caught:
+        db.run(lambda tr: semantic(tr).update(cells["customer"], name=987654321))
+    assert "987654321" not in str(caught.value) and "name" not in caught.value.values
+    assert "'int'" in str(caught.value) and caught.value.constraint == "acme.sales.Customer.name.value_type"
+    with pytest.raises(ProtoConstraintError) as caught:
+        db.run(lambda tr: semantic(tr).update(cells["customer"], rating="s3cr3t-rating"))
+    assert "s3cr3t-rating" not in str(caught.value) and "rating" not in caught.value.values
+    with pytest.raises(ProtoConstraintError) as caught:
+        db.run(lambda tr: semantic(tr).update(cells["customer"], credit_limit="lots"))
+    assert caught.value.values == {"credit_limit": "lots"}               # an internal field: the program sees it
+
+
+# -- describe -------------------------------------------------------------------------------------------------------
+
+def test_describe_states_per_field_whether_its_value_type_is_enforced(db, old):
+    assert field(db, ORDER, "number")["value_type_enforced"] is True
+    assert field(db, ORDER, "state")["value_type_enforced"] is True
+    assert "value_type_enforced" not in field(db, ORDER, "total")               # an aggregate is never written
+    assert field(old, ORDER, "number")["value_type_enforced"] is False
+    agent = operations.describe(db, ORDER)
+    assert next(a for a in agent["attributes"] if a["name"] == "number")["value_type_enforced"] is True
+    baseline = operations.describe(db, ORDER, baseline=True)
+    assert all("value_type_enforced" not in a for a in baseline["attributes"])
+
+
+# -- a catalog stored before the enforcement ------------------------------------------------------------------------
+
+def test_an_old_catalog_refuses_nothing_until_a_promotion_audits_it(old):
+    cells = base(old)
+    bad = order(old, cells, "seven")                       # described only: accepted
+    old.run(lambda tr: tr.install_module("acme_typed_weight"))       # an unrelated install keeps it described
+    order(old, cells, "eight")
+    assert field(old, ORDER, "number")["value_type_enforced"] is False
+    assert field(old, PRODUCT, "weight")["value_type_enforced"] is True     # the new install's own field
+    with pytest.raises(ProtoValidationError, match="2 violator"):
+        old.run(promote_number, attribution=ann)
+    assert field(old, ORDER, "number")["value_type_enforced"] is False
+    tr = old.new_transaction()
+    eight = next(n for n in tr.mutable_names() if n.startswith(ORDER + "#") and n != bad.name)
+    tr.abort()
+    old.run(lambda tr: semantic(tr).update(bad, number=7))
+    from proto_db.values import MutableObject
+    old.run(lambda tr: semantic(tr).update(MutableObject(eight), number=8))
+    old.run(promote_number, attribution=ann)
+    assert field(old, ORDER, "number")["value_type_enforced"] is True
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Order.number.value_type"):
+        order(old, cells, "nine")
+    assert field(old, ORDER, "state")["value_type_enforced"] is False     # each field is promoted on its own
+
+
+def test_a_promotion_checks_the_transactions_own_writes_at_commit(old):
+    cells = base(old)
+
+    def write_then_promote(tr):
+        semantic(tr).create(ORDER, number="seven", company=cells["company"], customer=cells["customer"])
+        promote_number(tr)
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Order.number.value_type"):
+        old.run(write_then_promote, attribution=ann)
+
+    def promote_then_write(tr):
+        promote_number(tr)
+        semantic(tr).create(ORDER, number="seven", company=cells["company"], customer=cells["customer"])
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Order.number.value_type"):
+        old.run(promote_then_write, attribution=ann)
+    assert field(old, ORDER, "number")["value_type_enforced"] is False
+
+
+def test_what_a_value_type_promotion_takes(db, old):
+    for subject, why in ((f"{ORDER}.customer", "stored field"), (f"{ORDER}.total", "stored field"),
+                         (ORDER, "of a type")):
+        with pytest.raises(ProtoValidationError, match=why):
+            old.run(lambda tr: semantic(tr).promote(subject, reason="r", to={"value_type_enforced": True}),
+                    attribution=ann)
+    with pytest.raises(ProtoValidationError, match="enforced already"):
+        db.run(promote_number, attribution=ann)
+
+
+# -- installs over stored entities ------------------------------------------------------------------------------------
+
+def test_an_install_that_enforces_a_stored_value_type_audits_the_stored_entities(old):
+    cells = base(old)
+    bad = order(old, cells, "seven")
+    with pytest.raises(ProtoValidationError, match=r"acme.sales.Order'.*'number'.*'int'.*1 stored entity.*"
+                                                   + bad.name.replace(".", r"\.")):
+        old.run(lambda tr: tr.install_module("acme_typed"))
+    assert "acme_typed" not in old.new_transaction().installed_modules()
+    old.run(lambda tr: semantic(tr).update(bad, number=7))
+    old.run(lambda tr: tr.install_module("acme_typed"))
+    assert field(old, ORDER, "number")["value_type_enforced"] is True
+    assert field(old, CUSTOMER, "note")["value_type_enforced"] is True
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Order.number.value_type"):
+        order(old, cells, "eight")
+
+
+def test_an_install_checks_the_transactions_own_writes_at_commit(old):
+    cells = base(old)
+
+    def write_then_install(tr):
+        semantic(tr).create(ORDER, number="seven", company=cells["company"], customer=cells["customer"])
+        tr.install_module("acme_typed")
+    with pytest.raises(ProtoConstraintError, match="acme.sales.Order.number.value_type"):
+        old.run(write_then_install)
+    assert "acme_typed" not in old.new_transaction().installed_modules()
+
+
+def test_an_install_of_a_new_field_over_stored_entities_is_audited_too(db):
+    cells = base(db)
+    db.run(lambda tr: tr.install_module("acme_typed_weight"))
+    assert field(db, PRODUCT, "weight")["value_type_enforced"] is True
+    with pytest.raises(ProtoConstraintError, match="acme.catalog.Product.weight.value_type"):
+        db.run(lambda tr: semantic(tr).update(cells["product"], weight="heavy"))
+
+
+# -- the format ---------------------------------------------------------------------------------------------------------
+
+def test_an_install_of_this_revision_marks_its_module_and_fields(db, old):
+    tr = db.new_transaction()
+    stored = tr.get_root_object(SEMANTIC_CATALOG_ROOT)
+    module = stored.modules.get_at("acme_sales")
+    assert module.value_types_enforced is True and module._record_features() == {"catalog", "semantic_evolution"}
+    tr.abort()
+    tr = old.new_transaction()
+    assert not getattr(tr.get_root_object(SEMANTIC_CATALOG_ROOT).modules.get_at("acme_sales"), "value_types_enforced",
+                       False)
+    tr.abort()
+
+
+@pytest.mark.parametrize("tag, state", [(29, {"name": "n", "kind": "field", "value_type": "int",
+                                              "value_type_enforced": True}),
+                                        (25, {"name": "m", "version": "1", "value_types_enforced": True})])
+def test_a_record_that_carries_a_value_type_marker_is_version_8(tag, state):
+    assert "semantic_evolution" in fmt.payload_features({"t": tag, "s": state})
+
+
+def test_the_markers_agree_with_the_format():
+    from proto_db.catalog import atoms
+    assert "value_type_enforced" in atoms.evolved_fields("proto_db.catalog.Attribute")
+    assert "value_types_enforced" in atoms.evolved_fields("proto_db.catalog.Module")
+    assert atoms.evolved_fields("proto_db.catalog.Attribute") == fmt._EVOLVED_FIELDS[29]
+    assert atoms.evolved_fields("proto_db.catalog.Module") == fmt._EVOLVED_FIELDS[25]

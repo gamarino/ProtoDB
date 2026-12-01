@@ -49,7 +49,7 @@ Verified on master 2fee4ed (2026-11-30). File references are to that commit.
 | Loading verifies that the local composition equals the stored catalog | MVP spec section 5, `semantic/store.py:247-254` (R263) |
 | The first semantic write records `__currentModules`, `__catalog` and `__semanticCatalog` as ROOT preconditions, so a concurrent install conflicts | `transactions.py:363, 3309-3346` (R37) |
 | `caveats`, `examples`, `deprecated` are catalogued, never read; `on_delete` is validated, never applied; `ext` is kept and never interpreted (normative) | `atoms.py:69, 93-100`, `descriptors.py:56-57, 74`, MVP spec section 8 |
-| Types and enumeration values are not validated; a rule added later is not checked against existing data | `descriptors.py:305-306`, tutorial `06-schema-evolution.md:107-111` |
+| Types and enumeration values are not validated; a rule added later is not checked against existing data *(both enforced since: enumerations D84, value types Task 22e; rules added later are audited, D84)* | `descriptors.py:305-306`, tutorial `06-schema-evolution.md:107-111` |
 | Reading an undeclared or unset attribute returns `None` (the evolution signal, R150); writing an undeclared name is refused | `core/dbobject.py:260-265`, `semantic/entities.py:1020-1023, 1094-1097` |
 | The engine distinguishes `values.MISSING` from nil internally; user reads collapse both to `None`; `is_missing` is reserved | `values.py:44-64`, `semantic/expressions.py:17-21, 57` |
 | The agent query tree has `from, of_type, where, select, aggregate, as_of`; aggregates are `sum` and `count`; no order, limit, group, division, min or max | `semantic/entities.py:161, 1665-1696`, `expressions.py:51-57` |
@@ -538,6 +538,19 @@ restates it, enforces it. A key a new install declares on a relationship with st
 install audit. It limits transitions, not states: every stored value is a valid starting point (a value outside the
 declared ones has no state and takes any value), so no stored entity can violate it; a writer that read the catalog
 before the install conflicts it, R37.)*
+
+*(amended 2026-12-01, Task 22e: a declared value type is a structural rule. A semantic write (create, update, relate)
+of a value that is not of the kind a stored field declares is refused (`ProtoConstraintError` named
+`<type>.<field>.value_type`, naming the kind of the value and never the value); nil, an unset field and the opt-in
+`UNKNOWN` / `NO_VALUE` of section 12 stay allowed where they are today. As for keys and relationship invariants, an
+upgrade never makes stored data stricter: a field is enforced only when its composed Attribute carries
+`value_type_enforced`, which an install of this revision composes from the Module items it writes
+(`value_types_enforced`) and a `tighten` promotion (`to={"value_type_enforced": True}`) composes after auditing the
+stored values. A field of a catalog stored before then is described (`describe` states `value_type_enforced: false`)
+and refuses nothing until that promotion, refused while a stored entity holds a value of another kind. An install that
+enforces a value type over a type with stored entities (a field it adds, or a stored field it restates) audits them at
+`install_module` call time, and the commit checks the installing or promoting transaction's own writes. A change of
+type remains the `change_type` migration, whose conversion is already held to the new kind.)*
 
 ## 12. Absent, unknown and no value (phase 4, opt-in)
 

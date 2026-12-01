@@ -190,6 +190,8 @@ def test_the_baseline_describe_keeps_the_old_shape(db, cells):
     accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": tree})
     accepted(db, "scope_note", ORDER, {"en": "a note"})
     old = operations.to_json(semantic(db.new_transaction()).describe(ORDER))
+    for attribute in old["attributes"]:
+        attribute.pop("value_type_enforced", None)     # every field states it since Task 22e; the baseline never
     baseline = operations.describe(db, ORDER, baseline=True)
     assert "How many orders?" not in str(baseline) and "verified_query" not in str(baseline)   # no unscreened tree
     assert baseline == {**old, "notes": {ORDER: {"scope_note": old["notes"][ORDER]["scope_note"]}}}

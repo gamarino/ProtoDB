@@ -78,3 +78,16 @@ def accepted_extension(db, type_name: str, *, elements, attribution: Mapping | N
     accepting statement (spec section 10.1; Task 18)."""
     proposal = db.run(lambda tr: semantic(tr).extend(type_name, elements=elements), attribution=attribution)
     return db.run(lambda tr: semantic(tr).accept(proposal), attribution=attribution)
+
+
+def installed_composition(registry) -> dict:
+    """The catalog an install of ``registry``'s modules into an empty database stores: the code's composition
+    (:func:`~proto_db.semantic.compose.compose`) of the Module items as an install of this revision marks them
+    (:func:`~proto_db.semantic.compose.mark_enforcing`: keys, relationship invariants and value types enforced)."""
+    from proto_db.semantic.compose import check_enforceable, compose_modules, mark_enforcing, module_contributions
+    items = {name: module_contributions(registry, name) for name in registry.key}
+    relationships = frozenset(extension["extends"] for item in items.values() for extension in item.get("extensions", ())
+                              if extension.get("entity", {}).get("kind") == "relationship")
+    model = compose_modules({name: mark_enforcing(item, relationships) for name, item in items.items()})
+    check_enforceable(model["entities"])
+    return model

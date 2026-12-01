@@ -1155,6 +1155,8 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
         elif op == "tighten":
             if "target" in to:
                 target["cardinality"] = to["cardinality"]   # a narrower bound of the end (D84)
+            elif to.get("value_type_enforced") and not value["from"].get("value_type_enforced"):
+                target["value_type_enforced"] = True        # a described value type becomes structural (Task 22e)
             elif to.get("required") and not value["from"].get("required"):
                 target["required"] = True
             elif collection == "attributes" and "enumeration" in target:

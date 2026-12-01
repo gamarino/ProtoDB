@@ -29,6 +29,7 @@ from proto_db.semantic import SemanticSession, semantic
 from proto_db.preconditions import Unit, UnitKind
 from proto_db.semantic import store
 from proto_db.semantic.compose import compose
+from tests.support.semantic_statements import installed_composition
 from proto_db.storage.file import FileStorage
 from proto_db.storage.memory import MemoryStorage
 from proto_db.transactions import ObjectSpace
@@ -64,7 +65,7 @@ def _stored(db) -> dict | None:
 
 
 def _code(*names) -> dict:
-    return compose(Registry.build(("base",) + names, mapping=MAPPING))
+    return installed_composition(Registry.build(("base",) + names, mapping=MAPPING))
 
 
 def _attributes(described: dict) -> list:
@@ -84,8 +85,9 @@ def test_install_writes_the_semantic_catalog(tmp_path):
         db.run(lambda tr: tr.set_root_object("plain", 1))
         assert _stored(db) is None
         _install(db, "acme_sales")
-        # Every root is version 7 (R63); the catalog's records need format 6 segments.
-        assert space.storage.read_root().version == 7 and space.storage.written_version == 6
+        # The catalog's records need format 6 segments; since Task 22e an install of this revision marks the value
+        # types of the fields it states enforced (``semantic_evolution``), so its records and root are version 8.
+        assert space.storage.read_root().version == 8 and space.storage.written_version == 8
         tr = db.new_transaction()
         try:
             assert isinstance(tr._objects.get_at(SEMANTIC_CATALOG_ROOT), SemanticCatalog)

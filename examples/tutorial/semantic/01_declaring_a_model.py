@@ -133,25 +133,41 @@ agent:   [{'user.login': 'ann'}]
 program: [{'user.login': 'ann', 'user.name': 'Ann Lee'}]
 """)
 
-# -- 01-declaring-a-model.md, line 210 ----------------------------------------
+# -- 01-declaring-a-model.md, line 209 ----------------------------------------
 from decimal import Decimal
+from proto_db.errors import ProtoConstraintError
 
-def load(tr):
-    s = semantic(tr)
-    pat = s.create("erp.Person", name="Pat Doe", company="Globex")
-    return s.create("erp.Opportunity", number="seven", title="ERP licences", stage="maybe",
-                    amount=Decimal("12000"), owner=ann, contact=pat)
+def load(number, stage):
+    def write(tr):
+        s = semantic(tr)
+        pat = s.create("erp.Person", name="Pat Doe", company="Globex")
+        return s.create("erp.Opportunity", number=number, title="ERP licences", stage=stage,
+                        amount=Decimal("12000"), owner=ann, contact=pat)
+    return write
 
-odd = db.run(load)
+try:
+    db.run(load("seven", "lead"))
+except ProtoConstraintError as refused:
+    print(refused.constraint)
+    print(str(refused).split(": ", 1)[1])
+_expect("""
+erp.Opportunity.number.value_type
+a value of the kind 'str' is not a value of the kind 'int' that erp.Opportunity.number declares; its value type is enforced (the structural rule erp.Opportunity.number.value_type)
+""")
+
+# -- 01-declaring-a-model.md, line 238 ----------------------------------------
+odd = db.run(load(7, "maybe"))
 tr.abort()
 tr = db.new_transaction()
 s = semantic(tr)
 print(s.get(odd).stage, s.get(odd).number)
+print(next(a["value_type_enforced"] for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "number"))
 _expect("""
-maybe seven
+maybe 7
+True
 """)
 
-# -- 01-declaring-a-model.md, line 245 ----------------------------------------
+# -- 01-declaring-a-model.md, line 270 ----------------------------------------
 DATA_DICTIONARY = {"erp.Opportunity": ["number", "title", "stage", "amount", "probability", "expected",
                                        "owner", "contact", "quotes"]}           # written by hand, once
 
@@ -168,7 +184,7 @@ the dictionary misses: ['close_date']
 the catalog's label of title: {'und': 'Subject'}
 """)
 
-# -- 01-declaring-a-model.md, line 281 ----------------------------------------
+# -- 01-declaring-a-model.md, line 306 ----------------------------------------
 for entity in s.list_entities("contact"):
     print(f"{entity['type_name']:14} {entity['meaning']}")
 contact = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "contact")
@@ -180,14 +196,14 @@ erp.Quote      An offer sent to a contact for an opportunity, with the terms of 
 an opportunity's contact: erp.Person
 """)
 
-# -- 01-declaring-a-model.md, line 311 ----------------------------------------
+# -- 01-declaring-a-model.md, line 336 ----------------------------------------
 amount = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "amount")
 print(amount["unit"], "|", amount["meaning"])
 _expect("""
 currency:company | The amount of the sale if it is won
 """)
 
-# -- 01-declaring-a-model.md, line 334 ----------------------------------------
+# -- 01-declaring-a-model.md, line 359 ----------------------------------------
 expected = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
 print(expected["kind"], expected["expression"]["ast"])
 tr.abort()

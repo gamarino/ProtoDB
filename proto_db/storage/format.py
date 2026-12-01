@@ -80,7 +80,8 @@ WRITE_FORMAT_VERSION = 4
 #: ``Module``, ``enumeration`` of an ``Attribute``, ``abstract``, ``disjoint_with`` or ``complete`` of an ``Entity`` or a
 #: ``Relationship`` or in an ``Extension``'s ``entity``, a bound as a ``Role``'s cardinality; Task 21: ``key_enforced``
 #: of a ``Relationship``, ``keys_enforced`` of a ``Module``, ``transitions`` of an ``Attribute``; Task 22c:
-#: ``atoms_enforced`` of a ``Constraint``, ``invariants_enforced`` of a ``Module``), or a record of any
+#: ``atoms_enforced`` of a ``Constraint``, ``invariants_enforced`` of a ``Module``; Task 22e:
+#: ``value_type_enforced`` of an ``Attribute``, ``value_types_enforced`` of a ``Module``), or a record of any
 #: type one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
@@ -124,16 +125,18 @@ _LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violati
 #: ``complete`` of an Entity or a Relationship, ``enumerations`` of a SemanticCatalog or a Module; and the relationship
 #: keys and lifecycles (Task 21): ``key_enforced`` of an Entity or a Relationship and ``keys_enforced`` of a Module
 #: (a key without them is described and keeps ``catalog``), ``transitions`` of an Attribute; and the relationship
-#: invariants (Task 22c): ``atoms_enforced`` of a Constraint and ``invariants_enforced`` of a Module.
+#: invariants (Task 22c): ``atoms_enforced`` of a Constraint and ``invariants_enforced`` of a Module; and the declared
+#: value types (Task 22e): ``value_type_enforced`` of an Attribute and ``value_types_enforced`` of a Module.
 _GENERALIZATION_FIELDS = ("abstract", "disjoint_with", "complete")
 _EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS + ("atoms_enforced",) for tag in _CONSTRAINT_TAGS},
-                   **{tag: ("unknown_allowed", "aliases", "retired", "storage", "enumeration", "transitions")
+                   **{tag: ("unknown_allowed", "aliases", "retired", "storage", "enumeration", "transitions",
+                            "value_type_enforced")
                       for tag in ("proto_db.catalog.Attribute", 29)},
                    **{tag: ("aliases", "retired", "storage") for tag in ("proto_db.catalog.Role", 30)},
                    **{tag: ("retired",) + _GENERALIZATION_FIELDS + ("key_enforced",)
                       for tag in ("proto_db.catalog.Entity", 27, "proto_db.catalog.Relationship", 28)},
                    **{tag: ("enumerations", "code_enumerations") for tag in ("proto_db.catalog.SemanticCatalog", 24)},
-                   **{tag: ("enumerations", "keys_enforced", "invariants_enforced")
+                   **{tag: ("enumerations", "keys_enforced", "invariants_enforced", "value_types_enforced")
                       for tag in ("proto_db.catalog.Module", 25)}}
 #: The type tags of ``proto_db.catalog.Extension``: one whose ``entity`` map states a generalization field uses the
 #: feature ``semantic_evolution`` (D84).

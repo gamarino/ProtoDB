@@ -203,38 +203,63 @@ both follow.
 
 ## What a declaration does not enforce
 
-Not every part of a field declaration is a rule. Two parts are description only: the field's value type, and an
-unnamed `Enum`'s list of values. The edge case shows it, a deal whose number is a word and whose stage is not one
-of the five:
+Not every part of a field declaration is a rule, so it pays to know which parts are. A field's value type is one: a
+deal whose number is a word is refused, and the refusal names the kind of the value and the rule, never the value:
 
 ```python
 from decimal import Decimal
+from proto_db.errors import ProtoConstraintError
 
-def load(tr):
-    s = semantic(tr)
-    pat = s.create("erp.Person", name="Pat Doe", company="Globex")
-    return s.create("erp.Opportunity", number="seven", title="ERP licences", stage="maybe",
-                    amount=Decimal("12000"), owner=ann, contact=pat)
+def load(number, stage):
+    def write(tr):
+        s = semantic(tr)
+        pat = s.create("erp.Person", name="Pat Doe", company="Globex")
+        return s.create("erp.Opportunity", number=number, title="ERP licences", stage=stage,
+                        amount=Decimal("12000"), owner=ann, contact=pat)
+    return write
 
-odd = db.run(load)
-tr.abort()
-tr = db.new_transaction()
-s = semantic(tr)
-print(s.get(odd).stage, s.get(odd).number)
+try:
+    db.run(load("seven", "lead"))
+except ProtoConstraintError as refused:
+    print(refused.constraint)
+    print(str(refused).split(": ", 1)[1])
 ```
 
 Output:
 
 ```text
-maybe seven
+erp.Opportunity.number.value_type
+a value of the kind 'str' is not a value of the kind 'int' that erp.Opportunity.number declares; its value type is enforced (the structural rule erp.Opportunity.number.value_type)
 ```
 
-An unnamed `Enum` lists the values, and a field's type is catalogued, but neither is checked when a value is
-stored. What is checked: required fields, unknown names, the targets' types of relations, cardinalities,
-invariants and intents' preconditions (chapter 4), and named enumerations declared `enforced` (chapter 13). A
-rule that matters is written as a rule. This is the model being honest, not lax: it never claims a guarantee it
-does not give, and chapter 0's habit applies, ask the model which of its statements are rules before relying on
-them.
+An unnamed `Enum`'s list of values is description only. The edge case shows it, a deal whose stage is not one of the
+five:
+
+```python
+odd = db.run(load(7, "maybe"))
+tr.abort()
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.get(odd).stage, s.get(odd).number)
+print(next(a["value_type_enforced"] for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "number"))
+```
+
+Output:
+
+```text
+maybe 7
+True
+```
+
+An unnamed `Enum` lists the values, but they are not checked when a value is stored. What is checked: required
+fields, unknown names, each field's value type (`describe` says, per field, whether it is enforced), the targets'
+types of relations, cardinalities, invariants and intents' preconditions (chapter 4), and named enumerations
+declared `enforced` (chapter 13). The value type is strict: `7` is not a `decimal`, and `True` is not an `int`. nil
+and an unset field stay allowed, as do the opt-in `UNKNOWN` and `NO_VALUE` (chapter 10). A database whose catalog was
+stored before value types were enforced keeps its fields described (`value_type_enforced` false) until a promotion
+audits the stored values, since an upgrade never makes stored data stricter (chapters 11 and 13). A rule that matters is
+written as a rule. This is the model being honest, not lax: it never claims a guarantee it does not give, and
+chapter 0's habit applies, ask the model which of its statements are rules before relying on them.
 
 > **The copy that drifts.** The tempting way to document the model is a data dictionary kept by hand: a page, a
 > spreadsheet, or a constant in a reporting script that lists each type's fields. It is right the day it is

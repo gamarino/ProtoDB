@@ -785,7 +785,7 @@ _BY_RULE = frozenset({"rule_exception"})
 #: baseline description leaves them out (an entity's generalization, a field's enumeration name and lifecycle, and a
 #: relationship's key, Task 21).
 _ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level")
-_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions")
+_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced")
 
 
 def _without_additions(answer: dict, model: Mapping | None = None, type_name: str | None = None) -> dict:

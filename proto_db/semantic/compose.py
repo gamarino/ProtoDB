@@ -58,6 +58,15 @@ Relationship keys and lifecycles (spec section 11, D84, Task 21)
     ``transitions`` (its lifecycle) is structural, like its ``values``: a later module that restates the field states
     the same one, or adds it where the field had none (a rule on changes, never on stored states).
 
+Declared value types (Task 22e)
+    A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
+    stored field, :func:`mark_enforcing`) enforces the value type of every stored field it states: the composed field
+    gains ``value_type_enforced``, information added (any enforcing module enforces it), inherited with the field.  A
+    Module item a catalog stored before value types were enforced does not carry it, so its fields stay described (any
+    value is stored) until a ``tighten`` promotion (``{"value_type_enforced": True}``) or a later module's install that
+    states the field, each audited over the stored entities, enforces it.  Like ``keys_enforced`` it is the install's,
+    never the code's.  :func:`describe` states ``value_type_enforced`` (true or false) on every stored field.
+
 Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
     only neutral declarations (fields, roles, computed attributes with an expression, other maintained
@@ -388,24 +397,41 @@ def states_relationship_invariant(item: Mapping, relationships=frozenset()) -> b
                for extension in item.get("extensions", ()))
 
 
+def _typed_field(element: Mapping) -> bool:
+    """Whether the element item ``element`` states a stored field with a value type (Task 22e)."""
+    return _element_type(element) == "attribute" and element.get("kind", "field") == "field" \
+        and "value_type" in element
+
+
+def states_typed_field(item: Mapping) -> bool:
+    """Whether the Module item ``item`` states a stored field with a value type (Task 22e)."""
+    return any(_typed_field(element) for extension in item.get("extensions", ())
+               for element in extension.get("elements", ()))
+
+
 def mark_enforcing(item: dict, relationships=frozenset()) -> dict:
     """The Module item ``item`` as the install of this revision stores it: with ``keys_enforced`` true when it states a
-    relationship key, so the keys it states are enforced (Task 21, D84), and with ``invariants_enforced`` true when it
+    relationship key, so the keys it states are enforced (Task 21, D84), with ``invariants_enforced`` true when it
     states a structural invariant of a relationship (one of ``relationships``, the relationship types the install
-    knows, or one it declares), so the invariants it states are enforced on the atoms (Task 22c); unchanged otherwise
-    (byte for byte).  A Module item a catalog stored before then carries neither: what it states stays described until
-    an audited promotion (an upgrade never makes stored data stricter)."""
+    knows, or one it declares), so the invariants it states are enforced on the atoms (Task 22c), and with
+    ``value_types_enforced`` true when it states a stored field, so the value types of the fields it states are
+    enforced (Task 22e); unchanged otherwise (byte for byte).  A Module item a catalog stored before then carries none
+    of them: what it states stays described until an audited promotion (an upgrade never makes stored data
+    stricter)."""
     if states_relationship_key(item):
         item["keys_enforced"] = True
     if states_relationship_invariant(item, relationships):
         item["invariants_enforced"] = True
+    if states_typed_field(item):
+        item["value_types_enforced"] = True
     return item
 
 
 def compose(registry: Registry) -> dict:
     """The catalog model of ``registry`` (the neutral model of :mod:`proto_db.catalog.model`): every
     module's contributions and the entities composed from them.  The writer's composition: an enforced
-    invariant this revision cannot enforce is refused (:func:`~proto_db.semantic.constraints.check_enforceable`)."""
+    invariant this revision cannot enforce is refused (:func:`~proto_db.semantic.constraints.check_enforceable`).
+    It composes the code's Module items as declared: an install also marks them (:func:`mark_enforcing`)."""
     model = compose_modules({name: module_contributions(registry, name) for name in registry.key})
     check_enforceable(model["entities"])
     return model
@@ -535,6 +561,7 @@ def _own_folds(modules: Mapping, order: tuple) -> dict:
             if modules[module].get("keys_enforced") and entity.get("kind") == "relationship" and entity.get("key"):
                 own.entity["key_enforced"] = True   # information added: any enforcing module enforces the key
             on_atoms = modules[module].get("invariants_enforced") and own.entity.get("kind") == "relationship"
+            typed = modules[module].get("value_types_enforced")
             for item in extension.get("elements", ()):
                 target = own.constraints if _element_type(item) == "constraint" else own.elements
                 found = target.get(item["name"])
@@ -544,6 +571,8 @@ def _own_folds(modules: Mapping, order: tuple) -> dict:
                     _merge(found, item, module=module, type_name=type_name, subtype=False)
                 if on_atoms and target is own.constraints and found.get("enforced", True) is not False:
                     found["atoms_enforced"] = True  # enforced on the atoms: its module's install marked it (Task 22c)
+                if typed and _typed_field(item) and _typed_field(found):
+                    found["value_type_enforced"] = True   # information added: any enforcing module enforces it (22e)
     for own in owns.values():
         kind = own.entity.get("kind", "entity")
         for name, element in own.elements.items():
@@ -959,6 +988,9 @@ def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
     for field in ("attributes", "roles"):
         if field in entity:
             entity[field] = [element for element in entity[field] if not element.get("retired")]
+    for element in entity.get("attributes", ()):
+        if _typed_field(element):           # every stored field says whether its value type is enforced (Task 22e)
+            element["value_type_enforced"] = element.get("value_type_enforced", False) is True
     for described, constraint in zip(entity.get("constraints", ()), composed.get("constraints", ())):
         described.pop("atoms_enforced", None)   # an enforcement marker (Task 22c): the level says what it means
         reason = unenforced_reason(composed, constraint)

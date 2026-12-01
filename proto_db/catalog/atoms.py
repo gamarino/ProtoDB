@@ -31,7 +31,10 @@ this revision wrote it, so the relationship keys it states are enforced), and an
 ``transitions`` (a lifecycle); and the relationship invariants of Task 22c: a :class:`Constraint` that carries
 ``atoms_enforced`` (a structural invariant of a relationship enforced on its atoms) and a :class:`Module` that carries
 ``invariants_enforced`` (the install of this revision wrote it, so the relationship invariants it states are
-enforced).  A record without them is written as before, byte for byte.
+enforced); and the declared value types of Task 22e: an :class:`Attribute` that carries ``value_type_enforced`` (a
+stored field whose value type is a structural rule) and a :class:`Module` that carries ``value_types_enforced`` (the
+install of this revision wrote it, so the value types of the fields it states are enforced).  A record without them is
+written as before, byte for byte.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
@@ -115,6 +118,10 @@ KEY_ENFORCED = "key_enforced"
 #: by a promotion, so an invariant a catalog stored before relationship invariants were enforced stays described
 #: until an audit enforces it.
 ATOMS_ENFORCED = "atoms_enforced"
+#: The marker of a field whose declared value type is enforced (Task 22e): composed on an Attribute from a Module item
+#: that carries ``value_types_enforced`` (the installs of this revision write it) or by a promotion, so a field a
+#: catalog stored before value types were enforced keeps accepting any value until an audit enforces it.
+VALUE_TYPE_ENFORCED = "value_type_enforced"
 #: The cardinalities of format 6: a Role whose ``cardinality`` or ``inverse_cardinality`` is another value (a bound,
 #: D84) uses the feature ``semantic_evolution`` beside ``catalog``.
 LEGACY_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
@@ -171,6 +178,7 @@ COLLECTION_KINDS = frozenset({NAMES, ELEMENTS, LANGUAGE_MAP, VALUES, PARAMETERS,
 FIELD_DEFAULTS = {"required": False, "indexed": False, "unknown_allowed": False, "ordered": False,
                   "deprecated": False, "enforced": True, "retired": False, "abstract": False, "complete": False,
                   "key_enforced": False, "keys_enforced": False, "atoms_enforced": False, "invariants_enforced": False,
+                  "value_type_enforced": False, "value_types_enforced": False,
                   "participant": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
 #: The defaults of a record type that differ from :data:`FIELD_DEFAULTS` for a field of the same name: an
 #: :class:`Enumeration` is operational unless declared ``enforced`` (D84), where a Constraint is enforced unless
@@ -197,6 +205,7 @@ _ENTITY_TAIL = (("intents", ELEMENTS), ("constraints", ELEMENTS), ("certificatio
                 ("complete", BOOL), ("key_enforced", BOOL), ("ext", EXT))
 #: The Attribute fields a Role does not carry: a role is stored and holds entities, not a value of a kind.
 _NOT_ROLE_FIELDS = frozenset({"kind", "value_type", "values", "default", "unit", "expression", "unknown_allowed",
+                              "value_type_enforced",
                               "enumeration", "transitions"})
 _ATTRIBUTE_FIELDS = (("name", TEXT), ("inherited_from", TEXT), ("kind", TEXT), ("value_type", TEXT),
                      ("values", NAMES), ("enumeration", TEXT), ("transitions", TRANSITIONS), ("required", BOOL),
@@ -205,7 +214,7 @@ _ATTRIBUTE_FIELDS = (("name", TEXT), ("inherited_from", TEXT), ("kind", TEXT), (
                      ("label", LANGUAGE_MAP), ("help", LANGUAGE_MAP), ("group", TEXT), ("order", INT),
                      ("synonyms", NAMES), ("examples", VALUES), ("caveats", TEXT), ("sensitivity", TEXT),
                      ("certification", TEXT), ("deprecated", BOOL), ("provenance", NAMES), ("aliases", NAMES),
-                     ("retired", BOOL), ("storage", TEXT), ("ext", EXT))
+                     ("retired", BOOL), ("storage", TEXT), ("value_type_enforced", BOOL), ("ext", EXT))
 _ROLE_OWN = (("target", TEXT), ("inverse", TEXT), ("cardinality", TEXT), ("inverse_cardinality", TEXT),
              ("participant", BOOL), ("ordered", BOOL), ("index_by", NAMES), ("binding", TEXT), ("on_delete", TEXT))
 
@@ -242,7 +251,7 @@ def evolved_fields(type_name: str) -> tuple:
     ``semantic_evolution`` beside ``catalog`` (D77, D78, D83, D84); ``()`` for a type that has none."""
     out = MIGRATED_FIELDS.get(type_name, ())
     if type_name == "proto_db.catalog.Attribute":
-        out = UNKNOWN_ATTRIBUTE_FIELDS + out + ("enumeration", "transitions")
+        out = UNKNOWN_ATTRIBUTE_FIELDS + out + ("enumeration", "transitions", VALUE_TYPE_ENFORCED)
     elif type_name == "proto_db.catalog.Constraint":
         out = LEVELLED_CONSTRAINT_FIELDS + (ATOMS_ENFORCED,)   # a relationship invariant enforced on atoms (22c)
     elif type_name in ("proto_db.catalog.Entity", "proto_db.catalog.Relationship"):
@@ -250,7 +259,7 @@ def evolved_fields(type_name: str) -> tuple:
     elif type_name == "proto_db.catalog.SemanticCatalog":
         out = ("enumerations", "code_enumerations")
     elif type_name == "proto_db.catalog.Module":
-        out = ("enumerations", "keys_enforced", "invariants_enforced")
+        out = ("enumerations", "keys_enforced", "invariants_enforced", "value_types_enforced")
     return out
 
 
@@ -305,11 +314,14 @@ class Module(_Migrated, _CatalogRecord, _Immutable, Atom):
     relationship keys wrote: the relationship keys it states are enforced.  ``invariants_enforced`` (Task 22c; omitted
     when false) marks one the install of a revision that enforces relationship invariants wrote: the structural
     invariants it states on a relationship are enforced on the atoms (``atoms_enforced`` of the composed
-    Constraint)."""
+    Constraint).  ``value_types_enforced`` (Task 22e; omitted when false) marks one the install of a revision that
+    enforces declared value types wrote: the value types of the stored fields it states are enforced
+    (``value_type_enforced`` of the composed Attribute)."""
 
     __type_name__ = "proto_db.catalog.Module"
     _fields = dict((("name", TEXT), ("version", TEXT), ("depends", NAMES), ("extensions", ELEMENTS),
                     ("enumerations", ELEMENTS), ("keys_enforced", BOOL), ("invariants_enforced", BOOL),
+                    ("value_types_enforced", BOOL),
                     ("ext", EXT)))
     _required_fields = ("name", "version")
 
@@ -359,7 +371,10 @@ class Attribute(_CatalogRecord, _Immutable, Atom):
     record in ``semantic_evolution`` too.  ``enumeration`` (D84) names the :class:`Enumeration` whose values ``values``
     copies (so a reader of the MVP's fields keeps reading them); it puts the record in ``semantic_evolution``.
     ``transitions`` (Task 21, D84) is the field's lifecycle: each state, a value of ``values``, to the states an update
-    may move it to; a value that is not a key is a final state.  It puts the record in ``semantic_evolution``."""
+    may move it to; a value that is not a key is a final state.  It puts the record in ``semantic_evolution``.
+    ``value_type_enforced`` (Task 22e; a stored field only, omitted when false) makes the field's ``value_type`` a
+    structural rule: a semantic write of a value of another kind is refused.  It puts the record in
+    ``semantic_evolution``; a field without it (a catalog stored before value types were enforced) is described."""
 
     __type_name__ = "proto_db.catalog.Attribute"
     _fields = dict(_ATTRIBUTE_FIELDS)

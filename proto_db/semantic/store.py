@@ -28,8 +28,9 @@ Reading (:func:`verified_model`; the loading rule of spec section 4.4)
     stored statements in force, which must equal ``entities``, the cache.  A failure is
     ``ProtoCorruptionError``; an operator this revision does not implement ``ProtoNotSupportedError``.  Then the catalog must cover the installed list
     (``ProtoNotSupportedError`` until the next install, F24), and each stored Module item must equal the
-    contributions of the code this process loaded (but ``keys_enforced`` and ``invariants_enforced``, which the
-    install writes and no code states: Task 21, Task 22c, D84): a difference is ``ProtoValidationError`` naming the
+    contributions of the code this process loaded (but ``keys_enforced``, ``invariants_enforced`` and
+    ``value_types_enforced``, which the install writes and no code states: Task 21, Task 22c, Task 22e, D84): a
+    difference is ``ProtoValidationError`` naming the
     module, the type, the element and the field (R263), never corrected silently.  Only the code layer is
     compared with the code: the statements, data extensions included, are read from the database and need no
     local code, so a database extended by data modules opens in a process with the code modules alone.
@@ -325,7 +326,7 @@ def verified_model(stored: dict | None, registry: Registry | None, listed: tuple
             f"semantic model is not supported until those modules are installed")
     for name in stored["module_set"]:
         stored_item = {k: v for k, v in _plain(stored["modules"][name]).items()
-                       if k not in ("keys_enforced", "invariants_enforced")}
+                       if k not in ("keys_enforced", "invariants_enforced", "value_types_enforced")}
         code_item = _plain(module_contributions(registry, name))
         if stored_item != code_item:
             raise ProtoValidationError(

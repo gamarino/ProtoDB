@@ -215,7 +215,9 @@ def test_the_catalog_record_of_an_opted_in_attribute_is_version_8(db):
     found = {a.name: a for a in customer.attributes if isinstance(a, atoms.Attribute)}
     assert found["tax_id"].unknown_allowed is True and stored_version(found["tax_id"]) == 8
     assert not hasattr(found["credit_limit"], "unknown_allowed") or found["credit_limit"].unknown_allowed is None
-    assert stored_version(found["credit_limit"]) == 6
+    assert stored_version(found["credit_limit"]) == 8       # its enforced value type is version 8 too (Task 22e)
+    unmarked = [a for a in found.values() if not getattr(a, "value_type_enforced", None)]
+    assert unmarked and all(stored_version(a) == 6 for a in unmarked)      # e.g. a computed attribute: unchanged
 
 
 def test_describe_shows_the_opt_in(db):
@@ -368,8 +370,9 @@ def test_the_format_layer_and_the_catalog_name_the_same_attribute_fields():
     """The format decides an Attribute's feature from its bytes; the catalog decides it from its fields: one list."""
     from proto_db.catalog.atoms import MIGRATED_FIELDS, UNKNOWN_ATTRIBUTE_FIELDS, evolved_fields
     from proto_db.storage import format as fmt
-    fields = UNKNOWN_ATTRIBUTE_FIELDS + MIGRATED_FIELDS["proto_db.catalog.Attribute"] + ("enumeration", "transitions")
-    # D83, D78, D84 (an enumeration; a lifecycle, Task 21)
+    fields = UNKNOWN_ATTRIBUTE_FIELDS + MIGRATED_FIELDS["proto_db.catalog.Attribute"] + ("enumeration", "transitions",
+                                                                                          "value_type_enforced")
+    # D83, D78, D84 (an enumeration; a lifecycle, Task 21; an enforced value type, Task 22e)
     assert evolved_fields("proto_db.catalog.Attribute") == fields
     assert fmt._EVOLVED_FIELDS["proto_db.catalog.Attribute"] == fields
     assert fmt._EVOLVED_FIELDS[29] == fields

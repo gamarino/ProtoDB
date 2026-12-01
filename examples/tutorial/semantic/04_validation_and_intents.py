@@ -222,7 +222,15 @@ promote before the fix: ProtoValidationError: The rule 'erp.Opportunity.amount_p
 a new zero: ProtoConstraintError: The amount 0 is not positive
 """)
 
-# -- 04-validation-and-intents.md, line 344 ----------------------------------------
+# -- 04-validation-and-intents.md, line 332 ----------------------------------------
+print("a word:", refused(lambda s: s.update(zero, probability="high")))
+print("a decimal:", refused(lambda s: s.update(zero, probability=Decimal("0.5"))))
+_expect("""
+a word: ProtoConstraintError: update('erp.Opportunity#...'): a value of the kind 'str' is not a value of the kind 'decimal' that erp.Opportunity.probability declares; its value type is enforced (the structural rule erp.Opportunity.probability.value_type)
+a decimal: accepted
+""")
+
+# -- 04-validation-and-intents.md, line 360 ----------------------------------------
 def detour(s):
     s.update(deal, probability=Decimal("1.5"))
     s.update(deal, probability=Decimal("0.5"))
@@ -232,7 +240,7 @@ _expect("""
 ProtoConstraintError: The probability 1.5 is not between 0 and 1
 """)
 
-# -- 04-validation-and-intents.md, line 371 ----------------------------------------
+# -- 04-validation-and-intents.md, line 387 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 fourth = {"from": ["via", ["cell", ann.name], "opportunities"],
@@ -243,7 +251,7 @@ _expect("""
 move_to applies to deal 4: False
 """)
 
-# -- 04-validation-and-intents.md, line 398 ----------------------------------------
+# -- 04-validation-and-intents.md, line 414 ----------------------------------------
 attempts = []
 def overconfident(tr):
     attempts.append(1)

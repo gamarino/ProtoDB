@@ -563,10 +563,13 @@ def test_a_stored_violator_of_a_subtype_refuses_the_install(uml):
     uml.run(lambda tr: semantic(tr).create("acme.uml.Car", name="ok"))
 
 
-def test_an_invariant_whose_evaluation_is_refused_counts_the_entity_as_a_violator(uml):
-    """A wheel whose size is a text (a field's value type is catalogued, not enforced): comparing it with a number is
-    refused by the expression language, so the entity is not shown to satisfy the rule and the install is refused;
-    so is a wheel without a size (a missing operand is not true)."""
+def test_an_invariant_whose_evaluation_is_refused_counts_the_entity_as_a_violator(space):
+    """A wheel whose size is a text (stored under a catalog an earlier writer installed, whose value types are
+    described only, Task 22e): comparing it with a number is refused by the expression language, so the entity is not
+    shown to satisfy the rule and the install is refused; so is a wheel without a size (a missing operand is not
+    true)."""
+    uml = space.new_database("uml")
+    installed_by_an_earlier_writer(uml, "acme_uml")
     uml.run(lambda tr: semantic(tr).create("acme.uml.Wheel", size="big"))
     with pytest.raises(ProtoValidationError, match="1 stored entity does not satisfy"):
         uml.run(lambda tr: tr.install_module("acme_uml_positive"))

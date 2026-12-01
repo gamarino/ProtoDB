@@ -320,10 +320,26 @@ promotion (chapter 13).
 The model checks what it states as a structural rule, and nothing else. Two things in this chapter's
 neighbourhood are **not** checked, and the tutorial says so rather than let a reader assume otherwise:
 
-* **A field's value type and an unnamed `Enum`'s values** are catalogued, not enforced (chapter 1). A named,
-  enforced enumeration is a rule (chapter 13).
+* **An unnamed `Enum`'s values** are catalogued, not enforced (chapter 1). A named, enforced enumeration is a rule
+  (chapter 13). A field's value type, in contrast, is a structural rule (shown below), unless the catalog was stored
+  before value types were enforced and no promotion has audited it yet (chapter 1).
 * **An intent is not a lock.** `update` remains available, as the "direct update" above showed: a won deal was
   set back to `lead`. A rule about *which changes* are allowed is a lifecycle (chapter 13), checked on every write.
+
+The value type is checked on every write path, like an invariant. A probability given as a word never reaches the
+`probability_range` invariant, because the field's kind is checked first:
+
+```python
+print("a word:", refused(lambda s: s.update(zero, probability="high")))
+print("a decimal:", refused(lambda s: s.update(zero, probability=Decimal("0.5"))))
+```
+
+Output:
+
+```text
+a word: ProtoConstraintError: update('erp.Opportunity#...'): a value of the kind 'str' is not a value of the kind 'decimal' that erp.Opportunity.probability declares; its value type is enforced (the structural rule erp.Opportunity.probability.value_type)
+a decimal: accepted
+```
 
 Everything else in this chapter is checked on every operation and commit, under concurrency too: an invariant over
 a maintained aggregate (a credit limit over the total of a customer's orders) is checked on the state the

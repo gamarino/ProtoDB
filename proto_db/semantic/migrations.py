@@ -104,7 +104,7 @@ from ..catalog.atoms import LEGACY_CARDINALITIES, MIGRATION_OPS, MIGRATION_STATE
 from ..catalog.model import VALUE_KINDS, cardinality_bounds
 from ..errors import ProtoNotSupportedError, ProtoValidationError
 from ..purity import check_not_holding_root
-from ..values import MISSING, MutableObject, canonical
+from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical
 from .descriptors import VALUE_TYPES
 from .expressions import AGGREGATES, Reader, check_ast, evaluate, total_rules
 
@@ -213,6 +213,54 @@ def value_kind(value) -> str | None:
         if found is not None:
             return found
     return None
+
+
+#: The sensitivities whose values a refusal never quotes (the agent interface withholds them, spec section 11).
+_WITHHELD = frozenset({"personal", "secret"})
+
+
+def holds_value_type(element: Mapping, value) -> bool:
+    """Whether ``value`` may be stored in the stored field ``element`` as its declared value type says (Task 22e):
+    nil, an unset value (MISSING), ``UNKNOWN`` and ``NO_VALUE`` (whether the field opts in to those is D83's check,
+    made apart), or a value of the kind ``element["value_type"]`` (:func:`value_kind` of its canonical form: an
+    ``int`` is not a ``decimal`` nor a ``bool`` an ``int``, as a conversion's result is judged).  Engine code: no
+    expression of the model is evaluated."""
+    if value is MISSING or value is None or value is UNKNOWN or value is NO_VALUE:
+        return True
+    try:
+        value = canonical(value)
+    except (ProtoValidationError, TypeError, ValueError):
+        return False
+    return value_kind(value) == element.get("value_type")
+
+
+def value_type_refusal(type_name: str, element: Mapping, value, where: str, cell: str | None = None):
+    """The ``ProtoConstraintError`` (named ``<type>.<field>.value_type``) of ``value``, not of the value type the
+    stored field ``element`` of ``type_name`` enforces (Task 22e).  It names the kind of the value, never the value;
+    its ``values`` carry the value for the program only when the field is neither personal nor secret, so a refusal
+    reaches no reader of a log or an agent with a withheld value."""
+    from ..errors import ProtoConstraintError
+    try:
+        kind = value_kind(canonical(value))
+    except (ProtoValidationError, TypeError, ValueError):
+        kind = None
+    name, declared = element["name"], element["value_type"]
+    given = repr(kind) if kind is not None else f"a {type(value).__name__} (no value kind of the model)"
+    withheld = element.get("sensitivity") in _WITHHELD
+    return ProtoConstraintError(
+        f"{where}: a value of the kind {given} is not a value of the kind {declared!r} that {type_name}.{name} "
+        f"declares; its value type is enforced (the structural rule {type_name}.{name}.value_type)",
+        constraint=f"{type_name}.{name}.value_type", meaning=f"Every {name} of a {type_name} is a {declared}",
+        entity=cell, values={} if withheld else {name: value})
+
+
+def check_value_type(type_name: str, element: Mapping, value, where: str, cell: str | None = None) -> None:
+    """Refuse (:func:`value_type_refusal`) a semantic write of ``value`` to the stored field ``element`` of
+    ``type_name`` when the field's value type is enforced (``value_type_enforced``) and ``value`` is not of it
+    (:func:`holds_value_type`).  A field whose value type is described (a catalog stored before value types were
+    enforced, awaiting a promotion) accepts any value."""
+    if element.get("value_type_enforced") and not holds_value_type(element, value):
+        raise value_type_refusal(type_name, element, value, where, cell)
 
 
 def _own(record, name: str):
@@ -678,14 +726,34 @@ def _added_invariants(stored: Mapping, model: Mapping) -> list:
     return out
 
 
+def _added_value_types(stored: Mapping, model: Mapping) -> list:
+    """``(type name, field)`` of each stored field whose value type the composition ``model`` enforces
+    (``value_type_enforced``) on a type of the ``stored`` composition where it was not enforced (Task 22e): a field the
+    install adds, or one a catalog stored before value types were enforced that a module of this revision restates;
+    declared on the type itself (an inherited copy is audited with the type that declares it, whose family holds the
+    subtypes).  A value type is structural, so a stored one never changes through an install; only its enforcement
+    does."""
+    out = []
+    for type_name, before in sorted(stored["entities"].items()):
+        after = model["entities"].get(type_name)
+        if after is None or is_retired(before):
+            continue
+        enforced = {e["name"] for e in before.get("attributes", ()) if e.get("value_type_enforced")}
+        for element in after.get("attributes", ()):
+            if element.get("value_type_enforced") and "inherited_from" not in element and not is_retired(element) \
+                    and element["name"] not in enforced:
+                out.append((type_name, element))
+    return out
+
+
 def check_installed(transaction, model: Mapping, touched: Mapping, reader=None) -> None:
     """At commit (:func:`proto_db.semantic.constraints.check_commit`): the entities ``touched`` (handle -> the record
     the commit writes) of a type to which this transaction's installs add a requirement (:func:`_added_requirements`
     of the snapshot's stored catalog and the transaction's composition ``model``) must satisfy it.  The install's
     audit (:func:`audit_install`) read the version the transaction started from, so it did not see the transaction's
     own writes; this check does, as :func:`check_tightened` does for a promotion, so a required field, a ``one`` or
-    ``1..*`` end, a bound and a structural invariant (:func:`_added_invariants`) added by an install all bind the
-    transaction's own entities alike.  ``reader`` evaluates an invariant (the caller sets up the reading).
+    ``1..*`` end, a bound, a structural invariant (:func:`_added_invariants`) and an enforced value type
+    (:func:`_added_value_types`, Task 22e) added by an install all bind the transaction's own entities alike.  ``reader`` evaluates an invariant (the caller sets up the reading).
     ``ProtoConstraintError`` named ``Type.element.required``, ``Type.element.cardinality`` or ``Type.constraint``.
     An entity written after the install was checked by its operation against the catalog with the invariant; one
     written before it is checked here, every operand counted as changed.  A relationship's atoms are not cells: the
@@ -709,6 +777,13 @@ def check_installed(transaction, model: Mapping, touched: Mapping, reader=None) 
                 f"The {type(record).__type_name__} {handle.name} does not satisfy {what}, which this transaction's "
                 f"install adds to {type_name!r}", constraint=f"{type_name}.{element['name']}.{rule}",
                 meaning=f"Every {type_name} satisfies {what}", entity=handle.name, values={element["name"]: MISSING})
+    for type_name, element in _added_value_types(stored, model):
+        kinds = subtypes(model, type_name) | {type_name}
+        for handle, record in touched.items():
+            value = _stored_value(element, record)
+            if getattr(type(record), "__type_name__", None) in kinds and not holds_value_type(element, value):
+                raise value_type_refusal(type(record).__type_name__, element, value,
+                                         "The commit of this transaction's install", handle.name)
     added = _added_invariants(stored, model)
     if not added:
         return
@@ -764,6 +839,8 @@ def _audit_keys(transaction, stored: Mapping, model: Mapping, found: list, famil
     while an owner's end holds two atoms with one value of a key.  Each owner record is converted as the session reads
     it (a migration's shape included) and the key is read as the commit check reads it
     (:func:`proto_db.semantic.constraints.key_counts`): engine code, no user expression."""
+    if not found:
+        return              # no key to audit: no session over a stored catalog the code may not hold yet
     from .constraints import key_violators
     from .rules import _unrecorded
     from .session import SemanticSession
@@ -896,13 +973,15 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
     the commit checks the transaction's own atoms, as it checks every key (no ``check_installed`` part is needed).
     A structural invariant added to a stored type (Task 22c) is evaluated alike over the family's stored entities
     (:func:`_audit_invariants`: the one part that evaluates user code, still outside every lock, P-C), and the commit
-    checks the transaction's own entities against it (:func:`check_installed`)."""
+    checks the transaction's own entities against it (:func:`check_installed`).  So is a value type the install
+    enforces on a stored field (Task 22e, :func:`_added_value_types`: engine code, the stored value's kind)."""
     if stored is None or model is None:
         return
     found = _added_requirements(stored, model)
     keys = _added_keys(stored, model)
     invariants = _added_invariants(stored, model)
-    if not found and not keys and not invariants:
+    typed = _added_value_types(stored, model)
+    if not found and not keys and not invariants and not typed:
         return
     from .rules import _read_through
     snapshot = transaction.database.snapshot_at(transaction.snapshot_ref)
@@ -920,6 +999,19 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
                 f"stricter takes effect over stored data without an audit (D84).  Declare it optional first "
                 f"(a field not required, an end '0..1' or 'many'), give the stored entities their values, then make "
                 f"it stricter with SemanticSession.promote(subject, reason=..., to=...)")
+    for type_name, element in typed:
+        if type_name not in families:
+            families[type_name] = family_records(stored, type_name, snapshot)
+        _, records = families[type_name]
+        violators = [cell for cell, record in records if not holds_value_type(element, _stored_value(element, record))]
+        if violators:
+            count = len(violators)
+            raise ProtoValidationError(
+                f"The install enforces on the stored type {type_name!r} the value type of its field "
+                f"{element['name']!r}, {element['value_type']!r}, which {count} stored entit"
+                f"{'y does' if count == 1 else 'ies do'} not hold (first: {violators[0]}, whose value is of another "
+                f"kind): nothing stricter takes effect over stored data without an audit (D84, Task 22e).  Give those "
+                f"entities values of the kind {element['value_type']!r} (or nil) first, then install")
     _audit_invariants(transaction, stored, model, invariants, families, snapshot)
     for names, _ in families.values():
         _read_through(transaction, names)
@@ -953,7 +1045,8 @@ def _item(element: Mapping) -> dict:
 #: The change (``to`` as :func:`declared` takes it) each operation states.
 _CHANGE_KEYS = {"rename": ({"name"},), "change_type": ({"value_type"},), "retire": (set(),),
                 "relax": ({"required"}, {"cardinality"}, {"enforced", "level"}),
-                "tighten": ({"enforced"}, {"required"}, {"abstract"}, {"complete"}, {"cardinality"}, {"key_enforced"}),
+                "tighten": ({"enforced"}, {"required"}, {"abstract"}, {"complete"}, {"cardinality"}, {"key_enforced"},
+                            {"value_type_enforced"}),
                 "attribute_to_role": ({"name", "target"},),
                 "relation_to_relationship": ({"relationship", "role", "member"},), "promote_note": (set(),)}
 
@@ -968,7 +1061,8 @@ def _expected_to(model: Mapping, op: str, before: dict, to: Mapping | None, *, o
     role).  A ``tighten`` of a type states it ``abstract`` or ``complete`` (of a relationship, ``key_enforced``: its
     key enforced, Task 21); of an end, its narrower bound (D84); of a rule, the structural rule, which ``on_atoms`` (a
     rule of a relationship) states enforced on the atoms (``atoms_enforced``, Task 22c)."""
-    if op == "tighten" and to is not None and ({"abstract", "complete", "cardinality", "key_enforced"} & set(to)):
+    if op == "tighten" and to is not None and ({"abstract", "complete", "cardinality", "key_enforced",
+                                                "value_type_enforced"} & set(to)):
         return {**before, **dict(to)}
     if "name" not in before:
         return {**before, "retired": True}
@@ -1027,7 +1121,7 @@ def _change_of(op: str, item: Mapping) -> dict | None:
             return {"cardinality": after.get("cardinality")}
         return {"enforced": after.get("enforced"), "level": after.get("level")}
     if op == "tighten":
-        for key in ("abstract", "complete", "key_enforced"):
+        for key in ("abstract", "complete", "key_enforced", "value_type_enforced"):
             if after.get(key) is True and not before.get(key):
                 return {key: True}
         if "target" in after and after.get("cardinality") != before.get("cardinality"):
@@ -1101,8 +1195,10 @@ def declared(model: Mapping, op: str, subject: str, *, to: Mapping | None = None
         raise _invalid(f"a {op!r} migration states {' or '.join(str(sorted(k)) for k in _CHANGE_KEYS[op])} in "
                        f"'to', not {to!r}")
     if op == "tighten" and any(value is not True for key, value in to.items() if key != "cardinality"):
-        raise _invalid(f"a tighten states a tighter element: 'enforced', 'required', 'abstract', 'complete' or "
-                       f"'key_enforced' true, or a narrower 'cardinality', not {to!r}")
+        raise _invalid(f"a tighten states a tighter element: 'enforced', 'required', 'abstract', 'complete', "
+                       f"'key_enforced' or 'value_type_enforced' true, or a narrower 'cardinality', not {to!r}")
+    if op == "tighten" and to == {"value_type_enforced": True} and element.get("value_type_enforced"):
+        raise _invalid(f"a tighten states a tighter element: {subject!r} has its value type enforced already")
     item = {"op": op, "from": before, "to": _expected_to(model, op, before, to, on_atoms=_on_atoms(model, found)),
             "state": "declared"}
     if op == "relation_to_relationship":
@@ -1258,6 +1354,14 @@ def _check_tighten(subject: str, collection: str, element: Mapping, change: Mapp
         if key not in ("abstract", "complete") or change[key] is not True or element.get(key):
             raise _invalid(f"{tighter}: 'abstract' or 'complete' true of a type that is not; {subject!r} is, or "
                            f"{change!r} is not that")
+        return
+    if "value_type_enforced" in change:
+        from .compose import _typed_field
+        if change != {"value_type_enforced": True} or collection != "attributes" or not _typed_field(element):
+            raise _invalid(f"{tighter}: 'value_type_enforced' true of a stored field with a value type; {subject!r} "
+                           f"is not one, or {change!r} is not that")
+        if element.get("value_type_enforced"):
+            raise _invalid(f"{tighter}: {subject!r} has its value type enforced already")
         return
     if "cardinality" in change:
         before = cardinality_bounds(element.get("cardinality")) if "target" in element else None
@@ -1735,6 +1839,9 @@ def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict
         report = rules.audit_expression(session, subject, type_name, _bound_tree(element["name"], to["cardinality"]),
                                         model)
         what = "end"
+    elif to == {"value_type_enforced": True}:
+        report = _audit_value_type(session, f"{subject}.value_type", type_name, element, model)
+        what = "value type of the field"
     elif collection == "attributes" and to == {"enforced": True} and "enumeration" in element:
         name = element["enumeration"]
         values = model["enumerations"][name]["values"]
@@ -1760,13 +1867,38 @@ def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict
     return report
 
 
+def _stored_value(element: Mapping, record):
+    """The value the stored ``record`` holds for the field ``element``, under its storage key (D78), or MISSING; read
+    from the record's own state (engine code)."""
+    from ..indexing.keyspec import _step as stored_step
+    return stored_step(record, element.get("storage", element["name"]))
+
+
+def _audit_value_type(session, label: str, type_name: str, element: Mapping, model: Mapping) -> dict:
+    """The audit report (named ``label``) of "the field ``element`` holds a value of its value type, or none"
+    (:func:`holds_value_type`) over every entity of ``type_name`` or a subtype, as
+    :func:`~proto_db.semantic.rules.audit_direct` computes one: the records of the snapshot of the version the
+    transaction read, read without a precondition and judged by engine code (no expression of the model: nothing to
+    keep from under a lock, P-C), then the family's cell names and cells read through the transaction (P5).  The
+    audit a promotion of a value type needs (Task 22e).  Nothing is written."""
+    from .rules import REPORT_SAMPLE, _read_through, _unrecorded
+    snapshot = _unrecorded(session)._source
+    names, records = family_records(model, type_name, snapshot)
+    violators = [cell for cell, record in records if not holds_value_type(element, _stored_value(element, record))]
+    _read_through(session._transaction(), names)
+    return {"rule": label, "kind": "audit", "version": snapshot.version, "checked": len(records),
+            "conforming": len(records) - len(violators), "exempted": 0, "violators": violators[:REPORT_SAMPLE]}
+
+
 def promote(session, subject: str, *, reason: str, to: Mapping | None = None) -> str:
     """Promote ``subject`` to structural in the transaction of ``session`` (spec section 6.4): an operational rule
     (``Type.constraint``) becomes ``enforced``, a field (``Type.attr``) ``required``; with ``to``, the tighter
     element it states (D84): a type ``{"abstract": True}`` or ``{"complete": True}`` (the audit counts its direct
     entities), an end ``{"cardinality": "n..m"}`` narrower than its bound (the audit counts the entities whose end
     holds a number of members outside it), a relationship ``{"key_enforced": True}`` whose key a catalog stored before
-    keys were enforced (Task 21; the audit counts the owners whose end holds two atoms with one value of the key).
+    keys were enforced (Task 21; the audit counts the owners whose end holds two atoms with one value of the key), a
+    field ``{"value_type_enforced": True}`` whose value type a catalog stored before value types were enforced
+    describes (Task 22e; the audit counts the entities that hold a value of another kind).
     The ``tighten`` is checked as a declaration (:func:`declared`), then a ``proposed`` migration statement and its
     acceptance, which supersedes it, are written at consecutive sequences of the same transaction.  The acceptance
     goes through the statement lifecycle: the acceptance policy evaluates it now (an agent, attributed
@@ -1857,6 +1989,11 @@ def check_tightened(session, touched: Mapping) -> None:
                             f"The {record_type} {handle.name} is of the type itself, which this transaction made "
                             f"{key}", constraint=f"{type_name}.{key}",
                             meaning=f"Every {type_name} is of one of its subtypes", entity=handle.name, values={})
+                elif change.get("value_type_enforced") and not item["value"]["from"].get("value_type_enforced"):
+                    value = _stored_value(change, record)
+                    if not holds_value_type(change, value):
+                        raise value_type_refusal(record_type, change, value,
+                                                 "The commit of this transaction's promotion", handle.name)
                 elif "target" in change:
                     held = evaluate(_bound_tree(name, change["cardinality"]), record, reader=operations.reader)
                     if held is not True:
