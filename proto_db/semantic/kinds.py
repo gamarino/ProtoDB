@@ -369,21 +369,21 @@ def query_refusals(entities: Mapping, type_name, tree: Mapping) -> list:
     aggregate), ``why`` names the operator, the terms (an attribute by its path, a constant by its kind, never its
     value) and their kinds, ``repair`` what to write instead, and the element is the catalog element the refused
     term reads.  Only kinds the catalog declares are judged (a term of an unknown kind, or one that reads no
-    catalog element, such as two constants, is left to evaluation).  Static: nothing is read (P-C).  Never raises."""
+    catalog element, such as two constants, is left to evaluation).  Static: nothing is read (P-C).  The tree is
+    well formed (checked before); the judge raises nothing on one."""
     judge = _Judge(entities)
-    try:        # a tree is checked for shape before (entities.check_query); a malformed one is left to that check
-        if tree.get("where") is not None:
-            judge.visit(tree["where"], type_name, "/where")
-        aggregate = tree.get("aggregate")
-        if aggregate and len(aggregate) > 1:
-            if aggregate[0] in ("sum", "avg"):
-                judge.number("/aggregate", aggregate[0], aggregate[1], type_name)
-            judge.visit(aggregate[1], type_name, "/aggregate/1")
-        for index, term in enumerate(tree.get("group_by") or ()):
-            judge.visit(term, type_name, f"/group_by/{index}")
-        for index, entry in enumerate(tree.get("order_by") or ()):
-            if isinstance(entry, (list, tuple)) and entry and entry[0] != "aggregate":
-                judge.visit(entry[0], type_name, f"/order_by/{index}/0")
-    except (TypeError, KeyError, IndexError, AttributeError):
-        pass
+    # The tree is checked for shape before (entities.check_query): a fault here propagates, never taken for an
+    # acceptance (Task 22h review).
+    if tree.get("where") is not None:
+        judge.visit(tree["where"], type_name, "/where")
+    aggregate = tree.get("aggregate")
+    if aggregate and len(aggregate) > 1:
+        if aggregate[0] in ("sum", "avg"):
+            judge.number("/aggregate", aggregate[0], aggregate[1], type_name)
+        judge.visit(aggregate[1], type_name, "/aggregate/1")
+    for index, term in enumerate(tree.get("group_by") or ()):
+        judge.visit(term, type_name, f"/group_by/{index}")
+    for index, entry in enumerate(tree.get("order_by") or ()):
+        if isinstance(entry, (list, tuple)) and entry and entry[0] != "aggregate":
+            judge.visit(entry[0], type_name, f"/order_by/{index}/0")
     return judge.found

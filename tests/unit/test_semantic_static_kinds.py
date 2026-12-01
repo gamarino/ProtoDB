@@ -139,3 +139,19 @@ def test_the_withholding_screen_comes_before_the_kind(full):
     texts = _refusal(full, {"from": lines, "where": ["==", ["attr", "order", "customer", "name"], ["const", "Bob"]]})
     number = _refusal(full, {"from": lines, "where": ["==", ["attr", "order", "customer", "name"], ["const", 3]]})
     assert texts == number and "name" in number
+
+
+def test_a_fault_in_the_judge_is_never_an_acceptance(empty, monkeypatch):
+    """Task 22h review Minor 4: a fault in the static judge propagates; it is never taken for "nothing to refuse"
+    (a malformed tree is refused by the shape check before the judge runs)."""
+    from proto_db.semantic import kinds
+
+    def faulty(self, *args):
+        raise TypeError("a fault in the judge")
+    monkeypatch.setattr(kinds._Judge, "visit", faulty)
+    s = semantic(empty.new_transaction())
+    with pytest.raises(TypeError, match="a fault in the judge"):
+        s.query({"from": ORDERS, "where": AFTER_A_TEXT, "aggregate": ["count"]})
+    monkeypatch.undo()
+    with pytest.raises(ProtoValidationError):
+        s.query({"from": ORDERS, "where": [">", ["attr"], 1], "aggregate": ["count"]})
