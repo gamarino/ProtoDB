@@ -26,7 +26,8 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     A ``via`` or ``attr`` step the current type ``T`` does not declare, which is a role of some type ``U`` whose
     target is ``T``: the ``repair`` names ``T``'s inverse role of it.
 ``many_step`` (error)
-    An ``attr`` path step, not the last, through a ``many`` or ``1..*`` end.
+    An ``attr`` path step, not the last, through a ``many`` or ``1..*`` end.  A query refuses the same step
+    before reading, with the same text (:func:`~proto_db.semantic.entities.many_step_refusal`).
 ``caveat`` (warning)
     A term reads an attribute that carries ``caveats``.
 
@@ -46,7 +47,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..errors import ProtoDBError
-from .entities import _single as single_end
+from .entities import _single as single_end, many_step_refusal
 
 __all__ = ["DIAGNOSTIC_CODES", "diagnose"]
 
@@ -171,9 +172,7 @@ class _Diagnosis:
             if "target" not in element or not self.schema.has(element["target"]):
                 return None
             if not single_end(element):
-                self.report("many_step", "error", here, owner, element,
-                            f"{owner}.{step} is a many end, so the path does not name one value: use a via over "
-                            f"{step!r} (and read the attribute of its members)")
+                self.report("many_step", "error", here, owner, element, many_step_refusal(owner, step))
             type_name = element["target"]
         return last
 

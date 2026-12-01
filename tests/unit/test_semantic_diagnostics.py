@@ -255,3 +255,58 @@ def test_a_declared_path_still_answers(db, cells):
     tree = {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["count"]}
     assert operations.check_query(db, tree)["ok"] is True
     assert operations.query(db, tree)["rows"] == semantic(db.new_transaction()).query(tree)["rows"]
+
+
+# -- a step through a many end inside an 'attr' (Task 22f, ruling 1) -------------------------------------------------
+# An 'attr' path through a many end names no single value: it used to be refused only by the diagnostic, while a query
+# raised a confusing storage message, or answered [] silently over members whose end was empty.  It is now refused
+# before anything is read, with the diagnostic's own text (one check).
+
+MANY_STEP = "the query's 'where': acme.sales.Order.lines is a many end, so the path does not name one value: use a via"
+
+
+def _many_step_tree(cells):
+    return {"from": ["via", ["cell", cells["company"]], "orders"],
+            "where": [">", ["attr", "lines", "quantity"], ["const", 1]]}
+
+
+def test_the_session_query_refuses_a_step_through_a_many_end(db, cells):
+    with pytest.raises(ProtoValidationError, match=f"^{MANY_STEP}"):
+        semantic(db.new_transaction()).query(_many_step_tree(cells))
+
+
+@pytest.mark.parametrize("checked", [False, True])
+def test_the_agent_query_refuses_a_step_through_a_many_end(db, cells, checked):
+    if checked:
+        answer = operations.query(db, _many_step_tree(cells), checked=True)
+        assert answer["ok"] is False and "rows" not in answer
+        assert [d["code"] for d in answer["diagnostics"]] == ["many_step"]
+        return
+    with pytest.raises(ProtoValidationError, match=f"^{MANY_STEP}"):
+        operations.query(db, _many_step_tree(cells))
+
+
+def test_check_query_and_query_give_the_same_text_for_a_many_step(db, cells):
+    with pytest.raises(ProtoValidationError) as refused:
+        operations.query(db, _many_step_tree(cells))
+    answer = operations.check_query(db, _many_step_tree(cells))
+    [d] = answer["diagnostics"]
+    assert answer["ok"] is False and d["code"] == "many_step"
+    assert str(refused.value) == f"the query's 'where': {d['repair']}"
+
+
+def test_a_many_step_over_entities_whose_end_is_empty_is_refused_not_an_empty_answer(erp_db):
+    tree = {"from": ["extent", "erp.User"], "where": [">", ["attr", "opportunities", "amount"], ["const", 0]]}
+    with pytest.raises(ProtoValidationError, match="erp.User.opportunities is a many end.*use a via over "
+                                                   "'opportunities'"):
+        semantic(erp_db.new_transaction()).query(tree)
+    with pytest.raises(ProtoValidationError, match="erp.User.opportunities is a many end"):
+        operations.query(erp_db, tree)
+    select = {"from": ["extent", "erp.User"], "select": ["opportunities.amount"]}
+    with pytest.raises(ProtoValidationError, match="erp.User.opportunities is a many end"):
+        operations.query(erp_db, select)
+
+
+def test_a_many_end_as_the_last_step_or_in_the_from_path_is_not_a_many_step(db, cells):
+    assert semantic(db.new_transaction()).query(
+        {"from": ["via", ["cell", cells["company"]], "orders", "lines"], "aggregate": ["count"]})["rows"]

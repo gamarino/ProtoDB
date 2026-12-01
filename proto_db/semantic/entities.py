@@ -257,6 +257,15 @@ def _single(element: Mapping) -> bool:
     return element["cardinality"] in _SINGLE
 
 
+def many_step_refusal(owner: str, step: str) -> str:
+    """The text that refuses an ``attr`` step, not the last, through the many end ``step`` of ``owner``: a path names
+    one value, and the members of a many end are reached by a ``via``.  One text for both places that judge it, the
+    query's catalog check (:meth:`Operations.check_declared`) and the ``many_step`` diagnostic
+    (:mod:`~proto_db.semantic.diagnostics`)."""
+    return (f"{owner}.{step} is a many end, so the path does not name one value: use a via over {step!r} "
+            f"(and read the attribute of its members)")
+
+
 def _unset(value) -> bool:
     return value is MISSING or value is None
 
@@ -1956,16 +1965,23 @@ class Operations:
                     stack.extend(node[1:])
 
     def _check_path(self, part: str, steps, base: str) -> None:
-        """Check the steps of one ``attr`` from members of the catalogued type ``base``."""
-        for step in steps:
+        """Check the steps of one ``attr`` (or of the ``from`` path, ``part`` :data:`_FROM`) from members of the
+        catalogued type ``base``.  A step of an ``attr``, not its last, through a many end is refused
+        (:func:`many_step_refusal`): it names no single value, and read anyway it fails on the collection, or reads
+        as missing (an empty answer) where the end holds no member.  A ``via`` follows a many end."""
+        for index, step in enumerate(steps):
             if not isinstance(step, str) or step.startswith("@"):
                 return
-            found = [e for e in (self.schema.lookup(t, step) for t in self.schema.subtypes(base)) if e is not None]
+            found = [(t, e) for t in sorted(self.schema.subtypes(base))
+                     for e in (self.schema.lookup(t, step),) if e is not None]
             if not found:
                 raise _plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}"))
-            targets = {e["target"] for e in found if "target" in e}
+            targets = {e["target"] for _, e in found if "target" in e}
             if len(targets) != 1 or len(targets) != len(found):
                 return                      # an attribute (or roles to different types): not followed further
+            if part != _FROM and index < len(steps) - 1 and not all(_single(e) for _, e in found):
+                owner = base if self.schema.lookup(base, step) is not None else found[0][0]
+                raise _plain(_invalid(f"{part}: {many_step_refusal(owner, step)}"))
             [base] = targets
 
     def _traverse(self, origin, roles) -> list:
