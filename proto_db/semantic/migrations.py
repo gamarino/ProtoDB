@@ -366,19 +366,26 @@ def _converted(migration: Mapping, record, reader: Reader):
         if op == "attribute_to_role":
             value = _role_target(migration, value, record, reader)
         else:
-            _check_kind(migration, value, record)
+            value = _check_kind(migration, value, record)
     return _with_state(record, old, new, value)
 
 
-def _check_kind(migration: Mapping, value, record) -> None:
-    """Refuse (``ProtoValidationError``) ``value``, the result of ``migration``'s conversion, unless it is of the new
-    kind or nil: a converted value is never stored or returned otherwise."""
-    kind = migration["to"].get("value_type")
-    if value is MISSING or (value is not None and value_kind(value) != kind):
+def _check_kind(migration: Mapping, value, record):
+    """``value``, the result of ``migration``'s conversion, as a write of the new kind stores it (:func:`stored_form`:
+    itself, or its lossless widening, so an ``int`` for a ``decimal`` field becomes the Decimal); refused
+    (``ProtoValidationError``) unless it is nil or a value a write would accept (:func:`accepts_value`, the one
+    acceptance predicate of a value type, Task 22e): a converted value is never stored or returned otherwise.  No value
+    (MISSING), ``UNKNOWN`` and ``NO_VALUE`` are refused, as before: a conversion gives a known value or nil."""
+    element = migration["to"]
+    kind = element.get("value_type")
+    if value is None:
+        return value
+    if value is MISSING or value is UNKNOWN or value is NO_VALUE or not accepts_value(element, value):
         raise ProtoValidationError(
             f"The conversion of the {migration['op']!r} migration of {migration['from']['name']!r} gives "
             f"{'no value' if value is MISSING else 'a value of the kind ' + repr(value_kind(value))}, not "
             f"a {kind!r}, for a {type(record).__type_name__!r} record: a converted value is of the new kind")
+    return stored_form(element, value)
 
 
 def _with_state(record, old: str | None, new: str, value):
@@ -410,7 +417,7 @@ def _promoted(migration: Mapping, record, reader: Reader):
             reader = reader.moving(name, key)
         with total_rules():
             value = evaluate(conversion["ast"], view, reader=reader)
-    _check_kind(migration, value, record)
+    value = _check_kind(migration, value, record)
     return _with_state(record, None, key, value)
 
 

@@ -256,10 +256,10 @@ def test_a_dry_run_writes_nothing(db, items):
 
 
 def test_a_dry_run_reports_the_failures(db, items):
-    """A conversion whose result is not of the new kind fails on every record; the dry run says so per cell."""
+    """A conversion whose result no write of the new kind would accept (a text for a decimal; an int would be
+    widened, Task 22e) fails on every record; the dry run says so per cell."""
     sid = db.run(lambda tr: semantic(tr).declare_migration(
-        "change_type", "acme.inv.Item.qty", to={"value_type": "decimal"}, conversion=["+", ["attr", "qty"],
-                                                                                      ["const", 1]]))
+        "change_type", "acme.inv.Item.qty", to={"value_type": "decimal"}, conversion=["const", "many"]))
     report = migrations.dry_run(db, sid, sample=1)
     assert report["converted"] == 0 and sorted(f["cell"] for f in report["failures"]) == sorted(
         h.name for h in items)

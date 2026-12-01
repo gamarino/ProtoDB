@@ -280,15 +280,27 @@ def test_a_change_of_type_back_to_an_earlier_kind_is_not_ambiguous(db, items):
     assert once._own_probe("qty~2") == -1 and migrations.convert(once, found, reader(s)) is once
 
 
-def test_a_conversion_whose_result_is_not_of_the_new_kind_is_refused(db, items):
-    """The conversion's result is checked against the target kind (I3): never stored or returned."""
-    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["+", ["attr", "qty"], ["const", 1]])
+def test_a_conversion_whose_result_no_write_would_accept_is_refused(db, items):
+    """The conversion's result is judged by the one acceptance predicate of a value type (I3; Task 22e,
+    ``accepts_value``): a value no write would accept is never stored or returned."""
+    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["const", "many"])
     s = semantic(db.new_transaction())
     with pytest.raises(ProtoValidationError, match="new kind"):
         s.get(items[0]).qty
     with pytest.raises(ProtoValidationError, match="new kind"):
         db.run(lambda tr: semantic(tr).update(items[0], qty=Decimal("1")))
     assert raw(db, items[0]).qty == 3
+
+
+def test_a_conversion_whose_result_is_an_int_for_a_decimal_is_widened_like_a_write(db, items):
+    """An int result for a decimal field is what a write would accept and widen (Task 22e): it is read and stored as
+    the Decimal."""
+    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["+", ["attr", "qty"], ["const", 1]])
+    value = semantic(db.new_transaction()).get(items[0]).qty
+    assert type(value) is Decimal and value == Decimal("4")
+    db.run(lambda tr: semantic(tr).update(items[0], label="converted"))            # converted and stored
+    stored = raw(db, items[0])._own_probe("qty~1")
+    assert type(stored) is Decimal and stored == Decimal("4")
 
 
 def test_a_snapshot_before_a_migration_reads_the_old_values(db, items):
