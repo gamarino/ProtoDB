@@ -237,7 +237,11 @@ the number of violators, and the model would have stayed as it was.
 <details>
 <summary>Solution</summary>
 
-The promotion is a `tighten` migration statement with a reason, and its commit carries the attribution:
+A promotion is recorded the way every change of meaning is: as a **statement**, a record of the model that says
+what changed, with a reason, written by an attributed commit. Chapter 9 teaches statements, and chapter 11 the
+`migration` kind a promotion belongs to; to read this one you need only three of its fields: `value["op"]` is
+`"tighten"` for a promotion, `reason` is why, and `transaction` is the version its commit wrote, whose attribution
+`history` keeps:
 
 ```python
 tr = db.new_transaction()

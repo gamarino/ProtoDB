@@ -2,7 +2,8 @@
 
 Every term the [semantic model tutorial](README.md) uses, with a one-line definition and the chapter that teaches
 it. Chapters link a term here the first time they use it. Terms are in alphabetical order; a term in *italics*
-inside a definition has its own entry.
+inside a definition has its own entry. Two companion pages go with the chapters: [1a](01a-your-first-model.md), a
+model of your own, and [2a](02a-query-reference.md), the query reference, which every query term below points to.
 
 The one idea behind all of them is chapter 0's: the model is the **source of truth** for what the business
 means and which rules hold, and every consumer (code, query, report, agent) reads it instead of keeping a copy.
@@ -32,7 +33,8 @@ One run (2026-11-18) is reported; the `checked` mode and the larger ERP question
 The operations an AI agent calls through a tool server (`proto_db.agent.operations`): `list_entities`, `describe`,
 `check_answerable`, `query`, `check_query`, `verified_queries` and one write, `propose`. It *withholds* personal and
 secret values. Taught in [1](01-declaring-a-model.md), [8](08-one-question-one-tree.md),
-[9](09-statements-and-attribution.md) and [14](14-one-truth-many-consumers.md).
+[9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md) and, behind the real *tool server*,
+[15](15-agent-over-the-model.md).
 
 ### aggregate
 An `Aggregate` attribute: a sum or a count over a *relation*, optionally with a condition (`where`). In a query
@@ -53,7 +55,8 @@ the *catalog* and the modules of that moment. Taught in [7](07-history.md).
 
 ### attribution
 The record of who made a commit: `agent`, `on_behalf_of`, `activity`, `source`. It is stored with the version,
-not in the data, and it is **declared, not authenticated**. Taught in [0](00-why-a-model.md) and
+not in the data, and it is **declared, not authenticated**. The words follow W3C PROV, where the `agent` is whoever
+acted: a person, a program or an AI agent alike. Taught in [0](00-why-a-model.md) and
 [9](09-statements-and-attribution.md).
 
 ### audit
@@ -211,6 +214,11 @@ The small neutral language of computed attributes, aggregates' conditions, invar
 constants, arithmetic, comparisons, `and`, `or`, `not`. Taught in [3](03-computed-and-aggregates.md) and
 [8](08-one-question-one-tree.md) (division).
 
+### extent
+Every entity of a type, as the origin of a query: `["extent", "erp.Opportunity"]`. Its order is not meaningful, so a
+query over it that returns several rows says `order_by`. Taught in [2](02-entities-and-relations.md) and
+[2a](02a-query-reference.md#origins-from).
+
 ### Extension
 A class with `__extends__` that adds elements to a type another module declared, without editing it. Taught in
 [5](05-modules-and-composition.md).
@@ -223,6 +231,11 @@ first ones. A `limit` shortens what is returned, never what the query reads. Tau
 [8](08-one-question-one-tree.md).
 
 ## H
+
+### handle
+The identity of an entity, which never changes: what `create` returns and what `update`, `link` and a query's
+`["cell", name]` take. Its `.name` is the name of its cell, not a field called `name`. Taught in
+[2](02-entities-and-relations.md).
 
 ### hidden_label
 A *statement* kind: a text that matches a term in `check_answerable` and is never shown. Taught in
@@ -359,8 +372,8 @@ apply to it. Taught in [9](09-statements-and-attribution.md).
 
 ### query tree
 A query in the JSON form every language and agent uses: `from`, `where`, `select`, `aggregate`, `group_by`,
-`order_by`, `limit`. Every answer carries the version it read. Taught in [2](02-entities-and-relations.md) and
-[8](08-one-question-one-tree.md).
+`order_by`, `limit`, `as_of`. Every answer carries the version it read. Taught in [2](02-entities-and-relations.md)
+and [8](08-one-question-one-tree.md); every part is in the [query reference](02a-query-reference.md).
 
 ## R
 
@@ -398,7 +411,8 @@ A *migration* that hides an element from current reads and `describe`, and keeps
 [11](11-migrations.md).
 
 ### retract
-Withdrawing an accepted *statement* with a reason; retracting a replacement brings back what it replaced. Taught
+Taking back an accepted *statement* with a reason, which changes what readers see; retracting a replacement brings
+back what it replaced. Not to be confused with *withdraw*, which closes a proposal nobody accepted. Taught
 in [9](09-statements-and-attribution.md).
 
 ### rule level
@@ -463,11 +477,16 @@ match it. Taught in [1](01-declaring-a-model.md).
 The declared *migration* that makes the model stricter (an operational rule structural, a field required, a bound
 narrower), accepted only after an *audit*. Taught in [10](10-rules-and-reports.md) and [11](11-migrations.md).
 
+### tool server
+`python -m proto_db.agent`: a Model Context Protocol (MCP) server that offers the *agent interface* to an AI agent
+as tools, over stdio, with the agent's attribution fixed at start. It offers `propose` and never `accept`. Taught in
+[15](15-agent-over-the-model.md).
+
 ## U
 
 ### unit
-What a numeric attribute is measured in (`unit="currency:company"`); `check_query` refuses a sum that mixes
-units. Taught in [1](01-declaring-a-model.md) and [8](08-one-question-one-tree.md).
+What a numeric attribute is measured in, written `<dimension>:<source>` (`currency:company`, "a currency amount, in
+the company's currency"); when the source is a path of the entity, `check_query` refuses a sum that mixes units. Taught in [1](01-declaring-a-model.md) and [8](08-one-question-one-tree.md).
 
 ## V
 
@@ -484,8 +503,9 @@ Plain sentences that say what a type's roles and rules state, derived from the m
 stored. Taught in [0](00-why-a-model.md) and [9](09-statements-and-attribution.md).
 
 ### verified_query
-A *statement* that holds a question and the query tree that answers it, offered to agents for reuse. Taught in
-[9](09-statements-and-attribution.md) and [14](14-one-truth-many-consumers.md).
+A *statement* that holds a question and the query tree that answers it, offered to agents for reuse. It takes no
+parameters. Taught in [9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md) and
+[15](15-agent-over-the-model.md).
 
 ### version
 Two senses: a *version of an entity* is the record its cell holds at a moment (`get` returns one); a *version of
@@ -510,3 +530,8 @@ interface*, as a value, in a verified query or in a report's sample. Taught in [
 ### write conflict
 `ProtoConflictError`: a commit refused because a concurrent commit changed what it read; `Database.run` retries
 it. Taught in [3](03-computed-and-aggregates.md).
+
+### withdraw
+Closing a *proposed* statement without accepting it: a new statement with the status `superseded`. It changes
+nothing anyone reads, so no *acceptance policy* applies. Taught in [9](09-statements-and-attribution.md) and
+[14](14-one-truth-many-consumers.md).

@@ -44,8 +44,8 @@ def load(tr):
 ann, deals = db.run(load, attribution={"agent": "loader", "source": "crm-import"})
 ```
 
-Suppose that last quarter the sales director decided that a won deal stays in the pipeline until it is invoiced,
-so that the forecast does not drop on the day a deal closes. The developer changed one line of the application.
+Suppose that last quarter the sales director decided that a won deal stays in the pipeline, so that the forecast
+does not drop on the day a deal closes. The developer changed one line of the application.
 Nobody changed the wiki ("the pipeline is the open deals"), the finance report written from it, or the
 assistant's prompt ("the pipeline is the expected value of the open deals"). Three consumers now answer the
 same question:
@@ -176,15 +176,17 @@ Just as precisely, there are three things the model is **not** authoritative for
 would teach a false sense of safety:
 
 * **Attribution is declared, not authenticated.** The database records the name a transaction gives. It does
-  not check it. A program that writes `{"agent": "the-ceo"}` is recorded as the CEO.
+  not check it. A program that writes `{"agent": "the-ceo"}` is recorded as the CEO. (`agent` is the word of the
+  W3C PROV vocabulary for whoever acted: a person, a program or an AI agent alike.)
 * **Operational rules report; they do not refuse.** A rule of level `warned` or `audited` lets the write in and
   records the violation where readers will see it. The rule is true of the model, not of every stored entity.
 * **Facts no rule covers are only as good as whoever wrote them.** The model checks what it states. A stage it
   lists but does not enforce, a company name typed wrong, an amount that is plausible and false: no rule
   covers them, and the database stores them.
 
-All three, in one run. `erp_rules` (chapter 10) adds a `warned` rule, "a deal above 50000 needs a second
-approval":
+All three, in one run. `erp_rules` (chapter 10) adds two operational rules: a `warned` one, "a deal above 50000
+needs a second approval", and an `audited` one, `positive_amount`, "an opportunity has a positive amount"
+(exercise 2 lists both among the rules):
 
 ```python
 db.run(lambda tr: tr.install_module("erp_rules"))
@@ -216,8 +218,28 @@ asks gets that answer. What would be a defect is a tutorial that claimed more.
 > constant in the report, a paragraph in the prompt, a comment above a function. It goes wrong silently: each
 > copy keeps working after the definition changes, and no copy can tell that it is stale. The model prevents it
 > by having no second copy to go stale: consumers read `describe`, the verbalization and the model's own
-> attributes, so a change made once is seen by all of them, and a consumer that *did* copy can be checked
-> against the model, as the three-number sample above was.
+> attributes, so a change made once is seen by all of them. And a consumer that *did* copy can be checked
+> against the model, in one line per copy:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+model = s.get(ann).pipeline
+for name, copy in (("finance report", finance_report), ("assistant", assistant)):
+    print(f"{name:14} agrees with the model: {copy(s, ann) == model} ({copy(s, ann)} against {model})")
+tr.abort()
+```
+
+Output:
+
+```text
+finance report agrees with the model: False (60000 against 68000)
+assistant      agrees with the model: False (30000.0 against 68000)
+```
+
+> (The figures have moved since the first sample, because the run above raised deal 1 to 60000 and gave deal 4 an
+> odd stage; the copies are wrong in a new way, and still cannot tell.) Neither copy can find this out on its own;
+> the comparison is only possible because the model holds the one definition both should have read.
 
 ## The habit: ask the model first
 
@@ -286,11 +308,11 @@ each entity once, by the source of its newest version, so "where does this value
 reading the code that wrote it, and "unknown" is an answer too.
 
 The fifth question is history. A definition changes through a [statement](glossary.md#statement): Ann proposes a
-sharper meaning for `pipeline`, and Carla accepts it with a reason. Afterwards the model answers what the meaning
-is, what it was before, and who changed it:
+sharper meaning for `pipeline`, one that says in words what the expression already counts, and Carla accepts it with
+a reason. Afterwards the model answers what the meaning is, what it was before, and who changed it:
 
 ```python
-SHARPER = "The total amount of the user's opportunities that are not lost; a won deal stays until it is invoiced"
+SHARPER = "The total amount of the user's opportunities that are not lost: open deals and won deals alike"
 proposal = db.run(lambda tr: semantic(tr).propose("definition", "erp.User.pipeline", {"en": SHARPER}),
                   attribution={"agent": "ann"})
 before = db.history()[0]
@@ -312,15 +334,39 @@ tr.abort()
 Output:
 
 ```text
-now:    The total amount of the user's opportunities that are not lost; a won deal stays until it is invoiced
+now:    The total amount of the user's opportunities that are not lost: open deals and won deals alike
 before: The total amount of the user's opportunities that are not lost
 changed by carla at version 7 because 'sales review, March'
 ```
 
 No colleague was asked and no code was read. The model answered what the term means, what it meant, who
-changed it, when and why. That is the habit: when the model can answer, it is the first and the authoritative
+changed it, when and why.
+
+One caution, because a meaning is two things here. The **meaning** is words for people; the **expression**
+(`stage != 'lost'`) is what every consumer computes. The database does not check the words against the expression:
+had Ann written "a won deal stays until it is invoiced", the model would hold words that promise something no
+expression counts (nothing in it knows about invoices). So the rule of thumb is that the expression is
+authoritative, and a change of *what is counted* is a change of the expression (chapter 14 makes one), with the
+words kept in agreement by whoever accepts the change. A reviewer who accepts a definition reads both. That is the habit: when the model can answer, it is the first and the authoritative
 place to ask; when it cannot ("revenue"), that absence is itself the finding, and the fix is to put the answer
 into the model, once, rather than into one more copy.
+
+## Where this sits: semantic layers, metrics stores and knowledge graphs
+
+"One definition everyone uses" is not a new wish, and other tools serve it. A reader who already uses one should
+know where `proto_db`'s model overlaps, where it differs, and where the other tool is the better choice.
+
+| | What it is for | How `proto_db`'s model differs | Where the other is the better choice |
+|---|---|---|---|
+| **Semantic layer, metrics store** (dbt Semantic Layer/MetricFlow, Cube, LookML) | metrics and dimensions defined once in files, compiled to SQL over a warehouse, served to BI tools | the model lives in the database with the data it describes; rules are checked at commit over the stored facts, not only when a metric is read; every version of model and data stays readable together; changes of meaning are attributed statements in the database, not commits to a repository | a SQL warehouse already holds the data; BI tools and SQL clients must read it; analytical scale. `proto_db` has no SQL endpoint and no BI connector |
+| **Knowledge graph, ontology** (RDF, OWL, SKOS) | sharing vocabularies and facts across systems and organisations, open-world reasoning, standard query (SPARQL) and publication | a closed, operational model of one database: a rule is a check that refuses or reports, not an inference; no reasoner, no RDF export. It borrows the vocabulary words (labels, synonyms, scope notes follow SKOS) and the provenance model (attribution follows W3C PROV) | linking data across organisations, inference over class hierarchies, standards-based publishing |
+| **Data catalog** (governance tools) | documenting many datasets in many systems: owners, lineage, glossary | describes only its own data, and its descriptions are checked against that data at commit | many systems to govern, none of which can hold its own model |
+
+What the model does that the others do not combine: **rules checked at commit over the stored facts**, a **history**
+in which every version of the data is read with the model of its time, **attributed statements** of meaning
+(who said what, on whose behalf, why), and **agents that propose** while people accept (chapter 15). What it does not
+do: serve SQL, scale as a warehouse, reason like an OWL engine. A company can use both: the model as the source of
+truth of an operational database, a semantic layer over the warehouse it feeds.
 
 ## How the tutorial is organised
 
@@ -328,7 +374,10 @@ into the model, once, rather than into one more copy.
   evolution of the structure, and history.
 * Chapters 8 to 13 make it a model that evolves: one question as one query, attributed statements of meaning,
   rules with levels and reports, migrations, data modules, and richer structure.
-* Chapter 14 is the capstone: one definition changed once, and every consumer following it.
+* Chapter 14 is the capstone: one definition changed once, and every consumer following it. Chapter 15 runs the
+  same model behind the real tool server an AI agent uses.
+* Two companion pages: [1a](01a-your-first-model.md), where you write a model of your own, and
+  [2a](02a-query-reference.md), the reference of the query language.
 
 Each chapter has the same shape: the concept and why it belongs in the model; worked examples on the ERP (a
 simple case, a realistic one, an edge case); an "ask the model" example; a box on the copy that drifts; and
@@ -336,32 +385,35 @@ exercises with worked solutions.
 
 ## Exercises
 
-**1.** A manager asks the assistant: "what is Ann's weighted pipeline, counting won deals as the model does?"
-Write the answer as one query over the model, not as a sum in Python.
+**1.** A manager asks the assistant: "does a won deal count in Ann's pipeline, and what is a deal's 'expected'
+value?" Answer both from the model, without computing anything and without reading `erp_model.py`.
 
 <details>
 <summary>Solution</summary>
 
-"Weighted" is the model's `expected` (`amount * probability`), and "as the model does" means the pipeline's own
-condition, `stage != 'lost'`. Both are read from the model, so the query names them instead of restating them:
+Both are declarations, so `describe` answers them: the pipeline's condition is part of its expression, and
+`expected` has a meaning and an expression of its own:
 
 ```python
 tr = db.new_transaction()
-answer = semantic(tr).query({"from": ["via", ["cell", ann.name], "opportunities"],
-                             "where": ["!=", ["attr", "stage"], ["const", "lost"]],
-                             "aggregate": ["sum", ["attr", "expected"]]})
-print(answer["rows"], "at version", answer["version"]["number"])
+s = semantic(tr)
+pipeline = next(a for a in s.describe("erp.User")["attributes"] if a["name"] == "pipeline")
+expected = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
+print("the pipeline counts a deal when:", pipeline["expression"]["ast"][3])
+print("expected:", expected["meaning"], "=", expected["expression"]["ast"])
 tr.abort()
 ```
 
 Output:
 
 ```text
-[{'sum': Decimal('33500.0')}] at version 7
+the pipeline counts a deal when: ['!=', ['attr', 'stage'], ['const', 'lost']]
+expected: The amount weighted by the chance of winning = ['*', ['attr', 'amount'], ['attr', 'probability']]
 ```
 
-Deal 1 (now 60000 at 0.5), deal 2 (3000 at 1), and deal 4 (5000 at 0.1, its stage now `maybe`, which is not
-`lost`): 30000 + 3000 + 500. The answer carries the version it read, so it can be checked later.
+A won deal has `stage == 'won'`, which is `!= 'lost'`: it counts. The expected value is the amount weighted by the
+probability. Both answers came from the model, so they are the answers every consumer computes. (Chapter 2 asks the
+data questions, such as Ann's weighted pipeline, as one query.)
 
 </details>
 

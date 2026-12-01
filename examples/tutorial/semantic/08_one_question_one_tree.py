@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 08-one-question-one-tree.md, line 21 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 19 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoConflictError, ProtoValidationError
@@ -64,33 +64,30 @@ def load(tr):
     ann = s.create("erp.User", login="ann", name="Ann Lee")
     bob = s.create("erp.User", login="bob", name="Bob Ruiz")
     pat = s.create("erp.Person", name="Pat Doe", company="Globex")
-    sales = s.create("erp.Group", name="sales")
-    for user in (ann, bob):
-        s.relate("erp.Membership", user=user, group=sales)
     deals = [s.create("erp.Opportunity", number=number, title=f"deal {number}", amount=Decimal(amount),
                       stage=stage, probability=Decimal(probability), owner=owner, contact=pat)
              for number, owner, amount, stage, probability in (
                  (1, ann, "12000", "proposal", "0.4"), (2, ann, "3000", "won", "1"),
                  (3, bob, "5000", "won", "1"), (4, bob, "2500", "lost", "0"), (5, bob, "8000", "proposal", "0.25"))]
-    return sales, deals
+    return deals
 
-sales, deals = db.run(load)
-PIPELINE = ["via", ["cell", sales.name], "memberships", "user", "opportunities"]
+deals = db.run(load)
+DEALS = ["extent", "erp.Opportunity"]
 
-# -- 08-one-question-one-tree.md, line 102 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 112 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 
-by_stage = s.query({"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]],
+by_stage = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]],
                     "group_by": [["attr", "stage"]], "order_by": [["aggregate", "desc"]]})
 print(by_stage["rows"])
 
-leader = s.query({"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]],
+leader = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]],
                   "group_by": [["attr", "owner", "login"]], "order_by": [["aggregate", "desc"]], "limit": 1})
 print(leader["rows"])
 
 for op in ("min", "max", "avg"):
-    print(op, s.query({"from": PIPELINE, "aggregate": [op, ["attr", "amount"]]})["rows"])
+    print(op, s.query({"from": DEALS, "aggregate": [op, ["attr", "amount"]]})["rows"])
 tr.abort()
 _expect("""
 [{'group': ['proposal'], 'sum': Decimal('20000')}, {'group': ['won'], 'sum': Decimal('8000')}, {'group': ['lost'], 'sum': Decimal('2500')}]
@@ -100,14 +97,14 @@ max [{'max': Decimal('12000')}]
 avg [{'avg': Decimal('6100')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 151 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 161 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
-print(s.query({"from": PIPELINE, "select": ["number", "amount"], "order_by": [[["attr", "amount"], "desc"]],
+print(s.query({"from": DEALS, "select": ["number", "amount"], "order_by": [[["attr", "amount"], "desc"]],
                "limit": 1})["rows"])
-for tree in ({"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "stage"]],
+for tree in ({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "stage"]],
               "order_by": [[["attr", "number"], "asc"]]},
-             {"from": PIPELINE, "aggregate": ["count"], "limit": 0}):
+             {"from": DEALS, "aggregate": ["count"], "limit": 0}):
     try:
         s.query(tree)
     except ProtoValidationError as error:
@@ -119,24 +116,23 @@ refused: A grouped query's 'order_by' terms are its group terms or 'aggregate', 
 refused: A query's 'limit' is an int of at least 1, not 0
 """)
 
-# -- 08-one-question-one-tree.md, line 192 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 202 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
-share = s.query({"from": PIPELINE, "where": ["==", ["attr", "number"], ["const", 2]],
-                 "aggregate": ["max", ["/", ["attr", "amount"], ["const", Decimal("30500")]]]})
-print(share["rows"])
+in_thousands = s.query({"from": DEALS, "aggregate": ["avg", ["/", ["attr", "amount"], ["const", 1000]]]})
+print(in_thousands["rows"])
 try:
-    s.query({"from": PIPELINE, "aggregate": ["sum", ["/", ["attr", "amount"], ["attr", "probability"]]]})
+    s.query({"from": DEALS, "aggregate": ["sum", ["/", ["attr", "amount"], ["attr", "probability"]]]})
 except ProtoValidationError as error:
     print("refused:", str(error).split(": ", 1)[-1])
 tr.abort()
 _expect("""
-[{'max': Decimal('0.09836065573770491803278688525')}]
+[{'avg': Decimal('6.1')}]
 refused: division by zero in '/'
 """)
 
-# -- 08-one-question-one-tree.md, line 239 ----------------------------------------
-LEADER = {"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]],
+# -- 08-one-question-one-tree.md, line 248 ----------------------------------------
+LEADER = {"from": DEALS, "aggregate": ["sum", ["attr", "amount"]],
           "group_by": [["attr", "owner", "login"]], "order_by": [["aggregate", "desc"]], "limit": 1}
 
 marking = db.new_transaction()
@@ -157,14 +153,14 @@ the marking conflicts: a deal it read changed
 leader now: [{'group': ['ann'], 'sum': Decimal('23000')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 297 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 306 ----------------------------------------
 from proto_db.semantic.diagnostics import diagnose
 
 tr = db.new_transaction()
 s = semantic(tr)
-for tree in ({"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "maybe"]]},
-             {"from": PIPELINE, "aggregate": ["sum", ["attr", "quotes", "amount"]]},
-             {"from": PIPELINE, "select": ["opportunity"]}):
+for tree in ({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "maybe"]]},
+             {"from": DEALS, "aggregate": ["sum", ["attr", "quotes", "amount"]]},
+             {"from": DEALS, "select": ["opportunity"]}):
     for diagnostic in diagnose(s, tree):
         print(diagnostic["code"], diagnostic["path"], "|", diagnostic["repair"])
 tr.abort()
@@ -174,7 +170,19 @@ many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path doe
 wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
 """)
 
-# -- 08-one-question-one-tree.md, line 345 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 342 ----------------------------------------
+OFF_LIST = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
+                                             ["const", ["lead", "qualified", "proposal", "won", "lost"]]]],
+            "aggregate": ["count"]}
+tr = db.new_transaction()
+s = semantic(tr)
+print(diagnose(s, OFF_LIST), s.query(OFF_LIST)["rows"])
+tr.abort()
+_expect("""
+[] [{'count': 0}]
+""")
+
+# -- 08-one-question-one-tree.md, line 380 ----------------------------------------
 from proto_db.agent import operations
 
 answer = operations.query(db, LEADER, checked=True)
@@ -183,7 +191,7 @@ print(answer["rows"], "at version", answer["version"]["number"])
 db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("15000")))     # Bob's won deal grows later
 print("now:", operations.query(db, LEADER)["rows"])
 print("as answered:", operations.query(db, {**LEADER, "as_of": answer["version"]["ref"]})["rows"])
-print(operations.query(db, {"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "closed"]]},
+print(operations.query(db, {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]]},
                        checked=True)["diagnostics"][0]["repair"])
 _expect("""
 [{'group': ['ann'], 'sum': '23000'}] at version 3
@@ -192,9 +200,9 @@ as answered: [{'group': ['ann'], 'sum': '23000'}]
 erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them
 """)
 
-# -- 08-one-question-one-tree.md, line 378 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 413 ----------------------------------------
 tr = db.new_transaction()
-rows = semantic(tr).query({"from": PIPELINE, "select": ["owner.login", "amount"]})["rows"]
+rows = semantic(tr).query({"from": DEALS, "select": ["owner.login", "amount"]})["rows"]
 tr.abort()
 by_hand = {}
 for row in rows:
@@ -211,9 +219,9 @@ the copy:  {'ann': 23000.0, 'bob': 25500.0} (no version)
 the model: [{'group': ['ann'], 'sum': Decimal('29000')}, {'group': ['bob'], 'sum': Decimal('25500')}] at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 416 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 451 ----------------------------------------
 tr = db.new_transaction()
-print(semantic(tr).query({"from": PIPELINE,
+print(semantic(tr).query({"from": DEALS,
                           "where": ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]],
                           "aggregate": ["sum", ["attr", "expected"]], "group_by": [["attr", "owner", "login"]],
                           "order_by": [["aggregate", "desc"]]})["rows"])
@@ -222,23 +230,24 @@ _expect("""
 [{'group': ['ann'], 'sum': Decimal('8000.0')}, {'group': ['bob'], 'sum': Decimal('2000.00')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 442 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 480 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
-[total] = s.query({"from": PIPELINE, "aggregate": ["sum", ["attr", "amount"]]})["rows"]
-won = s.query({"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "won"]],
-               "aggregate": ["sum", ["/", ["attr", "amount"], ["const", total["sum"]]]]})
-print(total, won["rows"])
+[won] = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]],
+                 "aggregate": ["sum", ["attr", "amount"]]})["rows"]
+total = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})
+print(won["sum"], "/", total["rows"][0]["sum"], "=", won["sum"] / total["rows"][0]["sum"],
+      "at version", total["version"]["number"])
 tr.abort()
 _expect("""
-{'sum': Decimal('54500')} [{'sum': Decimal('0.4403669724770642201834862385')}]
+24000 / 54500 = 0.4403669724770642201834862385 at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 473 ----------------------------------------
-checked = operations.check_query(db, {"from": PIPELINE, "where": ["==", ["attr", "stage"], ["const", "closed"]],
+# -- 08-one-question-one-tree.md, line 513 ----------------------------------------
+checked = operations.check_query(db, {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]],
                                       "aggregate": ["sum", ["attr", "amount"]]})
 print(checked["ok"], [d["code"] for d in checked["diagnostics"]])
-repaired = {"from": PIPELINE, "where": ["in", ["attr", "stage"], ["const", ["won", "lost"]]],
+repaired = {"from": DEALS, "where": ["in", ["attr", "stage"], ["const", ["won", "lost"]]],
             "aggregate": ["sum", ["attr", "amount"]]}
 print(operations.check_query(db, repaired)["ok"], operations.query(db, repaired)["rows"])
 space.close()

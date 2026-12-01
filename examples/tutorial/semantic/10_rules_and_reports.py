@@ -84,6 +84,22 @@ erp.Opportunity.amount_cap commit 1 0 1
 """)
 
 # -- 10-rules-and-reports.md, line 130 ----------------------------------------
+mine = db.new_transaction(attribution={"agent": "ann"})
+semantic(mine).update(deals[3], title="deal 4, the large one")
+mine.commit()
+db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, renamed"), attribution={"agent": "bob"})  # next
+
+entry = next(entry for entry in db.history() if entry.version == mine.committed_version)
+print("my commit, version", entry.version, [r["rule"] for r in semantic(db.snapshot_at(entry)).commit_report()])
+tr = db.new_transaction()
+print("the last commit:   ", [r["rule"] for r in semantic(tr).commit_report()])
+tr.abort()
+_expect("""
+my commit, version 5 ['erp.Opportunity.amount_cap']
+the last commit:    []
+""")
+
+# -- 10-rules-and-reports.md, line 158 ----------------------------------------
 level = db.run(lambda tr: semantic(tr).propose("rule_level", "erp.Opportunity.amount_cap", "audited",
                                                reason="finance reviews large deals monthly"),
                attribution={"agent": "ann"})
@@ -95,7 +111,7 @@ _expect("""
 ['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (audited): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.']
 """)
 
-# -- 10-rules-and-reports.md, line 164 ----------------------------------------
+# -- 10-rules-and-reports.md, line 193 ----------------------------------------
 def accepted(kind, subject, value):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value), attribution={"agent": "ann"})
     return db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
@@ -114,7 +130,7 @@ _expect("""
 [(True, 'approved by the board, 2026-11-20')]
 """)
 
-# -- 10-rules-and-reports.md, line 203 ----------------------------------------
+# -- 10-rules-and-reports.md, line 232 ----------------------------------------
 def audit(tr):
     return semantic(tr).audit("erp.Opportunity.positive_amount")
 
@@ -122,23 +138,22 @@ report = db.run(audit, attribution={"agent": "ann", "activity": "audit"})
 print(report["rule"], "at version", report["version"], "|", report["checked"], "checked,",
       report["conforming"], "conform,", len(report["violators"]), "violate")
 _expect("""
-erp.Opportunity.positive_amount at version 9 | 4 checked, 2 conform, 2 violate
+erp.Opportunity.positive_amount at version 11 | 4 checked, 2 conform, 2 violate
 """)
 
-# -- 10-rules-and-reports.md, line 229 ----------------------------------------
+# -- 10-rules-and-reports.md, line 258 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 latest = s.describe("erp.Opportunity")["reports"]["positive_amount"]
 print("describe shows the report of version", latest["version"], "| the same one:", latest["version"] == report["version"])
 tr.abort()
 _expect("""
-describe shows the report of version 9 | the same one: True
+describe shows the report of version 11 | the same one: True
 """)
 
-# -- 10-rules-and-reports.md, line 255 ----------------------------------------
+# -- 10-rules-and-reports.md, line 284 ----------------------------------------
 tr = db.new_transaction()
-answer = semantic(tr).query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
-                             "aggregate": ["sum", ["attr", "amount"]]})
+answer = semantic(tr).query({"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]})
 print(answer["rows"])
 for caveat in answer["caveats"]:
     report = caveat["report"]
@@ -150,7 +165,7 @@ erp.Opportunity.amount_cap audited ['/aggregate/1'] violators: no audit yet
 erp.Opportunity.positive_amount audited ['/aggregate/1'] violators: 2
 """)
 
-# -- 10-rules-and-reports.md, line 305 ----------------------------------------
+# -- 10-rules-and-reports.md, line 343 ----------------------------------------
 from proto_db import NO_VALUE, UNKNOWN
 
 db.run(lambda tr: tr.install_module("erp_unknown"))     # adds expected_close = Field(str, unknown_allowed=True)
@@ -160,7 +175,7 @@ db.run(lambda tr: semantic(tr).update(deals[1], expected_close=NO_VALUE))
 tr = db.new_transaction()
 s = semantic(tr)
 print([s.get(deal).expected_close for deal in deals[:3]])
-answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
+answer = s.query({"from": ["extent", "erp.Opportunity"],
                   "aggregate": ["count"], "where": ["is_unknown", ["attr", "expected_close"]]})
 print(answer["rows"])
 tr.abort()
@@ -169,7 +184,7 @@ _expect("""
 [{'count': 1}]
 """)
 
-# -- 10-rules-and-reports.md, line 341 ----------------------------------------
+# -- 10-rules-and-reports.md, line 378 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 for line in s.verbalization("erp.Opportunity"):
@@ -183,15 +198,19 @@ _expect("""
 Rule probability_range (structural): A probability is between 0 and 1.
 Rule amount_cap (audited): A deal above 50000 needs a second approval.
 Rule positive_amount (audited): An opportunity has a positive amount.
-latest report of positive_amount: version 9, 2 violator(s)
+latest report of positive_amount: version 11, 2 violator(s)
 the last commit broke: ['erp.Opportunity.positive_amount']
 """)
 
-# -- 10-rules-and-reports.md, line 375 ----------------------------------------
+# -- 10-rules-and-reports.md, line 412 ----------------------------------------
 def form_validator(amount):                 # the copy: it guards one door
     if amount > 50000:
         raise ValueError("needs a second approval")
 
+try:
+    form_validator(Decimal("75000"))                                           # a person, through the form
+except ValueError as error:
+    print("the form:", error)
 db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("75000")),     # a script: no form involved
        attribution={"agent": "nightly-import"})
 tr = db.new_transaction()
@@ -200,11 +219,12 @@ print("stored:", s.get(deals[2]).amount)
 print("reported:", [(report["rule"], len(report["violators"])) for report in s.commit_report()])
 tr.abort()
 _expect("""
+the form: needs a second approval
 stored: 75000
 reported: [('erp.Opportunity.amount_cap', 1)]
 """)
 
-# -- 10-rules-and-reports.md, line 410 ----------------------------------------
+# -- 10-rules-and-reports.md, line 452 ----------------------------------------
 report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_cap"), attribution={"agent": "ann"})
 print(report["checked"], "checked,", report["conforming"], "conform,", report["exempted"], "exempted,",
       len(report["violators"]), "violate")
@@ -212,7 +232,7 @@ _expect("""
 3 checked, 2 conform, 1 exempted, 1 violate
 """)
 
-# -- 10-rules-and-reports.md, line 432 ----------------------------------------
+# -- 10-rules-and-reports.md, line 474 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 def promote(tr):
@@ -232,13 +252,13 @@ try:
 except ProtoConstraintError as error:
     print("refused:", error.constraint)
 _expect("""
-refused: at version 15, 1 violator(s) and 0 exception(s) in force
+refused: at version 17, 1 violator(s) and 0 exception(s) in force
 ['Rule positive_amount (structural): An opportunity has a positive amount.']
 refused: positive_amount
 """)
 
-# -- 10-rules-and-reports.md, line 473 ----------------------------------------
-OWNED = ["via", ["cell", deals[0].name], "owner", "opportunities"]
+# -- 10-rules-and-reports.md, line 515 ----------------------------------------
+OWNED = ["extent", "erp.Opportunity"]
 tr = db.new_transaction()
 s = semantic(tr)
 for where in (["!=", ["attr", "expected_close"], ["const", "2026-12-01"]],

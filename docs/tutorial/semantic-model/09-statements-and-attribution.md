@@ -55,7 +55,9 @@ authoritative as a correct one.
 The database already has the structure that answers it. Every version of every entity belongs to exactly one
 commit, and a commit is the unit of "who, when, why". So the design puts attribution **on the commit**, not on
 the data: a small record of four fields, `agent`, `on_behalf_of`, `activity` and `source`, after the W3C PROV
-vocabulary, attached to the version the commit produces. The origin of any value is then found from the version
+vocabulary, attached to the version the commit produces. (In PROV, the `agent` is whoever acted: a person, a
+program or an AI agent. The tutorial's attributions name people, such as Carla and Ann, and programs, such as an
+import or an AI assistant, with the same key; `on_behalf_of` says for whom an agent acted.) The origin of any value is then found from the version
 history, with no per-field storage and no way for a field to disagree with its commit.
 
 ```python
@@ -157,6 +159,43 @@ Output:
 A possible sale to a customer, owned by a user, moving through stages
 A possible sale: from the first qualified contact until it is won or lost
 [('proposed', False), ('accepted', True)]
+```
+
+Five acts write statements, and each is a new record, never an edit of an old one:
+
+| Act | Writes | Effect on what readers see |
+|---|---|---|
+| `propose(kind, subject, value)` | a statement `proposed` | none, until accepted |
+| `accept(id, reason=)` | a statement `accepted` that supersedes the proposal | the value is in force |
+| `replace(id, value, reason=)` | a statement `accepted` that supersedes the one in force | the new value is in force |
+| `retract(id, reason=)` | a statement `retracted` that supersedes the one in force | the composition is as if it had never been accepted |
+| `withdraw(id, reason=)` | a statement `superseded` that supersedes an open proposal | none: the proposal is closed without being accepted |
+
+`retract` and `withdraw` are easy to confuse, and the difference is what was in force: a retraction takes back an
+accepted statement (it changes what readers see), a withdrawal closes a proposal nobody accepted (it changes
+nothing anyone reads, so it needs no acceptance policy). In the list of statements a withdrawal is the row with the
+status `superseded`, whose `supersedes` names the proposal:
+
+```python
+second = db.run(lambda tr: semantic(tr).propose("definition", "erp.Opportunity", {"en": "Any deal, signed or not"}),
+                attribution={"agent": "ann"})
+db.run(lambda tr: semantic(tr).withdraw(second, reason="too vague; the accepted meaning stands"),
+       attribution={"agent": "ann"})
+tr = db.new_transaction()
+for item in semantic(tr).statements(subject="erp.Opportunity"):
+    print(f"{item['status']:10} supersedes the second proposal: {item['supersedes'] == second}")
+print(semantic(tr).describe("erp.Opportunity")["meaning"])
+tr.abort()
+```
+
+Output:
+
+```text
+proposed   supersedes the second proposal: False
+accepted   supersedes the second proposal: False
+proposed   supersedes the second proposal: False
+superseded supersedes the second proposal: True
+A possible sale: from the first qualified contact until it is won or lost
 ```
 
 A proposal changes nothing that anyone reads: the composed model is the same until an acceptance, which is
@@ -361,8 +400,8 @@ agent runs it without writing a tree of its own:
 
 ```python
 MONDAY = {"question": "What is the amount of the ERP licences deal?",
-          "tree": {"from": ["via", ["cell", licences.name], "owner", "opportunities"],
-                   "where": ["==", ["attr", "number"], ["const", 1]], "aggregate": ["sum", ["attr", "amount"]]}}
+          "tree": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "number"], ["const", 1]],
+                   "aggregate": ["sum", ["attr", "amount"]]}}
 monday = db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity", MONDAY)),
                 attribution={"agent": "carla"})
 [offered] = operations.verified_queries(db, "erp.Opportunity")
@@ -376,6 +415,10 @@ Output:
 What is the amount of the ERP licences deal?
 [{'sum': '12500'}]
 ```
+
+A verified query is a fixed tree: it takes no parameters (a question about "this deal" names the deal, as Monday's
+does by its number). [Chapter 15](15-agent-over-the-model.md) shows the two patterns that cover what parameters
+would, and how an agent finds the verified question that matches the one it was asked.
 
 `describe` also says in plain sentences what the roles and rules of a type state ("Each Opportunity has exactly
 one owner: a User."): the [verbalization](glossary.md#verbalization). Those sentences are derived from the catalog
@@ -418,8 +461,8 @@ Output:
 
 ```text
 meaning: The invoiced amount of the sale, taxes excluded
-proposed by ann at version 9
-accepted by carla at version 10
+proposed by ann at version 11
+accepted by carla at version 12
 ```
 
 Three facts, each read from the database: the meaning in force for the scope, the person who proposed it, and the

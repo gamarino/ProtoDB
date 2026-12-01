@@ -50,7 +50,7 @@ losers are not the rewrite but the ordinary work of the people using the databas
 target. On a large type the rewrite never finds a quiet moment, and a rewrite that is split into batches leaves
 the database in a state, half renamed, that no version of the model describes.
 
-And it **loses something history promised to keep**. The database never changes a stored version (P1), so a
+And it **loses something history promised to keep**. The database never changes a stored version (everything stored is immutable), so a
 reader of an old version, the as-of read of chapter 7 or the report that read version 12, must be able to ask
 for `amount` and get it. A rewrite either leaves those readers with an error, or rewrites history, which is the
 one thing the design refuses to do.
@@ -211,7 +211,7 @@ asks the database which entities are still unconverted and takes the next batch,
 second process picks up exactly where the work stands.
 
 Safety against concurrent writers is not a timing argument either. Each batch records what it read as
-preconditions, as every commit does (D73), so a user who changed an entity between the batch's read and write
+preconditions, as every commit does (the precondition model of the complete tutorial's chapter 5), so a user who changed an entity between the batch's read and write
 conflicts the batch, which retries against the new value. When none is left, one statement moves the migration
 to `complete`; until it does, the migration is in `declared` or `backfilling` and reads still convert.
 
@@ -272,8 +272,7 @@ for item in described["migrations"]:
     by = next(entry.attribution for entry in db.history() if entry.version == accepted_at)
     print(f"{item['op']:7} {item['from']['name']:7} -> {item['to'].get('name', '-'):15} {item['state']:9}",
           "| by", by["agent"])
-answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
-                  "aggregate": ["sum", ["attr", "amount"]]})
+answer = s.query({"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]})
 print("the old report's sum, by the old name:", answer["rows"])
 tr.abort()
 ```
@@ -361,14 +360,25 @@ a `Person` who is also a `User`. The obvious design for a relational model copie
 re-points every foreign key and deletes the old row; the entity has a new identity and every link to it is
 stale until repaired.
 
-In a prototype-based model the change is smaller. An entity's type is its parent, and a parent can change while
-the object stays the object: its identity, its history and every link that points at it are unchanged. The
+In a prototype-based model the change is smaller. In `proto_db` every stored object has a *parent*, the object it
+inherits its behaviour and its defaults from (chapter 8 of the [complete tutorial](../08-extensible-models.md) shows
+parents and the registry); an entity's type is that parent. A parent can change while the object stays the object:
+its identity, its history and every link that points at it are unchanged. The
 `reclassify` migration is exactly that change of parent. ER and UML have no equivalent: a row is in a table,
 and moving it is a new row. The design says so as a strength of the model, not an implementation accident.
 
-The sales module of chapter 1 has the hierarchy for it: a `Party` is a `Company` or an `Individual`, and a
-`KeyAccount` is a `Company` with an account manager. A company that becomes a key account is reclassified, and its
-cell, its history and its links stay:
+The sales module, `erp_sales` (`examples/tutorial/erp_sales.py`, whose types chapter 13 lists and uses), has the
+hierarchy for it:
+
+```text
+erp.Party (abstract: every party is one of its subtypes)
+ ├── erp.Company           (disjoint with erp.Individual)
+ │    ├── erp.KeyAccount   a company with an account manager (disjoint with erp.Distributor)
+ │    └── erp.Distributor
+ └── erp.Individual
+```
+
+A company that becomes a key account is reclassified, and its cell, its history and its links stay:
 
 ```python
 db.run(lambda tr: tr.install_module("erp_sales"))
@@ -393,7 +403,9 @@ erp.KeyAccount True Rosa Vega
 refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes (R260); 'erp.Party' is not one
 ```
 
-The one limit is the cell's name. A cell is named for the type it was created as (`erp.Company#...`), and a reader
+(The `(R260)` in the message names the decision-log entry of the rule; the [query
+reference](02a-query-reference.md#the-same-tree-from-an-agent-or-another-language) says what such codes are.) The one
+limit is the cell's name. A cell is named for the type it was created as (`erp.Company#...`), and a reader
 that sees the name must be able to trust it: the entity in it is of that type or one of its subtypes. So an entity
 moves down from the type of its cell and back, never above it. Moving back up has a second condition: no link may still
 designate the entity through a role that requires the narrower type (an end declared to hold a `KeyAccount`
@@ -410,7 +422,7 @@ an invariant the database advertises ("every stored entity satisfies this") must
 
 So the acceptance carries its own proof. The audit runs **in the accepting transaction**, and it accepts only if
 the audit finds no violation and no exception in force. It evaluates the rule over the version the transaction
-started from, and reads the list of cells and every cell of the type through the transaction (D73), so a write
+started from, and reads the list of cells and every cell of the type through the transaction, so a write
 committed between the audit and the commit conflicts the acceptance, which reruns the audit on the new state. A
 check that ran in a *separate* transaction first would be true at the time of the check and false at the time of
 the commit, and a promotion built on it would let a violating entity in through the gap.

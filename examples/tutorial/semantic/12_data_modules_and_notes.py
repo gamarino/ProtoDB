@@ -106,7 +106,7 @@ _expect("""
 refused: 'ship' is an intent: a data module declares no behaviour (an intent's implementation is code)
 """)
 
-# -- 12-data-modules-and-notes.md, line 144 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 159 ----------------------------------------
 def retype(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[{"name": "amount", "kind": "field", "value_type": "int"}])
 
@@ -118,7 +118,7 @@ _expect("""
 refused: its field 'value_type' is 'decimal'
 """)
 
-# -- 12-data-modules-and-notes.md, line 177 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 192 ----------------------------------------
 def annotate(tr):
     s = semantic(tr)
     s.get(licences).note("region", "EMEA")
@@ -134,7 +134,7 @@ _expect("""
 None
 """)
 
-# -- 12-data-modules-and-notes.md, line 209 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 224 ----------------------------------------
 def typo(tr):
     semantic(tr).update(licences, amout=Decimal("1"))
 
@@ -146,7 +146,7 @@ _expect("""
 refused: 'erp.Opportunity' has no attribute or role 'amout'
 """)
 
-# -- 12-data-modules-and-notes.md, line 235 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 250 ----------------------------------------
 print(db.run(lambda tr: semantic(tr).notes_usage("erp.Opportunity")))
 
 carla = {"agent": "carla"}
@@ -168,7 +168,7 @@ _expect("""
 EMEA {'region': 'EMEA'}
 """)
 
-# -- 12-data-modules-and-notes.md, line 275 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 290 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 authors = {entry.version: entry.attribution for entry in db.history()}
@@ -186,14 +186,14 @@ region     field    from data:regions    accepted by carla
 still notes: {'erp.Opportunity': {'region': 1}}
 """)
 
-# -- 12-data-modules-and-notes.md, line 305 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 320 ----------------------------------------
 SPREADSHEET = {1: "EMEA"}                         # deal number -> region, kept by hand
 
 db.run(lambda tr: semantic(tr).update(licences, region="APAC"), attribution={"agent": "ann"})
 tr = db.new_transaction()
 s = semantic(tr)
 print("spreadsheet:", SPREADSHEET[s.get(licences).number])
-answer = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+answer = s.query({"from": ["extent", "erp.Opportunity"],
                   "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "region"]]})
 print("the model:  ", answer["rows"], "at version", answer["version"]["number"])
 tr.abort()
@@ -202,7 +202,7 @@ spreadsheet: EMEA
 the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 11
 """)
 
-# -- 12-data-modules-and-notes.md, line 336 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 351 ----------------------------------------
 RULE = {"name": "large_names_competitor", "scope": "entity", "enforced": False, "level": "warned",
         "meaning": "A large deal names its competitor",
         "expression": {"ast": ["or", ["not", ["attr", "large"]], ["not", ["is_missing", ["attr", "competitor"]]]]}}
@@ -227,7 +227,7 @@ _expect("""
 [('erp.Opportunity.large_names_competitor', 1)]
 """)
 
-# -- 12-data-modules-and-notes.md, line 372 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 387 ----------------------------------------
 def required(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[
         {"name": "competitor", "kind": "field", "value_type": "str", "required": True}])
@@ -240,10 +240,10 @@ _expect("""
 refused: its field 'required' is False, and the extension states True
 """)
 
-# -- 12-data-modules-and-notes.md, line 406 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 423 ----------------------------------------
 def misspelt(tr):
     s = semantic(tr)
-    deal = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+    deal = s.query({"from": ["extent", "erp.Opportunity"],
                     "where": ["==", ["attr", "number"], ["const", 2]]}, members=True)["members"][0]
     s.get(deal.entity).note("regoin", "LATAM")
 

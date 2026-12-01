@@ -161,6 +161,14 @@ Output:
 ```text
 ['#1 ERP licences (lead)', 'ARS']
 ```
+
+Notice what `currency` is, and what it is not. It is a *data default of the behaviour module*, a plain class
+attribute that the registry resolves; it is not a field of the model: `describe` does not list it, no rule checks
+it, and the model's own statement about money is the unit of `amount`, `currency:company` (chapter 1). The two can
+disagree, and below they do: `erp_crm` replaces the default with `USD`. A value that matters to the meaning of
+the data belongs in the model, as a declared field (the sales module's payments have one, chapter 13); a default in
+a behaviour module is code, with the same standing as a constant in a report.
+
 > **The copy that drifts.** Behaviour can be copied too. A report that formats a deal's label itself, with
 > `f"#{number} {title} ({stage})"`, matches `label()` today. Then the CRM team installs `erp_crm`, which refines
 > the label to show the expected value and the currency, and the report keeps printing the old form. Code that

@@ -142,6 +142,15 @@ A possible sale to a customer, owned by a user, moving through stages | also cal
 intents: ['move_to'] | constraints: ['probability_range']
 ```
 
+A **unit** is text, written `<dimension>:<source>` when the unit varies: `currency:company` reads "a currency
+amount, in the currency of the company". The source is a path from the entity when the entity has one: a payment
+of the sales module (chapter 13), whose `amount` has the unit `currency:currency`, is in the currency its own
+`currency` field names, and chapter 8's
+`check_query` uses that path to refuse a sum that adds two currencies. An opportunity has no `company` field, so
+here the source names the company that runs the ERP: one currency for every deal, which the model states in words
+and does not store. (Chapter 5 meets a `currency` value that a behaviour module adds without declaring it, and says
+why that one is not the model's.)
+
 The catalog is data in the database, under the root `__semanticCatalog`, and its format is specified ([format
 spec](../../source/format-spec.rst), "Semantic catalog (format 6)"). A tool, an agent or a runtime in another
 language can read it without the Python module; the [semantic-model kit](../../kit/semantic/README.md) shows
@@ -183,7 +192,7 @@ def load_group(tr):
     return ann, sales
 
 ann, sales = db.run(load_group)
-members = {"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "user.name"]}
+members = {"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "user.name"]}   # a query tree
 print("agent:  ", [row["values"] for row in operations.query(db, members)["rows"]])
 tr.abort()
 tr = db.new_transaction()
@@ -199,7 +208,10 @@ program: [{'user.login': 'ann', 'user.name': 'Ann Lee'}]
 ```
 
 One declaration, two consumers, and neither holds a copy of the rule: change the sensitivity in the model and
-both follow.
+both follow. (`relate` creates a membership, a relation that carries data, and `members` is a **query tree**: start
+at the sales group's cell, follow its memberships, return two values of each. `sales.name` is the name of the cell
+that holds the group, its identity, not the group's `name` field. Chapter 2 teaches all three; here they only set
+the stage.)
 
 ## What a declaration does not enforce
 
@@ -367,8 +379,9 @@ Output:
 currency:company | The amount of the sale if it is won
 ```
 
-The unit says the amount is in the company's currency, and the meaning says it is the amount *if the deal is
-won*, not an amount already earned: a report that sums it as revenue misreads the model.
+The unit says the amount is in the company's currency (the notation of "What the catalog says" above), and the
+meaning says it is the amount *if the deal is won*, not an amount already earned: a report that sums it as revenue
+misreads the model.
 
 </details>
 
@@ -397,4 +410,5 @@ write gets, with the rest of what an operation refuses.
 
 </details>
 
-Next: [2. Entities and relations](02-entities-and-relations.md)
+Next: [1a. Your first model](01a-your-first-model.md), where you write a complete module of your own, then
+[2. Entities and relations](02-entities-and-relations.md)

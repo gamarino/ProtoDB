@@ -65,7 +65,9 @@ it is a definition in the model. The sales team's understanding is "a deal count
 Carla records it as two [defined concepts](glossary.md#defined_concept) (chapter 9), each with a meaning in words:
 `booked`, on the opportunity, says which deals count; `revenue`, on the user, sums their amounts. The finance team
 adds, as a [data module](glossary.md#data-module) (chapter 12), an audited rule over the concept, and Carla records
-the weekly question as a verified query:
+the weekly question as a verified query. (Revenue is not chapter 0's pipeline: the pipeline is a forecast, the
+amount of every deal not lost, kept by `erp_model`'s code; revenue is what the company counts as earned, and which
+deals it counts is the decision this chapter changes. Two words, two definitions, and the model keeps both.)
 
 ```python
 SALES_SAYS = ["!=", ["attr", "stage"], ["const", "lost"]]
@@ -110,10 +112,13 @@ rule names `booked` too.
 ## Every consumer, read the same way
 
 `consumers()` asks each consumer the question it exists for, and prints one line per consumer. Each line reads
-the model; none holds a copy of the definition:
+the model; none holds a copy of the definition. (The finance audit is the one consumer that writes: an audit
+stores its report.) The last consumer is a writer: whoever edits a deal reads the [commit
+report](glossary.md#commit-report) of the edit, so `routine_write` makes one ordinary edit, in the open, and returns
+its own commit's report. Every query starts from the [extent](glossary.md#extent) of opportunities:
 
 ```python
-DEALS = ["via", ["cell", sales.name], "memberships", "user", "opportunities"]
+DEALS = ["extent", "erp.Opportunity"]
 BY_OWNER = {"from": DEALS, "where": ["attr", "booked"], "aggregate": ["sum", ["attr", "amount"]],
             "group_by": [["attr", "owner", "login"]], "order_by": [["aggregate", "desc"]]}
 
@@ -140,15 +145,20 @@ def consumers():
     else:
         report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.booked_dated"), attribution={"agent": "dana"})
         lines["finance rule"] = f"{rule['level']}: {report['checked']} checked, {len(report['violators'])} violate"
-    db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, follow-up"), attribution={"agent": "ann"})
-    tr = db.new_transaction()
-    lines["commit report"] = [(r["rule"], len(r["violators"])) for r in semantic(tr).commit_report()]
-    tr.abort()
     return lines
+
+def routine_write():
+    """Ann's everyday edit of deal 1 (a new title), in her own commit; the report of that commit."""
+    tr = db.new_transaction(attribution={"agent": "ann"})
+    semantic(tr).update(deals[0], title=f"deal 1, follow-up {len(db.history())}")
+    tr.commit()
+    mine = next(entry for entry in db.history() if entry.version == tr.committed_version)
+    return [(report["rule"], len(report["violators"])) for report in semantic(db.snapshot_at(mine)).commit_report()]
 
 before = consumers()
 for consumer, line in before.items():
     print(f"{consumer:15} {line}")
+print("a routine write, its commit report:", routine_write())
 ```
 
 Output:
@@ -161,7 +171,7 @@ agent query     ([{'sum': '28000'}], ['erp.Opportunity.booked_dated'])
 verified query  [('ann', '15000'), ('bob', '13000')]
 agent describe  ('A deal that counts as revenue', ['!=', ['attr', 'stage'], ['const', 'lost']])
 finance rule    audited: 5 checked, 3 violate
-commit report   [('erp.Opportunity.booked_dated', 1)]
+a routine write, its commit report: [('erp.Opportunity.booked_dated', 1)]
 ```
 
 Read the lines as a manager would. Ann's revenue is 15000 (deal 1, still a proposal, and deal 2); Bob's is 13000
@@ -215,6 +225,7 @@ finance_definition = db.run(change, attribution={"agent": "carla"})
 after = consumers()
 for consumer, line in after.items():
     print(f"{consumer:15} {'(same)' if line == before[consumer] else line}")
+print("the same routine write, its commit report:", routine_write())
 ```
 
 Output:
@@ -227,7 +238,7 @@ agent query     ([{'sum': '11000'}], ['erp.Opportunity.booked_dated'])
 verified query  [('ann', '3000'), ('bob', '8000')]
 agent describe  ('A deal that counts as revenue', ['==', ['attr', 'stage'], ['const', 'won']])
 finance rule    audited: 5 checked, 1 violate
-commit report   []
+the same routine write, its commit report: []
 ```
 
 Every consumer that depends on what revenue *is* moved, and none was edited, redeployed or told. The program's
@@ -262,7 +273,7 @@ Output:
 
 ```text
 today:        [{'group': ['bob'], 'sum': '8000'}, {'group': ['ann'], 'sum': '3000'}]
-as reported:  [{'group': ['ann'], 'sum': '15000'}, {'group': ['bob'], 'sum': '13000'}] at version 12
+as reported:  [{'group': ['ann'], 'sum': '15000'}, {'group': ['bob'], 'sum': '13000'}] at version 11
 ```
 
 The report of last month still says 28000 in total, and is still right: it answered "what is revenue?" as the model
@@ -302,8 +313,8 @@ now:    ['==', ['attr', 'stage'], ['const', 'won']]
   v4 definition      proposed   by carla  for -     | None
   v4 definition      accepted   by carla  for -     | the sales team's definition
   v10 defined_concept proposed   by claude for dana  | finance: revenue is recognised when a deal is won
-  v13 defined_concept accepted   by carla  for -     | finance: revenue is recognised when a deal is won, not while it is open
-  v13 defined_concept superseded by carla  for -     | applied by the replacement of the definition of booked
+  v12 defined_concept accepted   by carla  for -     | finance: revenue is recognised when a deal is won, not while it is open
+  v12 defined_concept superseded by carla  for -     | applied by the replacement of the definition of booked
 ```
 
 The answer has everything the board member needs and nothing anyone had to remember: the old and the new
@@ -369,7 +380,7 @@ print("finance rule:", consumers()["finance rule"])
 Output:
 
 ```text
-promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: at version 15, 1 violator(s) and 0 exception(s) in force
+promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: at version 14, 1 violator(s) and 0 exception(s) in force
 finance rule: structural
 ```
 
@@ -426,7 +437,6 @@ agent query     ([{'sum': '23000'}], [])
 verified query  [('ann', '15000'), ('bob', '8000')]
 agent describe  ('A deal that counts as revenue', ['or', ['==', ['attr', 'stage'], ['const', 'won']], ['==', ['attr', 'stage'], ['const', 'proposal']]])
 finance rule    structural
-commit report   (same)
 write refused: booked_dated
 ```
 
@@ -444,6 +454,21 @@ the data without an audit.
 The three limits of chapter 0 hold here as everywhere: the attribution above is what each writer declared, not a
 proof of who they are; an operational rule reports what breaks it and stores it anyway; and a stage typed wrong is
 a fact no rule covers.
+
+## Where should a metric live?
+
+The tutorial has declared figures in three ways, and a reader building a model will ask which to use. Each is
+the model's, so every consumer reads it the same way; they differ in who can change them and what a read costs:
+
+| Form | Example | Who changes it, how | A read costs | Use it for |
+|---|---|---|---|---|
+| maintained `Aggregate` in a code module | `pipeline` (chapters 0, 3) | a developer, with a module release; its words (meaning) also by statement, not its condition | nothing: stored, kept up to date at every write | a figure read constantly, whose definition is settled |
+| `Computed` / unmaintained `Aggregate` in a code module | `expected` (chapter 3) | a developer, with a module release | evaluated at each read | a formula over one entity, or a figure read rarely |
+| [defined concept](glossary.md#defined_concept) (statement) | `booked`, `revenue` (this chapter) | a person, by a statement with a reason: `replace`, audited against structural rules that read it | evaluated at each read, like a computed attribute | a definition the business owns and will change |
+
+A statement does not change the condition of a code-declared aggregate (a `defined_concept` statement is refused
+for a name the code declares): chapter 0's sharper `pipeline` changed only its words. A definition the business expects to change is declared as a concept from the start, as revenue was
+here; a code aggregate whose definition starts to move is a candidate to become one, by a migration (chapter 11).
 
 ## Checklist: is my model the source of truth?
 
@@ -468,6 +493,15 @@ Each question can be answered by asking the model, which is the point.
    (chapter 12).
 9. **Do you know what the model is not authoritative for?** Declared attribution, operational rules that report,
    facts no rule covers (chapter 0).
+10. **Do the words agree with the expressions?** A meaning is words for people, and nothing checks them against
+    what is computed; whoever accepts a definition reads both (chapter 0).
+11. **Does every program read only names the model declares?** A query refuses an unknown name; a read of a
+    version returns `None` for it, so code that reads names checks them against `describe` (chapter 2).
+12. **Do consumers outside your process reach the model?** Everything in this chapter ran in one Python process.
+    An AI agent or a service in another language reaches the same model through the tool server of [chapter
+    15](15-agent-over-the-model.md), which speaks JSON over stdio. There is no SQL endpoint and no BI connector: a
+    BI tool reads exports or a service built on the agent interface, and that copy is then one more consumer to
+    check against the model.
 
 If a question gets "no", the fix is the same each time: put that truth into the model, once, and make the copy
 read it.

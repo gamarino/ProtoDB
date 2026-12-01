@@ -121,7 +121,7 @@ _expect("""
 refused: The probability 2 is not between 0 and 1
 """)
 
-# -- 00-why-a-model.md, line 189 ----------------------------------------
+# -- 00-why-a-model.md, line 191 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_rules"))
 db.run(lambda tr: semantic(tr).update(deals[3], stage="maybe"))
 db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("60000")), attribution={"agent": "the-ceo"})
@@ -138,7 +138,19 @@ reported: [('erp.Opportunity.amount_cap', 1)]
 recorded author: {'agent': 'the-ceo'}
 """)
 
-# -- 00-why-a-model.md, line 239 ----------------------------------------
+# -- 00-why-a-model.md, line 224 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+model = s.get(ann).pipeline
+for name, copy in (("finance report", finance_report), ("assistant", assistant)):
+    print(f"{name:14} agrees with the model: {copy(s, ann) == model} ({copy(s, ann)} against {model})")
+tr.abort()
+_expect("""
+finance report agrees with the model: False (60000 against 68000)
+assistant      agrees with the model: False (30000.0 against 68000)
+""")
+
+# -- 00-why-a-model.md, line 261 ----------------------------------------
 from proto_db.agent import operations
 
 answer = operations.check_answerable(db, ["deal", "pipeline", "revenue"])
@@ -152,7 +164,7 @@ answerable: False | unknown: ['revenue']
   revenue   []
 """)
 
-# -- 00-why-a-model.md, line 264 ----------------------------------------
+# -- 00-why-a-model.md, line 286 ----------------------------------------
 tr = db.new_transaction()
 covered = semantic(tr).coverage("erp.Opportunity")
 print(covered["entities"], "opportunities")
@@ -167,8 +179,8 @@ _expect("""
   probability  4 with a value, from [('crm-import', 2), ('the-ceo', 1), (None, 1)]
 """)
 
-# -- 00-why-a-model.md, line 292 ----------------------------------------
-SHARPER = "The total amount of the user's opportunities that are not lost; a won deal stays until it is invoiced"
+# -- 00-why-a-model.md, line 314 ----------------------------------------
+SHARPER = "The total amount of the user's opportunities that are not lost: open deals and won deals alike"
 proposal = db.run(lambda tr: semantic(tr).propose("definition", "erp.User.pipeline", {"en": SHARPER}),
                   attribution={"agent": "ann"})
 before = db.history()[0]
@@ -186,23 +198,25 @@ by = next(entry.attribution for entry in db.history() if entry.version == accept
 print("changed by", by["agent"], "at version", accepted["transaction"], "because", repr(accepted["reason"]))
 tr.abort()
 _expect("""
-now:    The total amount of the user's opportunities that are not lost; a won deal stays until it is invoiced
+now:    The total amount of the user's opportunities that are not lost: open deals and won deals alike
 before: The total amount of the user's opportunities that are not lost
 changed by carla at version 7 because 'sales review, March'
 """)
 
-# -- 00-why-a-model.md, line 348 ----------------------------------------
+# -- 00-why-a-model.md, line 397 ----------------------------------------
 tr = db.new_transaction()
-answer = semantic(tr).query({"from": ["via", ["cell", ann.name], "opportunities"],
-                             "where": ["!=", ["attr", "stage"], ["const", "lost"]],
-                             "aggregate": ["sum", ["attr", "expected"]]})
-print(answer["rows"], "at version", answer["version"]["number"])
+s = semantic(tr)
+pipeline = next(a for a in s.describe("erp.User")["attributes"] if a["name"] == "pipeline")
+expected = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
+print("the pipeline counts a deal when:", pipeline["expression"]["ast"][3])
+print("expected:", expected["meaning"], "=", expected["expression"]["ast"])
 tr.abort()
 _expect("""
-[{'sum': Decimal('33500.0')}] at version 7
+the pipeline counts a deal when: ['!=', ['attr', 'stage'], ['const', 'lost']]
+expected: The amount weighted by the chance of winning = ['*', ['attr', 'amount'], ['attr', 'probability']]
 """)
 
-# -- 00-why-a-model.md, line 377 ----------------------------------------
+# -- 00-why-a-model.md, line 429 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 stage = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "stage")
@@ -216,7 +230,7 @@ rules: ['Rule probability_range (structural): A probability is between 0 and 1.'
 stored stages: ['lost', 'maybe', 'proposal', 'won']
 """)
 
-# -- 00-why-a-model.md, line 412 ----------------------------------------
+# -- 00-why-a-model.md, line 464 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 print("(a)", all(s.get(deal).probability <= 1 for deal in deals))

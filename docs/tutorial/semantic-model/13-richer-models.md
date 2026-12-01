@@ -8,9 +8,8 @@ This chapter adds the ones the ERP uses: [multiplicity bounds](glossary.md#cardi
 [lifecycles](glossary.md#lifecycle); and, as important, it names the ones it does not add and why.
 
 The rule for what is in scope is a discipline, not a taste: **an addition is made only if the example uses
-it.** A modelling feature nobody uses is a declaration nothing reads, and principle S2 (meaning is operational)
-says the catalog must not carry those as if they were a contract. The design is the
-[evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md), section 11.
+it.** A modelling feature nobody uses is a declaration nothing reads, and a meaning nothing checks or computes
+must not sit in the catalog as if it were a contract.
 
 Every addition of this chapter follows from one idea, the idea of the whole tutorial: **the model is the source of
 truth.** A rule that lives in a validator, a form or a comment is known to the program that holds it and to nobody
@@ -45,6 +44,49 @@ def setup(tr):
             "rosario": s.create("erp.Warehouse", name="Rosario", country=argentina)}
 
 erp = db.run(setup)
+```
+
+`Pat`'s `company` is a plain text field of `erp_model`'s `Person`, written before the sales module existed; the
+sales module adds companies as entities, `erp.Company`, and the two are not linked: "Globex" the string and Globex
+the company agree only by the reader's eye. A model that grew in modules carries such seams, and the honest thing is
+to see them. Closing this one is a migration (chapter 11): a field that relates the person to the company,
+filled from the text, after which the text is retired.
+
+The module is large, and the model says what it declares, so ask it before reading any code. Every type of the
+sales side, with its meaning:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+for name, entity in sorted(s.catalog()["entities"].items()):
+    if "erp_sales" in entity["provenance"]:
+        print(f"{name:20} {s.describe(name)['meaning'] or ''}")
+tr.abort()
+```
+
+Output:
+
+```text
+erp.Address          A postal address of a party
+erp.BusinessUnit     A division of the company that sells on its own account
+erp.Company          A company that buys from us
+erp.Country          A country where the company has customers or warehouses
+erp.Currency         A currency in which prices are listed
+erp.Delivery         A shipment of an order, in packages
+erp.Distributor      A company that resells our products
+erp.Individual       A private person who buys from us
+erp.Invoice          A bill sent to a customer for an order
+erp.KeyAccount       A customer company managed by a dedicated account manager
+erp.OrderLine        A product on an order, with the terms agreed at the sale
+erp.Package          One parcel of a delivery
+erp.Party            Someone the company does business with
+erp.Payment          Money received from a company
+erp.PriceList        The current prices of the products, in one currency
+erp.PriceListItem    The price of a product in a price list
+erp.Product          A product the company sells
+erp.SalesOrder       An order of a customer company, for one business unit
+erp.StockMove        A movement of a product into or out of a warehouse
+erp.Warehouse        A place where products are stored and shipped from
 ```
 
 ## Multiplicity bounds
@@ -136,8 +178,8 @@ Output:
 
 ## Named enumerations
 
-An order's `state` is one of four codes: `A` active, `H` on hold for credit, `X` cancelled, `C` closed. The MVP
-catalogued the set of values of an `Enum` field and did not enforce it, and said so (S2). The obvious improvement
+An order's `state` is one of four codes: `A` active, `H` on hold for credit, `X` cancelled, `C` closed. An unnamed
+`Enum` field, such as `stage` (chapter 1), catalogues its set of values and does not enforce it. The obvious improvement
 is to make every field enforce its own list, which spreads one fact over every field that uses it, and lets two
 fields drift to different spellings of one state.
 

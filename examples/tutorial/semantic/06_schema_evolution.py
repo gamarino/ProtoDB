@@ -148,7 +148,7 @@ _expect("""
 a new one without a region: 'erp.Opportunity' has the required fields ['region'] with no value; required fields are given at creation
 """)
 
-# -- 06-schema-evolution.md, line 242 ----------------------------------------
+# -- 06-schema-evolution.md, line 246 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 [tighten] = [st for st in s.statements(kind="migration", status="accepted") if st["value"]["op"] == "tighten"]
@@ -159,7 +159,7 @@ _expect("""
 erp.Opportunity.region | by carla at version 6 | Every deal has a region
 """)
 
-# -- 06-schema-evolution.md, line 266 ----------------------------------------
+# -- 06-schema-evolution.md, line 270 ----------------------------------------
 def deal_4(tr):
     s = semantic(tr)
     return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("4000"), region="north",
@@ -174,7 +174,7 @@ _expect("""
 ann won: 12500
 """)
 
-# -- 06-schema-evolution.md, line 295 ----------------------------------------
+# -- 06-schema-evolution.md, line 299 ----------------------------------------
 db.run(lambda tr: semantic(tr).create("erp.Person", name="Lou Kim"))
 try:
     db.run(lambda tr: semantic(tr).promote("erp.Person.company", reason="Every contact has a company"),

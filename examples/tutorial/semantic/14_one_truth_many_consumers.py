@@ -86,7 +86,7 @@ _expect("""
 ['revenue']
 """)
 
-# -- 14-one-truth-many-consumers.md, line 70 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 72 ----------------------------------------
 SALES_SAYS = ["!=", ["attr", "stage"], ["const", "lost"]]
 
 def define_revenue(tr):
@@ -118,8 +118,8 @@ _expect("""
 []
 """)
 
-# -- 14-one-truth-many-consumers.md, line 115 ----------------------------------------
-DEALS = ["via", ["cell", sales.name], "memberships", "user", "opportunities"]
+# -- 14-one-truth-many-consumers.md, line 120 ----------------------------------------
+DEALS = ["extent", "erp.Opportunity"]
 BY_OWNER = {"from": DEALS, "where": ["attr", "booked"], "aggregate": ["sum", ["attr", "amount"]],
             "group_by": [["attr", "owner", "login"]], "order_by": [["aggregate", "desc"]]}
 
@@ -146,15 +146,20 @@ def consumers():
     else:
         report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.booked_dated"), attribution={"agent": "dana"})
         lines["finance rule"] = f"{rule['level']}: {report['checked']} checked, {len(report['violators'])} violate"
-    db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, follow-up"), attribution={"agent": "ann"})
-    tr = db.new_transaction()
-    lines["commit report"] = [(r["rule"], len(r["violators"])) for r in semantic(tr).commit_report()]
-    tr.abort()
     return lines
+
+def routine_write():
+    """Ann's everyday edit of deal 1 (a new title), in her own commit; the report of that commit."""
+    tr = db.new_transaction(attribution={"agent": "ann"})
+    semantic(tr).update(deals[0], title=f"deal 1, follow-up {len(db.history())}")
+    tr.commit()
+    mine = next(entry for entry in db.history() if entry.version == tr.committed_version)
+    return [(report["rule"], len(report["violators"])) for report in semantic(db.snapshot_at(mine)).commit_report()]
 
 before = consumers()
 for consumer, line in before.items():
     print(f"{consumer:15} {line}")
+print("a routine write, its commit report:", routine_write())
 _expect("""
 program query   [('ann', Decimal('15000')), ('bob', Decimal('13000'))]
 user attribute  {'ann': Decimal('15000'), 'bob': Decimal('13000')}
@@ -163,10 +168,10 @@ agent query     ([{'sum': '28000'}], ['erp.Opportunity.booked_dated'])
 verified query  [('ann', '15000'), ('bob', '13000')]
 agent describe  ('A deal that counts as revenue', ['!=', ['attr', 'stage'], ['const', 'lost']])
 finance rule    audited: 5 checked, 3 violate
-commit report   [('erp.Opportunity.booked_dated', 1)]
+a routine write, its commit report: [('erp.Opportunity.booked_dated', 1)]
 """)
 
-# -- 14-one-truth-many-consumers.md, line 179 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 189 ----------------------------------------
 FINANCE_SAYS = ["==", ["attr", "stage"], ["const", "won"]]
 proposal = operations.propose(db, {"kind": "defined_concept", "subject": "erp.Opportunity.booked",
                                    "value": FINANCE_SAYS,
@@ -178,7 +183,7 @@ _expect("""
 every consumer unchanged: True
 """)
 
-# -- 14-one-truth-many-consumers.md, line 205 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 215 ----------------------------------------
 def change(tr):
     s = semantic(tr)
     new = s.replace(booked_definition, FINANCE_SAYS,
@@ -191,6 +196,7 @@ finance_definition = db.run(change, attribution={"agent": "carla"})
 after = consumers()
 for consumer, line in after.items():
     print(f"{consumer:15} {'(same)' if line == before[consumer] else line}")
+print("the same routine write, its commit report:", routine_write())
 _expect("""
 program query   [('bob', Decimal('8000')), ('ann', Decimal('3000'))]
 user attribute  {'ann': Decimal('3000'), 'bob': Decimal('8000')}
@@ -199,10 +205,10 @@ agent query     ([{'sum': '11000'}], ['erp.Opportunity.booked_dated'])
 verified query  [('ann', '3000'), ('bob', '8000')]
 agent describe  ('A deal that counts as revenue', ['==', ['attr', 'stage'], ['const', 'won']])
 finance rule    audited: 5 checked, 1 violate
-commit report   []
+the same routine write, its commit report: []
 """)
 
-# -- 14-one-truth-many-consumers.md, line 253 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 264 ----------------------------------------
 today = operations.query(db, BY_OWNER)
 old = db.snapshot_at(changed_at)                # the version the last report read, before the change
 as_reported = operations.query(db, {**BY_OWNER, "as_of": semantic(old).version()["ref"]})
@@ -210,10 +216,10 @@ print("today:       ", today["rows"])
 print("as reported: ", as_reported["rows"], "at version", as_reported["version"]["number"])
 _expect("""
 today:        [{'group': ['bob'], 'sum': '8000'}, {'group': ['ann'], 'sum': '3000'}]
-as reported:  [{'group': ['ann'], 'sum': '15000'}, {'group': ['bob'], 'sum': '13000'}] at version 12
+as reported:  [{'group': ['ann'], 'sum': '15000'}, {'group': ['bob'], 'sum': '13000'}] at version 11
 """)
 
-# -- 14-one-truth-many-consumers.md, line 278 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 289 ----------------------------------------
 def booked_at(session):
     return next(a["expression"]["ast"] for a in session.describe("erp.Opportunity")["attributes"]
                 if a["name"] == "booked")
@@ -236,11 +242,11 @@ now:    ['==', ['attr', 'stage'], ['const', 'won']]
   v4 definition      proposed   by carla  for -     | None
   v4 definition      accepted   by carla  for -     | the sales team's definition
   v10 defined_concept proposed   by claude for dana  | finance: revenue is recognised when a deal is won
-  v13 defined_concept accepted   by carla  for -     | finance: revenue is recognised when a deal is won, not while it is open
-  v13 defined_concept superseded by carla  for -     | applied by the replacement of the definition of booked
+  v12 defined_concept accepted   by carla  for -     | finance: revenue is recognised when a deal is won, not while it is open
+  v12 defined_concept superseded by carla  for -     | applied by the replacement of the definition of booked
 """)
 
-# -- 14-one-truth-many-consumers.md, line 320 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 331 ----------------------------------------
 def board_deck(session):                       # the deck's formula, copied from the sales team in March
     return sum(o.amount for user in (ann, bob) for o in session.get(user).opportunities if o.stage != "lost")
 
@@ -253,7 +259,7 @@ _expect("""
 the deck: 28000 | the model: 11000 | the deck is stale: True
 """)
 
-# -- 14-one-truth-many-consumers.md, line 346 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 357 ----------------------------------------
 import re
 
 from proto_db import ProtoConstraintError
@@ -275,11 +281,11 @@ db.run(lambda tr: semantic(tr).update(deals[2], close_date=date(2026, 11, 28)), 
 db.run(promote, attribution={"agent": "carla"})
 print("finance rule:", consumers()["finance rule"])
 _expect("""
-promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: at version 15, 1 violator(s) and 0 exception(s) in force
+promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: at version 14, 1 violator(s) and 0 exception(s) in force
 finance rule: structural
 """)
 
-# -- 14-one-truth-many-consumers.md, line 384 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 395 ----------------------------------------
 SIGNED_TOO = ["or", FINANCE_SAYS, ["==", ["attr", "stage"], ["const", "proposal"]]]
 
 def count_proposals(tr):
@@ -294,7 +300,7 @@ _expect("""
 replacement refused: The statements this transaction changes alter what the structural rule 'erp.Opportunity.booked_dated' (A booked deal has a close date) evaluates, which 1 stored entity does not satisfy under the new composition (deal 1)
 """)
 
-# -- 14-one-truth-many-consumers.md, line 407 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 418 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(deals[0], close_date=date(2026, 12, 15)), attribution={"agent": "ann"})
 db.run(count_proposals, attribution={"agent": "carla"})
 signed = consumers()
@@ -312,11 +318,10 @@ agent query     ([{'sum': '23000'}], [])
 verified query  [('ann', '15000'), ('bob', '8000')]
 agent describe  ('A deal that counts as revenue', ['or', ['==', ['attr', 'stage'], ['const', 'won']], ['==', ['attr', 'stage'], ['const', 'proposal']]])
 finance rule    structural
-commit report   (same)
 write refused: booked_dated
 """)
 
-# -- 14-one-truth-many-consumers.md, line 487 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 521 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 tr = db.new_transaction()
@@ -331,7 +336,7 @@ _expect("""
 {'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural
 """)
 
-# -- 14-one-truth-many-consumers.md, line 517 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 551 ----------------------------------------
 [match] = operations.check_answerable(db, ["revenue"])["matches"]["revenue"]
 user = operations.describe(db, match["type_name"])
 revenue = next(a for a in user["attributes"] if a["name"] == "revenue")
@@ -344,7 +349,7 @@ erp.User | The total amount of the user's booked deals | ['sum', 'opportunities'
 booked | A deal that counts as revenue | ['and', ['==', ['attr', 'stage'], ['const', 'won']], ['not', ['is_missing', ['attr', 'close_date']]]]
 """)
 
-# -- 14-one-truth-many-consumers.md, line 545 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 579 ----------------------------------------
 statements_before = len(semantic(db.new_transaction()).statements())
 db.run(lambda tr: semantic(tr).update(deals[3], stage="won", close_date=date(2026, 11, 30)),
        attribution={"agent": "bob"})

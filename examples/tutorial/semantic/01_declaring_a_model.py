@@ -100,7 +100,7 @@ A possible sale to a customer, owned by a user, moving through stages | also cal
 intents: ['move_to'] | constraints: ['probability_range']
 """)
 
-# -- 01-declaring-a-model.md, line 156 ----------------------------------------
+# -- 01-declaring-a-model.md, line 165 ----------------------------------------
 for entity in s.list_entities():
     described = s.describe(entity["type_name"])
     personal = [a["name"] for a in described["attributes"] if a.get("sensitivity") == "personal"]
@@ -111,7 +111,7 @@ erp.Person   personal: ['name']
 erp.User     personal: ['name']
 """)
 
-# -- 01-declaring-a-model.md, line 175 ----------------------------------------
+# -- 01-declaring-a-model.md, line 184 ----------------------------------------
 from proto_db.agent import operations
 
 def load_group(tr):
@@ -122,7 +122,7 @@ def load_group(tr):
     return ann, sales
 
 ann, sales = db.run(load_group)
-members = {"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "user.name"]}
+members = {"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "user.name"]}   # a query tree
 print("agent:  ", [row["values"] for row in operations.query(db, members)["rows"]])
 tr.abort()
 tr = db.new_transaction()
@@ -133,7 +133,7 @@ agent:   [{'user.login': 'ann'}]
 program: [{'user.login': 'ann', 'user.name': 'Ann Lee'}]
 """)
 
-# -- 01-declaring-a-model.md, line 209 ----------------------------------------
+# -- 01-declaring-a-model.md, line 221 ----------------------------------------
 from decimal import Decimal
 from proto_db.errors import ProtoConstraintError
 
@@ -155,7 +155,7 @@ erp.Opportunity.number.value_type
 a value of the kind 'str' is not a value of the kind 'int' that erp.Opportunity.number declares; its value type is enforced (the structural rule erp.Opportunity.number.value_type)
 """)
 
-# -- 01-declaring-a-model.md, line 238 ----------------------------------------
+# -- 01-declaring-a-model.md, line 250 ----------------------------------------
 odd = db.run(load(7, "maybe"))
 tr.abort()
 tr = db.new_transaction()
@@ -167,7 +167,7 @@ maybe 7
 True
 """)
 
-# -- 01-declaring-a-model.md, line 262 ----------------------------------------
+# -- 01-declaring-a-model.md, line 274 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(odd, amount=15000))
 tr.abort()
 tr = db.new_transaction()
@@ -182,7 +182,7 @@ Decimal 15000
 refused: erp.Opportunity.amount.value_type
 """)
 
-# -- 01-declaring-a-model.md, line 293 ----------------------------------------
+# -- 01-declaring-a-model.md, line 305 ----------------------------------------
 DATA_DICTIONARY = {"erp.Opportunity": ["number", "title", "stage", "amount", "probability", "expected",
                                        "owner", "contact", "quotes"]}           # written by hand, once
 
@@ -199,7 +199,7 @@ the dictionary misses: ['close_date']
 the catalog's label of title: {'und': 'Subject'}
 """)
 
-# -- 01-declaring-a-model.md, line 329 ----------------------------------------
+# -- 01-declaring-a-model.md, line 341 ----------------------------------------
 for entity in s.list_entities("contact"):
     print(f"{entity['type_name']:14} {entity['meaning']}")
 contact = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "contact")
@@ -211,14 +211,14 @@ erp.Quote      An offer sent to a contact for an opportunity, with the terms of 
 an opportunity's contact: erp.Person
 """)
 
-# -- 01-declaring-a-model.md, line 359 ----------------------------------------
+# -- 01-declaring-a-model.md, line 371 ----------------------------------------
 amount = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "amount")
 print(amount["unit"], "|", amount["meaning"])
 _expect("""
 currency:company | The amount of the sale if it is won
 """)
 
-# -- 01-declaring-a-model.md, line 382 ----------------------------------------
+# -- 01-declaring-a-model.md, line 395 ----------------------------------------
 expected = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
 print(expected["kind"], expected["expression"]["ast"])
 tr.abort()

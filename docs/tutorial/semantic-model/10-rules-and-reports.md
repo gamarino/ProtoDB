@@ -122,6 +122,34 @@ Output:
 erp.Opportunity.amount_cap commit 1 0 1
 ```
 
+"The last commit" is a moving target: in a busy database the next commit replaces the report before the writer
+reads it. A writer that wants the report of **its own** commit asks for the version it committed: a transaction
+knows it (`committed_version`), `history` has its entry, and a session over that version reads that commit's
+report, however many commits came after:
+
+```python
+mine = db.new_transaction(attribution={"agent": "ann"})
+semantic(mine).update(deals[3], title="deal 4, the large one")
+mine.commit()
+db.run(lambda tr: semantic(tr).update(deals[0], title="deal 1, renamed"), attribution={"agent": "bob"})  # next
+
+entry = next(entry for entry in db.history() if entry.version == mine.committed_version)
+print("my commit, version", entry.version, [r["rule"] for r in semantic(db.snapshot_at(entry)).commit_report()])
+tr = db.new_transaction()
+print("the last commit:   ", [r["rule"] for r in semantic(tr).commit_report()])
+tr.abort()
+```
+
+Output:
+
+```text
+my commit, version 5 ['erp.Opportunity.amount_cap']
+the last commit:    []
+```
+
+Ann's title change touched deal 4, which still breaks the cap, so her commit's report names the rule; Bob's commit,
+which came after, broke nothing.
+
 The level is part of the model, so it can change the way every meaning changes: by a statement. A `rule_level`
 statement sets the level of an operational rule (never across the structural line, which only a migration crosses).
 Making `amount_cap` audited, so that someone can ask for its compliance over every deal, is a proposal and an
@@ -152,9 +180,10 @@ entity must already satisfy it, or the promise is false the moment it is made. S
 runs an audit in the same transaction and is accepted only when the audit finds no violation and no exception.
 The audit reads the whole of what it checks, so a write that lands between the audit and the commit conflicts
 the acceptance, which reruns the audit. The cost of the guarantee is that it is checked, once, at the moment it
-begins to be given. Chapter 4 walked the whole road on one rule (installed `warned`, its violator fixed, then
-promoted), chapter 11 shows the promotion as the migration it is, and the exercises below take this chapter's
-`positive_amount` along it.
+begins to be given. Chapter 4's box ran the whole road on this very rule, `positive_amount` (installed `warned`
+by `erp_positive_warned`, its violator fixed, then promoted); here `erp_rules` states it `audited`, which is the same
+rule at another strength. Chapter 11 shows the promotion as the migration it is, and the exercises below take the
+rule along the road again.
 
 ## Exceptions
 
@@ -212,12 +241,12 @@ print(report["rule"], "at version", report["version"], "|", report["checked"], "
 Output:
 
 ```text
-erp.Opportunity.positive_amount at version 9 | 4 checked, 2 conform, 2 violate
+erp.Opportunity.positive_amount at version 11 | 4 checked, 2 conform, 2 violate
 ```
 
 The tempting way to present this is "the rule's compliance": a percentage that `describe` shows beside the
 rule. It would be wrong the day after, and no one would know when it stopped being true. A report is
-instead **about one version and never becomes stale**: it states that at version 9 the rule had two
+instead **about one version and never becomes stale**: it states that at version 11 the rule had two
 violators, and that sentence is as true in a year as today. `describe` shows the latest report of each rule
 *with the version it refers to*, so a reader sees both the finding and how old the world it describes is.
 
@@ -237,7 +266,7 @@ tr.abort()
 Output:
 
 ```text
-describe shows the report of version 9 | the same one: True
+describe shows the report of version 11 | the same one: True
 ```
 
 ## Caveats with the rows
@@ -254,8 +283,7 @@ cannot answer without having been told.
 
 ```python
 tr = db.new_transaction()
-answer = semantic(tr).query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
-                             "aggregate": ["sum", ["attr", "amount"]]})
+answer = semantic(tr).query({"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]})
 print(answer["rows"])
 for caveat in answer["caveats"]:
     report = caveat["report"]
@@ -275,6 +303,16 @@ The number is returned, because it is a correct sum of what is stored; it is ret
 says two of the rows it summed break a rule the model states. Whether that matters is for the reader to
 judge, and the engine does not judge on their behalf: the same reasoning as chapter 8's warnings, for the same
 reason.
+
+Two questions a builder of agents asks here. **Is a caveat on every sum over `amount` noise?** Chapter 8 refused to
+warn on every ungrouped sum over a unit it cannot check, because such a warning says nothing the reader can act
+on. A caveat is different: it names a rule the model states about the very attribute summed, with its level and
+what is known of it. "No audit yet" is not filler; it is the honest answer to "is this rule known to hold?", and
+the way to turn it into a better answer is to audit, after which the caveat carries a report with its version.
+**What should an agent say?** The figure, the version it is true of, and each caveat in a plain sentence: "Total
+72000, as of the version the answer names; two deals break 'an opportunity has a positive amount' at the audit of version 11; the
+50000 cap has never been audited." [Chapter 15](15-agent-over-the-model.md) builds that sentence from the JSON an
+agent receives.
 
 ## Unknown and no value, opt-in
 
@@ -299,7 +337,7 @@ its `!=` are both false for an unknown date, so a question that must tell the un
 `is_unknown`. Aggregates skip both and report how many unknown values they skipped, as a caveat with the rows
 (a skipped `NO_VALUE` is exact, so it needs no caveat). A rule compared against an unknown value does not hold:
 nobody can say it is met, so a warned rule reports it, unless the rule itself admits it with `is_unknown`.
-The two values are stored in format 8: a reader that predates them refuses the space rather than reading them
+A reader of an earlier release that cannot represent the two values refuses the space rather than reading them
 as `None`.
 
 ```python
@@ -312,7 +350,7 @@ db.run(lambda tr: semantic(tr).update(deals[1], expected_close=NO_VALUE))
 tr = db.new_transaction()
 s = semantic(tr)
 print([s.get(deal).expected_close for deal in deals[:3]])
-answer = s.query({"from": ["via", ["cell", deals[0].name], "owner", "opportunities"],
+answer = s.query({"from": ["extent", "erp.Opportunity"],
                   "aggregate": ["count"], "where": ["is_unknown", ["attr", "expected_close"]]})
 print(answer["rows"])
 tr.abort()
@@ -326,9 +364,8 @@ Output:
 ```
 
 The third deal, never touched, still reads `None`: absent. The first two say, in the stored data, which kind
-of empty they are. The design keeps this cheap to adopt and cheap to ignore (it was adopted opt-in by the
-maintainer's ruling Q6); whether it helps an agent answer better is for the experiment of chapter 8 to measure,
-and has not been measured.
+of empty they are. The design keeps this cheap to adopt and cheap to ignore, which is why it is opt-in; whether it
+helps an agent answer better is for the experiment of chapter 8 to measure, and has not been measured.
 
 ## Ask the model: which rules hold, how strongly, and when were they last checked?
 
@@ -356,7 +393,7 @@ Output:
 Rule probability_range (structural): A probability is between 0 and 1.
 Rule amount_cap (audited): A deal above 50000 needs a second approval.
 Rule positive_amount (audited): An opportunity has a positive amount.
-latest report of positive_amount: version 9, 2 violator(s)
+latest report of positive_amount: version 11, 2 violator(s)
 the last commit broke: ['erp.Opportunity.positive_amount']
 ```
 
@@ -377,6 +414,10 @@ def form_validator(amount):                 # the copy: it guards one door
     if amount > 50000:
         raise ValueError("needs a second approval")
 
+try:
+    form_validator(Decimal("75000"))                                           # a person, through the form
+except ValueError as error:
+    print("the form:", error)
 db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("75000")),     # a script: no form involved
        attribution={"agent": "nightly-import"})
 tr = db.new_transaction()
@@ -389,6 +430,7 @@ tr.abort()
 Output:
 
 ```text
+the form: needs a second approval
 stored: 75000
 reported: [('erp.Opportunity.amount_cap', 1)]
 ```
@@ -453,7 +495,7 @@ except ProtoConstraintError as error:
 Output:
 
 ```text
-refused: at version 15, 1 violator(s) and 0 exception(s) in force
+refused: at version 17, 1 violator(s) and 0 exception(s) in force
 ['Rule positive_amount (structural): An opportunity has a positive amount.']
 refused: positive_amount
 ```
@@ -471,7 +513,7 @@ with an unknown, a no-value or an absent value is false, `!=` included, so the c
 that date. A question that must count the unknown ones says so with `is_unknown`:
 
 ```python
-OWNED = ["via", ["cell", deals[0].name], "owner", "opportunities"]
+OWNED = ["extent", "erp.Opportunity"]
 tr = db.new_transaction()
 s = semantic(tr)
 for where in (["!=", ["attr", "expected_close"], ["const", "2026-12-01"]],

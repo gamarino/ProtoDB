@@ -63,6 +63,76 @@ cell holds now, read through the catalog. Its fields read as attributes, a field
 its declared default (`stage`, `probability`), and a relation reads as the version of the entity at the other
 end.
 
+### Handles, versions and records
+
+Three objects appear in every chapter, and it pays to name them once, with the public parts of each:
+
+| Object | What it is | Its public parts |
+|---|---|---|
+| **handle** (`MutableObject`) | the entity's identity, which never changes: what `create` returns and what `update`, `link` and a query's `["cell", ...]` take | `.name`, the name of the entity's cell (`erp.User#` and a UUID) |
+| **version** (`Version`) | the entity as it is in the version a session reads: what `get` returns | its attributes (`version.title`, or `version["title"]` for a name such as `entity`); `.entity`, its handle; `.record`, the stored record, whose class's `__type_name__` is the entity's type |
+| **record** | the stored value itself, immutable | read through the version; chapters use it only to show what is stored |
+
+The one trap: a handle's `.name` is the cell's name, not a field called `name`. Ann's user has both:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+print(ann.name.split("#")[0], "| the field:", s.get(ann).name, "| the same entity:", s.get(ann).entity == ann)
+tr.abort()
+```
+
+Output:
+
+```text
+erp.User | the field: Ann Lee | the same entity: True
+```
+
+A few lower-level calls of the core database appear in later chapters only to *prove* a point about storage, never
+to work with a model: `record.has_defined_attr(name)` (does the stored record hold this name, rather than its
+default reading through?), `tr.get_mutable(cell name)` (the stored record of a cell, read without the model, to show
+what is physically stored), `tr.is_active` (whether a refused commit already ended a transaction) and
+`ObjectSpace.reload_registry` (chapter 6). A program that works with the model needs none of them.
+
+### A read of a name the model does not have
+
+A query refuses a name the model does not declare (below, "An edge case"), and so do `create` and `update`. A
+**read** of a version does not: an attribute that is not declared reads `None`, exactly like a declared field that
+was never written, so a typo is a silent wrong answer:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+deal = s.get(licences)
+print("amount:", deal.amount, "| amout (a typo):", deal.amout)
+
+declared = {a["name"] for a in s.describe("erp.Opportunity")["attributes"]}
+
+def read(version, name, type_name="erp.Opportunity"):
+    """A read that refuses a name the model does not declare: ask the model first."""
+    if name not in declared:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
+try:
+    read(deal, "amout")
+except ProtoValidationError as error:
+    print("refused:", error)
+tr.abort()
+```
+
+Output:
+
+```text
+amount: 12000 | amout (a typo): None
+refused: erp.Opportunity declares no attribute 'amout'
+```
+
+This asymmetry is a property of the current release, stated so that nobody relies on the opposite: `None` is how a
+version reads every absent value (chapter 10 explains why absence must stay `None`), and the version does not tell
+an absent value from an unknown name. A program or an agent that reads names it did not take from the model checks
+them against `describe` first, as `read` does, or asks with a query, which refuses them.
+
 Fields change with `update`; relations do not:
 
 ```python
@@ -86,8 +156,11 @@ update(owner=...): 'owner' is a role of 'erp.Opportunity'; change it with link a
 ## Both ends of a relation
 
 `owner` on the opportunity and `opportunities` on the user are the two ends of one relation, declared as
-`Relation("erp.User", cardinality="many-to-one", inverse="opportunities")` and its mirror. `link` and
-`unlink` change it, and both ends move together:
+`Relation("erp.User", cardinality="many-to-one", inverse="opportunities")` and its mirror. An end is one of four
+values: **`one`** (exactly one), **`optional`** (zero or one), **`many`** (any number) and **`some`** (at least one).
+A relation's `cardinality` names both ends, as `<the other end>-to-<this end>`: on `owner`, `many-to-one` says that
+a user has many opportunities and an opportunity has one owner; its mirror on the user is `one-to-many`.
+(Chapter 13 adds bounds such as `1..20`.) `link` and `unlink` change a relation, and both ends move together:
 
 ```python
 def reassign(tr):
@@ -243,13 +316,26 @@ Output:
 ```
 
 Values come back as Python values (the agent interface serialises them to JSON), and `terms` lists the catalog
-elements the query used, so an answer can be checked against the catalog. Starting from a cell is the point: a
-query walks relations from an entity, and the collection at a `many` end is where it filters (its plan above
-is a scan of the group's two memberships). The tree's grammar is section 11 of the [semantic model
-design](../../superpowers/specs/2026-11-15-semantic-model-mvp-design.md); the [semantic-model
-kit](../../kit/semantic/README.md) names every query an agent asks of its model in
-`docs/kit/semantic/queries.py`. Inside Python code, the LINQ front end of the [queries
-tutorial](../queries/README.md) works on the same records.
+elements the query used, so an answer can be checked against the catalog. These three start from a cell: a query
+walks relations from an entity, and the collection at a `many` end is where it filters (its plan above is a scan of
+the group's two memberships). A question about *every* entity of a type starts from the type instead,
+`["extent", "erp.Opportunity"]`:
+
+```python
+tr = db.new_transaction()
+print(semantic(tr).query({"from": ["extent", "erp.Opportunity"], "aggregate": ["count"]})["rows"])
+tr.abort()
+```
+
+Output:
+
+```text
+[{'count': 1}]
+```
+
+Every part of a tree (the origins, the operators, grouping and ordering, versions, what a missing value does) is in
+the [query reference](02a-query-reference.md), each with an example; read it after this chapter. Inside Python code,
+the LINQ front end of the [queries tutorial](../queries/README.md) works on the same records.
 
 ### An edge case: a step the model does not have
 
@@ -431,4 +517,5 @@ Output:
 
 </details>
 
-Next: [3. Computed attributes and aggregates](03-computed-and-aggregates.md)
+Next: [2a. Query reference](02a-query-reference.md), then [3. Computed attributes and
+aggregates](03-computed-and-aggregates.md)

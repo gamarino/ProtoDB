@@ -118,6 +118,21 @@ Output:
 refused: 'ship' is an intent: a data module declares no behaviour (an intent's implementation is code)
 ```
 
+The elements are dictionaries in the shape `describe` shows them, so a data module can be written by reading
+`describe` and copying a shape. Three kinds matter here:
+
+| Element | Keys | Example |
+|---|---|---|
+| field | `name`, `kind: "field"`, `value_type`, optional `meaning`, `unit` | the `competitor` above |
+| computed attribute | `name`, `kind: "computed"`, `value_type`, `expression` (text in the language of chapter 3) | the `large` above |
+| operational rule | `name`, `scope: "entity"`, `enforced: False`, `level` (`described`, `warned` or `audited`, chapter 10), `meaning`, `expression: {"ast": tree}`, a condition every entity should satisfy | exercise 1 below |
+
+A rule's expression is a tree of the [query reference](02a-query-reference.md#expressions-where). One operator
+matters for rules over new fields: **`is_missing`** is true when the entity holds no value under the name, which
+is how a rule says "names its competitor" (`["not", ["is_missing", ["attr", "competitor"]]]`). A comparison over a
+missing value is not false but missing ([query reference](02a-query-reference.md#missing-values)), so a rule over
+an optional field tests for presence explicitly.
+
 ### The loading rule
 
 Chapter 5 gave the rule by which a runtime registry loads modules and *verifies* each against the catalog the
@@ -309,7 +324,7 @@ db.run(lambda tr: semantic(tr).update(licences, region="APAC"), attribution={"ag
 tr = db.new_transaction()
 s = semantic(tr)
 print("spreadsheet:", SPREADSHEET[s.get(licences).number])
-answer = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+answer = s.query({"from": ["extent", "erp.Opportunity"],
                   "aggregate": ["sum", ["attr", "amount"]], "group_by": [["attr", "region"]]})
 print("the model:  ", answer["rows"], "at version", answer["version"]["number"])
 tr.abort()
@@ -394,7 +409,9 @@ required is a promotion, which audits the stored deals first (chapters 6 and 11)
 
 </details>
 
-**3.** An agent writes `note("regoin", "LATAM")` on the new deal. What happens, and how would anyone notice?
+**3.** An agent writes `note("regoin", "LATAM")` on the new deal. What happens, and how would anyone notice? (To
+find the deal, a query with `members=True` returns the versions it found, not only their values: [query
+reference](02a-query-reference.md#the-members-themselves-memberstrue).)
 
 <details>
 <summary>Solution</summary>
@@ -406,7 +423,7 @@ usage report shows it at once, beside the correct names:
 ```python
 def misspelt(tr):
     s = semantic(tr)
-    deal = s.query({"from": ["via", ["cell", licences.name], "owner", "opportunities"],
+    deal = s.query({"from": ["extent", "erp.Opportunity"],
                     "where": ["==", ["attr", "number"], ["const", 2]]}, members=True)["members"][0]
     s.get(deal.entity).note("regoin", "LATAM")
 
