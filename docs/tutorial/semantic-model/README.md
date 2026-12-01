@@ -96,8 +96,10 @@ stated, and models that change without a rewrite.
     model the source of truth?".
 15. [An agent over the model](15-agent-over-the-model.md): the real MCP server, started with a fixed attribution;
     what a language model receives; a round trip from `check_answerable` to `propose`; screening, propose-only
-    and attribution as the boundary; verified queries; `describe` in a context window; a retry loop fed by
-    diagnostics and caveats.
+    and attribution as the boundary; verified queries; `describe` in a context window; a retry loop that answers the
+    whole question or says what it dropped; one answer policy over unmatched words, errors, warnings and caveats;
+    the server beside a live application, a host configuration, and a reviewers' queue under a stricter acceptance
+    policy.
 
 ## Reading paths
 

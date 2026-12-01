@@ -22,7 +22,9 @@ supersedes it; until then, the proposal changes nothing anyone reads. Taught in
 ### acceptance policy
 The hook `accept_policy(statement, attribution)` that decides who may accept, replace or retract; the default
 refuses when the *attribution* has an `on_behalf_of` (an agent acting for a person). It guards against mistakes,
-not adversaries. Taught in [9](09-statements-and-attribution.md).
+not adversaries. It is code of the process that accepts (`ObjectSpace(..., accept_policy=...)`), not part of the
+database. Taught in [9](09-statements-and-attribution.md); a stricter one (a review board, no self-acceptance) in
+[15](15-agent-over-the-model.md).
 
 ### agent experiment
 The measured comparison of an agent's answers with and without the catalog (`docs/kit/semantic/agent-experiment.md`).
@@ -48,6 +50,11 @@ is complete. Taught in [11](11-migrations.md).
 ### alt_label
 A *statement* kind that adds a synonym to an element (a type is also called "deal"). Taught in
 [9](09-statements-and-attribution.md).
+
+### answer policy
+The rules an agent's host follows before it answers: every word grounded in the model or declared unanswered; an
+error never answered; warnings and caveats answered and stated; the version named; a zero checked before it is
+said. Taught in [15](15-agent-over-the-model.md).
 
 ### as-of read
 A read of an earlier version of the database through a session over `Database.snapshot_at(version)`: the data,
@@ -87,11 +94,14 @@ How a *role* refers to an entity: by identity (the default; it reads the current
 
 ### cardinality
 How many entities an end of a *relation* holds: `one`, `optional`, `many`, `some`, or bounds such as `1..20`
-and `3..*`. Taught in [2](02-entities-and-relations.md) and [13](13-richer-models.md).
+and `3..*`. On `A.r`, a relation of `A` to `B`, `X-to-Y` says "X of A for each B, and Y of B for each A"
+(`Opportunity.owner` is `many-to-one`: many opportunities for each user, one user for each opportunity). Taught in [2](02-entities-and-relations.md) and [13](13-richer-models.md).
 
 ### catalog
-The composed description of the model, stored in the database (root `__semanticCatalog`) by installing modules,
-readable by any program without the Python code. Taught in [1](01-declaring-a-model.md).
+The composed description of the model, stored in the database (root `__semanticCatalog`) by installing modules.
+A program in another language reads it without the Python code (format spec); a Python process that opens the
+database also imports the listed modules' code, to verify it against the catalog (chapter 5, and chapter 15 for the
+agent server). Taught in [1](01-declaring-a-model.md).
 
 ### caveat
 A warning that travels with the rows of a query answer: an operational rule (or a *caveats* note) that governs an

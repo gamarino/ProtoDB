@@ -16,8 +16,13 @@ returned, captured, never written by hand. You will see:
 * where the boundary is, and why it holds: screening of personal data, no tool that accepts, and an attribution
   the agent cannot choose;
 * how a verified query is reused, with the parameters a person declared for it;
-* how `describe` fits in a context window, and how diagnostics and caveats feed a retry loop;
-* one definition changed by a person, followed by the agent in another process.
+* how `describe` fits in a context window, and how diagnostics and caveats feed a retry loop that never drops
+  part of a question in silence;
+* **one answer policy**: when an agent may answer, and what it must say, given unmatched words, errors,
+  warnings and caveats;
+* one definition changed by a person, followed by the agent in another process;
+* the production shape: the server running beside a live application, the host's configuration, and a reviewer's
+  queue where proposals wait for a person under a stricter acceptance policy.
 
 The source-of-truth idea is the same as everywhere else, seen from the outside: the agent holds **no copy** of the
 model. Its system prompt does not define "pipeline", "won" or "amount"; it asks the server, which reads the
@@ -28,8 +33,10 @@ The chapter needs the optional extra `agent` (`pip install proto_db[agent]`, the
 ## The database the agent will serve
 
 A database in a directory (the server opens it from there), with the ERP, its operational rules
-(`erp_rules`, chapter 10), four deals, an audit of one rule, and two questions the sales manager verified, the
-second with a parameter:
+(`erp_rules`, chapter 10), four deals, an audit of one rule, two questions the sales manager verified, the
+second with a parameter, and one word the business uses every day stated once in the model: an **open** deal is
+one still being worked, a [defined concept](glossary.md#defined_concept) (chapters 9 and 14) that Carla records
+with its meaning, so that no consumer types the list of open stages again:
 
 ```python
 import os
@@ -72,18 +79,27 @@ WON_BY_ONE_OWNER = {"question": "How much has one owner won?", "parameters": {"l
 for question in (WON_BY_OWNER, WON_BY_ONE_OWNER):
     db.run(lambda tr: semantic(tr).accept(semantic(tr).propose("verified_query", "erp.Opportunity", question)),
            attribution={"agent": "carla"})
+
+def define_open(tr):
+    s = semantic(tr)
+    s.accept(s.propose("defined_concept", "erp.Opportunity.open",
+                       ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]]),
+             reason="the sales team's word for a deal still being worked")
+    s.accept(s.propose("definition", "erp.Opportunity.open", {"en": "A deal still being worked: not won, not lost"}),
+             reason="the sales team's word for a deal still being worked")
+
+db.run(define_open, attribution={"agent": "carla"})
 space.close()
 ```
 
-The space is closed before the server opens it. A file space is written by one process at a time unless a peer
-cluster coordinates several (chapter 10 of the [complete tutorial](../10-cluster.md)); in this chapter the program
-and the server take turns.
+The program closes the space here only so that every server this chapter starts finds the setup finished. A server
+and a writing application can have the same space open at the same time; [Running it beside a live
+application](#running-it-beside-a-live-application) shows it.
 
 ## Starting the server
 
 An operator starts the server for one database, and decides, on the command line, three things the agent can never
-change: which database it reads, which modules' code it may import (`--mapping`, the registry name to the import
-path), and **in whose name it writes**:
+change: which database it reads, where the modules' code is imported from, and **in whose name it writes**:
 
 ```text
 python -m proto_db.agent --path /srv/erp/space --database erp \
@@ -95,6 +111,18 @@ python -m proto_db.agent --path /srv/erp/space --database erp \
 `--on-behalf-of` are the [attribution](glossary.md#attribution) of every proposal this server writes: "the
 sales assistant, acting for Dana". (In attribution, *agent* is the W3C PROV word for whoever acts: a person, a
 program or an AI. Earlier chapters used it for Carla and Ann; here it names an AI.)
+
+**Why a server that answers from the catalog imports your modules.** Chapter 0 said the model is readable without
+the code that declared it, and the server's answers do come from the catalog: no answer reads a class. But the
+server is a Python *process* that opens the database, and every Python process that opens it follows the loading
+rule of chapter 5: it imports the code of every module the database lists and verifies it against the stored
+catalog, so that no Python process ever runs behaviour (an intent, a method) that disagrees with the data it
+reads. The server is no exception: it must be able to import `erp_model` and `erp_rules`, from its working
+directory or its `PYTHONPATH`. `--mapping NAME=IMPORT.PATH` is needed only when a module's import path differs
+from its registry name; here they are the same, and the flags only make that visible. A server that cannot
+import a listed module answers every call with a refusal that names the module, never a partial model. A reader
+in **another language** needs none of this: it reads the catalog's records through the [format
+spec](../../source/format-spec.rst), or sends JSON trees to a server like this one.
 
 An MCP host starts that command as a child process and talks JSON-RPC over its standard input and output. The
 helper below does the same with the MCP SDK's client: it starts the server, makes a list of calls, and returns, for
@@ -209,11 +237,11 @@ Output:
 
 ```text
 {"answerable": false, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": ["won"], "suggestions": {"won": []}}
-4346 characters of describe; its stage and amount:
+4637 characters of describe; its stage and amount:
 {"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true}
 {"name": "amount", "kind": "field", "value_type": "decimal", "required": true, "unit": "currency:company", "meaning": "The amount of the sale if it is won", "provenance": ["erp_model"], "value_type_enforced": true}
-{"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 6, "ref": "..."}}
-{"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 6, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}]}
+{"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 7, "ref": "..."}}
+{"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 7, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}]}
 ```
 
 Read it as the model does:
@@ -223,7 +251,13 @@ Read it as the model does:
    *value*: the next answer shows it among the values of `stage`. An unmatched word is not a failure, it is a
    question to settle before answering: here, settled by `describe`.
 2. `describe` says what `amount` is (the amount of the sale *if it is won*, in the company's currency) and that
-   `stage` takes five values, one of them `won`.
+   `stage` takes five values, one of them `won`. Read that JSON with care, because a model will not: the
+   `values` of `stage` are **described, not enforced** (an unnamed `Enum`, chapters 1 and 4), and
+   `value_type_enforced: true` is about the *kind* (every stored stage is a `str`), not about the list. Nothing in
+   this JSON flags the difference, so an agent cannot tell from it alone that a stored deal may hold a sixth
+   stage; the verbalization and `check_query`'s judgement of `stage == "maybe"` (chapter 8) are where the model
+   says it. Until `describe` marks which lists are enforced, the safe reading for an agent is that a `values`
+   list describes what the business uses, never that stored data cannot hold anything else.
 3. `check_query` found nothing wrong (`ok: true`) and states one thing it could **not** check: the unit. The model
    declares `amount` in `currency:company`, and `company` is not a path of an opportunity (chapter 1 explains the
    notation), so nothing in the catalog says which currency each amount is in, and a sum over two currencies would
@@ -235,13 +269,17 @@ Read it as the model does:
    been audited.
 
 So the honest answer to the manager is not "11000". It is the number *and* what the model knows about it. A host can
-turn the caveats and the warnings into that sentence without a language model at all:
+turn the caveats and the warnings into that sentence without a language model at all. The function below is used
+for every answer in this chapter; its last argument, the parts of a question the answer does not cover, is
+explained two sections down:
 
 ```python
-def answer_text(answer):
-    """What an agent says: the figure, the version it is true of, and every caveat in plain words."""
-    payload = json.loads(answer)
-    lines = [f"Won: {payload['rows'][0]['sum']} (as of version {payload['version']['number']})."]
+def answer_text(answer, label, unanswered=()):
+    """What an agent says: the figure, the version it is true of, every caveat and warning in plain words, and every
+    part of the question the figure does not cover."""
+    payload = json.loads(answer) if isinstance(answer, str) else answer
+    figure = next(iter(payload["rows"][0].values()))
+    lines = [f"{label}: {figure} (as of version {payload['version']['number']})."]
     for caveat in payload.get("caveats", ()):
         report = caveat["report"]
         rule = caveat["rule"].rsplit(".", 1)[1]
@@ -253,26 +291,74 @@ def answer_text(answer):
     for diagnostic in payload.get("diagnostics", ()):
         if diagnostic["repair"].startswith("unit not checked: "):
             lines.append(f"The unit of {diagnostic['element']} ({diagnostic['catalog']['unit']}) is not checked.")
+        elif diagnostic["severity"] == "warning":
+            lines.append(f"Note: {diagnostic['repair']}.")
+    for word, why in unanswered:
+        lines.append(f"Not answered: '{word}' ({why}), so the figure does not take it into account.")
     return " ".join(lines)
 
-print(answer_text(won))
+print(answer_text(won, "Won"))
 ```
 
 Output:
 
 ```text
-Won: 11000 (as of version 6). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
+Won: 11000 (as of version 7). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
 A caveat is attached whenever an operational rule reads an attribute the answer depends on, directly or through
 a computed attribute's expression (a sum of the users' `pipeline` carries the caveats of `amount`, chapter 10),
-including a rule nobody has audited yet. That can look like noise; it is the model stating what it does not know. The way to quiet it is
-not to drop the caveat but to give it a report: an operator who audits the rules on a schedule turns "never audited"
-into "no violations at version N".
+including a rule nobody has audited yet. That can look like noise; it is the model stating what it does not know. The
+way to quiet it is not to drop the caveat but to give it a report: an operator who audits the rules on a schedule
+turns "never audited" into "no violations at version N". The unit warning is different, and it is permanent *for
+this model*: `amount` is declared in `currency:company`, a source the catalog cannot look up, so **every** sum of
+it warns, grouped or not (chapter 8 has the table of when the warning appears). That is a decision the modeller
+made, and the way to remove it is to change the model, not to filter the sentence: give the deal its currency (a
+field `currency`, and the unit `currency:currency`), and the check reads each deal's currency and stays silent
+whenever a sum is over one.
 
-### A question with a word the model does not have
+### A question with words the model does not have
 
-The manager asks next for the deals *"closed"* last quarter. A model that guesses writes `stage == "closed"`:
+The manager asks next: *"How many deals did we close last quarter?"* The habit starts with the words. Two of
+them are not terms of the model, and before writing any tree the agent looks for each in what `describe` said
+about the type the question is about:
+
+```python
+QUESTION = ["deal", "closed", "last quarter"]
+_, _, (checked_words, opportunity) = ask(("check_answerable", {"terms": QUESTION}),
+                                         ("describe", {"type_name": "erp.Opportunity"}))
+print("unmatched:", json.loads(checked_words)["unmatched"])
+
+def settle(word, described):
+    """Where the model states a word check_answerable did not match: among an attribute's declared values, or in
+    the meaning of an attribute or an intent.  None: the model does not state it anywhere."""
+    for attribute in described["attributes"]:
+        if word in attribute.get("values", ()):
+            return f"a value of {attribute['name']}"
+    for element in described["attributes"] + described["intents"]:
+        if re.search(rf"\b{re.escape(word)}\b", element.get("meaning") or ""):
+            return f"the meaning of {element['name']}: {element['meaning']!r}"
+    return None
+
+settled = {word: settle(word, json.loads(opportunity)) for word in json.loads(checked_words)["unmatched"]}
+for word, where in settled.items():
+    print(f"{word!r}: {where or 'stated nowhere in the model'}")
+```
+
+Output:
+
+```text
+unmatched: ['closed', 'last quarter']
+'closed': the meaning of move_to: 'Move the opportunity to another stage; a won or lost opportunity is closed'
+'last quarter': stated nowhere in the model
+```
+
+"Closed" is grounded: the model's own sentence, the meaning of the `move_to` intent, says that a won or lost deal is
+closed. "Last quarter" is not: it needs the date a deal closed, and this database has none (the forecast module
+that adds `close_date`, chapter 5, is not installed, and `describe` lists no date at all). Whatever the agent
+answers, it cannot restrict the figure to last quarter, and it must not pretend that it did.
+
+A model that guesses instead of reading writes `stage == "closed"`:
 
 ```python
 CLOSED = {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "closed"]],
@@ -285,7 +371,7 @@ print(shown(refused) == shown(diagnosed))
 Output:
 
 ```text
-{"ok": false, "diagnostics": [{"code": "undeclared_value", "severity": "error", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them"}], "version": {"number": 6, "ref": "..."}}
+{"ok": false, "diagnostics": [{"code": "undeclared_value", "severity": "error", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them"}], "version": {"number": 7, "ref": "..."}}
 True
 ```
 
@@ -294,16 +380,17 @@ check answers instead with a diagnostic, an `error`, and a **repair** naming the
 `--checked`, `query` itself answers the same diagnostics in place of rows. The repair is text written for the model
 to read: put back in its context, it is what the next attempt is written from.
 
-### A retry loop
+### A retry loop that answers the whole question, or says what it dropped
 
-That is the whole loop an agent needs, and a host can enforce it rather than hope for it: check, repair from the
-diagnostics, check again, run, and answer with the caveats. Below, the model's part, rewriting the tree from the
-repair, is scripted (a real host would send the diagnostic to the model and receive a new tree); everything else
-is the server's:
+That is the loop an agent needs, and a host can enforce it rather than hope for it: check, repair from the
+diagnostics, check again, run, and answer with the caveats **and with every part of the question the tree does not
+cover**. Below, the model's part, rewriting the tree from the repair, is scripted (a real host would send the
+diagnostic to the model and receive a new tree); everything else is the server's or the host's:
 
 ```python
 def scripted_model(tree, diagnostics):
-    """Stands in for the language model: 'closed' means won or lost, the values the repair offers."""
+    """Stands in for the language model: it reads the repair and the meaning settle() found, 'a won or lost
+    opportunity is closed', and writes that."""
     assert diagnostics[0]["code"] == "undeclared_value"
     return {**tree, "where": ["in", ["attr", "stage"], ["const", ["won", "lost"]]]}
 
@@ -319,8 +406,10 @@ def answer_with_retries(tree, attempts=3):
         tree = scripted_model(tree, errors)
     raise RuntimeError("no answerable tree after the attempts allowed: say so to the user, do not guess")
 
+unanswered = [(word, "the model states nothing it means") for word, where in settled.items() if where is None]
 closed = answer_with_retries(CLOSED)
-print(closed["rows"], closed["query"]["where"])
+print(closed["query"]["where"])
+print(answer_text(closed, "Closed deals", unanswered))
 ```
 
 Output:
@@ -328,12 +417,87 @@ Output:
 ```text
 attempt 1: ['undeclared_value']
 attempt 2: ok
-[{'count': 2}] ['in', ['attr', 'stage'], ['const', ['won', 'lost']]]
+['in', ['attr', 'stage'], ['const', ['won', 'lost']]]
+Closed deals: 2 (as of version 7). Not answered: 'last quarter' (the model states nothing it means), so the figure does not take it into account.
 ```
 
-Two rules make the loop safe. It is bounded, and when it runs out the agent says that it could not answer, never a
-number it could not check. And a warning (`severity` `warning`, such as a caveat on a term) does not stop the
-loop: the answer is meaningful and qualified, and the qualification travels with it.
+Three rules make the loop safe. It is **bounded**, and when it runs out the agent says that it could not answer,
+never a number it could not check. A **warning** (`severity` `warning`, such as "unit not checked") does not stop
+the loop: the answer is meaningful and qualified, and the qualification travels with it. And a **word the model
+does not state is never dropped in silence**: the figure is "2 closed deals, at any date", and the sentence says
+that the date was not applied. A host that cannot say that should not answer at all; one that can lets the manager
+decide whether "closed, ever" is useful.
+
+The agent can do one more thing, so that the next agent does not have to repeat the search: propose "closed" as a
+defined concept of the model, with the sentence it was grounded on as its reason. A proposal changes nothing until a
+person accepts it; [the reviewer's queue](#a-reviewers-queue-and-a-stricter-acceptance-policy) below is where it
+waits:
+
+```python
+CLOSED_CONCEPT = {"kind": "defined_concept", "subject": "erp.Opportunity.closed",
+                  "value": ["in", ["attr", "stage"], ["const", ["won", "lost"]]],
+                  "reason": "the meaning of move_to: a won or lost opportunity is closed",
+                  "evidence": ["erp.Opportunity.move_to"]}
+_, _, (proposed_closed,) = ask(("propose", {"statement": CLOSED_CONCEPT}))
+print(shown(proposed_closed))
+```
+
+Output:
+
+```text
+{"id": "stmt#..."}
+```
+
+### One answer policy
+
+Everything above, stated once, as the rules a host gives its agent (in its instructions, and better, in its code,
+as `settle`, `answer_with_retries` and `answer_text` do). They are the rules of chapters 0, 8 and 10 seen from the
+agent's side, and they do not contradict one another:
+
+1. **Every word is grounded, or its part of the question is declared unanswered.** A word `check_answerable`
+   matches is a term of the model. A word it does not match is grounded when `describe` of the matched types
+   states it: as a declared value (`won`), or in a meaning (`closed`). A word the model states nowhere is never
+   guessed. If what remains is still a meaningful question ("closed deals" without "last quarter"), the agent answers
+   it and names the part it did not answer; if nothing meaningful remains ("what is Ann's revenue?" in chapter 0,
+   where the model has no revenue), the answer is that the model does not define the word, and the agent may
+   propose a definition.
+2. **An error is never answered.** A diagnostic of severity `error` means that no reading of the figure is correct
+   (chapter 8). The agent repairs from it and checks again, a bounded number of times, and then says it could not
+   answer.
+3. **A warning is answered and stated.** "Unit not checked" means the figure is meaningful under an assumption the
+   model cannot verify; the answer states the assumption. Which queries warn is predictable from the model
+   (chapter 8's table); a warning that appears on every sum is the model's design, changed in the model.
+4. **A caveat is answered and stated**, with the rule's level and its last audit (chapter 10). It follows what
+   the figure depends on, so asking the question another way does not remove it.
+5. **Every answer names the version it is true of**, and prefers a [verified query](#verified-queries-and-their-parameters)
+   when one asks the same question. A tree the agent wrote is checked, not verified, and the agent says so when
+   asked how reliable the figure is.
+6. **A zero is checked before it is said** when the question names something (an owner, a product): a sum over
+   nothing is `"0"`, the same answer as for an owner who won nothing ([verified
+   queries](#verified-queries-and-their-parameters) below shows how to tell them apart).
+
+The server's own instructions, printed at the start of this chapter, put rule 1 more bluntly: "a term it does not
+match cannot be answered from this database". Read them with rule 1: a word that is a declared value or that a
+meaning states is not a term, and is answerable; the instructions are right about every word the model states
+nowhere.
+
+The three outcomes of rule 1, from the server, in one call: "open" is a term since Carla defined it, "won" is a
+value, "revenue" is nothing the model states:
+
+```python
+_, _, (words,) = ask(("check_answerable", {"terms": ["open", "won", "revenue"]}))
+print("matched:", [word for word, found in json.loads(words)["matches"].items() if found])
+for word in json.loads(words)["unmatched"]:
+    print(f"{word!r}: {settle(word, json.loads(opportunity)) or 'stated nowhere: not answered, perhaps proposed'}")
+```
+
+Output:
+
+```text
+matched: ['open']
+'won': a value of stage
+'revenue': stated nowhere: not answered, perhaps proposed
+```
 
 ## The boundary
 
@@ -472,6 +636,29 @@ exactly the one checked, only values of the declared kinds fill it, so one verif
 and the agent has no reason to compose its own. A question no verified query covers is answered with the
 agent's own tree, which `check_query` checks but nobody verified, and the agent says so.
 
+**A zero needs a second look.** A sum over no member answers zero in the declared kind of its term, `"0"`, a
+decimal string like every other sum of `amount` (2a). So the verified question cannot tell "zed won nothing" from
+"there is no user zed": both are `"0"`. When a question names something, the agent asks whether it exists before
+it reports a zero about it:
+
+```python
+IS_THERE = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "zed"]],
+            "aggregate": ["count"]}
+_, _, (zed, exists) = ask(("query", {"tree": {"verified": one_owner["id"], "parameters": {"login": "zed"}}}),
+                          ("query", {"tree": IS_THERE}))
+print("won by zed:", json.loads(zed)["rows"], "| users called zed:", json.loads(exists)["rows"])
+```
+
+Output:
+
+```text
+won by zed: [{'sum': '0'}] | users called zed: [{'count': 0}]
+```
+
+"No user has the login zed" is the answer, not "zed won 0". The person who verifies a parameterised question can
+verify its companion too ("Is there a user with this login?", with the same parameter), so that both halves of the
+answer are trees a person checked.
+
 How does an agent find the right verified query for a question? By the same habit: `check_answerable` on the
 words, then `verified_queries` on the types the words matched, then reading each `question`. Matching a user's
 sentence to a verified question is the language model's job; the database's job is to say which questions exist and
@@ -495,11 +682,11 @@ Output:
 ```text
 erp.Group          578
 erp.Membership     837
-erp.Opportunity   4430
+erp.Opportunity   4721
 erp.Person         937
 erp.Quote          927
 erp.User          1268
-all: 8977
+all: 9268
 ```
 
 Three habits keep it small, and all three are the "ask the model first" habit applied to the context:
@@ -534,6 +721,237 @@ Output:
 the prompt is current: False
 the model says:        The amount of the sale if it is won, taxes excluded, in the company's currency
 ```
+
+## Running it beside a live application
+
+Everything so far started a fresh server for each list of calls, over a database nobody else was writing. In
+production the application writes deals all day, and the server runs beside it, started once by the host and
+kept for the whole conversation. That is supported, on one machine, without a cluster:
+
+* **Two processes, one space.** A file space is a directory that several processes on one machine may open at the
+  same time. Their commits are serialised by an operating-system lock on the space's root, each against the
+  latest root, exactly as the commits of two threads of one process are (chapter 5 of the [complete
+  tutorial](../05-concurrency.md)). Processes on *several* machines need the peer cluster of the complete
+  tutorial's [chapter 10](../10-cluster.md).
+* **The server reads the newest committed version at each call.** A deal the application commits is in the
+  agent's next answer, and the answer's version says which commit it reflects.
+* **The server writes only proposals**, which change the statements of the model, not the data, so they never
+  conflict with the application's writes of deals.
+* **A new module needs a restart of the server.** When the application installs a module, the server's reads
+  follow the catalog at once, but the server's process still has the code of the modules it started with, and the
+  loading rule (chapter 5) refuses its next commit until that process is restarted with the new module's code
+  available. Deploy the module's code where the server imports from, install it, restart the server.
+
+All four, against the real process. The application keeps its own space open throughout; the server is started
+once, and the application commits between two of its calls:
+
+```python
+def live(*steps):
+    """One server session kept open, as a host keeps it: each step is a (tool, arguments) call, or a function the
+    application runs between two calls."""
+    async def session():
+        with open(os.path.join(home.name, "server.log"), "a", encoding="utf-8") as errlog:
+            async with stdio_client(SERVER, errlog=errlog) as (read, write):
+                async with ClientSession(read, write) as client:
+                    await client.initialize()
+                    answers = []
+                    for step in steps:
+                        if callable(step):
+                            step()
+                            continue
+                        result = await client.call_tool(*step)
+                        answers.append(("ERROR " if result.isError else "") + result.content[0].text)
+                    return answers
+    return asyncio.run(session())
+
+app = ObjectSpace(FileStorage(PATH))           # the application's process: its space stays open all along
+app_db = app.open_database("erp")
+
+def ann_wins_a_deal():
+    def win(tr):
+        s = semantic(tr)
+        [ann] = s.query({"from": ["extent", "erp.User"],
+                         "where": ["==", ["attr", "login"], ["const", "ann"]]})["rows"]
+        [pat] = s.query({"from": ["extent", "erp.Person"]})["rows"]
+        s.create("erp.Opportunity", number=5, title="deal 5", amount=Decimal("4000"), stage="won", owner=ann,
+                 contact=pat)
+    app_db.run(win, attribution={"agent": "crm-app"})
+
+def deploy_the_forecast():
+    app_db.run(lambda tr: tr.install_module("erp_forecast"), attribution={"agent": "carla"})
+
+NOTE = {"kind": "definition", "subject": "erp.Opportunity.title", "value": {"en": "A short name for the deal"}}
+before, after, described, refused = live(("query", {"tree": WON}), ann_wins_a_deal, ("query", {"tree": WON}),
+                                         deploy_the_forecast, ("describe", {"type_name": "erp.Opportunity"}),
+                                         ("propose", {"statement": NOTE}))
+for answer in (before, after):
+    print(json.loads(answer)["rows"], "at version", json.loads(answer)["version"]["number"])
+print("close_date described:", any(a["name"] == "close_date" for a in json.loads(described)["attributes"]))
+print(refused)
+```
+
+Output:
+
+```text
+[{'sum': '11000'}] at version 10
+[{'sum': '15000'}] at version 11
+close_date described: True
+ERROR Error executing tool propose: Database 'erp': registry built for modules ['base', 'erp_model', 'erp_rules'] but the database lists ['base', 'erp_model', 'erp_rules', 'erp_forecast']; there is no automatic rebuild: call ObjectSpace.reload_registry('erp') to rebuild it
+```
+
+The second answer includes the deal the application committed while the server was running (4000 more, won), and
+names the newer version. After the forecast module was installed, the server's `describe` already listed
+`close_date`, read from the catalog, and its proposal was refused. The refusal is the loading rule's message,
+written for a Python program, which would call `ObjectSpace.reload_registry` once its code is deployed; the agent
+cannot, and need not: for the server, the operator's answer is a restart. A host restarts it the way it started
+it, and the next process loads the new list of modules:
+
+```python
+_, _, (accepted_now,) = ask(("propose", {"statement": NOTE}))
+print(shown(accepted_now))
+```
+
+Output:
+
+```text
+{"id": "stmt#..."}
+```
+
+### The host's configuration
+
+A host (a chat application, an IDE, an agent framework) is told how to start a tool server in a configuration
+file. MCP clients use the same shape, a command, its arguments, a working directory and an environment; the
+names of the keys vary slightly between hosts, so take this as the content to put in yours, with the paths of your
+installation:
+
+```text
+{
+  "mcpServers": {
+    "erp": {
+      "command": "/srv/erp/venv/bin/python",
+      "args": ["-m", "proto_db.agent",
+               "--path", "/srv/erp/space", "--database", "erp", "--checked",
+               "--agent-name", "sales-assistant", "--on-behalf-of", "dana",
+               "--log", "/var/log/erp-agent/operator.log",
+               "--usage-log", "/var/log/erp-agent/usage.jsonl"],
+      "cwd": "/srv/erp/app",
+      "env": {"PYTHONPATH": "/srv/erp/app"}
+    }
+  }
+}
+```
+
+* `command` is the Python of the environment where `proto_db[agent]` and the application's model modules are
+  installed; `cwd` or `PYTHONPATH` is where the server imports `erp_model` and the others from (the same code the
+  application runs).
+* The attribution is fixed here, by whoever writes this file: one configuration per person an assistant acts for,
+  or one per shared assistant with `--on-behalf-of` naming the team. The agent can change none of it.
+* `--log` keeps the operator's log (the original messages the agent is not told, which may hold stored data) in a
+  file, never in the host; `--usage-log` appends the size of every call, which is the cost of a conversation.
+* The space directory must be readable and writable by the user the host runs the server as, because proposals
+  are commits.
+
+### A reviewer's queue and a stricter acceptance policy
+
+A proposal waits until a person decides on it. The queue is a question the model answers: the proposals no later
+statement has accepted, rejected or withdrawn. The reviewers' application asks it, and shows, for each, who
+proposed it and for whom, read from the attribution of its commit (the recipe of chapter 9):
+
+```python
+def proposed_by(db, statement_id):
+    """The attribution of the commit that wrote the statement statement_id, or None (not found, not committed)."""
+    tr = db.new_transaction()
+    try:
+        found = [st for st in semantic(tr).statements() if st["id"] == statement_id]
+    finally:
+        tr.abort()
+    if not found or found[0]["transaction"] is None:
+        return None
+    return next(entry.attribution for entry in db.history() if entry.version == found[0]["transaction"])
+
+def queue(db):
+    """The proposals no later statement has decided: the reviewers' queue."""
+    tr = db.new_transaction()
+    try:
+        statements = semantic(tr).statements()
+    finally:
+        tr.abort()
+    decided = {st["supersedes"] for st in statements if st["supersedes"]}
+    return [st for st in statements if st["status"] == "proposed" and st["id"] not in decided]
+
+for st in queue(app_db):
+    by = proposed_by(app_db, st["id"])
+    print(f"{st['kind']:15} {st['subject']:22} by {by['agent']} for {by.get('on_behalf_of')} | {st['reason']}")
+```
+
+Output:
+
+```text
+defined_concept erp.Opportunity.closed by sales-assistant for dana | the meaning of move_to: a won or lost opportunity is closed
+definition      erp.Opportunity.title  by sales-assistant for dana | None
+```
+
+The default acceptance policy (chapter 9) refuses only an acceptance made *on behalf of* someone. That keeps an
+agent from accepting, and nothing more: anyone acting for themselves may accept, including the person the agent
+acted for, and a person may propose and accept in one commit. A team that wants a second pair of eyes says so in
+its own policy, a function of the statement being decided and the attribution of the commit deciding it. This
+one admits only the members of a review board, acting for themselves, who neither wrote the proposal nor asked
+for it, which also rules out proposing and accepting in one commit:
+
+```python
+from proto_db import ProtoValidationError
+
+REVIEW_BOARD = {"carla", "dana"}
+
+def review_board(statement, attribution):
+    """A reviewer, acting for themselves, who neither wrote the decided proposal nor had it written for them."""
+    if attribution is None or "on_behalf_of" in attribution or attribution.get("agent") not in REVIEW_BOARD:
+        return False
+    proposer = proposed_by(review_db, statement.get("supersedes"))
+    return proposer is not None and attribution["agent"] not in (proposer.get("agent"), proposer.get("on_behalf_of"))
+
+review = ObjectSpace(FileStorage(PATH), accept_policy=review_board)     # the reviewers' application
+review_db = review.open_database("erp")
+[closed_proposal] = [st for st in queue(review_db) if st["subject"] == "erp.Opportunity.closed"]
+for reviewer in ("ann", "dana", "carla"):
+    try:
+        review_db.run(lambda tr: semantic(tr).accept(closed_proposal["id"], reason="as move_to states it"),
+                      attribution={"agent": reviewer})
+        print(reviewer, "accepted")
+    except ProtoValidationError as error:
+        print(reviewer, "refused:", error)
+review.close()
+app.close()
+
+_, _, (words,) = ask(("check_answerable", {"terms": ["closed"]}))
+print(json.loads(words)["matches"]["closed"])
+```
+
+Output:
+
+```text
+ann refused: the acceptance policy refuses this statement
+dana refused: the acceptance policy refuses this statement
+carla accepted
+[{'kind': 'attribute', 'type_name': 'erp.Opportunity', 'name': 'closed', 'via': 'name'}]
+```
+
+Ann is not on the board. Dana is, but the agent proposed this on her behalf, so her acceptance would be the
+requester approving her own request. Carla accepts, and from that commit on every agent finds "closed" as a term of
+the model: the search the first agent made by hand is now one statement, attributed to the agent that proposed it,
+the person it acted for, and the person who accepted it.
+
+The honest limits are chapter 9's, and they matter more here:
+
+* **The policy is code of the process that accepts, not part of the database.** The reviewers' application is
+  opened with it; a process opened with the default policy accepts under the default. The server never accepts,
+  under any policy.
+* **Attribution is declared.** The policy believes the names the commit declares, so it guards against mistakes
+  (an agent's proposal accepted by the person who asked for it, a hurried self-approval), not against someone who
+  writes another person's name into their own program. Making it a security boundary takes something outside the
+  database that proves who writes: only the reviewers' application holds the credentials to accept, for example.
+* **A refusal does not say which condition failed.** The policy answers yes or no; a reviewers' application that
+  wants to explain a refusal evaluates the same conditions itself before it calls `accept`.
 
 ## What the server does not do
 
@@ -596,6 +1014,11 @@ ERROR Error executing tool propose: A proposal is a map with a kind, a subject a
 {"id": "stmt#..."}
 ```
 
+Read the refusal closely, as a retry loop would: it lists the fields a proposal takes, which is what matters, but
+its last words, "it states no status", describe the earlier case of a forged status, not this one, which carried an
+attribution. The message names the fields allowed, not the one that was refused, so a host that feeds it back to
+a model should compare the keys it sent with the list rather than trust the last sentence.
+
 </details>
 
 **3.** The manager asks "how much is in the pipeline?" Which calls give a context-sized answer, and what does the
@@ -613,6 +1036,10 @@ _, _, (words,) = ask(("check_answerable", {"terms": ["pipeline"]}))
 _, _, (user,) = ask(("describe", {"type_name": match["type_name"]}))
 pipeline = next(a for a in json.loads(user)["attributes"] if a["name"] == "pipeline")
 print(match["type_name"], len(user), "|", pipeline["meaning"], "|", pipeline["expression"]["ast"])
+
+COMPANY = {"from": ["extent", "erp.User"], "aggregate": ["sum", ["attr", "pipeline"]]}
+_, _, (company,) = ask(("query", {"tree": COMPANY}))
+print(answer_text(company, "Company pipeline"))
 home.cleanup()
 ```
 
@@ -620,10 +1047,16 @@ Output:
 
 ```text
 erp.User 1268 | The total amount of the user's opportunities that are not lost | ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
+Company pipeline: 27000 (as of version 15). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
-The per-user pipeline is an attribute; the company's is the same condition over every deal, one tree over the extent
-(chapter 8). The agent learned the condition from the model, not from its prompt.
+The per-user pipeline is an attribute, and the company's is the sum of it over every user: one tree that names the
+model's term and restates nothing. The tempting alternative, summing `amount` over the deals whose stage is not
+`lost`, gives the same figure today and is a copy of the definition: when the business changes what the pipeline
+counts (chapter 14 changes a definition the same way), the sum of `pipeline` follows and the restated condition
+does not. The answer still carries the caveats and the unit warning of `amount`, because `pipeline` is computed
+from it (rule 4 of the answer policy). The agent learned the word from the model, not from its prompt, and used
+the model's term rather than its own formula.
 
 </details>
 
