@@ -1186,5 +1186,16 @@ def test_a_required_field_judges_what_the_write_does_not_stored_data(db, monkeyp
     assert s.get(order).number is None                                # still a stored violator
     with pytest.raises(ProtoConstraintError, match="required"):
         s.update(order, number=None, date=date(2026, 7, 2))           # the write sets it to nil: refused
+    tr.abort()
+    tr = db.new_transaction()                                         # the stored violator is audited and reported
+    s = semantic(tr)
+    rule = "acme.sales.Order.number.required"
+    report = s.audit(rule)
+    assert (report["rule"], report["violators"], report["checked"]) == (rule, [order.name], 1)
+    tr.commit()
+    assert semantic(db.new_transaction()).reports()[rule]["violators"] == [order.name]   # the stored report
+    tr = db.new_transaction()
+    s = semantic(tr)
     s.update(order, number=4)                                         # the repair
     tr.commit()
+    assert semantic(db.new_transaction()).audit(rule)["violators"] == []

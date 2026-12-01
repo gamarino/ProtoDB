@@ -194,6 +194,38 @@ def commit_reports(model: Mapping, touched: Mapping, items: Iterable[Mapping], r
 
 # -- audits ---------------------------------------------------------------------------------------------------
 
+def required_tree(name: str) -> list:
+    """The one predicate of a required field ``name``: "the entity holds ``name``", a value that is neither absent nor
+    nil (a default counts).  What the audit of ``<type>.<field>.required`` and a promotion that makes a field required
+    evaluate (D77, D92)."""
+    return ["!=", ["attr", name], ["const", None]]
+
+
+def required_rule(model: Mapping, rule: str):
+    """``(declaring type name, field element)`` when ``rule`` is ``<type>.<field>.required`` and ``<type>`` declares
+    the current required field ``<field>`` (D92), else ``None``."""
+    head, dot, last = rule.rpartition(".") if isinstance(rule, str) else ("", "", "")
+    type_name, dot2, name = head.rpartition(".") if dot and last == "required" else ("", "", "")
+    entity = model["entities"].get(type_name) if dot2 else None
+    element = None if entity is None or "roles" in entity else next(
+        (e for e in entity.get("attributes", ()) if e["name"] == name and "inherited_from" not in e), None)
+    if element is None or element.get("kind", "field") != "field" or not element.get("required") \
+            or element.get("retired"):
+        return None
+    return type_name, element
+
+
+def required_constraint(type_name: str, element: Mapping) -> dict:
+    """The rule a required field states, as ``describe`` lists it among the rules (D92): ``<field>.required``, a
+    structural rule (a write refuses what breaks it) that :func:`audit` audits, since data stored before writes
+    refused it may break it."""
+    return {"name": f"{element['name']}.required", "kind": "required", "field": element["name"],
+            "expression": {"ast": required_tree(element["name"])},
+            "meaning": f"Every {element.get('inherited_from', type_name)} has a {element['name']}",
+            "level": "structural",
+            **({"inherited_from": element["inherited_from"]} if "inherited_from" in element else {})}
+
+
 def _find_rule(model: Mapping, rule: str) -> tuple:
     """``(declaring type name, constraint)`` of the operational rule ``rule`` (``Type.constraint``) of ``model``.  A
     rule the catalog does not hold, a structural one (it refuses at commit, so there is nothing to audit) or one that
@@ -301,6 +333,10 @@ def _audit_over(snapshot, rule: str) -> tuple:
     from .session import semantic
     session = semantic(snapshot)
     model = session._verified()
+    required = required_rule(model, rule)
+    if required is not None:                # a required field (D92): audited, as stored data may break it
+        stored, own = session._statement_items()
+        return _evaluated_over(session, rule, required[0], required_constraint(*required), exempted(stored + own, rule))
     type_name, constraint = _find_rule(model, rule)
     if "roles" in model["entities"][type_name]:
         return _atoms_over(session, rule, type_name, constraint)
@@ -425,7 +461,8 @@ def audit(session, rule: str) -> dict:
     (``CELL_NAMES`` and ``CELL`` preconditions), so a write that lands between the audit and the commit conflicts it.
     The entities audited are those of the rule's type or a subtype, wherever their cell is: one reclassified into the
     type from a cell named for a supertype is audited too (Task 17).  ``<relationship>.key`` audits a relationship's
-    key that is not enforced (:func:`audit_key`)."""
+    key that is not enforced (:func:`audit_key`).  ``<type>.<field>.required`` audits a required field (D92): a write
+    refuses to leave it without a value, but an entity stored before that refusal may hold nil."""
     if key_rule(_unrecorded(session)._verified(), rule) is not None:
         return audit_key(session, rule)
     transaction = session._transaction()

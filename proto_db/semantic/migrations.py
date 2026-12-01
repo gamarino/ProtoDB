@@ -1835,8 +1835,9 @@ def dry_run(db, statement_id: str, *, as_of=None, sample: int = 20) -> dict:
 # -- promotion (spec section 6.4; Task 17) -------------------------------------------------------------------------
 
 def _required_tree(name: str) -> list:
-    """The predicate "the entity holds ``name``": a value that is neither absent nor nil (a default counts)."""
-    return ["!=", ["attr", name], ["const", None]]
+    """The predicate "the entity holds ``name``" (:func:`proto_db.semantic.rules.required_tree`, the one predicate)."""
+    from .rules import required_tree
+    return required_tree(name)
 
 
 def enumeration_fields(model: Mapping, name: str) -> list:

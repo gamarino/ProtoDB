@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   write path by one check, which judges what the write does: `update(..., field=None)` and `create(..., field=None)`,
   accepted before, are refused, as is an intent's, a migration's or a data module's write that sets it to nil. An
   entity already stored with a nil required field stays writable (its other fields can be updated and it can be
-  related to); setting the field repairs it.
+  related to); setting the field repairs it `audit("<type>.<field>.required")` names such entities.
 - The agent's `propose` refusal names the fields a proposal lacks or does not take (`'attribution'`), instead of
   ending "it states no status"; the MCP server's instructions (outside the baseline) say that an unmatched word is
   settled from what `describe` states or that part is not answered. The experiment baseline's instructions and
