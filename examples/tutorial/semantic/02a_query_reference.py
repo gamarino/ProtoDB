@@ -292,23 +292,27 @@ _expect("""
 True [{'number': 5, 'stage': 'invoiced'}]
 """)
 
-# -- 02a-query-reference.md, line 491 ----------------------------------------
+# -- 02a-query-reference.md, line 492 ----------------------------------------
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
                              "where": [">", ["attr", "close_date"], ["const", {"date": "2026-11-01"}]],
                              "select": ["number", "amount", "close_date"]})
 for row in operations.query(db, tree)["rows"]:
     print(row["type_name"], row["values"], row["entity"]["cell"].split("#")[0])
+as_text = {"from": DEALS, "where": [">", ["attr", "close_date"], ["const", "2026-11-01"]]}
 try:
-    operations.query(db, {"from": DEALS, "where": [">", ["attr", "close_date"], ["const", "2026-11-01"]]})
+    operations.query(db, as_text)
 except ProtoValidationError as error:
     print("refused:", error)
+print([finding["code"] for finding in operations.check_query(db, as_text)["diagnostics"]],
+      [finding["code"] for finding in diagnose(s, as_text)], s.query(as_text)["rows"])
 print(operations.query(db, {"from": ["extent", "erp.User"], "select": ["login", "name"],
                             "order_by": [[["attr", "login"], "asc"]]})["rows"][0]["values"])
 tr.abort()
 space.close()
 _expect("""
 erp.Opportunity {'number': 1, 'amount': '12000', 'close_date': '2026-12-20'} erp.Opportunity
-refused: the query's 'where': Operator '>' compares a date with a text: values of different kinds are never equal or ordered, so an agent query refuses the comparison instead of answering it as false
+refused: the query's 'where' at /where: operator '>' compares 'close_date', a date, with a constant, a text: values of different kinds are never equal or ordered, so the comparison is false for every value; instead, write the constant as a date (in JSON, {"date": "YYYY-MM-DD"})
+['wrong_kind'] ['wrong_kind'] []
 {'login': 'ann'}
 """)
 

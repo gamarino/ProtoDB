@@ -298,6 +298,7 @@ cardinality, unit or rule level) and a suggested repair:
 | `wrong_direction` | error | a step that is not a relation of this type but is the inverse of one (`opportunity` from an `erp.Opportunity`, where `quotes` is meant) | the inverse's name |
 | `many_step` | error | an `attr` path that goes through a `many` end before its last step (`quotes.amount`) | a `via` over the relation, which yields the members |
 | `caveat` | warning | a term that reads an attribute whose catalog carries `caveats` | none: the caveat itself |
+| `wrong_kind` | error | terms of two declared kinds compared (`close_date > "2026-11-01"`, a date with a text: false for every value), or arithmetic, `sum` or `avg` over a kind they do not take | the kind to write the constant in, and its JSON spelling |
 
 A name the model does not declare at all (a `from` step or an attribute that is not there) is not a diagnostic:
 it is refused, by `query` and by `check_query` alike, as chapter 2 showed with `deals`. The diagnostics are for

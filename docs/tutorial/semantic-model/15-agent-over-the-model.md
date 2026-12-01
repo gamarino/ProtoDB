@@ -188,7 +188,7 @@ Output:
 
 ```text
 proto_db
-A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, their attributes and roles, what each means and which module defined it.  check_answerable says whether the catalog names every term of a question; a term it does not match cannot be answered from this database (suggestions are only suggestions).  query runs a query tree on one version and answers its rows, explain(), the version read and the catalog terms used; personal and secret attributes are never returned; it refuses, rather than answering as empty, a comparison between values of different kinds and a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a statement for a person to accept (an agent never accepts); verified_queries lists the questions a person verified, which query runs by reference.
+A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, their attributes and roles, what each means and which module defined it.  check_answerable says whether the catalog names every term of a question; a word it does not match is not a term of the model: settle it from what describe states (a declared value of an attribute, a meaning), or do not answer that part and say so (suggestions are only suggestions, never matches).  query runs a query tree on one version and answers its rows, explain(), the version read and the catalog terms used; personal and secret attributes are never returned; it refuses, rather than answering as empty, a comparison between values of different kinds and a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a statement for a person to accept (an agent never accepts); verified_queries lists the questions a person verified, which query runs by reference.
 
 list_entities    ['filter', 'limit', 'after'] | Where to start: the entity types of the database, with label and meaning, and per type the...
 describe         ['type_name'] | The composed entity type_name: its attributes, roles, intents, constraints, the module tha...
@@ -237,8 +237,8 @@ Output:
 
 ```text
 {"answerable": false, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": ["won"], "suggestions": {"won": []}}
-4637 characters of describe; its stage and amount:
-{"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true}
+4663 characters of describe; its stage and amount:
+{"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true, "values_enforced": false}
 {"name": "amount", "kind": "field", "value_type": "decimal", "required": true, "unit": "currency:company", "meaning": "The amount of the sale if it is won", "provenance": ["erp_model"], "value_type_enforced": true}
 {"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 7, "ref": "..."}}
 {"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 7, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}]}
@@ -252,12 +252,11 @@ Read it as the model does:
    question to settle before answering: here, settled by `describe`.
 2. `describe` says what `amount` is (the amount of the sale *if it is won*, in the company's currency) and that
    `stage` takes five values, one of them `won`. Read that JSON with care, because a model will not: the
-   `values` of `stage` are **described, not enforced** (an unnamed `Enum`, chapters 1 and 4), and
-   `value_type_enforced: true` is about the *kind* (every stored stage is a `str`), not about the list. Nothing in
-   this JSON flags the difference, so an agent cannot tell from it alone that a stored deal may hold a sixth
-   stage; the verbalization and `check_query`'s judgement of `stage == "maybe"` (chapter 8) are where the model
-   says it. Until `describe` marks which lists are enforced, the safe reading for an agent is that a `values`
-   list describes what the business uses, never that stored data cannot hold anything else.
+   `values` of `stage` are **described, not enforced** (an unnamed `Enum`, chapters 1 and 4), and the JSON says
+   so: `values_enforced: false` is about the list, `value_type_enforced: true` about the *kind* (every stored
+   stage is a `str`). So a stored deal may hold a sixth stage, and the agent reads the list as what the business
+   uses, not as a guarantee; a field whose list is an enforced enumeration says `values_enforced: true`, and no
+   write can put another value there.
 3. `check_query` found nothing wrong (`ok: true`) and states one thing it could **not** check: the unit. The model
    declares `amount` in `currency:company`, and `company` is not a path of an opportunity (chapter 1 explains the
    notation), so nothing in the catalog says which currency each amount is in, and a sum over two currencies would
@@ -476,10 +475,9 @@ agent's side, and they do not contradict one another:
    nothing is `"0"`, the same answer as for an owner who won nothing ([verified
    queries](#verified-queries-and-their-parameters) below shows how to tell them apart).
 
-The server's own instructions, printed at the start of this chapter, put rule 1 more bluntly: "a term it does not
-match cannot be answered from this database". Read them with rule 1: a word that is a declared value or that a
-meaning states is not a term, and is answerable; the instructions are right about every word the model states
-nowhere.
+The server's own instructions, printed at the start of this chapter, state rule 1 the same way: a word
+`check_answerable` does not match is not a term of the model, and is settled from what `describe` states (a
+declared value, a meaning), or that part is not answered and the answer says so.
 
 The three outcomes of rule 1, from the server, in one call: "open" is a term since Carla defined it, "won" is a
 value, "revenue" is nothing the model states:
@@ -564,7 +562,7 @@ tr.abort()
 Output:
 
 ```text
-ERROR Error executing tool propose: A proposal is a map with a kind, a subject and a value, and optionally ['evidence', 'qualifiers', 'reason']; it states no status
+ERROR Error executing tool propose: A proposal takes only the fields ['evidence', 'kind', 'qualifiers', 'reason', 'subject', 'value']; 'status' is not one of them (a proposal's status and attribution are never the proposer's to state)
 proposed {'agent': 'sales-assistant', 'on_behalf_of': 'dana', 'activity': 'propose'}
 ```
 
@@ -681,12 +679,12 @@ Output:
 
 ```text
 erp.Group          578
-erp.Membership     837
-erp.Opportunity   4721
+erp.Membership     863
+erp.Opportunity   4747
 erp.Person         937
 erp.Quote          927
 erp.User          1268
-all: 9268
+all: 9320
 ```
 
 Three habits keep it small, and all three are the "ask the model first" habit applied to the context:
@@ -737,10 +735,12 @@ kept for the whole conversation. That is supported, on one machine, without a cl
   agent's next answer, and the answer's version says which commit it reflects.
 * **The server writes only proposals**, which change the statements of the model, not the data, so they never
   conflict with the application's writes of deals.
-* **A new module needs a restart of the server.** When the application installs a module, the server's reads
-  follow the catalog at once, but the server's process still has the code of the modules it started with, and the
-  loading rule (chapter 5) refuses its next commit until that process is restarted with the new module's code
-  available. Deploy the module's code where the server imports from, install it, restart the server.
+* **A new module needs its code where the server imports from, not a restart.** When the application installs a
+  module, the server's next call reads the new catalog, and every Python process that opens the database loads and
+  verifies the listed modules' code (the loading rule, chapter 5), the server included: it loads the new module
+  at that call and goes on. Deploy the module's code where the server imports from, then install it. If the code
+  is not there, every tool answers that the server cannot load the module and that its operator must make the
+  code importable; once that is done, the next call loads it, still without a restart.
 
 All four, against the real process. The application keeps its own space open throughout; the server is started
 once, and the application commits between two of its calls:
@@ -781,13 +781,13 @@ def deploy_the_forecast():
     app_db.run(lambda tr: tr.install_module("erp_forecast"), attribution={"agent": "carla"})
 
 NOTE = {"kind": "definition", "subject": "erp.Opportunity.title", "value": {"en": "A short name for the deal"}}
-before, after, described, refused = live(("query", {"tree": WON}), ann_wins_a_deal, ("query", {"tree": WON}),
+before, after, described, proposed = live(("query", {"tree": WON}), ann_wins_a_deal, ("query", {"tree": WON}),
                                          deploy_the_forecast, ("describe", {"type_name": "erp.Opportunity"}),
                                          ("propose", {"statement": NOTE}))
 for answer in (before, after):
     print(json.loads(answer)["rows"], "at version", json.loads(answer)["version"]["number"])
 print("close_date described:", any(a["name"] == "close_date" for a in json.loads(described)["attributes"]))
-print(refused)
+print(shown(proposed))
 ```
 
 Output:
@@ -796,26 +796,13 @@ Output:
 [{'sum': '11000'}] at version 10
 [{'sum': '15000'}] at version 11
 close_date described: True
-ERROR Error executing tool propose: Database 'erp': registry built for modules ['base', 'erp_model', 'erp_rules'] but the database lists ['base', 'erp_model', 'erp_rules', 'erp_forecast']; there is no automatic rebuild: call ObjectSpace.reload_registry('erp') to rebuild it
+{"id": "stmt#..."}
 ```
 
 The second answer includes the deal the application committed while the server was running (4000 more, won), and
 names the newer version. After the forecast module was installed, the server's `describe` already listed
-`close_date`, read from the catalog, and its proposal was refused. The refusal is the loading rule's message,
-written for a Python program, which would call `ObjectSpace.reload_registry` once its code is deployed; the agent
-cannot, and need not: for the server, the operator's answer is a restart. A host restarts it the way it started
-it, and the next process loads the new list of modules:
-
-```python
-_, _, (accepted_now,) = ask(("propose", {"statement": NOTE}))
-print(shown(accepted_now))
-```
-
-Output:
-
-```text
-{"id": "stmt#..."}
-```
+`close_date`, read from the catalog of the version it read, and its next proposal was written: the server loaded
+the forecast module's code at that call, as a restarted process would at its first.
 
 ### The host's configuration
 
@@ -1010,14 +997,13 @@ print(shown(plain))
 Output:
 
 ```text
-ERROR Error executing tool propose: A proposal is a map with a kind, a subject and a value, and optionally ['evidence', 'qualifiers', 'reason']; it states no status
+ERROR Error executing tool propose: A proposal takes only the fields ['evidence', 'kind', 'qualifiers', 'reason', 'subject', 'value']; 'attribution' is not one of them (a proposal's status and attribution are never the proposer's to state)
 {"id": "stmt#..."}
 ```
 
-Read the refusal closely, as a retry loop would: it lists the fields a proposal takes, which is what matters, but
-its last words, "it states no status", describe the earlier case of a forged status, not this one, which carried an
-attribution. The message names the fields allowed, not the one that was refused, so a host that feeds it back to
-a model should compare the keys it sent with the list rather than trust the last sentence.
+Read the refusal as a retry loop would: it names the field that was refused (`'attribution'`), lists the fields a
+proposal takes, and says why the attribution is not among them. Dropping that field is the whole repair, and the
+second call shows it.
 
 </details>
 

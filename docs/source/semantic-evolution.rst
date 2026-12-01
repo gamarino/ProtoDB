@@ -155,7 +155,11 @@ diagnostics instead of rows when one is an error, and the agent experiment has i
 measured yet). A ``from`` step, or an attribute a term reads, that the catalog does not declare is refused by
 ``query`` and ``check_query`` alike, never answered as an empty set; so is an ``attr`` step, not the last, through a
 ``many`` end (``query`` refuses it, ``check_query`` answers it as the ``many_step`` error), and a unit the catalog
-cannot check is a ``mixed_units`` warning, "unit not checked" (Task 22f). ``describe(..., baseline=True)`` (the server's
+cannot check is a ``mixed_units`` warning, "unit not checked" (Task 22f). Terms of two declared kinds compared (a
+date with a text), and arithmetic, ``sum`` or ``avg`` over a kind they do not take, are the ``wrong_kind`` error, and
+the agent's ``query`` refuses such a tree before anything is read, whatever is stored (Task 22h, decision D93); a
+program's own query keeps D28 (false). A live server follows a module another process installs, without a restart,
+once the module's code is where it imports from (decision D94). ``describe(..., baseline=True)`` (the server's
 ``--baseline``) serves the 2026-11-18 interface, which the experiment's ``catalog`` mode keeps as its baseline. The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
 accepts), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference
 (``{"verified": id, "parameters": {name: value}}``: a verified query may declare named parameters, each with a value

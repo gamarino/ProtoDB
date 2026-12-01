@@ -184,7 +184,8 @@ The *rule level* of a rule that is catalogued and verbalized, and never checked 
 [10](10-rules-and-reports.md).
 
 ### diagnostic
-One finding of *check_query*: a code (`mixed_units`, `undeclared_value`, `wrong_direction`, `many_step`, `caveat`),
+One finding of *check_query*: a code (`mixed_units`, `undeclared_value`, `wrong_direction`, `many_step`, `caveat`,
+`wrong_kind`),
 a severity (an error refuses the query, a warning qualifies it), the path in the tree and a repair. Taught in
 [8](08-one-question-one-tree.md).
 

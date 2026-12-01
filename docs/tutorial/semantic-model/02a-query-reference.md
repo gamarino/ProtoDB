@@ -433,7 +433,7 @@ Three ways to look at a query without trusting its rows:
 * `check_query` (the agent interface; `diagnose` in a session) checks a well-formed tree against the meaning of
   the model before it runs, and answers diagnostics, each with a repair (chapter 8): units that do not add up,
   a value outside a declared list, a relation followed the wrong way, a path through a `many` end, a term with a
-  caveat;
+  caveat, terms of two kinds compared or computed together;
 * a query whose answer depends on a rule that is not structural carries `caveats` beside its rows (chapter 10).
 
 ```python
@@ -487,6 +487,7 @@ agent's boundary:
   is about. Personal and secret attributes are left out of `values`.
 * **The agent's boundary refuses silent empty answers**: comparing values of different kinds (a date with a text)
   and naming a root or a cell that does not exist are refused, where a program's query would answer false or empty.
+  The kinds are those the model declares, so the refusal comes before anything is read, whatever is stored.
 
 ```python
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
@@ -494,10 +495,13 @@ tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
                              "select": ["number", "amount", "close_date"]})
 for row in operations.query(db, tree)["rows"]:
     print(row["type_name"], row["values"], row["entity"]["cell"].split("#")[0])
+as_text = {"from": DEALS, "where": [">", ["attr", "close_date"], ["const", "2026-11-01"]]}
 try:
-    operations.query(db, {"from": DEALS, "where": [">", ["attr", "close_date"], ["const", "2026-11-01"]]})
+    operations.query(db, as_text)
 except ProtoValidationError as error:
     print("refused:", error)
+print([finding["code"] for finding in operations.check_query(db, as_text)["diagnostics"]],
+      [finding["code"] for finding in diagnose(s, as_text)], s.query(as_text)["rows"])
 print(operations.query(db, {"from": ["extent", "erp.User"], "select": ["login", "name"],
                             "order_by": [[["attr", "login"], "asc"]]})["rows"][0]["values"])
 tr.abort()
@@ -508,29 +512,34 @@ Output:
 
 ```text
 erp.Opportunity {'number': 1, 'amount': '12000', 'close_date': '2026-12-20'} erp.Opportunity
-refused: the query's 'where': Operator '>' compares a date with a text: values of different kinds are never equal or ordered, so an agent query refuses the comparison instead of answering it as false
+refused: the query's 'where' at /where: operator '>' compares 'close_date', a date, with a constant, a text: values of different kinds are never equal or ordered, so the comparison is false for every value; instead, write the constant as a date (in JSON, {"date": "YYYY-MM-DD"})
+['wrong_kind'] ['wrong_kind'] []
 {'login': 'ann'}
 ```
 
-The second query wrote the date as text. A program's query would compare a date with a text and answer "no rows",
-a confident wrong answer; the agent interface refuses it and says why. Every refusal is written that way: it names
-what was refused and why, in words, so a person or an agent can act on it without another document.
+The second query wrote the date as text. A program's query compares a date with a text and answers "no rows" (the
+empty list printed above), a confident wrong answer; the agent interface refuses it and says why, and the repair
+says how to spell a date in JSON. Every refusal is written that way: it names what was refused and why, in words,
+so a person or an agent can act on it without another document. `check_query` reports the same mistake as a
+`wrong_kind` error, and so does `diagnose` in a program.
 
 Why does a program get the weaker behaviour? Because in a program the comparison has one fixed meaning that
 everything else relies on: values of different kinds are never equal and never ordered, so `date > text` is false
 for every value, the same in a scan, in an index and in a rule, and an index and a scan can never disagree. A
 program can see the constant it wrote, and is expected to write it in the attribute's kind (the `date(2026, 11,
 1)` of the section on missing values). An agent writes JSON, where a date and a text look alike, and cannot see
-that it wrote the wrong one, so its interface turns "false for every value" into a refusal. Two limits, stated
-plainly:
+that it wrote the wrong one, so its interface turns "false for every value" into a refusal. How far it reaches:
 
-* **A program opts into the agent's strictness by calling the agent interface.** `operations.query(db, tree)` is
-  an ordinary Python function; a program that builds trees from user input can run them through it and get the
-  same refusals (with the same screening of personal data, which a trusted program may not want).
-* **The refusal is made when a stored value of the other kind is met, not before.** Over deals that have no
-  `close_date` at all, or over no deal, the same tree answers "no rows" through the agent interface too, and
-  `check_query` does not flag the constant's kind today. A tree whose constants are in the declared kinds is the
-  only complete protection, which is why the JSON form spells a date `{"date": ...}`.
+* **The refusal is decided by the declared kinds, before anything is read.** `close_date` is declared a date, so
+  the tree is refused over any deals, over deals that have no `close_date`, and over no deal at all: the answer
+  never depends on what happens to be stored. The same holds for arithmetic, `sum` or `avg` over a kind they do
+  not take (a sum of a text) and for `and`, `or`, `not` over a value that is not a boolean.
+* **Where the model states no kind, evaluation decides.** A term the catalog does not type (a root origin, a
+  record the model does not describe) is compared as it is read, and the agent's query is refused when it meets
+  values of two kinds, as before.
+* **A program opts in by asking.** `diagnose(s, tree)` gives a program the same finding without running anything;
+  `operations.query(db, tree)` is an ordinary Python function that gives the agent's refusals (with the same
+  screening of personal data, which a trusted program may not want).
 
 ## What the language does not have
 
