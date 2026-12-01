@@ -5,7 +5,9 @@
 - :mod:`proto_db.agent.mcp_server` serves them as MCP tools of the same names (``serve``); it needs the
   optional extra ``agent`` (the MCP SDK), imported only when the server starts;
 - ``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw]`` runs the
-  server over stdio.
+  server over stdio;
+- :mod:`proto_db.agent.evaluate` is the operator's evaluation of an agent against the model's verified queries
+  (``python -m proto_db.agent.evaluate``); it is no agent tool, and is not imported here (D98).
 
 Agents write only proposals (``propose``, which a person accepts): the interface reads one version of the database at a time.
 """

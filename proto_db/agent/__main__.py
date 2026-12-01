@@ -5,7 +5,9 @@ The operator's log (what the agent is not told) is discarded unless ``--log FILE
 to; it never goes to the server's stderr, which the MCP client collects.
 
 ``--usage-log FILE`` appends one JSON line per tool call, ``{"tool", "request_bytes", "response_bytes"}`` (the
-UTF-8 bytes of the JSON arguments and of the answer): the agent experiment's cost measures.
+UTF-8 bytes of the JSON arguments and of the answer): the agent experiment's cost measures.  A ``query`` line also
+holds the ``tree`` the agent sent and the ``trust`` its answer stated, which ``python -m proto_db.agent.evaluate``
+re-runs and reports.
 
 The only write is ``propose``; the server attributes every proposal to ``--agent-name`` acting ``--on-behalf-of``
 someone (defaults ``mcp-agent`` and ``operator``), which the agent cannot change: it never accepts."""
@@ -37,7 +39,8 @@ def main(argv=None) -> int:
     parser.add_argument("--log", metavar="FILE", help="append the operator's log to FILE (default: discarded; "
                                                       "never the server's stderr, which the MCP client collects)")
     parser.add_argument("--usage-log", metavar="FILE", help="append one JSON line per tool call to FILE: "
-                        '{"tool", "request_bytes", "response_bytes"} (default: not measured)')
+                        '{"tool", "request_bytes", "response_bytes"}, and for query the tree sent and the trust stated '
+                        '(default: not measured)')
     parser.add_argument("--agent-name", default="mcp-agent", help="the agent the proposals are attributed to")
     parser.add_argument("--on-behalf-of", default="operator", help="who the agent acts for in the attribution")
     parser.add_argument("--baseline", action="store_true", help="serve exactly the 2026-11-18 interface (four tools "

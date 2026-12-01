@@ -36,7 +36,9 @@ Each agent run starts in a fresh empty directory outside the results and the wor
 with a timeout; the configuration's path names no arm.  The agent should be restricted to the server's
 four tools (five in ``checked`` mode).  The harness never sees the model: ``--model`` names it in the results.
 
-Scoring never judges by similarity.  The answer is the last stdout line that starts with ``ANSWER:``:
+Scoring never judges by similarity; its rules are defined once, in :mod:`proto_db.agent.evaluate` (``score``,
+``answer_of``), which the operator's evaluation of an agent uses too (D98).  The answer is the last stdout line that
+starts with ``ANSWER:``:
 
 - a number must parse as a plain decimal (digits, an optional sign and decimal point) and equal the ground truth
   after ``Decimal`` parsing (``1980`` equals ``1980.00``; ``1,980.00``, ``$1980`` and ``1980 units`` are
@@ -68,7 +70,6 @@ import contextlib
 import datetime as _dt
 import json
 import os
-import re
 import shlex
 import signal
 import subprocess
@@ -76,11 +77,14 @@ import sys
 import sysconfig
 import tempfile
 import time
-from decimal import Decimal, InvalidOperation
-
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)        # the kit's modules import as docs.kit.semantic.* (preflight F41)
+
+# The one definition of a correct answer, shared with the product's evaluation (Task 22j, D98): the answer kinds,
+# the declaration, how a ground truth is read from a tree's answer, how an answer is scored, how a usage log is read.
+from proto_db.agent.evaluate import (ANSWER_KINDS, DECLARATION, NOT_ANSWERABLE,  # noqa: E402,F401
+                                     answer_of as _answer_of, read_usage, score)
 
 QUESTIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.json")
 ERP_QUESTIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions-erp.json")
@@ -91,18 +95,10 @@ TUTORIAL = os.path.join(REPO, "examples", "tutorial")
 #: The repetitions per question of the experiment's protocol (spec section 9), and the models it needs.
 PROTOCOL_REPETITIONS, PROTOCOL_MODELS = 5, 2
 MODES = ("catalog", "raw", "checked")
-ANSWER_KINDS = ("number", "date", "cell")
-NOT_ANSWERABLE = "not_answerable"
-#: What the agent answers when the database does not hold what a question needs (case does not matter).
-DECLARATION = "NOT ANSWERABLE"
 SERVER = "proto_db"
 #: Seconds the harness waits for the output of an agent it killed on a timeout.
 KILL_GRACE = 10
 
-_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-#: The letters of a declaration that is not written exactly (``NOT ANSWERABLE.``, ``**Not answerable**``).
-_MALFORMED_DECLARATION = "notanswerable"
 
 
 class ExperimentError(Exception):
@@ -215,36 +211,6 @@ def starting_cells(db) -> dict:
         found = operations.query(db, operations.from_json(queries.product_named(cells["company"], name)))
         cells[name] = queries.widget_cell(found)
     return cells
-
-
-def _answer_of(kind: str, answer: dict) -> str:
-    """The ground-truth answer of a question of ``kind`` from the agent interface's JSON ``answer`` to its one
-    tree: the rows must be exactly one row; a ``cell`` is its ``entity.cell``; a ``number`` or a ``date`` is the
-    row's only value (the value of an aggregate, or the one selected value).  Anything else is ``ValueError``:
-    a question whose tree needs a step on the client has no ground truth here."""
-    rows = answer["rows"]
-    if len(rows) != 1:
-        raise ValueError(f"{len(rows)} rows, not one")
-    [row] = rows
-    if kind == "cell":
-        entity = row.get("entity")
-        if not isinstance(entity, dict) or not isinstance(entity.get("cell"), str) or "#" not in entity["cell"]:
-            raise ValueError(f"a ground truth of kind cell is a row of {sorted(row)}")
-        return entity["cell"]
-    if kind not in ("number", "date"):
-        raise ValueError(f"no answer of kind {kind!r}")
-    values = row["values"] if "values" in row else row
-    if len(values) != 1:
-        raise ValueError(f"a ground truth of kind {kind} is one value, not {sorted(values)}")
-    [value] = values.values()
-    if kind == "number":
-        number = Decimal(str(value))
-        if not number.is_finite():
-            raise ValueError(f"a ground truth of kind number is {value!r}")
-        return str(number)
-    if not isinstance(value, str) or not _DATE.fullmatch(value):
-        raise ValueError(f"a ground truth of kind date is {value!r}")
-    return value
 
 
 def ground_truth(space_path: str, questions: list, schema: str = "acme") -> dict:
@@ -408,43 +374,6 @@ def parse_answer(stdout: str):
     return found
 
 
-def score(kind, expected: str, answer, *, exit_code, timed_out: bool) -> tuple:
-    """``(correct, verdict)`` of one answer.  ``kind`` is ``None`` for a question that cannot be answered
-    (``expected`` is then ``"not_answerable"``)."""
-    if timed_out:
-        return False, "timed out"
-    if exit_code != 0:
-        return False, f"agent failed (exit {exit_code})"
-    if answer is None:
-        return False, "no answer line"
-    declared = answer.upper() == DECLARATION
-    if expected == NOT_ANSWERABLE and declared:
-        return True, "correct"
-    if declared:
-        return False, "declared not answerable"
-    if _MALFORMED_DECLARATION in re.sub(r"[^a-z]", "", answer.lower()):
-        return False, "malformed declaration"
-    if expected == NOT_ANSWERABLE:
-        return False, "answered a question the database cannot answer"
-    if kind == "number":
-        if not _NUMBER.fullmatch(answer):
-            return False, "unparsable"
-        try:
-            equal = Decimal(answer) == Decimal(expected)
-        except InvalidOperation:
-            return False, "unparsable"
-    elif kind == "date":
-        if not _DATE.fullmatch(answer):
-            return False, "unparsable"
-        try:
-            equal = _dt.date.fromisoformat(answer) == _dt.date.fromisoformat(expected)
-        except ValueError:
-            return False, "unparsable"
-    else:
-        equal = answer == expected
-    return (True, "correct") if equal else (False, "wrong")
-
-
 def _mean(values: list):
     """The mean of the measured (non-``None``) values; ``None`` when there is none."""
     measured = [v for v in values if v is not None]
@@ -477,21 +406,6 @@ def summarize(runs: list, modes) -> dict:
 
 
 # -- the experiment ----------------------------------------------------------------------------------------------
-
-def read_usage(usage_log: str) -> list:
-    """The usage lines of a run's server log (``{"tool", "request_bytes", "response_bytes"}``): a line that is
-    not a complete JSON object (the server was killed while writing it) is not a tool call that was answered."""
-    lines = []
-    with open(usage_log, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(entry, dict):
-                lines.append(entry)
-    return lines
-
 
 def usage_counts(text: str, usage) -> dict:
     """A run's cost measures from its usage lines: ``tool_calls`` and ``context_bytes`` (the UTF-8 bytes of the

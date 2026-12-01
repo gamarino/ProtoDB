@@ -185,8 +185,12 @@ def _following(db, call):
 def _usage_recorder(usage_log: str | None):
     """A decorator for the tool functions: with ``usage_log`` each call appends one JSON line
     ``{"tool", "request_bytes", "response_bytes"}`` to that file (the UTF-8 bytes of the JSON arguments and of the
-    answer, or of the error message when the tool fails); without it the function is returned as it is.  The
-    agent experiment counts tool calls and context size from this log, on the server side."""
+    answer, or of the error message when the tool fails); without it the function is returned as it is.  A ``query``
+    line also holds ``tree`` (the tree the agent sent, as it sent it) and ``trust`` (the trust its answer stated, D96;
+    ``None`` for a refusal, for diagnostics instead of rows and in the baseline): what an evaluation re-runs and
+    reports (:mod:`proto_db.agent.evaluate`, D98).  The line holds no row: the log is the operator's, but a tree
+    holds only what the agent wrote.  The agent experiment counts tool calls and context size from this log, on the
+    server side."""
     def decorate(function):
         if usage_log is None:
             return function
@@ -203,10 +207,21 @@ def _usage_recorder(usage_log: str | None):
             finally:
                 line = {"tool": function.__name__, "request_bytes": len(_dump(arguments).encode("utf-8")),
                         "response_bytes": len(answer.encode("utf-8"))}
+                if function.__name__ == "query":
+                    line.update(tree=arguments.get("tree"), trust=_stated_trust(answer))
                 with open(usage_log, "a", encoding="utf-8") as f:
                     f.write(json.dumps(line) + "\n")
         return logged
     return decorate
+
+
+def _stated_trust(answer: str):
+    """The ``trust`` a query's JSON ``answer`` stated, or ``None`` (an error message, diagnostics, the baseline)."""
+    try:
+        found = json.loads(answer)
+    except ValueError:
+        return None
+    return found.get("trust") if isinstance(found, dict) else None
 
 
 def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
