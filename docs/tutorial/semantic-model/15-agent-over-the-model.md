@@ -264,8 +264,9 @@ Output:
 Won: 11000 (as of version 6). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
-A caveat is attached whenever an operational rule reads an attribute the answer depends on, including a rule nobody
-has audited yet. That can look like noise; it is the model stating what it does not know. The way to quiet it is
+A caveat is attached whenever an operational rule reads an attribute the answer depends on, directly or through
+a computed attribute's expression (a sum of the users' `pipeline` carries the caveats of `amount`, chapter 10),
+including a rule nobody has audited yet. That can look like noise; it is the model stating what it does not know. The way to quiet it is
 not to drop the caveat but to give it a report: an operator who audits the rules on a schedule turns "never audited"
 into "no violations at version N".
 

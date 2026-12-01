@@ -272,6 +272,9 @@ reruns the audit.
 
 A query result whose `where` or `aggregate` reads an attribute governed by an operational rule at a level other
 than structural carries `caveats`: the rule, its level and its latest report. Agents receive them with the rows.
+*(amended 2026-12-01, Task 22g: "reads" includes the reads of the expression of a computed attribute, an aggregate
+or a defined concept the tree reads, so a caveat follows the expression's dependencies, not the tree's words.
+Recorded in D88.)*
 
 ## 7. Declared migrations (normative)
 

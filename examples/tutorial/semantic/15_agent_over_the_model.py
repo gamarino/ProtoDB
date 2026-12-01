@@ -198,7 +198,7 @@ _expect("""
 Won: 11000 (as of version 6). The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 """)
 
-# -- 15-agent-over-the-model.md, line 276 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 277 ----------------------------------------
 CLOSED = {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "closed"]],
           "aggregate": ["count"]}
 _, _, (diagnosed, refused) = ask(("check_query", {"tree": CLOSED}), ("query", {"tree": CLOSED}))
@@ -209,7 +209,7 @@ _expect("""
 True
 """)
 
-# -- 15-agent-over-the-model.md, line 303 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 304 ----------------------------------------
 def scripted_model(tree, diagnostics):
     """Stands in for the language model: 'closed' means won or lost, the values the repair offers."""
     assert diagnostics[0]["code"] == "undeclared_value"
@@ -235,7 +235,7 @@ attempt 2: ok
 [{'count': 2}] ['in', ['attr', 'stage'], ['const', ['won', 'lost']]]
 """)
 
-# -- 15-agent-over-the-model.md, line 345 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 346 ----------------------------------------
 _, _, (users, by_name) = ask(
     ("query", {"tree": {"from": ["extent", "erp.User"], "select": ["login", "name"],
                         "order_by": [[["attr", "login"], "asc"]]}}),
@@ -250,7 +250,7 @@ _expect("""
 ERROR Error executing tool query: The query's 'where' reads the attribute 'name' of erp.User, which is personal: personal and secret attributes are kept from agents
 """)
 
-# -- 15-agent-over-the-model.md, line 367 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 368 ----------------------------------------
 SHARPER = {"kind": "definition", "subject": "erp.Opportunity.amount",
            "value": {"en": "The amount of the sale if it is won, taxes excluded, in the company's currency"},
            "reason": "the finance glossary says amounts exclude taxes", "evidence": ["finance:glossary/amount"]}
@@ -262,7 +262,7 @@ _expect("""
 ERROR Unknown tool: accept
 """)
 
-# -- 15-agent-over-the-model.md, line 387 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 388 ----------------------------------------
 _, _, (forged,) = ask(("propose", {"statement": {**SHARPER, "status": "accepted"}}))
 print(forged)
 
@@ -277,7 +277,7 @@ ERROR Error executing tool propose: A proposal is a map with a kind, a subject a
 proposed {'agent': 'sales-assistant', 'on_behalf_of': 'dana', 'activity': 'propose'}
 """)
 
-# -- 15-agent-over-the-model.md, line 417 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 418 ----------------------------------------
 db.run(lambda tr: semantic(tr).accept(statement["id"], reason="agreed with finance"), attribution={"agent": "carla"})
 space.close()
 
@@ -287,7 +287,7 @@ _expect("""
 The amount of the sale if it is won, taxes excluded, in the company's currency
 """)
 
-# -- 15-agent-over-the-model.md, line 441 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 442 ----------------------------------------
 _, _, (offered,) = ask(("verified_queries", {"type_name": "erp.Opportunity"}))
 by_owner, one_owner = json.loads(offered)
 for query in (by_owner, one_owner):
@@ -307,7 +307,7 @@ ERROR Error executing tool query: The verified query stmt#... needs the paramete
 ERROR Error executing tool query: The parameter 'login' takes a value of the kind 'str'; the value given is not one
 """)
 
-# -- 15-agent-over-the-model.md, line 484 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 485 ----------------------------------------
 names = [entity["type_name"] for entity in json.loads(ask(("list_entities", {}))[2][0])["entities"]]
 _, _, described = ask(*[("describe", {"type_name": name}) for name in names])
 for name, text in zip(names, described):
@@ -323,7 +323,7 @@ erp.User          1268
 all: 8977
 """)
 
-# -- 15-agent-over-the-model.md, line 521 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 522 ----------------------------------------
 SYSTEM_PROMPT = "Definitions: amount is the amount of the sale if it is won."      # pasted in, once
 
 _, _, (described,) = ask(("describe", {"type_name": "erp.Opportunity"}))
@@ -335,7 +335,7 @@ the prompt is current: False
 the model says:        The amount of the sale if it is won, taxes excluded, in the company's currency
 """)
 
-# -- 15-agent-over-the-model.md, line 559 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 560 ----------------------------------------
 LARGEST = {"from": ["extent", "erp.Opportunity"], "select": ["number", "owner.login"],
            "order_by": [[["attr", "amount"], "desc"]], "limit": 1}
 _, _, (words, largest) = ask(("check_answerable", {"terms": ["deal", "owner"]}), ("query", {"tree": LARGEST}))
@@ -344,7 +344,7 @@ _expect("""
 [] [{'number': 1, 'owner.login': 'ann'}]
 """)
 
-# -- 15-agent-over-the-model.md, line 583 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 584 ----------------------------------------
 PROSPECT = {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "prospect"}}
 _, _, (signed, plain) = ask(("propose", {"statement": {**PROSPECT, "attribution": {"agent": "carla"}}}),
                             ("propose", {"statement": PROSPECT}))
@@ -355,7 +355,7 @@ ERROR Error executing tool propose: A proposal is a map with a kind, a subject a
 {"id": "stmt#..."}
 """)
 
-# -- 15-agent-over-the-model.md, line 609 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 610 ----------------------------------------
 _, _, (words,) = ask(("check_answerable", {"terms": ["pipeline"]}))
 [match] = json.loads(words)["matches"]["pipeline"]
 _, _, (user,) = ask(("describe", {"type_name": match["type_name"]}))

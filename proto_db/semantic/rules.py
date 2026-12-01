@@ -499,11 +499,15 @@ def reported_level(entity: Mapping, constraint: Mapping) -> str:
 
 class _Reads:
     """The attribute and role reads of a query tree, ``(type, step, slash path of the node)``, each step of every
-    ``attr`` path, ``via`` and aggregate ``over`` resolved to the type it is read on through the composed model."""
+    ``attr`` path, ``via`` and aggregate ``over`` resolved to the type it is read on through the composed model.  A
+    read of a computed attribute, an aggregate or a defined concept also reads what its expression reads, recorded
+    under the path of the term that reads it (D88): a rule's caveat follows the expression's dependencies, so a tree
+    that sums ``pipeline`` carries the caveats of the ``amount`` it adds up, as a tree that sums ``amount`` does."""
 
     def __init__(self, model: Mapping):
         self.entities = model["entities"]
         self.found: list = []
+        self._expanding: set = set()
 
     def _target(self, type_name, step: str, path: str):
         """Record the read of ``step`` on ``type_name`` and return the type it reaches (``None`` when not known)."""
@@ -512,6 +516,15 @@ class _Reads:
         self.found.append((type_name, step, path))
         entity = self.entities.get(type_name, {})
         element = next((e for e in entity.get("attributes", []) + entity.get("roles", []) if e["name"] == step), None)
+        if element is not None and "expression" in element and (type_name, step) not in self._expanding:
+            self._expanding.add((type_name, step))         # an element read inside its own expression: never loop
+            start = len(self.found)
+            try:
+                self.walk(element["expression"]["ast"], path, type_name)
+            finally:
+                self._expanding.discard((type_name, step))
+            # Every read of the expression is the read of the query's term: its path is the term's.
+            self.found[start:] = [(read_type, read, path) for read_type, read, _ in self.found[start:]]
         target = None if element is None else element.get("target")
         return target if target in self.entities else None
 
@@ -554,7 +567,8 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
     """The rule caveats of the query ``tree`` over members of ``types`` (type names): for each operational rule
     (``Type.constraint``) whose expression reads an attribute or role that the ``where``, ``aggregate``, ``group_by`` or
     ``order_by`` of the tree reads anywhere (through ``attr`` paths, ``via`` and aggregate operands, each step resolved
-    to the type it is read on; a rule applies to reads on its type, its subtypes and its supertypes),
+    to the type it is read on, and through the expression of every computed attribute, aggregate or defined concept a
+    step reads, D88; a rule applies to reads on its type, its subtypes and its supertypes),
     ``{"kind": "rule", "rule", "level", "report": the rule's latest audit report or None, "paths": [the slash paths
     of the terms that read it]}``, in rule-name order.  The level is :func:`reported_level`.  ``reports`` is a
     callable giving ``{rule: latest report}``, called only when a rule is found."""

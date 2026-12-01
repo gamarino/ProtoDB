@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Caveats follow the expression's dependencies (Task 22g, decision D88): a query term that reads a computed
+  attribute, an aggregate or a defined concept now carries the caveats of the operational rules over what that
+  expression reads, at the path of the term, in Python and through the agent interface. Before, a sum of the users'
+  `pipeline` came back with no caveat while a sum of the deals' `amount` it adds up carried two.
 - A promoted level survives a restart, whatever the module file restates (Task 22g, decision D87): how strongly the
   model holds its data (a field's `required`, a rule's `enforced` and `level`, an end's bound, a type's `abstract`
   or `complete`, an enforced enumeration) is stored state, changed by audited promotions and accepted relaxations.

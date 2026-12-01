@@ -304,6 +304,24 @@ says two of the rows it summed break a rule the model states. Whether that matte
 judge, and the engine does not judge on their behalf: the same reasoning as chapter 8's warnings, for the same
 reason.
 
+A caveat follows what the answer depends on, not the words of the tree. The users' `pipeline` is a computed
+attribute that adds up their deals' `amount`, so a sum of `pipeline` reads `amount` through the expression and
+carries the same caveats, at the path of the term that reads `pipeline`. Asking the question another way never
+drops what the model knows about the figures:
+
+```python
+tr = db.new_transaction()
+answer = semantic(tr).query({"from": ["extent", "erp.User"], "aggregate": ["sum", ["attr", "pipeline"]]})
+print([(caveat["rule"], caveat["paths"]) for caveat in answer["caveats"]])
+tr.abort()
+```
+
+Output:
+
+```text
+[('erp.Opportunity.amount_cap', ['/aggregate/1']), ('erp.Opportunity.positive_amount', ['/aggregate/1'])]
+```
+
 Two questions a builder of agents asks here. **Is a caveat on every sum over `amount` noise?** Chapter 8 refused to
 warn on every ungrouped sum over a unit it cannot check, because such a warning says nothing the reader can act
 on. A caveat is different: it names a rule the model states about the very attribute summed, with its level and
