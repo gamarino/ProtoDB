@@ -217,3 +217,70 @@ def test_describe_states_every_rule_level_structural_included(db, structural):
 def test_retracting_a_concept_any_rule_reads_is_refused_naming_the_rule(db, world):
     with pytest.raises(ProtoValidationError, match=r"no_vip.*change or retract the rule first"):
         db.run(lambda tr: semantic(tr).retract(world["vip"], reason="unused"), attribution=ann)
+
+
+# -- follow-up: the relationship branch, a reclassification, an install -------------------------------------------
+
+def test_a_concept_change_is_audited_over_the_atoms_of_a_relationship(space):
+    """The audit's relationship branch: ``acme_rel_small`` makes ``small`` (a defined concept of ``acme.rel.Lot``)
+    structural on the atoms; a replacement that a stored atom breaks is refused, one the atoms satisfy is accepted."""
+    db = space.new_database("rel")
+    db.run(lambda tr: tr.install_module("acme_rel_base"))
+    good, depot = db.run(lambda tr: (semantic(tr).create("acme.rel.Good", name="g"),
+                                     semantic(tr).create("acme.rel.Depot", name="d")))
+    db.run(lambda tr: semantic(tr).relate("acme.rel.Lot", good=good, depot=depot, qty=3))
+    small = accepted(db, "defined_concept", "acme.rel.Lot.small", ["<", ["attr", "qty"], ["const", 10]])
+    db.run(lambda tr: tr.install_module("acme_rel_small"), attribution=ann)
+    with pytest.raises(ProtoValidationError, match=r"small_only.*1 stored entity"):
+        db.run(lambda tr: semantic(tr).replace(small, ["<", ["attr", "qty"], ["const", 2]], reason="smaller"),
+               attribution=ann)
+    db.run(lambda tr: semantic(tr).replace(small, ["<", ["attr", "qty"], ["const", 5]], reason="smaller"),
+           attribution=ann)
+
+
+@pytest.mark.parametrize("reclassify_first", [True, False])
+def test_a_violating_entity_reclassified_into_the_type_and_a_promotion_in_one_transaction_are_refused(
+        space, reclassify_first):
+    """The promotion's audit reads the version the transaction started from; the entity the same transaction
+    reclassifies into the rule's type (an ``acme.rc.U`` without a ``label`` becoming an ``acme.rc.S``, a subtype of
+    ``acme.rc.T``) is one of its own writes, checked by the commit against the rule it makes structural."""
+    db = space.new_database("rc")
+    db.run(lambda tr: tr.install_module("acme_reclass"))
+    db.run(lambda tr: semantic(tr).create("acme.rc.T", label="a"))
+    u = db.run(lambda tr: semantic(tr).create("acme.rc.U", x=1))
+    extension = db.run(lambda tr: semantic(tr).extend("acme.rc.T", module="labels", elements=[{
+        "name": "labelled", "scope": "entity", "enforced": False, "level": "audited", "meaning": "A T has a label",
+        "expression": {"ast": ["not", ["is_missing", ["attr", "label"]]]}}]), attribution=ann)
+    db.run(lambda tr: semantic(tr).accept(extension), attribution=ann)
+
+    def both(tr):
+        s = semantic(tr)
+        steps = [lambda: s.reclassify(u, "acme.rc.S"), lambda: s.promote("acme.rc.T.labelled", reason="labelled")]
+        for step in steps if reclassify_first else reversed(steps):
+            step()
+    with pytest.raises(ProtoConstraintError, match="invariant labelled"):
+        db.run(both, attribution=ann)
+    tr = db.new_transaction()
+    try:
+        rule = next(c for c in semantic(tr).describe("acme.rc.T")["constraints"] if c["name"] == "labelled")
+        assert rule["level"] == "audited"
+    finally:
+        tr.abort()
+
+
+@pytest.mark.parametrize("install_first", [True, False])
+def test_an_install_adding_a_structural_rule_and_a_change_of_the_concept_it_reads_are_refused(
+        db, world, install_first):
+    """``acme_vip_rule`` adds the structural ``not vip`` to the stored customers: alone it holds (nobody is a VIP
+    above 5000); with the replacement of ``vip`` (above 500: Bob) in the same transaction, in either order, it would
+    not, so the commit's audit over the final composition refuses."""
+    def both(tr):
+        s = semantic(tr)
+        steps = [lambda: tr.install_module("acme_vip_rule"),
+                 lambda: s.replace(world["vip"], limit_above(500), reason="new threshold")]
+        for step in steps if install_first else reversed(steps):
+            step()
+    with pytest.raises(ProtoValidationError, match=r"installed_no_vip.*1 violator"):
+        db.run(both, attribution=ann)
+    assert expression(db) == limit_above(5000)
+    db.run(lambda tr: tr.install_module("acme_vip_rule"), attribution=ann)     # alone, it holds

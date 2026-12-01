@@ -1767,13 +1767,14 @@ def promote(session, subject: str, *, reason: str, to: Mapping | None = None) ->
     entities), an end ``{"cardinality": "n..m"}`` narrower than its bound (the audit counts the entities whose end
     holds a number of members outside it), a relationship ``{"key_enforced": True}`` whose key a catalog stored before
     keys were enforced (Task 21; the audit counts the owners whose end holds two atoms with one value of the key).
-    The ``tighten`` is checked as
-    a declaration (:func:`declared`), the promotion audit runs (:func:`check_promotable`; refused with
-    ``ProtoValidationError`` naming the violators and exceptions), then a ``proposed`` migration statement and its
-    acceptance, which supersedes it, are written at consecutive sequences of the same commit, with the audit
-    report.  The acceptance goes through the statement lifecycle: the acceptance policy evaluates it (an agent,
-    attributed ``on_behalf_of`` someone, cannot promote; it proposes a ``tighten``, and the person who accepts it
-    runs the audit).  Return the id of the accepting statement."""
+    The ``tighten`` is checked as a declaration (:func:`declared`), then a ``proposed`` migration statement and its
+    acceptance, which supersedes it, are written at consecutive sequences of the same transaction.  The acceptance
+    goes through the statement lifecycle: the acceptance policy evaluates it now (an agent, attributed
+    ``on_behalf_of`` someone, cannot promote; it proposes a ``tighten``, and the person who accepts it is audited).
+    Nothing is audited here: the promotion audit runs once, at commit, over the stored data and the transaction's
+    final composition, with every other change of the transaction (:func:`audit_transaction`; refused with
+    ``ProtoValidationError`` naming the violators and exceptions; a rule's report is stored with the commit).  Return
+    the id of the accepting statement."""
     reason = session._reason(reason, "A promotion")
     session._writing()
     model = session._verified()
