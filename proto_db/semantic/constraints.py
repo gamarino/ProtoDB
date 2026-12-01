@@ -82,6 +82,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, exact_token, is_
 from .expressions import _arithmetic, dependencies, describe_operand, evaluate
 
 __all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced_reason", "requires_error",
+           "check_atom", "check_relationship_invariants", "enforced_invariants", "atom_ends", "added_atoms",
            "check_relationship_keys", "keyed_ends", "key_token", "key_counts", "key_violators"]
 
 #: The ordering comparisons, whose operands render as ``{left}``, ``{right}`` and ``{excess}``.
@@ -153,6 +154,10 @@ def check_commit(tr) -> list:
         check_relationship_keys(operations.schema.model,
                                 {handle: operations._convert(record, handle) for handle, record in touched.items()},
                                 operations.reader)
+    with operations.reading():
+        check_relationship_invariants(operations.schema.model,
+                                      {handle: operations._convert(record, handle) for handle, record in touched.items()},
+                                      operations.reader)
     check_tightened(session, touched)
     with operations.reading():
         check_installed(tr, operations.schema.model, touched, operations.reader)
@@ -373,6 +378,74 @@ def _check_invariants(model, type_name: str, entity: Mapping, handle, record, ol
             raise ProtoValidationError(f"The invariant {constraint['name']!r} of {type_name!r} gives "
                                        f"{describe_operand(result)}, not a boolean")
         raise _violation(model, type_name, constraint, handle.name, record, reader)
+
+
+# -- relationship atoms (Task 22c fix round 2) ----------------------------------------------------------------------
+
+def enforced_invariants(entity: Mapping) -> list:
+    """The invariants of the composed ``entity`` that this revision enforces: declared enforced and reading only its
+    own attributes (:func:`unenforced_reason`)."""
+    return [c for c in entity.get("constraints", ())
+            if c.get("enforced", True) is not False and unenforced_reason(entity, c) is None]
+
+
+def check_atom(model: Mapping, relationship: str, atom, cell: str, reader, constraints=None) -> None:
+    """Check the enforced invariants of ``relationship`` (or the given ``constraints`` of it) on its ``atom``, every
+    operand counted as changed: ``ProtoConstraintError`` naming the rule, whose ``entity`` is ``cell``, the entity whose
+    end holds the atom (an atom has no identity of its own).  An atom never changes, so checking it where it is
+    created (``relate``) and at the commit that adds it is complete."""
+    entity = model["entities"][relationship]
+    rules = enforced_invariants(entity) if constraints is None else constraints
+    if rules:
+        _check_invariants(model, relationship, {**entity, "constraints": rules}, MutableObject(cell), atom, None, True,
+                          reader)
+
+
+def atom_ends(model: Mapping, type_name: str, relationships=None) -> list:
+    """``(end element, relationship)`` of each end of the entity type ``type_name`` that holds the atoms of a
+    relationship (the inverse end of one of its roles), among ``relationships`` when given."""
+    entities = model["entities"]
+    out = []
+    for element in entities.get(type_name, {}).get("attributes", ()):
+        target = element.get("target")
+        relationship = entities.get(target) if target is not None else None
+        if relationship is None or "roles" not in relationship or (relationships is not None
+                                                                   and target not in relationships):
+            continue
+        if any(role.get("inverse") == element["name"] and role.get("target") for role in relationship["roles"]):
+            out.append((element, target))
+    return out
+
+
+def added_atoms(model: Mapping, touched: Mapping, relationships) -> list:
+    """``(relationship, atom, owner cell)`` of each atom of one of ``relationships`` that the commit adds (one not read
+    from storage) at an end of the entities ``touched`` (handle -> the record the commit writes, converted), each atom
+    once.  An end the commit did not change is the stored collection and holds no added atom."""
+    out, seen = [], set()
+    for handle, record in touched.items():
+        type_name = getattr(type(record), "__type_name__", None)
+        if not isinstance(type_name, str) or not is_atom(record):
+            continue
+        for element, relationship in atom_ends(model, type_name, relationships):
+            if _stored(_stored_step(record, element.get("storage", element["name"]))):
+                continue
+            for atom in _end_atoms(record, element):
+                if _stored(atom) or id(atom) in seen:
+                    continue
+                seen.add(id(atom))
+                out.append((relationship, atom, handle.name))
+    return out
+
+
+def check_relationship_invariants(model: Mapping, touched: Mapping, reader) -> None:
+    """At commit: every atom the commit adds at an end of the entities ``touched`` satisfies the enforced invariants of
+    its relationship (:func:`check_atom`).  ``relate`` checked each against the catalog it saw; this covers an atom
+    related before an install that adds an invariant in the same transaction, on the catalog the commit stores."""
+    ruled = {name for name, entity in model["entities"].items() if "roles" in entity and enforced_invariants(entity)}
+    if not ruled:
+        return
+    for relationship, atom, cell in added_atoms(model, touched, ruled):
+        check_atom(model, relationship, atom, cell, reader)
 
 
 def requires_error(model: Mapping, type_name: str, intent: Mapping, cell: str, record,

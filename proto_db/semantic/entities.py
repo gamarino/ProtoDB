@@ -1464,10 +1464,11 @@ class Operations:
             raise _invalid(f"{where}: {stray} are ends of {type_name!r}, not its roles; a relationship atom is "
                            f"created with its roles and fields")
         self._initial_aggregates(type_name, where)
-        values, owners = {}, []
+        values, owners, holders = {}, [], []
         for name in roles:
             element = self.schema.element(type_name, name)
             handle, record, target_type = self._target(element, linked[name][1], f"{where}, {name}")
+            holders.append(handle)
             values[name] = (self._bound(handle, record, target_type) if element.get("binding") == "version"
                             else handle)
             inverse = element.get("inverse")
@@ -1476,6 +1477,10 @@ class Operations:
                 owners.append((handle, inverse))
         with self.reading():
             atom = cls(**self.schema.keys(type_name, fields), **values)
+            # A rule the model calls structural holds on every atom (Task 22c): an atom never changes, so its
+            # invariants are checked here, where it is created, and again at the commit that adds it.
+            # The error names the entity of the atom's first role (an atom has no identity of its own).
+            _constraints.check_atom(self.schema.model, type_name, atom, holders[0].name, self.reader)
         for handle, inverse in owners:
             record, target_type = self.record(handle, where)
             self._write(handle, record, self._with_member(record, target_type, inverse, atom, atom, True, fresh=True))

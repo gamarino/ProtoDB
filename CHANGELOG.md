@@ -269,6 +269,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   optional first, fill in the stored values, then make it required with `SemanticSession.promote`. The ERP's
   `erp_regions` declares its region optional; chapter 6 of the semantic model tutorial backfills it and promotes it
   (`erp_regions_required` is the refused first draft).
+- Invariants of relationships are enforced: a structural `Invariant` declared on a `Relationship` was composed and
+  described as structural but never checked (`relate(..., qty=0)` under `qty > 0` was accepted). `relate` now refuses a
+  violating atom (`ProtoConstraintError` named by the rule), the commit checks every atom it adds, and an install that
+  adds such an invariant to a relationship with stored atoms audits them (refused while one violates it; a concurrent
+  `relate` conflicts the install). A `warned` or `audited` rule on a relationship, which no commit report or audit
+  checks, is refused at composition and described as `described` (decision D84).
 - Installs of enforced invariants over populated types are audited: an install that adds a structural (enforced)
   invariant to a type with stored entities evaluates it over them at `install_module` call time (outside every
   lock) and is refused while one violates it, naming the rule, the count and the first violator; a concurrent write

@@ -653,7 +653,8 @@ def _holds(element: Mapping, record) -> bool:
 
 def _added_invariants(stored: Mapping, model: Mapping) -> list:
     """``(type name, constraint)`` of each structural (enforced) invariant the composition ``model`` adds to an entity
-    type of the ``stored`` composition: one the stored type does not hold as structural (absent, or held at another
+    type or a relationship of the ``stored`` composition (a relationship's atoms are audited in its owners' ends,
+    :func:`_audit_atoms`): one the stored type does not hold as structural (absent, or held at another
     level), declared on the type itself (an inherited copy is audited with the type that declares it, whose family
     holds the subtypes).  An invariant this revision cannot enforce (:func:`~proto_db.semantic.constraints.
     unenforced_reason`) is published, not checked, so it is not audited either."""
@@ -662,7 +663,7 @@ def _added_invariants(stored: Mapping, model: Mapping) -> list:
     out = []
     for type_name, before in sorted(stored["entities"].items()):
         after = model["entities"].get(type_name)
-        if after is None or is_retired(before) or "roles" in after:
+        if after is None or is_retired(before):
             continue
         structural = {c["name"] for c in before.get("constraints", ()) if effective_level(c) == "structural"}
         for constraint in after.get("constraints", ()):
@@ -683,7 +684,9 @@ def check_installed(transaction, model: Mapping, touched: Mapping, reader=None) 
     transaction's own entities alike.  ``reader`` evaluates an invariant (the caller sets up the reading).
     ``ProtoConstraintError`` named ``Type.element.required``, ``Type.element.cardinality`` or ``Type.constraint``.
     An entity written after the install was checked by its operation against the catalog with the invariant; one
-    written before it is checked here, every operand counted as changed."""
+    written before it is checked here, every operand counted as changed.  A relationship's atoms are not cells: the
+    atoms the transaction adds are checked against every enforced invariant of the catalog it commits, the ones its
+    installs add included, by :func:`proto_db.semantic.constraints.check_relationship_invariants`."""
     from ..errors import ProtoConstraintError
     from .compose import subtypes
     if not transaction.installs_pending():
@@ -790,6 +793,45 @@ def _new_aggregates_read(stored: Mapping, model: Mapping, type_name: str, constr
                   and element["name"] in read)
 
 
+def _audit_atoms(stored: Mapping, model: Mapping, relationship: str, constraint: Mapping, families: dict, snapshot,
+                 operations) -> None:
+    """The install audit of the structural invariant ``constraint`` added to the stored ``relationship`` (Task 22c fix
+    round 2): its atoms live in the ends of its roles' targets, so the stored entities of the family of the target of
+    its first role with an inverse (the owners) are read (into ``families``, whose cells the caller reads through the
+    transaction: a concurrent ``relate`` writes an owner, so it conflicts the install, P5), each converted as the
+    session reads it, and every atom their end holds is evaluated once, outside every lock, through the guarded
+    :func:`~proto_db.semantic.rules.evaluate_rule`.  Refused while one does not satisfy it."""
+    from .constraints import _end_atoms
+    from .rules import evaluate_rule, rule_name
+    role = next((r for r in model["entities"][relationship]["roles"] if r.get("inverse")), None)
+    if role is None:
+        return                              # no end holds its atoms: none is stored where a read reaches it
+    owner = role["target"]
+    end = next(e for e in model["entities"][owner]["attributes"] if e["name"] == role["inverse"])
+    if owner not in families:
+        families[owner] = family_records(stored, owner, snapshot)
+    rule = rule_name(relationship, constraint)
+    what = f"The install audit of the invariant {rule!r}"
+    checked, violators = set(), []
+    with operations.reading():
+        for cell, record in families[owner][1]:
+            for atom in _end_atoms(operations._convert(record, MutableObject(cell)), end):
+                if id(atom) in checked:
+                    continue
+                checked.add(id(atom))
+                if not evaluate_rule(constraint, atom, operations.reader, what=what):
+                    violators.append(cell)
+    if violators:
+        count = len(violators)
+        meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
+        raise ProtoValidationError(
+            f"The install adds to the stored relationship {relationship!r} the structural invariant "
+            f"{constraint['name']!r}{meaning}, which {count} stored atom{' does' if count == 1 else 's do'} not satisfy "
+            f"(first: an atom the end {role['inverse']!r} of {violators[0]} holds): nothing stricter takes effect over "
+            f"stored data without an audit (D84).  An atom never changes and a rule of a relationship is checked only "
+            f"when structural, so replace the violating atoms first, then install")
+
+
 def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list, families: dict, snapshot) -> None:
     """The install audit of the structural invariants ``found`` (:func:`_added_invariants`) over ``snapshot``, the
     version the transaction read (the families it reads go to ``families``, for the caller to read through the
@@ -812,6 +854,9 @@ def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list,
     operations = Operations(session, session._source, schema)
     operations.reader = CompositionReader(session._source, schema, operations._convert)
     for type_name, constraint in found:
+        if "roles" in model["entities"][type_name]:
+            _audit_atoms(stored, model, type_name, constraint, families, snapshot, operations)
+            continue
         if type_name not in families:
             families[type_name] = family_records(stored, type_name, snapshot)
         _, records = families[type_name]

@@ -126,6 +126,9 @@ def unchecked_reason(entity: Mapping, constraint: Mapping) -> str | None:
     from .constraints import _unsupported
     if effective_level(constraint) not in CHECKED_LEVELS:
         return None
+    if "roles" in entity:
+        return ("a rule of a relationship is checked on its atoms only when it is structural (an atom never changes: "
+                "relate refuses a violating one), and no commit reports or audit counts its atoms at this level")
     found = _unsupported(entity, constraint["expression"]["ast"], set())
     if found is None:
         return None

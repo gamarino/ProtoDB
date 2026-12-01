@@ -51,6 +51,8 @@ MAPPING = {
                                                  "acme_uml_positive_audited", "acme_uml_rated",
                                                  "acme_uml_counted", "acme_uml_counted_audited",
                                                  "acme_uml_named")},
+    **{name: f"{_PACKAGE}.acme_rel_rules" for name in ("acme_rel", "acme_rel_base", "acme_rel_positive",
+                                                        "acme_rel_warned", "acme_rel_far")},
     **{name: f"{_PACKAGE}.acme_constraints" for name in ("acme_informative", "acme_far_invariant",
                                                           "acme_favourites")},
     **{f"r282_{field}": f"{_PACKAGE}.acme_r282" for field in ("value_type", "cardinality", "target", "binding",
