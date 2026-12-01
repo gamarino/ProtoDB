@@ -399,6 +399,30 @@ the late writer conflicts
 its retry is refused: erp.OrderLine.key
 ```
 
+A line that should not be there is removed with `unrelate`, the inverse of `relate`: it takes the atom's version (or
+the relationship's type with its roles, and fields when the roles are not enough), removes the atom from every end
+that holds it, and is an ordinary semantic write, checked like any other. That is how a duplicate an earlier release
+stored is cleaned up before the key is promoted, and how a line that breaks a rule is replaced: never by writing the
+order's record directly. An order's `lines` are `1..*`, so its last line cannot go:
+
+```python
+db.run(lambda tr: semantic(tr).unrelate("erp.OrderLine", order=second, product=erp["gadget"]))
+tr = db.new_transaction()
+print("order 2 lines:", [line.product.name for line in semantic(tr).get(second).lines])
+tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).unrelate("erp.OrderLine", order=second, product=erp["widget"]))
+except ProtoConstraintError as error:
+    print("the last line:", error.constraint)
+```
+
+Output:
+
+```text
+order 2 lines: ['Widget']
+the last line: erp.SalesOrder.lines.cardinality
+```
+
 A key given later, by a module installed over a relationship that has atoms, is stricter on stored data, so the
 install audits it as it audits a bound (above): it reads every order that holds lines and is refused while one holds
 two lines of one key value. A migration may not break a key either: a rename of a key field keeps the key (it reads
@@ -410,8 +434,8 @@ not enforce it, so a database they wrote may hold an order with two widget lines
 the program is upgraded would make the stored data wrong without anyone having looked at it, so an upgrade never
 does: the install of this release marks the modules it writes, and a key no marked module states is described only.
 `describe` gives its `key_level` as `not_enforced` (above, `structural`), `audit("erp.OrderLine.key")` lists the
-orders that hold duplicates, and `promote("erp.OrderLine", to={"key_enforced": True}, reason=...)` enforces it once
-the audit finds none, as a rule is promoted (chapter 11).
+orders that hold duplicates, `unrelate` removes the extra lines (above), and
+`promote("erp.OrderLine", to={"key_enforced": True}, reason=...)` enforces it once the audit finds none, as a rule is promoted (chapter 11).
 
 ## Lifecycles
 

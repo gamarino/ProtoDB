@@ -983,10 +983,10 @@ def stored_duplicate(lc):
 
 
 def drop_one_item(tr, basket) -> None:
-    """Remove one atom from the basket's ``items`` by a raw write (no semantic operation removes an atom): the
-    clean-up of a duplicate."""
-    record = tr.get_mutable(basket.name)
-    tr.set_mutable(basket.name, record.with_(items=record.items.remove(next(iter(record.items.elements())))))
+    """Remove the basket's first atom of ``items`` with ``unrelate`` (from every end that holds it): the clean-up of a
+    duplicate, a semantic write."""
+    s = semantic(tr)
+    s.unrelate(next(iter(s.get(basket).items)))
 
 
 def test_an_upgrade_never_enforces_a_stored_key(lc):

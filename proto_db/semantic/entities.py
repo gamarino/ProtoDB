@@ -266,6 +266,11 @@ def _handle_of(value):
     return None
 
 
+def _same_value(stored, given) -> bool:
+    """Whether the field value ``stored`` (read from an atom) is the value ``given`` (by equality; absent is none)."""
+    return stored is not MISSING and stored == given
+
+
 def _atomic(method):
     """Run the write operation ``method`` holding its transaction's lock (see "Atomicity"): the session's
     guard, once its store is known to be writable (a session over a snapshot raises ``ProtoUserError``).  The
@@ -703,6 +708,9 @@ class SessionContext(IntentContext):
 
     def relate(self, type_name: str, **roles_and_fields):
         return self._operations.relate(type_name, self._given(roles_and_fields))
+
+    def unrelate(self, atom, /, **roles_and_fields):
+        self._operations.unrelate(atom, self._given(roles_and_fields))
 
 
 class Members:
@@ -1485,6 +1493,85 @@ class Operations:
             record, target_type = self.record(handle, where)
             self._write(handle, record, self._with_member(record, target_type, inverse, atom, atom, True, fresh=True))
         return Version(self.session, atom, None)
+
+    @_atomic
+    def unrelate(self, atom, given: Mapping) -> None:
+        """Remove one relationship atom from every end that holds it (the inverse end of each of its roles), as an
+        ordinary semantic write: each owner is read through the source (a CELL precondition, as ``relate`` reads it)
+        and written with the atom removed and its aggregates moved.  ``atom`` is the version of the atom (``relate``
+        or a read gave it; ``given`` is then empty), or the relationship's type name with every role and, to tell
+        atoms apart, some of its fields in ``given``: exactly one atom must match.  The commit checks what any write
+        is checked against (a lower bound of an end, ``one`` or ``1..*``, and the rest of the catalog).  A stored atom
+        record (an intent's receiver reads its ends as records) is taken as its version."""
+        if is_atom(atom) and not isinstance(atom, Version):
+            atom = Version(self.session, atom, None)
+        if isinstance(atom, Version):
+            where = "unrelate"
+            if given:
+                raise _invalid(f"{where}: an atom given by its version takes nothing else")
+            if atom.entity is not None:
+                raise _invalid(f"{where}: {atom.entity.name!r} is an entity, not a relationship atom")
+            record = atom.record
+            type_name = getattr(type(record), "__type_name__", None)
+            entity = self.schema.entity(type_name) if self.schema.has(type_name) else None
+            if entity is None or "roles" not in entity:
+                raise _invalid(f"{where}: the version is not an atom of a relationship of the catalog")
+            ends = self._atom_ends(type_name, entity, {r["name"]: _handle_of(_stored_step(record, r["name"]))
+                                                       for r in entity["roles"]}, where)
+            wanted = _identity(record)
+        elif isinstance(atom, str):
+            type_name, where = atom, f"unrelate({atom!r})"
+            entity = self.schema.entity(type_name)
+            if "roles" not in entity:
+                raise _invalid(f"{where}: {type_name!r} is not a relationship; unlink an entity's end instead")
+            written = {self.schema.written_name(type_name, name, where): value for name, value in given.items()}
+            roles = [r["name"] for r in entity["roles"]]
+            missing = [name for name in roles if name not in written]
+            if missing:
+                raise _invalid(f"{where}: an atom is named by every role of its relationship; {missing} are missing")
+            targets = {name: self._target(self.schema.element(type_name, name), written[name], f"{where}, {name}")[0]
+                       for name in roles}
+            fields = {name: value for name, value in written.items() if name not in roles}
+            for name in fields:
+                if _kind(self.schema.element(type_name, name) or {"kind": None}) != "field":
+                    raise _invalid(f"{where}: {type_name!r} has no field {name!r}")
+            ends = self._atom_ends(type_name, entity, targets, where)
+            if not ends:
+                raise _invalid(f"{where}: no end holds the atoms of {type_name!r} (no role has an inverse)")
+            owner, owner_record, owner_type, end = ends[0]
+            matches = [a for a in _constraints._end_atoms(owner_record, self.schema.element(owner_type, end))
+                       if all(_handle_of(_stored_step(a, r)) == targets[r] for r in roles)
+                       and all(_same_value(self._evaluate(["attr", f], a), v) for f, v in fields.items())]
+            if len(matches) != 1:
+                raise _invalid(f"{where}: {len(matches)} atoms of {type_name!r} match the roles and fields given; "
+                               f"exactly one must (give more fields, or the atom's version)")
+            wanted = _identity(matches[0])
+        else:
+            raise _invalid(f"unrelate takes the version of a relationship atom or a relationship's type name, not "
+                           f"{type(atom).__name__}")
+        for owner, owner_record, owner_type, end in ends:
+            element = self.schema.element(owner_type, end)
+            found = next((a for a in _constraints._end_atoms(owner_record, element) if _identity(a) == wanted), None)
+            if found is None:
+                raise _invalid(f"{where}: the end {end!r} of {owner.name!r} does not hold the atom (it was unrelated, "
+                               f"or never related)")
+            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, found, found, False))
+
+    def _atom_ends(self, type_name: str, entity: Mapping, targets: Mapping, where: str) -> list:
+        """``(owner handle, owner record, owner type, end name)`` of each end that holds the atoms of ``type_name``:
+        the inverse end of each role, on that role's target in ``targets`` (role name -> handle), read through the
+        source."""
+        out = []
+        for role in entity["roles"]:
+            inverse = role.get("inverse")
+            if inverse is None:
+                continue
+            handle = targets.get(role["name"])
+            if handle is None:
+                raise _invalid(f"{where}: the atom's role {role['name']!r} holds no entity")
+            record, owner_type = self.record(handle, where)
+            out.append((handle, record, owner_type, inverse))
+        return out
 
     @_atomic
     def rewrite(self, handle: MutableObject) -> bool:

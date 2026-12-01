@@ -264,7 +264,21 @@ the late writer conflicts
 its retry is refused: erp.OrderLine.key
 """)
 
-# -- 13-richer-models.md, line 430 ----------------------------------------
+# -- 13-richer-models.md, line 408 ----------------------------------------
+db.run(lambda tr: semantic(tr).unrelate("erp.OrderLine", order=second, product=erp["gadget"]))
+tr = db.new_transaction()
+print("order 2 lines:", [line.product.name for line in semantic(tr).get(second).lines])
+tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).unrelate("erp.OrderLine", order=second, product=erp["widget"]))
+except ProtoConstraintError as error:
+    print("the last line:", error.constraint)
+_expect("""
+order 2 lines: ['Widget']
+the last line: erp.SalesOrder.lines.cardinality
+""")
+
+# -- 13-richer-models.md, line 454 ----------------------------------------
 from proto_db.semantic import Enum, Field
 
 state = Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A",
@@ -274,7 +288,7 @@ _expect("""
 {'A': ['H', 'X', 'C'], 'H': ['A', 'X']}
 """)
 
-# -- 13-richer-models.md, line 449 ----------------------------------------
+# -- 13-richer-models.md, line 473 ----------------------------------------
 s = semantic(db.new_transaction())
 print([line for line in s.verbalization("erp.SalesOrder") if "state" in line])
 db.run(lambda tr: semantic(tr).update(first, state="X"))

@@ -1,7 +1,8 @@
 """The registry modules of relationship invariants (Task 22c fix round 2: a rule the model calls structural is
 enforced on relationship atoms as on entities):
 
-- ``acme_rel``: the entities ``acme.rel.Item`` and ``acme.rel.Place`` and the relationship ``acme.rel.Stock``
+- ``acme_rel``: the entities ``acme.rel.Item`` (with an intent ``clear_stock`` that unrelates its stocks) and
+  ``acme.rel.Place`` and the relationship ``acme.rel.Stock``
   (roles ``item`` and ``place``, each with an inverse end ``stocks``; a field ``qty``) with the structural invariant
   ``qty > 0`` (``positive_qty``);
 - ``acme_rel_base``: the same entities and a relationship ``acme.rel.Lot`` without a rule (roles ``item`` and
@@ -10,24 +11,33 @@ enforced on relationship atoms as on entities):
   relationship ``acme.rel.Lot`` (its stored atoms are audited at install);
 - ``acme_rel_warned`` (depends on ``acme_rel_base``): adds ``qty > 0`` at the level ``warned`` to ``acme.rel.Lot``
   (refused: this revision checks a relationship rule only when it is structural);
+- ``acme_rel_bounded`` (depends on ``acme_rel``): ``acme.rel.Crate``, whose end ``contents`` holds one or more atoms of
+  ``acme.rel.Packed`` (roles ``crate`` and ``item``): the lower bound ``unrelate`` respects;
 - ``acme_rel_far`` (depends on ``acme_rel_base``): a structural invariant on ``acme.rel.Lot`` through a role into
   another entity (refused at composition, as on an entity).
 """
 from proto_db import DBObject
 from proto_db.registry import module
-from proto_db.semantic import Extension, Field, Invariant, Relationship, Role
+from proto_db.semantic import Extension, Field, Invariant, Relationship, Role, intent, intent_context
 
 rel = module("acme_rel")
 base = module("acme_rel_base")
 positive = module("acme_rel_positive", depends=("acme_rel_base",))
 warned = module("acme_rel_warned", depends=("acme_rel_base",))
 far = module("acme_rel_far", depends=("acme_rel_base",))
+bounded = module("acme_rel_bounded", depends=("acme_rel",))
 
 
 class Item(DBObject):
     __type_name__ = "acme.rel.Item"
     __registry_module__ = "acme_rel"
     name = Field(str)
+
+    @intent(meaning="Remove every stock of the item")
+    def clear_stock(self):
+        context = intent_context()
+        for atom in list(context.get(context.target).stocks or ()):
+            context.unrelate(atom)
 
 
 class Place(DBObject):
@@ -83,3 +93,16 @@ class LotFar(Extension):
     __extends__ = "acme.rel.Lot"
     __registry_module__ = "acme_rel_far"
     __constraints__ = (Invariant("good.name != ''", name="named_good", meaning="A lot's good has a name"),)
+
+
+class Crate(DBObject):
+    __type_name__ = "acme.rel.Crate"
+    __registry_module__ = "acme_rel_bounded"
+    name = Field(str)
+
+
+class Packed(Relationship):
+    __type_name__ = "acme.rel.Packed"
+    __registry_module__ = "acme_rel_bounded"
+    crate = Role("acme.rel.Crate", inverse="contents", inverse_cardinality="1..*")
+    item = Role("acme.rel.Item", inverse="packings")

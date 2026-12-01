@@ -136,3 +136,86 @@ def test_a_checked_level_on_a_relationship_is_refused_at_composition(base):
 def test_a_relationship_invariant_through_a_role_into_another_entity_is_refused_at_composition(base):
     with pytest.raises(ProtoNotSupportedError, match="through a role, into another entity"):
         base.run(lambda tr: tr.install_module("acme_rel_far"))
+
+
+# -- unrelate: the semantic way to remove an atom (Task 22c fix round 3) ---------------------------------------------
+
+def stocks(db, item):
+    tr = db.new_transaction()
+    try:
+        found = semantic(tr).get(item).stocks
+        return [] if found is None else [atom.qty for atom in found]
+    finally:
+        tr.abort()
+
+
+def test_unrelate_removes_an_atom_from_every_end_by_its_version(rel):
+    item, place = pair(rel)
+    atom = rel.run(lambda tr: semantic(tr).relate("acme.rel.Stock", item=item, place=place, qty=2))
+    rel.run(lambda tr: semantic(tr).relate("acme.rel.Stock", item=item, place=place, qty=5))
+    rel.run(lambda tr: semantic(tr).unrelate(atom))
+    assert stocks(rel, item) == [5] and stocks(rel, place) == [5]
+    with pytest.raises(ProtoValidationError, match="does not hold the atom"):
+        rel.run(lambda tr: semantic(tr).unrelate(atom))
+
+
+def test_unrelate_names_an_atom_by_its_roles_and_fields(rel):
+    item, place = pair(rel)
+    for qty in (2, 5):
+        rel.run(lambda tr, qty=qty: semantic(tr).relate("acme.rel.Stock", item=item, place=place, qty=qty))
+    with pytest.raises(ProtoValidationError, match="2 atoms of 'acme.rel.Stock' match"):
+        rel.run(lambda tr: semantic(tr).unrelate("acme.rel.Stock", item=item, place=place))
+    rel.run(lambda tr: semantic(tr).unrelate("acme.rel.Stock", item=item, place=place, qty=5))
+    assert stocks(rel, item) == [2] and stocks(rel, place) == [2]
+
+
+def test_unrelate_is_refused_under_a_lower_bound(space):
+    """An end ``1..*`` keeps its last atom: the commit refuses the removal, as it refuses an unlink."""
+    db = space.new_database("bounded")
+    db.run(lambda tr: tr.install_module("acme_rel_bounded"))
+
+    def make(tr):
+        s = semantic(tr)
+        crate, good = s.create("acme.rel.Crate", name="c"), s.create("acme.rel.Item", name="i")
+        s.relate("acme.rel.Packed", crate=crate, item=good)
+        return crate, good
+    crate, good = db.run(make)
+    with pytest.raises(ProtoConstraintError, match="contents"):
+        db.run(lambda tr: semantic(tr).unrelate("acme.rel.Packed", crate=crate, item=good))
+
+
+def test_concurrent_relate_and_unrelate_of_one_owner_conflict(rel):
+    item, place = pair(rel)
+    atom = rel.run(lambda tr: semantic(tr).relate("acme.rel.Stock", item=item, place=place, qty=2))
+    removing = rel.new_transaction()
+    semantic(removing).unrelate(atom)
+    rel.run(lambda tr: semantic(tr).relate("acme.rel.Stock", item=item, place=place, qty=7))
+    with pytest.raises(ProtoConflictError):
+        removing.commit()
+    rel.run(lambda tr: semantic(tr).unrelate(atom))                     # the retry reads the new atom too
+    assert stocks(rel, item) == [7]
+
+
+def test_the_refused_install_is_repaired_with_unrelate(base):
+    good, depot = pair(base, "acme.rel.Good", "acme.rel.Depot")
+    lot(base, good, depot, 0)
+    lot(base, good, depot, 3)
+    with pytest.raises(ProtoValidationError, match="1 stored atom does not satisfy"):
+        base.run(lambda tr: tr.install_module("acme_rel_positive"))
+    base.run(lambda tr: semantic(tr).unrelate("acme.rel.Lot", good=good, depot=depot, qty=0))
+    base.run(lambda tr: tr.install_module("acme_rel_positive"))
+    assert "acme_rel_positive" in base.new_transaction().installed_modules()
+
+
+def test_an_intent_unrelates_through_its_context(rel):
+    item, place = pair(rel)
+    rel.run(lambda tr: semantic(tr).relate("acme.rel.Stock", item=item, place=place, qty=2))
+    rel.run(lambda tr: semantic(tr).invoke(item, "clear_stock"))
+    assert stocks(rel, item) == [] and stocks(rel, place) == []
+
+
+def test_agents_cannot_unrelate():
+    """Agents write only proposals (D81): the agent interface has no relate and no unrelate."""
+    from proto_db.agent import mcp_server, operations
+    assert not hasattr(operations, "unrelate") and not hasattr(operations, "relate")
+    assert "unrelate" not in mcp_server._QUERY_HELP

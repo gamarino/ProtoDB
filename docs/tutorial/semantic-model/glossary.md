@@ -335,6 +335,11 @@ A link between two entity types, declared once with its inverse (`Relation`), na
 A relation that carries data (`Relationship`), its ends (`Role`), and how each end entity sees it
 (`RelationTo`). Taught in [2](02-entities-and-relations.md).
 
+### relate, unrelate
+The session operations that create an atom of a *Relationship* with every role and remove one (by its version, or
+by its roles and fields) from every end that holds it; both are ordinary semantic writes, checked like any other.
+Taught in [2](02-entities-and-relations.md) and [13](13-richer-models.md).
+
 ### relax
 The declared *migration* that turns a structural rule operational; the converse of `tighten`. Taught in
 [10](10-rules-and-reports.md).

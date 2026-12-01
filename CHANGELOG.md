@@ -254,6 +254,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   walk). No format change. The ERP experiment's database states what "sales" means per business unit and what each
   order state code means.
 
+### Added
+
+- `SemanticSession.unrelate(atom)` and `unrelate(type_name, **roles_and_fields)` (also `intent_context().unrelate`):
+  remove one relationship atom from every end that holds it, as an ordinary semantic write (the owners are
+  preconditions; the commit checks lower bounds such as `1..*`). The repair path of a duplicate under a relationship
+  key and of an atom that violates a rule, without a raw write (decision D84). Not available to agents.
+
 ### Changed
 
 - A query whose `from` path names a step the catalog does not declare (a `via` through `deals` where the

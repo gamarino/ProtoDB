@@ -596,6 +596,16 @@ class SemanticSession:
         self._writing()
         return self._operations().relate(type_name, roles_and_fields)
 
+    def unrelate(self, atom, /, **roles_and_fields) -> None:
+        """Undo :meth:`relate`: remove one atom from every end that holds it, and move the aggregates along them.
+        ``atom`` is the atom's version (as :meth:`relate` or a read gave it), or the relationship's type name with
+        every role and, when needed to tell atoms apart, some of its fields: exactly one atom must match.  An ordinary
+        semantic write (the owners it reads are preconditions of the commit, which checks the lower bounds of their
+        ends: removing the last line of an order whose ``lines`` are ``1..*`` is refused).  It is the way to remove an
+        atom without a raw write, a duplicate under a relationship key or a violator of a rule included."""
+        self._writing()
+        self._operations().unrelate(atom, roles_and_fields)
+
     def invoke(self, target, intent: str, /, **arguments):
         """Invoke the intent ``intent`` on the entity ``target`` (a handle, or a version from the session) with
         ``arguments`` by parameter name: what calling it on a version does (``order.add_line(product, 2,

@@ -312,7 +312,7 @@ _RUNNING: contextvars.ContextVar = contextvars.ContextVar("proto_db_intent_conte
 class IntentContext:
     """What :func:`intent_context` returns while an intent runs (R278): ``target`` (the handle of the
     entity the intent was invoked on) and the operations ``create``, ``get``, ``update``, ``link``,
-    ``unlink`` and ``relate``.  This base class defines the protocol, and every operation here raises
+    ``unlink``, ``relate`` and ``unrelate``.  This base class defines the protocol, and every operation here raises
     ``NotImplementedError``; the semantic session implements it
     (:class:`proto_db.semantic.entities.SessionContext`)."""
 
@@ -335,6 +335,9 @@ class IntentContext:
         raise NotImplementedError
 
     def relate(self, type_name: str, **roles_and_fields):
+        raise NotImplementedError
+
+    def unrelate(self, atom, /, **roles_and_fields):
         raise NotImplementedError
 
 
