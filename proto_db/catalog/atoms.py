@@ -518,18 +518,22 @@ class Statement(_CatalogRecord, _Immutable, Atom):
     (``stmt#`` and 32 hexadecimal digits), ``kind``, ``subject`` (an element path), ``value`` (a canonical
     value, or a ref to a catalog record), ``qualifiers`` (its scope), ``status`` (one of
     :data:`STATEMENT_STATUSES`), ``supersedes`` (the id of the statement it accepts, replaces, retracts or
-    withdraws), ``reason``, ``evidence`` (references, each a ``str``), and ``transaction`` and ``sequence``:
+    withdraws), ``reason``, ``evidence`` (references, each a ``str``), ``transaction`` and ``sequence``:
     the version of the DatabaseRoot its commit produced and its position in that commit, written by the
-    engine; together they are the commit order every reader composes in.  The author is not a field: it is
-    the attribution of that commit.  A statement is written once; a change is a new statement that
-    supersedes it.  Its fields are checked when it is built (``ProtoValidationError``) and when it is read
+    engine (together they are the commit order every reader composes in), and ``attribution``: a copy of that
+    commit's attribution, the fields of :data:`ATTRIBUTION_FIELDS` it declared (an empty map when it declared
+    none), written by the engine so that who wrote a statement is read from the statement itself (Task 22i,
+    D95).  A record written before ``attribution`` existed has none: its author is the attribution of the
+    commit that wrote the version ``transaction``.  A statement is written once; a change is a new statement
+    that supersedes it.  Its fields are checked when it is built (``ProtoValidationError``) and when it is read
     (:func:`statement_problem`, ``ProtoCorruptionError``)."""
 
     __type_name__ = "proto_db.catalog.Statement"
     _format_features = frozenset({"semantic_evolution"})
     _fields = dict((("id", TEXT), ("kind", TEXT), ("subject", TEXT), ("value", VALUE_OR_RECORD),
                     ("qualifiers", MAP), ("status", TEXT), ("supersedes", TEXT), ("reason", TEXT),
-                    ("evidence", NAMES), ("transaction", INT), ("sequence", INT), ("ext", EXT)))
+                    ("evidence", NAMES), ("transaction", INT), ("sequence", INT), ("attribution", MAP),
+                    ("ext", EXT)))
     _required_fields = ("id", "kind", "subject", "status", "transaction", "sequence")
 
     def __init__(self, *, context: PersistenceContext | None = None, **fields):
@@ -573,6 +577,11 @@ def statement_problem(fields) -> str | None:
     for name in ("transaction", "sequence"):
         if not _is_count(fields[name]):
             return f"{name} is {fields[name]!r}, not a non-negative int"
+    attribution = fields.get("attribution")
+    if attribution is not None and (not isinstance(attribution, Mapping)
+                                    or (attribution and attribution_problem(attribution) is not None)):
+        problem = "not a map" if not isinstance(attribution, Mapping) else attribution_problem(attribution)
+        return f"attribution is malformed: {problem}"
     return None
 
 

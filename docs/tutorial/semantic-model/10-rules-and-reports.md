@@ -180,7 +180,7 @@ tr.abort()
 Output:
 
 ```text
-['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (audited): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.', 'Rule number.required (structural): Every erp.Opportunity has a number.', 'Rule title.required (structural): Every erp.Opportunity has a title.', 'Rule amount.required (structural): Every erp.Opportunity has a amount.']
+['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (audited): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.', 'Rule number.required (structural): Every erp.Opportunity has a value for number.', 'Rule title.required (structural): Every erp.Opportunity has a value for title.', 'Rule amount.required (structural): Every erp.Opportunity has a value for amount.']
 ```
 
 The three levels exist because the cost of knowing differs. `warned` costs a little per write and says nothing
@@ -424,9 +424,9 @@ Output:
 Rule probability_range (structural): A probability is between 0 and 1.
 Rule amount_cap (audited): A deal above 50000 needs a second approval.
 Rule positive_amount (audited): An opportunity has a positive amount.
-Rule number.required (structural): Every erp.Opportunity has a number.
-Rule title.required (structural): Every erp.Opportunity has a title.
-Rule amount.required (structural): Every erp.Opportunity has a amount.
+Rule number.required (structural): Every erp.Opportunity has a value for number.
+Rule title.required (structural): Every erp.Opportunity has a value for title.
+Rule amount.required (structural): Every erp.Opportunity has a value for amount.
 latest report of positive_amount: version 11, 2 violator(s)
 the last commit broke: ['erp.Opportunity.positive_amount']
 ```

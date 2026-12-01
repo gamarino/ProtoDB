@@ -35995,6 +35995,29 @@
      {
       "int": "0"
      }
+    ],
+    [
+     "attribution",
+     {
+      "map": [
+       [
+        {
+         "str": "agent"
+        },
+        {
+         "str": "ann"
+        }
+       ],
+       [
+        {
+         "str": "activity"
+        },
+        {
+         "str": "review"
+        }
+       ]
+      ]
+     }
     ]
    ]
   }

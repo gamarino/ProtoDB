@@ -221,7 +221,7 @@ def required_constraint(type_name: str, element: Mapping) -> dict:
     refused it may break it."""
     return {"name": f"{element['name']}.required", "kind": "required", "field": element["name"],
             "expression": {"ast": required_tree(element["name"])},
-            "meaning": f"Every {element.get('inherited_from', type_name)} has a {element['name']}",
+            "meaning": f"Every {element.get('inherited_from', type_name)} has a value for {element['name']}",
             "level": "structural",
             **({"inherited_from": element["inherited_from"]} if "inherited_from" in element else {})}
 

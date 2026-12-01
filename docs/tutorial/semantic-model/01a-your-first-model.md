@@ -151,7 +151,7 @@ A book lent to a member for a number of days
 Each Loan has exactly one member: a Member.
 Each Loan has exactly one book: a Book.
 Rule loan_length (structural): A loan lasts from 1 to 28 days.
-Rule days.required (structural): Every library.Loan has a days.
+Rule days.required (structural): Every library.Loan has a value for days.
 ```
 
 The first block is `describe`, the model as data: the meaning of the type and of each attribute. The sentences are
@@ -311,7 +311,7 @@ Output:
 
 ```text
 knows: ['loan', 'patron'] | unknown: ['fine']
-rule: ['A loan lasts from 1 to 28 days', 'Every library.Loan has a days']
+rule: ['A loan lasts from 1 to 28 days', 'Every library.Loan has a value for days']
 out:  [{'book.title': 'Dune', 'days': 14}, {'book.title': 'Ulysses', 'days': 21}]
 members: [{'card': 1, 'on_loan': 1}, {'card': 2, 'on_loan': 1}]
 ```

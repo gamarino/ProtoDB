@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``6e0377b4325591f129d465347ddc229147a0367a44069fc7cbeead2e5e36019c``. ``test_conformance.py`` checks that the committed files
+of that list file is ``4d867976caa6446fe5219c43e8f0392c32e18c46ac864509a86f381a781655b8``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -2323,11 +2323,18 @@ alias 39 is listed). The types of this revision:
        ``status``, one of ``proposed``, ``accepted``, ``superseded``, ``retracted``;
        ``supersedes``, the id of the statement it accepts, replaces, retracts or withdraws;
        ``reason``; ``evidence``, a ``@tup`` of ``str``; ``transaction``, the version of the
-       DatabaseRoot its commit produced; ``sequence``, its position in that commit; and ``ext``.
-       Required: ``id``, ``kind``, ``subject``, ``status``, ``transaction``, ``sequence``. Empty
-       ``qualifiers`` and ``evidence`` are omitted. A stored Statement whose fields are not of
-       these encodings is malformed (``ProtoCorruptionError``). The author is not a field: it is
-       the ``attribution`` of the commit that wrote the version ``transaction``.
+       DatabaseRoot its commit produced; ``sequence``, its position in that commit;
+       ``attribution``, a ``@map`` copy of that commit's Attribution fields (``agent``,
+       ``on_behalf_of``, ``activity``, ``source``), an empty ``@map`` when the commit declared
+       none (D95); and ``ext``. Required: ``id``, ``kind``, ``subject``, ``status``,
+       ``transaction``, ``sequence``. Empty ``qualifiers`` and ``evidence`` are omitted; an empty
+       ``attribution`` is written. A stored Statement whose fields are not of these encodings, or
+       whose non-empty ``attribution`` is not a valid Attribution's fields, is malformed
+       (``ProtoCorruptionError``). A writer **MUST** write ``attribution``, equal to the
+       ``attribution`` of the DatabaseRoot of version ``transaction`` (absent there: empty), so
+       that who wrote a statement is read from the statement. A record without the field (written
+       before it existed) is valid: its author is the ``attribution`` of the commit that wrote the
+       version ``transaction``.
 
 Statements
 ~~~~~~~~~~

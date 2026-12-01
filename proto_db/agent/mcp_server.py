@@ -124,8 +124,8 @@ _BASELINE_DESCRIBE_HELP = ("The composed entity type_name: its attributes, roles
 
 #: The description of the describe tool: the baseline's, with the version it reads (Task 22i, D95).
 _DESCRIBE_HELP = _BASELINE_DESCRIBE_HELP + (
-    "  as_of (the 'ref' of a version an answer gave: a query's, or a statement's in history) describes the model as "
-    "that version declared it, and the answer adds that \"version\".")
+    "  as_of (the 'ref' of a version a query answer gave, or a version number: a statement's in history) describes "
+    "the model as that version declared it, and the answer adds that \"version\".")
 
 #: The description of the check_answerable tool of the interface the experiment's baseline serves (spec section 9).
 _BASELINE_CHECK_ANSWERABLE_HELP = (
@@ -144,7 +144,7 @@ _HISTORY_HELP = (
     "path (Type, Type.name: an attribute, a role, an intent, a rule, a defined concept) or a statement id (its chain: "
     "a verified query's proposal, acceptance, replacements).  Each statement: id, kind, subject, status (proposed, "
     "accepted, replaced, retracted or withdrawn: what it did), supersedes, superseded_by, in_force, version "
-    "({number, ref}: describe and query take the ref as as_of), attribution (who proposed it, or who decided), and "
+    "({number}: describe takes the number as as_of), attribution (who proposed it, or who decided), and "
     "what it states: value, qualifiers, reason, evidence.  A statement about what agents may not read (a personal or "
     "secret attribute, or what reads one) keeps all but what it states, and says why in \"redacted\".")
 
@@ -249,7 +249,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     else:
         @server.tool(name="describe", description=_DESCRIBE_HELP)
         @recorded
-        def describe(type_name: str, as_of: str | None = None) -> str:
+        def describe(type_name: str, as_of: str | int | None = None) -> str:
             return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, as_of=as_of)))
 
         @server.tool(name="history", description=_HISTORY_HELP)

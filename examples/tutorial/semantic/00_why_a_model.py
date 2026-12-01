@@ -108,9 +108,9 @@ Each Opportunity has exactly one owner: a User.
 Each Opportunity has exactly one contact: a Person.
 Each Opportunity has any number of quotes: a Quote.
 Rule probability_range (structural): A probability is between 0 and 1.
-Rule number.required (structural): Every erp.Opportunity has a number.
-Rule title.required (structural): Every erp.Opportunity has a title.
-Rule amount.required (structural): Every erp.Opportunity has a amount.
+Rule number.required (structural): Every erp.Opportunity has a value for number.
+Rule title.required (structural): Every erp.Opportunity has a value for title.
+Rule amount.required (structural): Every erp.Opportunity has a value for amount.
 """)
 
 # -- 00-why-a-model.md, line 172 ----------------------------------------
@@ -229,7 +229,7 @@ print("stored stages:", sorted({s.get(deal).stage for deal in deals}))
 tr.abort()
 _expect("""
 declared values: ['lead', 'qualified', 'proposal', 'won', 'lost']
-rules: ['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (warned): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.', 'Rule number.required (structural): Every erp.Opportunity has a number.', 'Rule title.required (structural): Every erp.Opportunity has a title.', 'Rule amount.required (structural): Every erp.Opportunity has a amount.']
+rules: ['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (warned): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.', 'Rule number.required (structural): Every erp.Opportunity has a value for number.', 'Rule title.required (structural): Every erp.Opportunity has a value for title.', 'Rule amount.required (structural): Every erp.Opportunity has a value for amount.']
 stored stages: ['lost', 'maybe', 'proposal', 'won']
 """)
 

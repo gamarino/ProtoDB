@@ -313,8 +313,8 @@ async def _history_calls(path: str, statement: str) -> tuple:
             meaning = await session.call_tool("history", {"subject": "acme.sales.Customer"})
             personal = await session.call_tool("history", {"subject": "acme.sales.Customer.name"})
             chain = await session.call_tool("history", {"subject": statement})
-            ref = json.loads(meaning.content[0].text)["statements"][0]["version"]["ref"]
-            old = await session.call_tool("describe", {"type_name": "acme.sales.Customer", "as_of": ref})
+            number = json.loads(meaning.content[0].text)["statements"][0]["version"]["number"]
+            old = await session.call_tool("describe", {"type_name": "acme.sales.Customer", "as_of": number})
             now = await session.call_tool("describe", {"type_name": "acme.sales.Customer"})
             value = await session.call_tool("history", {"subject": "acme.sales.Order.state=open"})
     return meaning, personal, chain, old, now, value
@@ -347,7 +347,7 @@ def test_history_and_describe_as_of_over_stdio(tmp_path):
     assert "Bob" not in personal.content[0].text and "value" not in redacted
     assert [e["id"] for e in json.loads(chain.content[0].text)["statements"]][0] == proposal
     assert json.loads(old.content[0].text)["meaning"] != MEANING == json.loads(now.content[0].text)["meaning"]
-    assert json.loads(old.content[0].text)["version"]["ref"] == entries[0]["version"]["ref"]
+    assert json.loads(old.content[0].text)["version"]["number"] == entries[0]["version"]["number"]
     assert value.isError and "history of the attribute" in value.content[0].text
 
 

@@ -88,7 +88,7 @@ __all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
            "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL", "DATA_MODULE_PREFIX",
            "is_data_declared", "is_catalog_computed", "extension_item", "DataLayerRefusal", "query_parameters",
-           "without_parameters", "bind_parameters"]
+           "without_parameters", "bind_parameters", "resolve_subject"]
 
 #: The statuses of a statement, in lifecycle order.
 STATUSES = STATEMENT_STATUSES
@@ -135,7 +135,7 @@ def new_statement_id() -> str:
 
 # -- subjects -------------------------------------------------------------------------------------------
 
-def _resolve(entities: Mapping, subject: str):
+def resolve_subject(entities: Mapping, subject: str):
     """``(type name, element field, element name)`` of ``subject`` in the composed ``entities``: a type
     (``(type, None, None)``) or an element of one (``Type.name``, looked up in its attributes, roles, intents
     and constraints, in that order, then by the aliases a rename left: the element's current name is returned);
@@ -158,7 +158,7 @@ def _resolve(entities: Mapping, subject: str):
 
 
 def _element_of(entities: Mapping, resolved: tuple):
-    """The composed item ``resolved`` (:func:`_resolve`) names: the entity, or the element."""
+    """The composed item ``resolved`` (:func:`resolve_subject`) names: the entity, or the element."""
     type_name, field, name = resolved
     if field is None:
         return entities[type_name]
@@ -205,7 +205,7 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
         raise _invalid(f"the subject is an element path (a non-empty str), not {subject!r}")
     if kind == "value_meaning":
         path, equals, value = subject.partition("=")
-        resolved = _resolve(entities, path) if equals else None
+        resolved = resolve_subject(entities, path) if equals else None
         if resolved is None or resolved[1] != "attributes":
             raise _invalid(f"the subject of a 'value_meaning' statement is 'Type.attr=value', a value of an attribute "
                            f"of the model, not {subject!r}")
@@ -225,7 +225,7 @@ def _check_subject(model: Mapping, kind: str, subject, stating: bool) -> None:
     if kind == "defined_concept":
         _check_free(model, subject, stating)
         return
-    resolved = _resolve(entities, subject)
+    resolved = resolve_subject(entities, subject)
     if resolved is None and kind == "data_extension":
         raise _invalid(f"a data module extends a type the code declares, and {subject!r} is none (a new type needs "
                        f"its class to create records)")
@@ -278,7 +278,7 @@ def _check_rule_level_checkable(entities: Mapping, subject: str, level: str) -> 
     would be presented as checked while every commit skips it.  The refusal a module meets for the same level
     (:func:`proto_db.semantic.constraints.check_enforceable`), here attributed to the statement (D77)."""
     from .rules import unchecked_reason
-    type_name, _, name = _resolve(entities, subject)
+    type_name, _, name = resolve_subject(entities, subject)
     constraint = next(c for c in entities[type_name]["constraints"] if c["name"] == name)
     reason = unchecked_reason(entities[type_name], {**constraint, "level": level})
     if reason is not None:
@@ -321,7 +321,7 @@ def _check_language_map(model: Mapping, kind: str, value) -> None:
 
 
 def _check_element_path(model: Mapping, kind: str, value) -> None:
-    if type(value) is not str or _resolve(model["entities"], value) is None:
+    if type(value) is not str or resolve_subject(model["entities"], value) is None:
         raise _invalid(f"the value of a {kind!r} statement is the path of an element of the model ('Type' or "
                        f"'Type.name'), not {value!r}")
 
@@ -1101,7 +1101,7 @@ class _Precedence:
         for statement in statements:
             field = _SET_FIELDS.get(statement["kind"])
             if field is not None:
-                resolved = _resolve(entities, statement["subject"])
+                resolved = resolve_subject(entities, statement["subject"])
                 if resolved is not None and resolved[1] is not None:
                     self.specific[field].add((resolved[0], _namespace(resolved[1]), resolved[2]))
 
@@ -1129,7 +1129,7 @@ def _targets(entities: dict, statement: Mapping, precedence: _Precedence, field)
     """The composed items a statement about a type or an element composes into: the type's entity (entity-level
     fields are never inherited), or the element and the copies of it in the subject type's subtypes that it
     reaches (:class:`_Precedence`)."""
-    resolved = _resolve(entities, statement["subject"])
+    resolved = resolve_subject(entities, statement["subject"])
     if resolved is None:
         raise ProtoValidationError(f"The statement {statement['id']} is about {statement['subject']!r}, which is "
                                    f"not an element of the model")
@@ -1154,7 +1154,7 @@ def _compose_definition(entities: dict, statement: Mapping, precedence: _Precede
 def _labelled(entities: dict, statement: Mapping, precedence: _Precedence, field) -> list:
     """The targets (:func:`_targets`) of a label statement; an intent or a constraint has no label
     (``ProtoValidationError``)."""
-    resolved = _resolve(entities, statement["subject"])
+    resolved = resolve_subject(entities, statement["subject"])
     if resolved is not None and resolved[1] in ("intents", "constraints"):
         raise ProtoValidationError(f"The statement {statement['id']} labels {statement['subject']!r}, which has "
                                    f"no label")
@@ -1240,7 +1240,7 @@ def _compose_migration(entities: dict, statement: Mapping, precedence: _Preceden
     if type(value) is not dict or value.get("op") not in composed:
         raise ProtoValidationError(f"The statement {statement['id']} states a migration this revision does not "
                                    f"compose: {value!r}")
-    resolved = _resolve(entities, statement["subject"])
+    resolved = resolve_subject(entities, statement["subject"])
     if resolved is None:
         raise ProtoValidationError(f"The statement {statement['id']} is about {statement['subject']!r}, which is "
                                    f"not an element of the model")
@@ -1430,7 +1430,7 @@ def statement_items(root) -> list:
             value = state[name]
             if name == "evidence":
                 value = list(value)
-            elif name == "qualifiers":
+            elif name in ("qualifiers", "attribution"):
                 value = dict(value)
             elif name == "value" and isinstance(value, Atom):
                 value = record_item(value, f"{STATEMENTS_ROOT}[{key!r}].value")
@@ -1464,7 +1464,9 @@ def statement_record(item: Mapping, context) -> Statement:
         if name not in item or (item[name] is None and name != "value"):
             continue
         value = item[name]
-        if name == "evidence":
+        if name == "attribution":
+            value = dict(value)         # an empty map is written: the commit declared none (D95)
+        elif name == "evidence":
             value = tuple(value)
             if not value:
                 continue
@@ -1484,12 +1486,14 @@ def statement_record(item: Mapping, context) -> Statement:
 
 def statement_view(item: Mapping) -> dict:
     """``item`` with every field of :data:`STATEMENT_FIELDS`: an absent one is ``None`` (``qualifiers`` an empty
-    dict and ``evidence`` an empty list)."""
+    dict and ``evidence`` an empty list; ``attribution`` ``None`` for a pending statement and for a record written
+    before the field existed, an empty dict when its commit declared none)."""
     out = {}
     for name in STATEMENT_FIELDS:
         default = {} if name == "qualifiers" else [] if name == "evidence" else None
         value = item.get(name, default)
-        out[name] = dict(value) if name == "qualifiers" else list(value) if name == "evidence" else value
+        out[name] = dict(value) if name == "qualifiers" or (name == "attribution" and value is not None) else \
+            list(value) if name == "evidence" else value
     return out
 
 

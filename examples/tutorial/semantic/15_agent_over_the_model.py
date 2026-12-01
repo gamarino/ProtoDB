@@ -179,7 +179,7 @@ print(shown(check))
 print(shown(won))
 _expect("""
 {"answerable": true, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": [], "suggestions": {}, "grounded": {"won": [{"kind": "value", "type_name": "erp.Opportunity", "name": "stage", "value": "won", "values_enforced": false}]}}
-5503 characters of describe; its stage and amount:
+5563 characters of describe; its stage and amount:
 {"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true, "values_enforced": false}
 {"name": "amount", "kind": "field", "value_type": "decimal", "required": true, "unit": "currency:company", "meaning": "The amount of the sale if it is won", "provenance": ["erp_model"], "value_type_enforced": true}
 {"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 7, "ref": "..."}}
@@ -370,7 +370,7 @@ for st in changes:
     who = by["agent"] + (f" for {by['on_behalf_of']}" if "on_behalf_of" in by else "")
     print(f"version {st['version']['number']}: {st['status']} by {who}, in force: {st['in_force']} | "
           f"{st['reason']} | {st['evidence']}")
-_, _, (then,) = ask(("describe", {"type_name": "erp.Opportunity", "as_of": changes[0]["version"]["ref"]}))
+_, _, (then,) = ask(("describe", {"type_name": "erp.Opportunity", "as_of": changes[0]["version"]["number"]}))
 then = json.loads(then)
 print(f"as of version {then['version']['number']}:",
       next(a["meaning"] for a in then["attributes"] if a["name"] == "amount"))
@@ -419,7 +419,7 @@ How much has one owner won? {'login': 'str'}
 [{'sum': '3000'}]
 ERROR Error executing tool query: The verified query stmt#... needs the parameters ['login']; it declares {'login': 'str'}
 ERROR Error executing tool query: The parameter 'login' takes a value of the kind 'str'; the value given is not one
-{"basis": "verified", "verified_query": "stmt#...", "verified_by": {"agent": "carla"}, "verified_in": {"number": 6, "ref": "..."}}
+{"basis": "verified", "verified_query": "stmt#...", "verified_by": {"agent": "carla"}, "verified_in": {"number": 6}}
 Won by ann: 3000 (as of version 12). A question carla verified, in version 6. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 """)
 
@@ -440,13 +440,13 @@ for name, text in zip(names, described):
     print(f"{name:16} {len(text):5}")
 print("all:", sum(len(text) for text in described))
 _expect("""
-erp.Group          853
+erp.Group          873
 erp.Membership     863
-erp.Opportunity   5587
-erp.Person        1214
-erp.Quote         1214
-erp.User          1803
-all: 11534
+erp.Opportunity   5647
+erp.Person        1234
+erp.Quote         1234
+erp.User          1843
+all: 11694
 """)
 
 # -- 15-agent-over-the-model.md, line 804 ----------------------------------------
@@ -607,7 +607,7 @@ _, _, (company,) = ask(("query", {"tree": COMPANY}))
 print(answer_text(company, "Company pipeline"))
 home.cleanup()
 _expect("""
-erp.User 1803 | The total amount of the user's opportunities that are not lost | ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
+erp.User 1843 | The total amount of the user's opportunities that are not lost | ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
 Company pipeline: 27000 (as of version 17). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 """)
 

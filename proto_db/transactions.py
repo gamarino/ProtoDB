@@ -2791,12 +2791,21 @@ class Database:
         Reads through them are outside every transaction's read set (spec R21)."""
         self._space._check_open()
         context = _SpaceContext(self._space.storage, self._space._registries)
-        root = self._root_in(context, self._space._read_storage_root())
-        entries = []
+        return list(self._versions_back(self._root_in(context, self._space._read_storage_root())))
+
+    def _versions_from(self, snapshot: "Snapshot") -> Iterator[HistoryEntry]:
+        """The version ``snapshot`` reads and those before it, newest first, as :meth:`history` lists them, but
+        lazily: a reader that stops early never loads an older version (Task 22i).  Reads outside every
+        transaction's read set (spec R21)."""
+        self._space._check_open()
+        self._check_owned(snapshot.database.name, snapshot._root)
+        return self._versions_back(snapshot._root)
+
+    def _versions_back(self, root) -> Iterator[HistoryEntry]:
+        """``root`` and the versions before it, newest first; each ``previous`` is loaded when the walk reaches it."""
         while root is not None:
-            entries.append(HistoryEntry(root, self._name))
+            yield HistoryEntry(root, self._name)
             root = root.previous
-        return entries
 
     def sync(self, timeout: Optional[float] = None) -> None:
         """Wait until the commits this node knows are persisted (see :meth:`ObjectSpace.sync`:
@@ -4103,8 +4112,8 @@ class Transaction:
         :meth:`_merged_registry`).
 
         The transaction's statements are stored here as :class:`~proto_db.catalog.atoms.Statement` records
-        in ``__semanticStatements``, with ``transaction`` ``version`` and ``sequence`` their position in
-        the transaction (D74).  The catalog is recomposed for them only when they change the in-force set:
+        in ``__semanticStatements``, with ``transaction`` ``version``, ``sequence`` their position in
+        the transaction (D74) and ``attribution`` a copy of the transaction's (an empty map: none; D95).  The catalog is recomposed for them only when they change the in-force set:
         a proposal or a withdrawal writes ``__semanticStatements`` alone (spec section 4.5 as amended).
         Engine code only (P-C): the composition evaluates no expression and runs no user code."""
         from .catalog.atoms import STATEMENTS_ROOT, semantic_catalog_root, statements_root
@@ -4116,7 +4125,7 @@ class Transaction:
         if self._statements_pending:
             root = stored_statements if stored_statements is not None else Dictionary(context=self)
             for position, pending in enumerate(self._statements_pending):
-                item = dict(pending, transaction=version, sequence=position)
+                item = dict(pending, transaction=version, sequence=position, attribution=self._attribution or {})
                 root = root.set_at(item["id"], _statements.statement_record(item, self))
                 items.append(item)
             objects = objects.set_at(STATEMENTS_ROOT, root)

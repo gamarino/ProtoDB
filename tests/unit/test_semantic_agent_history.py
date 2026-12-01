@@ -22,8 +22,9 @@ from proto_db.agent import operations
 from proto_db.agent.mcp_server import build_server
 from proto_db.errors import ProtoValidationError
 from proto_db.semantic import semantic
+from proto_db.semantic.statements import in_force
 from proto_db.storage.memory import MemoryStorage
-from proto_db.transactions import ObjectSpace
+from proto_db.transactions import Database, ObjectSpace
 from tests.support.semantic_statements import MEANING, accepted, ann
 from tests.unit.semantic_modules import MAPPING
 from tests.unit.test_agent_operations import _load
@@ -85,8 +86,10 @@ def test_history_tells_what_each_statement_did_who_did_it_and_when(db):
     assert entries[1]["supersedes"] == first and entries[1]["reason"] == "agreed"
     assert entries[2]["value"] == {"en": "Sequential per company"} and entries[2]["superseded_by"] == []
     numbers = [e["version"]["number"] for e in entries]
-    assert numbers == sorted(numbers) and len(set(numbers)) == 5
-    old = operations.describe(db, ORDER, as_of=entries[1]["version"]["ref"])
+    assert numbers == sorted(numbers) and len(set(numbers)) == 5 and all(set(e["version"]) == {"number"}
+                                                                          for e in entries)
+    old = operations.describe(db, ORDER, as_of=entries[1]["version"]["number"])
+    assert old["version"]["number"] == numbers[1]
     assert next(a for a in old["attributes"] if a["name"] == "number")["meaning"] == "The order's number"
     json.dumps(answer)
 
@@ -195,6 +198,9 @@ def test_describe_reads_the_model_as_of_a_version(db):
     assert old["meaning"] != MEANING and old["version"]["ref"] == ref
     with pytest.raises(ProtoValidationError, match="as_of"):
         operations.describe(db, CUSTOMER, as_of="not a ref!")
+    for number in (-1, operations.describe(db, CUSTOMER, as_of=ref)["version"]["number"] + 99):
+        with pytest.raises(ProtoValidationError, match="no version"):
+            operations.describe(db, CUSTOMER, as_of=number)
     with pytest.raises(ProtoValidationError, match="baseline"):
         operations.describe(db, CUSTOMER, as_of=ref, baseline=True)
 
@@ -219,7 +225,18 @@ def test_describe_as_of_screens_under_todays_policy_too(space):
     ref = base64.b64encode(_current_ref(db)).decode("ascii")
     assert operations.describe(db, CUSTOMER, as_of=ref)["verified_queries"]
     db.run(lambda tr: tr.install_module("acme_tighten"))
-    assert "verified_queries" not in operations.describe(db, CUSTOMER, as_of=ref)
+    described = operations.describe(db, CUSTOMER, as_of=ref)
+    assert "verified_queries" not in described
+    assert next(a for a in described["attributes"] if a["name"] == "credit_limit")["sensitivity"] == "secret"
+
+
+def test_a_required_fields_rule_is_screened_by_its_field(db):
+    """``Type.field.required`` reads its field alone: withheld exactly when the field is (review 22i, minor 5)."""
+    policy = operations._Withholding(operations._verified_catalog(semantic(db.snapshot_at(_current_ref(db))), "t"))
+    assert not policy.rule_withheld(f"{NUMBER}.required")
+    assert policy.rule_withheld(f"{CUSTOMER}.name.required")
+    assert operations._Strictest(policy, policy).rule_withheld(f"{CUSTOMER}.name.required")
+    assert operations._subject_finding(policy, f"{NUMBER}.required", {}) is None
 
 
 def _current_ref(db) -> bytes:
@@ -245,8 +262,8 @@ def test_the_server_serves_history_and_describe_as_of(db):
     assert "history" in tools and "as_of" in tools["describe"].inputSchema["properties"]
     entries = json.loads(_call(server, "history", {"subject": CUSTOMER}))["statements"]
     assert [e["status"] for e in entries] == ["proposed", "accepted"]
-    ref = entries[0]["version"]["ref"]
-    assert json.loads(_call(server, "describe", {"type_name": CUSTOMER, "as_of": ref}))["meaning"] != MEANING
+    number = entries[0]["version"]["number"]
+    assert json.loads(_call(server, "describe", {"type_name": CUSTOMER, "as_of": number}))["meaning"] != MEANING
 
 
 def test_the_baseline_offers_none_of_it_and_its_texts_are_unchanged(db):
@@ -269,10 +286,78 @@ def test_an_answer_says_how_it_was_produced(db, cells):
     assert operations.query(db, _count(cells), checked=True)["trust"] == {"basis": "checked"}
     assert operations.query(db, _count(cells), raw=True)["trust"] == {"basis": "unchecked"}
     vid = accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": _count(cells)})
+    accepted_in = db.history()[0].version        # the version the acceptance's commit produced
+    db.run(lambda tr: None)
     for checked in (False, True):
         trust = operations.query(db, {"verified": vid}, checked=checked)["trust"]
-        assert trust["basis"] == "verified" and trust["verified_query"] == vid and trust["verified_by"] == ann
-        assert trust["verified_in"] == operations.history(db, vid)["statements"][-1]["version"]
+        assert trust == {"basis": "verified", "verified_query": vid, "verified_by": ann,
+                         "verified_in": {"number": accepted_in}}
+
+
+def test_a_verified_query_retracted_between_two_reads_is_never_claimed_verified(db, cells, monkeypatch):
+    """One call reads one version (review 22i I1): a retraction committed after the reference was resolved, at the
+    very point a second read would have happened, leaves the answer on the version the query was in force in."""
+    vid = accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": _count(cells)})
+    resolved_in = db.history()[0].version
+    original, retracted = operations._screened, []
+
+    def screened(*args, **kwargs):
+        if not retracted:
+            retracted.append(_decide(db, "retract", vid, reason="wrong"))
+        return original(*args, **kwargs)
+    monkeypatch.setattr(operations, "_screened", screened)
+    answer = operations.query(db, {"verified": vid})
+    assert retracted and db.history()[0].version > resolved_in
+    assert answer["version"]["number"] == resolved_in and answer["trust"]["basis"] == "verified"
+    read = semantic(db.snapshot_at(answer["version"]["ref"]))
+    assert vid in {item["id"] for item in in_force(read.statements())}
+    monkeypatch.undo()
+    with pytest.raises(ProtoValidationError, match="not a verified query in force"):
+        operations.query(db, {"verified": vid})
+
+
+def test_history_and_trust_read_the_statement_records_not_the_commits(db, cells, monkeypatch):
+    """Who wrote a statement and when are read from its record (review 22i I2): neither history nor the trust of a
+    verified answer walks the commits, however many versions follow the statement."""
+    unattributed = db.run(lambda tr: semantic(tr).propose("definition", NUMBER, {"en": "A number"}))
+    vid = accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": _count(cells)})
+    for _ in range(30):
+        db.run(lambda tr: None)
+    stored = {item["id"]: item for item in semantic(db.snapshot_at(_current_ref(db))).statements()}
+    assert stored[vid]["attribution"] == ann and stored[unattributed]["attribution"] == {}
+    visited = []
+    walk = Database._versions_back
+
+    def counted(self, root):
+        for entry in walk(self, root):
+            visited.append(entry.version)
+            yield entry
+    monkeypatch.setattr(Database, "_versions_back", counted)
+    monkeypatch.setattr(Database, "history", lambda self: pytest.fail("the whole history was read"))
+    assert operations.query(db, {"verified": vid})["trust"]["verified_by"] == ann
+    assert [e["attribution"] for e in operations.history(db, vid)["statements"]] == [ann, ann]
+    assert [e["attribution"] for e in operations.history(db, NUMBER)["statements"]] == [None]
+    assert visited == []
+
+
+def test_a_record_without_its_attribution_walks_back_only_to_its_version(db, cells, monkeypatch):
+    """A record written before it held its attribution: the commits are walked from the version read down to the
+    one that wrote it, and no further."""
+    vid = accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": _count(cells)})
+    for _ in range(5):
+        db.run(lambda tr: None)
+    snapshot = db.snapshot_at(_current_ref(db))
+    [item] = [dict(i, attribution=None) for i in semantic(snapshot).statements() if i["id"] == vid]
+    visited = []
+    walk = Database._versions_back
+
+    def counted(self, root):
+        for entry in walk(self, root):
+            visited.append(entry.version)
+            yield entry
+    monkeypatch.setattr(Database, "_versions_back", counted)
+    assert operations._attributions(db, snapshot, [item]) == {vid: ann}
+    assert visited == list(range(snapshot.version, item["transaction"] - 1, -1))
 
 
 def test_a_warning_leaves_an_answer_checked_and_an_error_gives_no_answer(db, cells):

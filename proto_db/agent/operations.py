@@ -155,7 +155,8 @@ from ..semantic import semantic
 from ..semantic import compose as _compose
 from ..semantic.diagnostics import diagnose, refuse_wrong_kinds
 from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
-from ..semantic.statements import _resolve as resolve_subject, bind_parameters, in_force, is_statement_id, plain, \
+from ..semantic.rules import required_rule
+from ..semantic.statements import bind_parameters, in_force, is_statement_id, plain, resolve_subject, \
     without_parameters
 from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
@@ -374,6 +375,18 @@ def _snapshot(db, as_of=None):
     return db.snapshot_at(ref)
 
 
+def _numbered(db, number: int):
+    """The snapshot of the version numbered ``number`` (the ``version`` :func:`history` gives a statement), found by
+    walking back from the current version: the cost grows with how far back the reader goes, never further."""
+    current = _snapshot(db)
+    if number < 0 or number > current.version:
+        raise ProtoValidationError(f"There is no version {number}: the current version is {current.version}")
+    for entry in db._versions_from(current):
+        if entry.version == number:
+            return db.snapshot_at(entry)
+    raise ProtoValidationError(f"There is no version {number} in the history of the database")
+
+
 def _version(snapshot) -> dict:
     return {"number": snapshot.version, "ref": base64.b64encode(snapshot.ref).decode("ascii")}
 
@@ -561,7 +574,11 @@ class _Withholding:
 
     def rule_withheld(self, rule: str) -> bool:
         """Whether the rule ``Type.constraint`` reads a withheld attribute, at any depth.  A rule this model does not
-        hold is withheld (fail closed): what it reads cannot be checked."""
+        hold is withheld (fail closed): what it reads cannot be checked.  A required field's rule,
+        ``Type.field.required`` (D92), reads its field alone, so it is withheld exactly when the field is."""
+        required = required_rule({"entities": self.entities}, rule)
+        if required is not None:
+            return self.withheld(required[0], [required[1]["name"]])
         type_name, _, name = rule.rpartition(".")
         constraint = next((c for c in self.entities.get(type_name, {}).get("constraints", ())
                            if c["name"] == name and "inherited_from" not in c), None)
@@ -720,8 +737,9 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
     other records' collections); it takes no qualifiers.  With ``baseline`` the answer is the one of the 2026-11-18
     interface (no ``verbalization``, no ``verified_queries``), which the agent experiment compares against.
 
-    ``as_of`` (the ``ref`` of a version an answer gave: a query's, or a statement's in :func:`history`) describes the
-    model as that version declared it, and the answer adds ``"version": {"number", "ref"}``, the version read
+    ``as_of`` (the ``ref`` of a version an answer gave, or a version number: a statement's in :func:`history`)
+    describes the model as that version declared it (a number is found by walking back from the current version, a
+    cost that grows with how far back it reads), and the answer adds ``"version": {"number", "ref"}``, the version read
     (Task 22i, D95).  What the description screens (the audit reports and exceptions of a rule, the verified queries)
     is screened by the stricter of that version's policy and today's, as :func:`query` screens an ``as_of`` read:
     sensitivity is today's disclosure policy.  The baseline takes no ``as_of``."""
@@ -736,7 +754,7 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
     if baseline and as_of is not None:
         raise ProtoValidationError("The experiment's baseline describe reads the current version only; it takes no "
                                    "as_of")
-    snapshot = _snapshot(db, as_of)
+    snapshot = _numbered(db, as_of) if type(as_of) is int else _snapshot(db, as_of)
     where = "" if as_of is None else " of the version read (the one 'as_of' names)"
     if not raw:
         session = semantic(snapshot)
@@ -761,9 +779,15 @@ def _described(session, model: Mapping, type_name: str, qualifiers, current: "_W
     """The description of ``type_name`` an agent receives: the session's, plus the verbalization of its relations
     and rules (derived, spec section 8.4) and, when there are any, the verified queries it may run.  What it screens
     is screened by the policy of ``model`` made stricter by ``current``, today's, when the session reads an earlier
-    version."""
+    version, which also states each attribute's strictest sensitivity (today's when today's is stricter: a query
+    built on the earlier one would be refused)."""
     policy = _Strictest(_Withholding(model), current)
     answer = to_json(session.describe(type_name, qualifiers=qualifiers))
+    for element in answer.get("attributes", ()) if current is not None and current.model is not None else ():
+        today = current.elements.get(type_name, {}).get(element["name"])
+        if today is not None and _STRICTNESS.index(today.get("sensitivity", "internal")) > \
+                _STRICTNESS.index(element.get("sensitivity", "internal")):
+            element["sensitivity"] = today.get("sensitivity", "internal")
     _screen_reports(answer, policy, type_name)
     answer["verbalization"] = session.verbalization(type_name, qualifiers=qualifiers)
     answer = _without_query_notes(answer, policy)
@@ -953,10 +977,13 @@ def history(db, subject: str, *, raw: bool = False) -> dict:
     "attribution", "value", "qualifiers", "reason", "evidence"}``: ``status`` says what it did (``proposed``,
     ``accepted``, ``replaced``: an acceptance that supersedes a statement in force, ``retracted`` or ``withdrawn``: a
     proposal closed without accepting it); ``superseded_by`` lists the statements that supersede it; ``in_force``
-    whether it is in force in the version read; ``version`` the version its commit produced, ``{"number", "ref"}``
-    (``describe`` and ``query`` take that ``ref`` as ``as_of``); ``attribution`` that commit's, as its writer declared
-    it (``None``: unknown): the proposer's on a proposal, the person who decided on an acceptance, a replacement, a
-    retraction or a withdrawal.
+    whether it is in force in the version read; ``version`` the version its commit produced, ``{"number"}``
+    (``describe`` takes that number as ``as_of``); ``attribution`` that commit's, as its writer declared it (``None``:
+    none declared): the proposer's on a proposal, the person who decided on an acceptance, a replacement, a
+    retraction or a withdrawal.  Both are read from the statement records themselves (each records the version its
+    commit produced and a copy of that commit's attribution), so the cost grows with the statements, never with the
+    age of the database; only a record written before it held its attribution sends the reader back through the
+    commits, from the version read down to the oldest such record and no further (:func:`_attributions`).
 
     Screened as ``describe`` and ``query`` screen, by today's policy (fail closed): a statement whose subject is a
     withheld attribute or role, a value of one, or an element that reads one (a computed attribute, a defined
@@ -982,7 +1009,7 @@ def history(db, subject: str, *, raw: bool = False) -> dict:
     chosen = _about(model["entities"], statements, subject)     # the agent's own argument, explained plainly
 
     def read() -> dict:
-        commits = _commits(db, {item["transaction"] for item in chosen}, snapshot.version)
+        attributions = _attributions(db, snapshot, chosen)
         policy = _Withholding(model)
         concepts: dict = {}
         for item in statements:
@@ -995,7 +1022,7 @@ def history(db, subject: str, *, raw: bool = False) -> dict:
         by_id = {item["id"]: item for item in statements}
         current = {item["id"] for item in in_force(statements)}
         return {"subject": subject, "version": _version(snapshot),
-                "statements": [_history_entry(item, by_id, closers, current, commits,
+                "statements": [_history_entry(item, by_id, closers, current, attributions[item["id"]],
                                               _redaction(policy, item, concepts)) for item in chosen]}
     return scrubbed("history", read, log=_LOG)
 
@@ -1005,13 +1032,17 @@ def _about(entities: Mapping, statements: list, subject: str) -> list:
     if is_statement_id(subject):
         if not any(item["id"] == subject for item in statements):
             raise ProtoValidationError(f"There is no statement {subject!r} in the version read")
-        linked, grown = {subject}, True
-        while grown:
-            grown = False
-            for item in statements:
-                if item["supersedes"] is not None and (item["id"] in linked) != (item["supersedes"] in linked):
-                    linked |= {item["id"], item["supersedes"]}
-                    grown = True
+        neighbours: dict = {}
+        for item in statements:
+            if item["supersedes"] is not None:
+                neighbours.setdefault(item["id"], []).append(item["supersedes"])
+                neighbours.setdefault(item["supersedes"], []).append(item["id"])
+        linked, pending = {subject}, [subject]
+        while pending:      # the connected component of the supersession graph, each edge followed once
+            for other in neighbours.get(pending.pop(), ()):
+                if other not in linked:
+                    linked.add(other)
+                    pending.append(other)
         return [item for item in statements if item["id"] in linked]
     key = _element_key(entities, subject)
     chosen = [item for item in statements if _element_key(entities, item["subject"].partition("=")[0]) == key]
@@ -1028,33 +1059,39 @@ def _element_key(entities: Mapping, path: str):
     return resolve_subject(entities, path) or ("path", path)
 
 
-def _commits(db, versions: set, newest: int) -> dict:
-    """``{version number: (version, attribution)}`` for each of ``versions``, read from the history of ``db`` up to
-    the version ``newest``: ``version`` is ``{"number", "ref"}`` and ``attribution`` what the commit declared
-    (``None``: unknown)."""
+def _attributions(db, snapshot, items: list) -> dict:
+    """``{statement id: attribution}`` of the stored statements ``items`` of ``snapshot``: who wrote each, as its
+    commit declared it (``None``: none declared).  Read from each record's own copy (D95).  A record written before
+    it held one sends the reader back through the commits, lazily from the version ``snapshot`` reads, stopping at
+    the oldest version such a record names: never further, and never at all when every record holds its own."""
     found: dict = {}
-    if not versions:
-        return found
-    oldest = min(versions)
-    for entry in db.history():
-        if entry.version < oldest:
+    missing: dict = {}
+    for item in items:
+        if item["attribution"] is not None:
+            found[item["id"]] = dict(item["attribution"]) or None
+        else:
+            missing.setdefault(item["transaction"], []).append(item["id"])
+    for entry in db._versions_from(snapshot) if missing else ():
+        for statement_id in missing.pop(entry.version, ()):
+            found[statement_id] = entry.attribution
+        if not missing:
             break
-        if entry.version in versions and entry.version <= newest:
-            found[entry.version] = (_version(db.snapshot_at(entry)), entry.attribution)
+    for ids in missing.values():        # a version the walk did not reach (none should be): unknown
+        found.update(dict.fromkeys(ids))
     return found
 
 
-def _history_entry(item: Mapping, by_id: Mapping, closers: Mapping, current: set, commits: Mapping,
+def _history_entry(item: Mapping, by_id: Mapping, closers: Mapping, current: set, attribution,
                    redaction) -> dict:
     """The entry of the statement ``item`` in a :func:`history` answer (see there)."""
     status = _ACTS.get(item["status"])
     if status is None:
         target = by_id.get(item["supersedes"])
         status = "replaced" if target is not None and target["status"] == "accepted" else "accepted"
-    version, attribution = commits[item["transaction"]]
     entry = {"id": item["id"], "kind": item["kind"], "subject": item["subject"], "status": status,
              "supersedes": item["supersedes"], "superseded_by": list(closers.get(item["id"], ())),
-             "in_force": item["id"] in current, "version": version, "attribution": attribution}
+             "in_force": item["id"] in current, "version": {"number": item["transaction"]},
+             "attribution": attribution}
     if redaction is not None:
         entry["subject"] = item["subject"].partition("=")[0]
         entry["redacted"] = redaction
@@ -1092,6 +1129,9 @@ def _subject_finding(policy: _Withholding, path: str, concepts: Mapping):
     defined concept since retracted) is judged by the expressions the statements gave it."""
     if ":" in path or path in policy.entities:
         return None
+    required = required_rule({"entities": policy.entities}, path)
+    if required is not None:        # a required field's rule reads its field alone (D92)
+        return policy.path(frozenset({required[0]}), [required[1]["name"]])[0]
     type_name, _, name = path.rpartition(".")
     entity = policy.entities.get(type_name)
     if entity is None:
@@ -1436,10 +1476,12 @@ class _Strictest:
 
     def rule_withheld(self, rule: str) -> bool:
         """Whether the rule reads a withheld attribute under the policy of the version read, or under the current
-        one, which also withholds a rule it no longer holds only when it holds it (a rule added since is not read)."""
-        type_name = rule.rpartition(".")[0]
+        one, which also withholds a rule it no longer holds only when it holds its type (a rule added since is not
+        read); the type of ``Type.field.required`` is ``Type``."""
+        head = rule.rpartition(".")[0]
+        types = {head, head.rpartition(".")[0]}
         return self.read.rule_withheld(rule) or any(
-            type_name in policy.entities and policy.rule_withheld(rule) for policy in self.policies[1:])
+            not types.isdisjoint(policy.entities) and policy.rule_withheld(rule) for policy in self.policies[1:])
 
     def check_member(self, holder, step: str, member) -> None:
         """Each policy's :meth:`_Withholding.check_member`: a member must have a type every policy assumed."""
@@ -1463,18 +1505,20 @@ class _Strictest:
         return out
 
 
-def _screened(db, tree: Mapping, operation: str, raw: bool):
+def _screened(db, tree: Mapping, operation: str, raw: bool, snapshot=None):
     """The preamble every query-shaped operation shares, so that none of them answers what the agent may not
     read: the shape check, the reserved roots (raw mode), the version read, the catalog policy (the stricter of the
     version read and the current one), ``of_type``, the screen for withheld attributes and the origins.
     ``(snapshot, run tree, session, policy, member types)``; a tree that touches a withheld attribute is refused
-    here, the same way for every operation."""
+    here, the same way for every operation.  ``snapshot`` is the version a verified query was resolved in
+    (:func:`_referenced`), which is then the version read: one call reads one version, end to end."""
     check_shape(tree)
     _check_raw_origin(tree, raw)
     reserved = _reserved_root(tree) if raw else None
     if reserved is not None:
         raise ProtoValidationError(f"The root {reserved!r} is not available")
-    snapshot = _snapshot(db, tree.get("as_of"))
+    if snapshot is None:
+        snapshot = _snapshot(db, tree.get("as_of"))
     run = dict(tree)
     if "as_of" in tree:
         run["as_of"] = _version(snapshot)["ref"]
@@ -1491,27 +1535,31 @@ def _screened(db, tree: Mapping, operation: str, raw: bool):
     return snapshot, run, session, policy, types
 
 
-def _referenced(db, tree: Mapping, raw: bool) -> Mapping:
-    """``tree`` itself, or, for a reference ``{"verified": statement id, "parameters"?: {name: value}, "as_of"?:
-    ref}``, the tree of that ``verified_query`` statement in force in the version read, with its parameters bound
-    (:func:`~proto_db.semantic.statements.bind_parameters`: each declared one, no other, each value of its declared
-    kind; Task 22f) and ``as_of`` kept.  The bound tree then goes through the same screening as one the agent
-    wrote: a statement is no way around it."""
+def _referenced(db, tree: Mapping, raw: bool) -> tuple:
+    """``(tree itself, None)``, or, for a reference ``{"verified": statement id, "parameters"?: {name: value},
+    "as_of"?: ref}``, ``(the tree of that verified_query statement in force in the version read, (that version's
+    snapshot, the statement))``: its parameters bound (:func:`~proto_db.semantic.statements.bind_parameters`: each
+    declared one, no other, each value of its declared kind; Task 22f) and ``as_of`` kept.  The bound tree then goes
+    through the same screening as one the agent wrote, on the same snapshot (:func:`_screened`): a statement is no
+    way around it, and the answer never runs one version's statement over another version (review 22i I1)."""
     if not isinstance(tree, Mapping) or "verified" not in tree:
-        return tree
+        return tree, None
     if raw:
         raise ProtoValidationError("Raw mode has no semantic catalog, so no verified queries")
     if not set(tree) <= {"verified", "parameters", "as_of"}:
         raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'parameters'?: "
                                    "{name: value}, 'as_of'?: ref}; it takes nothing else")
-    session = semantic(_snapshot(db, tree.get("as_of")))
+    snapshot = _snapshot(db, tree.get("as_of"))
+    session = semantic(snapshot)
     _verified_catalog(session, "query")
     found = session.verified_query(tree["verified"]) if isinstance(tree["verified"], str) else None
     if found is None:
         raise ProtoValidationError(f"{tree['verified']!r} is not a verified query in force in the version read; "
                                    f"describe and verified_queries give the ones that are")
     bound = bind_parameters(found, tree.get("parameters"))
-    return {**bound, **({"as_of": tree["as_of"]} if "as_of" in tree else {})}
+    [statement] = [item for item in session.statements(kind="verified_query", subject=found["subject"])
+                   if item["id"] == tree["verified"]]
+    return {**bound, **({"as_of": tree["as_of"]} if "as_of" in tree else {})}, (snapshot, statement)
 
 
 def _diagnosed(session, tree: Mapping, policy: _Strictest) -> list:
@@ -1540,12 +1588,12 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
     ``ProtoValidationError``, as for :func:`query`, and so is one that names what the catalog does not declare
     (a step of its ``from`` path, an attribute or a role a term reads) when no diagnostic is an error.  Raw mode has no catalog to check against: it answers ok,
     with no diagnostics."""
-    tree = _referenced(db, tree, raw)
+    tree, reference = _referenced(db, tree, raw)
     check_shape(tree)
     _check_raw_origin(tree, raw)
     if raw:
         return {"ok": True, "diagnostics": []}
-    _, run, session, policy, _ = _screened(db, tree, "check_query", raw)
+    _, run, session, policy, _ = _screened(db, tree, "check_query", raw, reference and reference[0])
     found = _diagnosed(session, run, policy)
     if not any(d["severity"] == "error" for d in found):
         # What query refuses before reading (an undeclared step or term) is refused here too.  An error finding
@@ -1568,14 +1616,14 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
 
     Every answer with rows says how it was produced, ``"trust"`` (Task 22i, D96), computed here and never taken from
     the caller (a tree has no such key): ``{"basis": "verified", "verified_query": id, "verified_by": attribution,
-    "verified_in": {"number", "ref"}}`` when the tree is a verified query run by reference (the statement in force in
-    the version read, and the attribution and version of the commit that accepted it; ``verified_by`` ``None`` when
-    that commit declared none); else ``{"basis": "checked"}`` when ``checked`` ran the diagnostics on this tree in this
+    "verified_in": {"number"}}`` when the tree is a verified query run by reference (the statement in force in the
+    version read, which is the version its tree is resolved, screened and run in, and the attribution and version
+    number of the commit that accepted it, read from its record; ``verified_by`` ``None`` when that commit declared
+    none); else ``{"basis": "checked"}`` when ``checked`` ran the diagnostics on this tree in this
     call and none is an error (warnings may come beside the rows); else ``{"basis": "unchecked"}``.  The experiment's
     baseline (``baseline``) answers without it."""
-    verified = tree["verified"] if isinstance(tree, Mapping) and "verified" in tree and not raw else None
-    tree = _referenced(db, tree, raw)
-    snapshot, run, session, policy, types = _screened(db, tree, "query", raw)
+    tree, reference = _referenced(db, tree, raw)
+    snapshot, run, session, policy, types = _screened(db, tree, "query", raw, reference and reference[0])
     found = _diagnosed(session, run, policy) if checked and not raw else []
     if any(d["severity"] == "error" for d in found):
         return {"ok": False, "diagnostics": to_json(found), "version": to_json(session.version())}
@@ -1608,18 +1656,21 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
     if found:
         answer["diagnostics"] = to_json(found)
     if not baseline:
-        answer["trust"] = _trust(db, snapshot, session, verified, checked and not raw)
+        answer["trust"] = _trust(db, reference, checked and not raw)
     return answer
 
 
-def _trust(db, snapshot, session, verified, checked: bool) -> dict:
-    """The trust of an answer (see :func:`query`): ``verified`` is the id of the verified query the tree referenced
-    (``None``: the caller's own tree), ``checked`` whether this call ran the diagnostics and found no error."""
-    if verified is None:
+def _trust(db, reference, checked: bool) -> dict:
+    """The trust of an answer (see :func:`query`): ``reference`` is ``(snapshot, statement)`` of the verified query
+    the tree referenced, resolved in force in the very version the answer read (``None``: the caller's own tree), and
+    ``checked`` whether this call ran the diagnostics and found no error.  Read from the statement's record: no
+    walk of the commits (D96)."""
+    if reference is None:
         return {"basis": "checked" if checked else "unchecked"}
-    [item] = [item for item in session.statements() if item["id"] == verified]
-    version, attribution = _commits(db, {item["transaction"]}, snapshot.version)[item["transaction"]]
-    return {"basis": "verified", "verified_query": verified, "verified_by": attribution, "verified_in": version}
+    snapshot, item = reference
+    return {"basis": "verified", "verified_query": item["id"],
+            "verified_by": _attributions(db, snapshot, [item])[item["id"]],
+            "verified_in": {"number": item["transaction"]}}
 
 
 def _refuse_wrong_kinds(session, tree: Mapping, policy: _Strictest) -> None:

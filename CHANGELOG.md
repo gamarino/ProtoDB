@@ -15,11 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   evidence, whether it is in force, the version of its commit and that commit's attribution (who proposed, who
   decided). Screened as `describe` and `query` are: a statement about a personal or secret attribute, or what reads
   one, a hidden label or a verified query agents are not offered keeps its status and attribution and is redacted.
-  `describe` takes `as_of` (the `ref` of a version) and reads the model as that version declared it, screened by the
-  stricter of that version's policy and today's. Neither is offered in the experiment's baseline.
+  `describe` takes `as_of` (the `ref` of a version, or a version number as history gives it) and reads the model as
+  that version declared it, screened by the stricter of that version's policy and today's. Neither is offered in the
+  experiment's baseline. Who wrote a statement and when are read from the statement record itself: a
+  `proto_db.catalog.Statement` now holds `attribution`, a copy of its commit's attribution written by the engine
+  (format 8, feature `semantic_evolution`), so `history` never walks the commits (a record written before the field
+  existed is read through them, down to its own version only).
 - Every query answer of the agent interface states its `trust` (Task 22i, decision D96), computed by the server:
-  `verified` (with the verified query's id, who verified it and in which version) for a verified query run by
-  reference, `checked` when the call ran `check_query`'s diagnostics and found no error, `unchecked` otherwise. A
+  `verified` (with the verified query's id, who verified it and in which version, from the statement's record) for a
+  verified query run by reference, resolved, screened and run on one version, the one it is in force in, `checked` when the call ran `check_query`'s diagnostics and found no error, `unchecked` otherwise. A
   caller cannot supply it. Not in the experiment's baseline.
 - `check_answerable` answers `grounded` (Task 22i, decision D97): a word that equals a value an attribute declares
   ("won", a value of `stage`) is grounded to that attribute and value, with `values_enforced`, and is no longer

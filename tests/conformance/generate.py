@@ -1077,7 +1077,7 @@ def gen_statements(manifest):
     composed with the statements of :data:`STATEMENTS_MODEL` in commit order (``(transaction, sequence)``,
     never the id order).  ``vectors/catalog/statement-record-value.msgpack``: the atom envelope of a
     ``proto_db.catalog.Statement`` (alias 36) whose ``value`` is a ref to a ``proto_db.catalog.Extension``
-    record, written here directly (the kind ``data_extension`` that states one is not implemented yet)."""
+    record and which holds its commit's ``attribution`` (D95), written here directly (the kind ``data_extension`` that states one is not implemented yet)."""
     from proto_db.catalog.atoms import Statement
     from proto_db.catalog.model import canonical_form
     from proto_db.core.atom import AtomPointer, type_tag
@@ -1090,7 +1090,7 @@ def gen_statements(manifest):
     extension = stub(AtomPointer(PTR_SEGMENT, STATEMENT_RECORD_EXTENSION_OFFSET), "proto_db.catalog.Extension")
     record = Statement(id="stmt#" + "7" * 32, kind="data_extension", subject="conformance.sales.Customer",
                        value=extension, status="proposed", reason="a loyalty tier without a code release",
-                       transaction=7, sequence=0)
+                       transaction=7, sequence=0, attribution={"agent": "ann", "activity": "review"})
     payload = _pack({"t": type_tag(Statement.__type_name__), "oid": STATEMENT_RECORD_OID,
                      "s": codec.encode_state(record._state(), saved_pointer)})
     state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
