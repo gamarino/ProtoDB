@@ -36,7 +36,7 @@ python examples/tutorial/05_concurrency.py
 |---|---|---|
 | `examples/tutorial/` | `01_first_database.py` to `10_cluster.py` | [the complete tutorial](../docs/tutorial/README.md) |
 | `examples/tutorial/queries/` | `01_building_queries.py` to `07_performance_pitfalls.py` | [the queries tutorial](../docs/tutorial/queries/README.md) |
-| `examples/tutorial/semantic/` | `00_why_a_model.py` to `13_richer_models.py` | [the semantic model tutorial](../docs/tutorial/semantic-model/README.md) |
+| `examples/tutorial/semantic/` | `00_why_a_model.py` to `14_one_truth_many_consumers.py` | [the semantic model tutorial](../docs/tutorial/semantic-model/README.md) |
 
 The other files in `examples/tutorial/` are the modules the chapters import: `erp_app.py` (the plain ERP model
 and its seed data), `erp_model.py` (the same ERP as a semantic model), the registry modules that extend it

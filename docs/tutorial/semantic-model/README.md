@@ -83,9 +83,10 @@ stated, and models that change without a rewrite.
 
 ### The capstone
 
-14. One truth, many consumers (in preparation): one business definition changed once, every consumer
-    following it, and history answering what it was before, who changed it and why; with a checklist, "is my
-    model the source of truth?".
+14. [One truth, many consumers](14-one-truth-many-consumers.md): one business definition (what counts as
+    revenue) changed once, every consumer following it (queries, the agent interface, verified queries, the
+    verbalization, audits, commit reports), and history answering what it was before, who changed it and why;
+    with a checklist, "is my model the source of truth?".
 
 ## Reference
 

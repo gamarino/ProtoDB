@@ -23,6 +23,17 @@ The hook `accept_policy(statement, attribution)` that decides who may accept, re
 refuses when the *attribution* has an `on_behalf_of` (an agent acting for a person). It guards against mistakes,
 not adversaries. Taught in [9](09-statements-and-attribution.md).
 
+### agent experiment
+The measured comparison of an agent's answers with and without the catalog (`docs/kit/semantic/agent-experiment.md`).
+One run (2026-11-18) is reported; the `checked` mode and the larger ERP question set are not measured yet. Taught in
+[8](08-one-question-one-tree.md).
+
+### agent interface
+The operations an AI agent calls through a tool server (`proto_db.agent.operations`): `list_entities`, `describe`,
+`check_answerable`, `query`, `check_query`, `verified_queries` and one write, `propose`. It *withholds* personal and
+secret values. Taught in [1](01-declaring-a-model.md), [8](08-one-question-one-tree.md),
+[9](09-statements-and-attribution.md) and [14](14-one-truth-many-consumers.md).
+
 ### aggregate
 An `Aggregate` attribute: a sum or a count over a *relation*, optionally with a condition (`where`). In a query
 tree, also the `aggregate` key (`sum`, `count`, `min`, `max`, `avg`). Taught in
@@ -59,6 +70,10 @@ entity when an *audit* runs. Taught in [10](10-rules-and-reports.md).
 ### backfill
 Rewriting stored entities in the shape a *migration* declares, in batches of ordinary commits; idempotent and
 resumable. Taught in [6](06-schema-evolution.md) (by hand) and [11](11-migrations.md).
+
+### baseline
+The agent interface as it was on 2026-11-18 (`describe(..., baseline=True)`, the server's `--baseline`), kept so that
+a later *agent experiment* compares like with like. Taught in [8](08-one-question-one-tree.md).
 
 ### binding
 How a *role* refers to an entity: by identity (the default; it reads the current *version*) or by version
@@ -113,13 +128,18 @@ Two accepted statements in force with the same subject, kind and *specificity* a
 reports both and applies neither. Not to be confused with a *write conflict*. Taught in
 [9](09-statements-and-attribution.md).
 
+### consumer
+Anything that reads the model to do its work: a program's query, a report, a form, an *agent*, an audit. A
+consumer that reads instead of copying follows every change of the model. Taught in [0](00-why-a-model.md) and
+[14](14-one-truth-many-consumers.md).
+
 ### conversion
 The expression a *migration* uses to turn an old stored value into the new shape, applied on read; a pure function
 of stored data. Taught in [11](11-migrations.md).
 
 ### copy that drifts
 A definition or rule kept outside the model (in code, a report, a prompt, a wiki) that stays in use after the
-model changes. Each chapter has a box on one. Taught in [0](00-why-a-model.md).
+model changes. Each chapter has a box on one. Taught in [0](00-why-a-model.md) and [14](14-one-truth-many-consumers.md).
 
 ### coverage
 `coverage(type)`: how many entities hold a value of each attribute, and the source of each entity's current
@@ -132,8 +152,8 @@ A module whose content is data: a `data_extension` *statement* that declares fie
 or operational rules without code. Taught in [12](12-data-modules-and-notes.md).
 
 ### defined_concept
-A *statement* kind that adds a read-only attribute evaluated from an expression. Taught in
-[9](09-statements-and-attribution.md).
+A *statement* kind that adds a read-only attribute evaluated from an expression; replacing it changes what every
+consumer computes. Taught in [9](09-statements-and-attribution.md) and [14](14-one-truth-many-consumers.md).
 
 ### definition
 A *statement* kind whose value composes into an element's *meaning*. Taught in
@@ -147,6 +167,11 @@ provenance, notes, reports, migrations). The first question to ask the model. Ta
 ### described
 The *rule level* of a rule that is catalogued and verbalized, and never checked at write time. Taught in
 [10](10-rules-and-reports.md).
+
+### diagnostic
+One finding of *check_query*: a code (`mixed_units`, `undeclared_value`, `wrong_direction`, `many_step`, `caveat`),
+a severity (an error refuses the query, a warning qualifies it), the path in the tree and a repair. Taught in
+[8](08-one-question-one-tree.md).
 
 ### disjoint
 Two types no entity may belong to at once (`__disjoint_with__`). Taught in [13](13-richer-models.md).
@@ -187,6 +212,13 @@ constants, arithmetic, comparisons, `and`, `or`, `not`. Taught in [3](03-compute
 ### Extension
 A class with `__extends__` that adds elements to a type another module declared, without editing it. Taught in
 [5](05-modules-and-composition.md).
+
+## G
+
+### group_by, order_by, limit
+The query-tree keys that split rows into groups (an aggregate per group), order the rows or groups, and keep the
+first ones. A `limit` shortens what is returned, never what the query reads. Taught in
+[8](08-one-question-one-tree.md).
 
 ## H
 
@@ -274,6 +306,11 @@ never a field in disguise. Taught in [12](12-data-modules-and-notes.md).
 The two opt-in values (`unknown_allowed=True`) that distinguish "there is none" from "nobody knows yet"; `None`
 still means absent. Taught in [10](10-rules-and-reports.md).
 
+### not_enforced
+What `describe` says of a relationship key or a structural invariant of a relationship that a catalog written by
+an earlier release states: it reads as described, and is enforced only after a *promotion* audits the stored
+atoms. Taught in [10](10-rules-and-reports.md) and [13](13-richer-models.md).
+
 ## O
 
 ### on_behalf_of
@@ -307,6 +344,11 @@ Which modules (or data modules) declared an element, listed with it by `describe
 to "where does this come from?". Taught in [5](05-modules-and-composition.md).
 
 ## Q
+
+### Q1-Q9
+The maintainer's nine rulings on the open questions of the evolving-model design (name, acceptance authority, one
+C3, statement unit, attribution field, unknown values, phase order, erasure, access control), named Q to keep them
+apart from the principles *E1-E6*. Q6 is cited in [10](10-rules-and-reports.md).
 
 ### qualifier
 A map that scopes where a *statement* holds (`{"business_unit": "retail"}`); a read passes the qualifiers that
@@ -346,7 +388,7 @@ The declared *migration* that turns a structural rule operational; the converse 
 
 ### replace
 Writing a new accepted *statement* that supersedes one in force, with a reason. Taught in
-[9](09-statements-and-attribution.md).
+[9](09-statements-and-attribution.md); [14](14-one-truth-many-consumers.md) changes a business definition with one.
 
 ### retire
 A *migration* that hides an element from current reads and `describe`, and keeps its name taken. Taught in
@@ -358,7 +400,8 @@ in [9](09-statements-and-attribution.md).
 
 ### rule level
 How strongly the database holds a rule: `structural` (refused at commit), or one of the operational levels
-`described`, `warned`, `audited`. Taught in [10](10-rules-and-reports.md).
+`described`, `warned`, `audited`. A `rule_level` *statement* changes an operational level; only a migration
+(`tighten`, `relax`) crosses into or out of structural. Taught in [10](10-rules-and-reports.md).
 
 ### rule_exception
 A *statement* that exempts one entity from an operational rule, with a reason. A structural rule admits none.
@@ -377,7 +420,7 @@ A field's classification (`personal`, `secret`); the agent interface withholds s
 ### source of truth
 The model is where meaning and rules live; consumers read it and are checked against it; data are facts checked
 by its structural rules at commit. It is not authoritative for declared attribution, for what operational rules
-merely report, or for facts no rule covers. Taught in [0](00-why-a-model.md).
+merely report, or for facts no rule covers. Taught in [0](00-why-a-model.md); [14](14-one-truth-many-consumers.md) ends with a checklist.
 
 ### specificity
 How many qualifiers a statement carries; among applicable statements, the more specific compose last. Taught in
@@ -439,7 +482,7 @@ stored. Taught in [0](00-why-a-model.md) and [9](09-statements-and-attribution.m
 
 ### verified_query
 A *statement* that holds a question and the query tree that answers it, offered to agents for reuse. Taught in
-[9](09-statements-and-attribution.md).
+[9](09-statements-and-attribution.md) and [14](14-one-truth-many-consumers.md).
 
 ### version
 Two senses: a *version of an entity* is the record its cell holds at a moment (`get` returns one); a *version of
@@ -455,6 +498,11 @@ recorded in the *commit report* and the commit proceeds. Taught in [0](00-why-a-
 
 ### withdraw
 Closing an open proposal without accepting it (`withdraw`); mentioned in [9](09-statements-and-attribution.md).
+
+### withheld
+Not shown to an agent: a personal or secret attribute, and anything computed from one, never reaches the *agent
+interface*, as a value, in a verified query or in a report's sample. Taught in [1](01-declaring-a-model.md) and
+[9](09-statements-and-attribution.md).
 
 ### write conflict
 `ProtoConflictError`: a commit refused because a concurrent commit changed what it read; `Database.run` retries

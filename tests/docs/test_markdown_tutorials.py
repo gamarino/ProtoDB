@@ -7,7 +7,7 @@ model tutorial (``docs/tutorial/semantic-model``). Each chapter ``NN-<slug>.md``
 
 Catches: a chapter that no longer runs after an API change; an ``Output`` that is not what its code printed; a
 chapter shown with code that never runs (only ``python`` blocks run, and only ``python`` and ``text`` blocks are
-allowed, and ``python-pending``, below); a script that drifted from its chapter (it must equal the generated text); a chapter missing from its
+allowed); a script that drifted from its chapter (it must equal the generated text); a chapter missing from its
 tutorial's index; and a relative link, in the tutorials or in README.md, to a file that does not exist.
 
 How a chapter is read:
@@ -20,12 +20,6 @@ How a chapter is read:
 * a ``text`` block whose preceding paragraph starts with ``Sample output`` shows one run of timing-dependent
   code and is not compared (the code asserts the property it demonstrates instead); like an ``Output``, it
   ends what the next ``Output`` is compared with;
-* a ```` ```python-pending ```` block is a sample of an API that a later task of the evolving-model plan has not
-  built yet: it is shown, never run and never put in the script. Its first line names the task that makes it
-  run (``# pending: Task 6``); that task changes the fence to ``python`` and runs the chapter. A ``text`` block
-  captioned ``Output (pending):`` is its output as designed, and is prose. Pending blocks come after every
-  runnable block of their chapter, and no compared ``Output`` follows one, so un-pending a task's blocks never
-  leaves a runnable block after a pending one;
 * any other ``text`` block is prose (a diagram, a command, a file layout).
 
 The generated script is the chapter's python blocks, verbatim and in order, with a call after the blocks of each
@@ -65,10 +59,6 @@ TUTORIALS = {
 CHAPTER = re.compile(r"^(\d\d)-([a-z0-9-]+)\.md$")
 FENCE_OPEN = re.compile(r"^```(\S*)\s*$")
 FENCE_CLOSE = re.compile(r"^```\s*$")
-#: A sample whose API a later task builds: shown, never run (see the module docstring).
-PENDING = "python-pending"
-PENDING_OUTPUT = "Output (pending):"
-PENDING_HEADER = re.compile(r"^# pending: Task (\d+)$")
 
 
 def chapters() -> list:
@@ -131,8 +121,8 @@ def normalise(text: str) -> str:
 def check_languages(path: str, blocks: list) -> None:
     for line, language, caption, _ in blocks:
         where = f"{path}:{line}"
-        assert language in ("python", "text", PENDING), \
-            f"{where}: language {language!r}: a chapter shows only python (run), python-pending (shown) or text"
+        assert language in ("python", "text"), \
+            f"{where}: language {language!r}: a chapter shows only python (run) or text"
         if caption == "Output:":
             assert language == "text", f"{where}: an Output is a text block"
 
@@ -150,8 +140,6 @@ def run_chapter(path: str, report=None, update: bool = False) -> int:
     printed, ran, replacements = "", 0, []
     for line, language, caption, source in blocks:
         where = f"{os.path.basename(path)}:{line}"
-        if language == PENDING:
-            continue                               # shown, not run: its API is built by a later task
         if language == "python":
             buffer = io.StringIO()
             try:
@@ -195,7 +183,7 @@ def generate_script(chapter: str) -> str:
 
 
 def _script_from(text: str, chapter: str) -> str:
-    """The script of the chapter ``chapter`` whose Markdown is ``text``; ``python-pending`` blocks are left out."""
+    """The script of the chapter ``chapter`` whose Markdown is ``text``."""
     blocks = parse_blocks(text)
     title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), chapter)
     script = script_for(chapter)
@@ -254,8 +242,6 @@ def _sample():
 '''
     parts = [head]
     for line, language, caption, source in blocks:
-        if language == PENDING:
-            continue
         if language == "python":
             parts.append(f"\n# -- {os.path.basename(chapter)}, line {line} " + "-" * 40 + "\n" + source.rstrip() + "\n")
         elif caption == "Output:":
@@ -264,17 +250,6 @@ def _sample():
             parts.append("_sample()\n")
     parts.append(f'\nprint("{stem}: OK")\n')
     return "".join(parts)
-
-
-def pending_blocks(chapter: str) -> list:
-    """The pending samples of ``chapter`` (relative to the repository) as ``(line, task number)`` pairs."""
-    with open(os.path.join(REPO, chapter), encoding="utf-8") as f:
-        return _pending_in(f.read())
-
-
-def _pending_in(text: str) -> list:
-    return [(line, int(PENDING_HEADER.match(source.splitlines()[0]).group(1)))
-            for line, language, _, source in parse_blocks(text) if language == PENDING]
 
 
 def python_blocks(chapter: str) -> list:
@@ -362,62 +337,6 @@ def test_the_parser_reads_captions_and_bodies():
     assert parse_blocks(two_lines) == [(4, "text", "Sample output (one run,", "3")]
 
 
-def generate_script_from_text(text: str, name: str) -> str:
-    """The script generated from the Markdown ``text`` of the chapter file called ``name`` (``NN-slug.md``)."""
-    return _script_from(text, name)
-
-
-def _blocks_of(chapter: str) -> list:
-    """The fenced blocks of ``chapter`` (relative to the repository)."""
-    with open(os.path.join(REPO, chapter), encoding="utf-8") as f:
-        return parse_blocks(f.read())
-
-
-def test_pending_samples_are_shown_not_run():
-    text = ("Intro.\n\n```python\nx = 1\nprint(x)\n```\n\nOutput:\n\n```text\n1\n```\n\n"
-            "```python-pending\n# pending: Task 6\nprint(undefined_name)\n```\n\nOutput (pending):\n\n```text\n2\n```\n")
-    blocks = parse_blocks(text)
-    assert [b[1] for b in blocks] == ["python", "text", PENDING, "text"]
-    assert blocks[3][2] is None                         # "Output (pending):" is not a compared caption
-    assert "undefined_name" not in generate_script_from_text(text, "08-x.md")
-
-
-def test_run_chapter_skips_pending_blocks(tmp_path):
-    path = tmp_path / "08-x.md"
-    path.write_text("# T\n\n```python\nprint(1)\n```\n\nOutput:\n\n```text\n1\n```\n\n"
-                    "```python-pending\n# pending: Task 6\nprint(undefined_name)\n```\n\n"
-                    "Output (pending):\n\n```text\n2\n```\n", encoding="utf-8")
-    assert run_chapter(str(path)) == 1
-
-
-def test_pending_blocks_name_their_line_and_task():
-    text = "```python-pending\n# pending: Task 6\nx\n```\n\n```python-pending\n# pending: Task 12\ny\n```\n"
-    assert _pending_in(text) == [(1, 6), (6, 12)]
-
-
-@pytest.mark.parametrize("chapter", chapters())
-def test_pending_blocks_come_after_every_runnable_block(chapter):
-    langs = [b[1] for b in _blocks_of(chapter) if b[1] in ("python", PENDING)]
-    assert langs == sorted(langs, key=lambda lang: lang == PENDING)
-
-
-@pytest.mark.parametrize("chapter", chapters())
-def test_a_pending_block_names_its_task(chapter):
-    for line, language, _, source in _blocks_of(chapter):
-        if language == PENDING:
-            assert PENDING_HEADER.match(source.splitlines()[0]), f"{chapter}:{line}"
-
-
-@pytest.mark.parametrize("chapter", chapters())
-def test_no_compared_output_follows_a_pending_block(chapter):
-    previous = None
-    for _, language, caption, _ in _blocks_of(chapter):
-        if caption == "Output:":
-            assert previous != PENDING
-        if language in ("python", PENDING):
-            previous = language
-
-
 def _main(argv: list) -> None:
     sys.path[:0] = [REPO, SHARED]
     if argv[:1] == ["--run"]:
@@ -442,6 +361,8 @@ if __name__ == "__main__":
     _main(sys.argv[1:])
 
 
-def test_the_evolving_model_chapters_are_numbered_08_to_13():
+def test_the_semantic_model_chapters_are_numbered_00_to_14():
+    """The semantic model tutorial is chapter 0 (why a model), 1 to 7 (building it), 8 to 13 (evolving it) and the
+    capstone, 14, with no gap and no duplicate number: the README and the glossary cite them by number."""
     names = sorted(n for n in os.listdir(os.path.join(REPO, "docs", "tutorial", "semantic-model")) if CHAPTER.match(n))
-    assert [n[:2] for n in names][-6:] == ["08", "09", "10", "11", "12", "13"]
+    assert [n[:2] for n in names] == [f"{number:02d}" for number in range(15)]
