@@ -1520,7 +1520,7 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
 
 
 @_boundary("query")
-def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dict:
+def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseline: bool = False) -> dict:
     """Run the query ``tree`` (spec section 11) and answer ``{"rows", "explain", "version", "query",
     "terms"}`` as JSON-ready data (see the module docstring: rows, sensitivity, raw mode).  ``tree["as_of"]``
     is the ``ref`` of a version an earlier answer gave; without it the current version is read.  What is
@@ -1528,7 +1528,16 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dic
     wins), so a later tightening of a sensitivity binds every version.  With ``checked`` (catalog mode only;
     :func:`check_query` says what it checks) a query whose diagnostics hold an error is not run: the answer is
     ``{"ok": False, "diagnostics", "version"}`` without ``rows``; the warnings of a query that runs come as
-    ``"diagnostics"`` beside its rows."""
+    ``"diagnostics"`` beside its rows.
+
+    Every answer with rows says how it was produced, ``"trust"`` (Task 22i, D96), computed here and never taken from
+    the caller (a tree has no such key): ``{"basis": "verified", "verified_query": id, "verified_by": attribution,
+    "verified_in": {"number", "ref"}}`` when the tree is a verified query run by reference (the statement in force in
+    the version read, and the attribution and version of the commit that accepted it; ``verified_by`` ``None`` when
+    that commit declared none); else ``{"basis": "checked"}`` when ``checked`` ran the diagnostics on this tree in this
+    call and none is an error (warnings may come beside the rows); else ``{"basis": "unchecked"}``.  The experiment's
+    baseline (``baseline``) answers without it."""
+    verified = tree["verified"] if isinstance(tree, Mapping) and "verified" in tree and not raw else None
     tree = _referenced(db, tree, raw)
     snapshot, run, session, policy, types = _screened(db, tree, "query", raw)
     found = _diagnosed(session, run, policy) if checked and not raw else []
@@ -1560,7 +1569,21 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False) -> dic
         return _answer(answer, tree, policy, raw)
     with checking_reached(policy.check_member), agent_rules():
         answer = scrubbed("the query", answered, log=_LOG)
-    return {**answer, "diagnostics": to_json(found)} if found else answer
+    if found:
+        answer["diagnostics"] = to_json(found)
+    if not baseline:
+        answer["trust"] = _trust(db, snapshot, session, verified, checked and not raw)
+    return answer
+
+
+def _trust(db, snapshot, session, verified, checked: bool) -> dict:
+    """The trust of an answer (see :func:`query`): ``verified`` is the id of the verified query the tree referenced
+    (``None``: the caller's own tree), ``checked`` whether this call ran the diagnostics and found no error."""
+    if verified is None:
+        return {"basis": "checked" if checked else "unchecked"}
+    [item] = [item for item in session.statements() if item["id"] == verified]
+    version, attribution = _commits(db, {item["transaction"]}, snapshot.version)[item["transaction"]]
+    return {"basis": "verified", "verified_query": verified, "verified_by": attribution, "verified_in": version}
 
 
 def _refuse_wrong_kinds(session, tree: Mapping, policy: _Strictest) -> None:

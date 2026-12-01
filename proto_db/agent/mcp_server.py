@@ -48,7 +48,8 @@ _INSTRUCTIONS = (
     "the catalog names every term of a question; a word it does not match is not a term of the model: settle it "
     "from what describe states (a declared value of an attribute, a meaning), or do not answer that part and say "
     "so (suggestions are only suggestions, never matches).  query runs a query tree on one version and answers its "
-    "rows, explain(), the version read and the catalog terms used; personal and secret attributes are never "
+    "rows, explain(), the version read, the catalog terms used and its trust "
+    "(verified, checked or unchecked: say which); personal and secret attributes are never "
     "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
     "a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a "
     "statement for a person to accept (an agent never accepts); verified_queries lists the questions a person "
@@ -97,7 +98,11 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "[\"is_unknown\", a], [\"has_no_value\", a], [\"and\", ...], [\"or\", ...], [\"not\", a].  "
     "A field that opts in may hold {\"unknown\": true} (exists, not known) or {\"no_value\": true} (known not to "
     "exist): every comparison with either is false, and an aggregate skips both and reports the unknown ones it "
-    "skipped as a caveat {\"kind\": \"skipped_unknown\", \"skipped\": n, \"path\"}.  ")
+    "skipped as a caveat {\"kind\": \"skipped_unknown\", \"skipped\": n, \"path\"}.  ") + (
+    "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
+    "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
+    "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "
+    "diagnostics), else {\"basis\": \"unchecked\"}.")
 
 
 #: The description of the check_query tool (mode C) of the interface the experiment's baseline serves (spec section 9).
@@ -273,7 +278,8 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
     @recorded
     def query(tree: dict) -> str:
-        return _dump(follow(lambda: operations.query(db, operations.from_json(tree), raw=raw, checked=checked)))
+        return _dump(follow(lambda: operations.query(db, operations.from_json(tree), raw=raw, checked=checked,
+                                                     baseline=baseline)))
 
     if checked:
         @server.tool(name="check_query", description=_BASELINE_CHECK_QUERY_HELP if baseline else _CHECK_QUERY_HELP)

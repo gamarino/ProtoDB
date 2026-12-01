@@ -256,3 +256,47 @@ def test_the_baseline_offers_none_of_it_and_its_texts_are_unchanged(db):
         tools = asyncio.run(build_server(db, baseline=True, checked=checked).list_tools())
         text = json.dumps([[t.name, t.description, t.inputSchema] for t in tools], sort_keys=True)
         assert hashlib.sha256(text.encode("utf-8")).hexdigest() == pinned
+
+
+# -- the trust of an answer (D96) ------------------------------------------------------------------------------------
+
+def _count(cells) -> dict:
+    return {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["count"]}
+
+
+def test_an_answer_says_how_it_was_produced(db, cells):
+    assert operations.query(db, _count(cells))["trust"] == {"basis": "unchecked"}
+    assert operations.query(db, _count(cells), checked=True)["trust"] == {"basis": "checked"}
+    assert operations.query(db, _count(cells), raw=True)["trust"] == {"basis": "unchecked"}
+    vid = accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": _count(cells)})
+    for checked in (False, True):
+        trust = operations.query(db, {"verified": vid}, checked=checked)["trust"]
+        assert trust["basis"] == "verified" and trust["verified_query"] == vid and trust["verified_by"] == ann
+        assert trust["verified_in"] == operations.history(db, vid)["statements"][-1]["version"]
+
+
+def test_a_warning_leaves_an_answer_checked_and_an_error_gives_no_answer(db, cells):
+    total = {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["sum", ["attr", "total"]]}
+    warned = operations.query(db, total, checked=True)
+    assert warned["diagnostics"] and warned["trust"] == {"basis": "checked"}
+    wrong = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["==", ["attr", "state"], ["const", "won"]],
+             "aggregate": ["count"]}
+    refused = operations.query(db, wrong, checked=True)
+    assert refused["ok"] is False and "trust" not in refused and "rows" not in refused
+
+
+def test_the_caller_never_states_the_trust(db, cells):
+    vid = accepted(db, "verified_query", ORDER, {"question": "How many orders?", "tree": _count(cells)})
+    with pytest.raises(ProtoValidationError, match="trust"):
+        operations.query(db, {**_count(cells), "trust": {"basis": "verified"}})
+    with pytest.raises(ProtoValidationError, match="nothing else"):
+        operations.query(db, {"verified": vid, "trust": {"basis": "verified"}})
+
+
+def test_the_baseline_answer_has_no_trust(db, cells):
+    assert "trust" not in operations.query(db, _count(cells), baseline=True)
+    assert "trust" not in json.loads(_call(build_server(db, baseline=True, checked=True), "query",
+                                           {"tree": _count(cells)}))
+    assert json.loads(_call(build_server(db, checked=True), "query", {"tree": _count(cells)}))["trust"] == {
+        "basis": "checked"}
+

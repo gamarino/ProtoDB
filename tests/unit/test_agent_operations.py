@@ -209,7 +209,7 @@ def test_product_sales_in_june(db):
             "select": ["quantity", "price"]}
     answer = query(db, tree)
     _json_ready(answer)
-    assert set(answer) == {"rows", "explain", "version", "query", "terms"}
+    assert set(answer) == {"rows", "explain", "version", "query", "terms", "trust"}
     assert sorted(row["values"]["quantity"] for row in answer["rows"]) == ["2", "5"]
     assert "by_order_date" in _index_names(answer["explain"])
     tr = db.new_transaction()

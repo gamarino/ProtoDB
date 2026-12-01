@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one, a hidden label or a verified query agents are not offered keeps its status and attribution and is redacted.
   `describe` takes `as_of` (the `ref` of a version) and reads the model as that version declared it, screened by the
   stricter of that version's policy and today's. Neither is offered in the experiment's baseline.
+- Every query answer of the agent interface states its `trust` (Task 22i, decision D96), computed by the server:
+  `verified` (with the verified query's id, who verified it and in which version) for a verified query run by
+  reference, `checked` when the call ran `check_query`'s diagnostics and found no error, `unchecked` otherwise. A
+  caller cannot supply it. Not in the experiment's baseline.
 
 - A query that compares or computes across the kinds the catalog declares is refused before anything is read (Task
   22h, decision D93): `close_date > "2026-11-01"` (a date with a text), a `sum` of a text, `+` over a date. The
