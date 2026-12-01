@@ -729,10 +729,14 @@ class SemanticSession:
         evaluated now (``ProtoValidationError`` "the acceptance policy refuses this statement" when it refuses;
         the default refuses a transaction without attribution or attributed ``on_behalf_of`` someone).  The
         acceptance of a ``tighten`` is a promotion: the commit audits it over the stored data with every other change
-        of the transaction (:func:`~proto_db.semantic.migrations.audit_transaction`, spec section 6.4)."""
+        of the transaction (:func:`~proto_db.semantic.migrations.audit_transaction`, spec section 6.4).  The acceptance
+        of a ``data_extension`` enforces the value types of the stored fields it states
+        (:func:`~proto_db.semantic.statements.mark_data_extension`), audited the same way (Task 22e)."""
         self._writing()
         target = self._target(statement_id, "proposed")
         item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
+        if item["kind"] == "data_extension":
+            item["value"] = _statements.mark_data_extension(item["value"])     # its value types enforced (Task 22e)
         item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
         if reason is not None:
             item["reason"] = reason

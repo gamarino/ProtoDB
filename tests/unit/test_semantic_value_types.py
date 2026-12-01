@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from unittest import mock
 
 import pytest
 
@@ -24,7 +23,8 @@ from proto_db.storage import format as fmt
 from proto_db.storage.memory import MemoryStorage
 from proto_db.transactions import ObjectSpace
 from proto_db.values import NO_VALUE, UNKNOWN
-from tests.support.semantic_statements import ann
+from tests.support.semantic_statements import (accepted_by_an_earlier_writer, accepted_extension, ann,
+                                               installed_by_an_earlier_writer, written_by_an_earlier_writer)
 from tests.unit.semantic_modules import MAPPING
 
 pytestmark = [pytest.mark.timeout(120)]
@@ -56,14 +56,6 @@ def old(space):
     database = space.new_database("old")
     installed_by_an_earlier_writer(database, "acme_sales")
     return database
-
-
-def installed_by_an_earlier_writer(db, module: str) -> None:
-    """Install ``module`` as a writer of a revision before this enforcement did: its Module item without any marker
-    (``value_types_enforced`` included), so the value types it states are described only."""
-    from proto_db.semantic import store
-    with mock.patch.object(store, "mark_enforcing", lambda item, *args: item):
-        db.run(lambda tr: tr.install_module(module))
 
 
 def base(db) -> dict:
@@ -186,10 +178,87 @@ def test_a_lossy_or_cross_kind_value_is_refused(db):
             db.run(lambda tr: semantic(tr).update(handle, number=wrong))
 
 
-def test_a_described_field_stores_an_int_as_given(old):
+def test_a_described_field_widens_an_int_too_and_stores_any_other_value(old):
+    """Widening applies on every semantic write to a field with a value type, enforced or described, so stored data
+    converges on the declared kind (fix round 1, ruling I1)."""
     cells = base(old)
     old.run(lambda tr: semantic(tr).update(cells["customer"], credit_limit=1500))
+    assert type(semantic(old.new_transaction()).get(cells["customer"]).credit_limit) is Decimal
+    bad = order(old, cells, "seven")
+    assert semantic(old.new_transaction()).get(bad).number == "seven"
+
+
+def test_a_huge_int_into_a_float_field_is_a_value_type_refusal(db):
+    cells = base(db)
+    db.run(lambda tr: tr.install_module("acme_typed_weight"))
+    with pytest.raises(ProtoConstraintError, match="acme.catalog.Product.ratio.value_type"):
+        db.run(lambda tr: semantic(tr).update(cells["product"], ratio=10 ** 400))
+
+
+# -- one acceptance predicate (fix round 1, ruling I1) -------------------------------------------------------------
+
+def test_a_promotion_accepts_an_int_stored_in_a_decimal_field(old):
+    """An int an earlier writer stored in a decimal field is a value a write would accept (widened): not a
+    violator."""
+    cells = base(old)
+    written_by_an_earlier_writer(old, lambda tr: semantic(tr).update(cells["customer"], credit_limit=1500))
     assert type(semantic(old.new_transaction()).get(cells["customer"]).credit_limit) is int
+    old.run(lambda tr: semantic(tr).promote(f"{CUSTOMER}.credit_limit", reason="a limit is an amount",
+                                            to={"value_type_enforced": True}), attribution=ann)
+    assert field(old, CUSTOMER, "credit_limit")["value_type_enforced"] is True
+
+
+def test_a_stored_value_no_write_would_accept_is_refused_naming_the_rewrite(old):
+    cells = base(old)
+    order(old, cells, "abc")
+    with pytest.raises(ProtoValidationError, match=r"1 violator.*rewrite.*'int'"):
+        old.run(promote_number, attribution=ann)
+    with pytest.raises(ProtoValidationError, match=r"1 stored entity.*rewrite.*'int'"):
+        old.run(lambda tr: tr.install_module("acme_typed"))
+
+
+# -- fields a data extension declares (fix round 1, ruling I2) -----------------------------------------------------
+
+SKU = [{"name": "sku_n", "kind": "field", "value_type": "int"}]
+
+
+def test_a_field_a_data_extension_declares_is_enforced(db):
+    cells = base(db)
+    accepted_extension(db, PRODUCT, elements=SKU)
+    assert field(db, PRODUCT, "sku_n")["value_type_enforced"] is True
+    with pytest.raises(ProtoConstraintError, match="acme.catalog.Product.sku_n.value_type"):
+        db.run(lambda tr: semantic(tr).update(cells["product"], sku_n="abc"))
+    db.run(lambda tr: semantic(tr).update(cells["product"], sku_n=5))
+
+
+def test_an_older_data_extension_reads_described_until_promoted(db):
+    cells = base(db)
+    accepted_by_an_earlier_writer(db, PRODUCT, elements=SKU)
+    assert field(db, PRODUCT, "sku_n")["value_type_enforced"] is False
+    db.run(lambda tr: semantic(tr).update(cells["product"], sku_n="abc"))
+
+    def promote(tr):
+        semantic(tr).promote(f"{PRODUCT}.sku_n", reason="a number", to={"value_type_enforced": True})
+    with pytest.raises(ProtoValidationError, match="1 violator"):
+        db.run(promote, attribution=ann)
+    db.run(lambda tr: semantic(tr).update(cells["product"], sku_n=5))
+    db.run(promote, attribution=ann)
+    assert field(db, PRODUCT, "sku_n")["value_type_enforced"] is True
+
+
+def test_accepting_a_data_extension_over_stored_violators_is_refused(db):
+    """An extension accepted by this revision that restates a described field is audited at the commit of its
+    acceptance (``audit_transaction``) over the stored entities."""
+    cells = base(db)
+    accepted_by_an_earlier_writer(db, PRODUCT, elements=SKU)
+    db.run(lambda tr: semantic(tr).update(cells["product"], sku_n="abc"))
+    restated = [{**SKU[0], "label": {"und": "SKU number"}}]
+    with pytest.raises(ProtoValidationError, match=r"sku_n.*'int'.*1 stored entity.*rewrite"):
+        accepted_extension(db, PRODUCT, elements=restated)
+    assert field(db, PRODUCT, "sku_n")["value_type_enforced"] is False
+    db.run(lambda tr: semantic(tr).update(cells["product"], sku_n=5))
+    accepted_extension(db, PRODUCT, elements=restated)
+    assert field(db, PRODUCT, "sku_n")["value_type_enforced"] is True
 
 
 # -- describe -------------------------------------------------------------------------------------------------------
@@ -328,7 +397,8 @@ def test_an_install_of_this_revision_marks_its_module_and_no_field(db, old):
 
 @pytest.mark.parametrize("tag, state", [(29, {"name": "n", "kind": "field", "value_type": "int",
                                               "value_type_enforced": True}),
-                                        (25, {"name": "m", "version": "1", "value_types_enforced": True})])
+                                        (25, {"name": "m", "version": "1", "value_types_enforced": True}),
+                                        (26, {"module": "data:m", "extends": "a.T", "value_types_enforced": True})])
 def test_a_record_that_carries_a_value_type_marker_is_version_8(tag, state):
     assert "semantic_evolution" in fmt.payload_features({"t": tag, "s": state})
 
@@ -339,3 +409,4 @@ def test_the_markers_agree_with_the_format():
     assert "value_types_enforced" in atoms.evolved_fields("proto_db.catalog.Module")
     assert atoms.evolved_fields("proto_db.catalog.Attribute") == fmt._EVOLVED_FIELDS[29]
     assert atoms.evolved_fields("proto_db.catalog.Module") == fmt._EVOLVED_FIELDS[25]
+    assert atoms.evolved_fields("proto_db.catalog.Extension") == fmt._EVOLVED_FIELDS[26] == ("value_types_enforced",)

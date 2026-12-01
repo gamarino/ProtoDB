@@ -33,8 +33,9 @@ this revision wrote it, so the relationship keys it states are enforced), and an
 ``invariants_enforced`` (the install of this revision wrote it, so the relationship invariants it states are
 enforced); and the declared value types of Task 22e: an :class:`Attribute` that carries ``value_type_enforced`` (a
 stored field whose value type is a structural rule) and a :class:`Module` that carries ``value_types_enforced`` (the
-install of this revision wrote it, so the value types of the fields it states are enforced).  A record without them is
-written as before, byte for byte.
+install of this revision wrote it, so the value type of every stored field whose provenance names the module is
+enforced), and a data extension's :class:`Extension` that carries ``value_types_enforced`` (an acceptance of this
+revision wrote it).  A record without them is written as before, byte for byte.
 
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
@@ -260,6 +261,8 @@ def evolved_fields(type_name: str) -> tuple:
         out = ("enumerations", "code_enumerations")
     elif type_name == "proto_db.catalog.Module":
         out = ("enumerations", "keys_enforced", "invariants_enforced", "value_types_enforced")
+    elif type_name == "proto_db.catalog.Extension":
+        out = ("value_types_enforced",)          # a data extension accepted by this revision (Task 22e)
     return out
 
 
@@ -315,8 +318,9 @@ class Module(_Migrated, _CatalogRecord, _Immutable, Atom):
     when false) marks one the install of a revision that enforces relationship invariants wrote: the structural
     invariants it states on a relationship are enforced on the atoms (``atoms_enforced`` of the composed
     Constraint).  ``value_types_enforced`` (Task 22e; omitted when false) marks one the install of a revision that
-    enforces declared value types wrote: the value types of the stored fields it states are enforced
-    (``value_type_enforced`` of the composed Attribute)."""
+    enforces declared value types wrote: the value type of every stored field whose ``provenance`` names the module
+    is enforced, one it declares or one it restates (with or without its value type; an install that makes a stored
+    field enforced audits it), see :func:`~proto_db.semantic.compose.value_type_enforced`."""
 
     __type_name__ = "proto_db.catalog.Module"
     _fields = dict((("name", TEXT), ("version", TEXT), ("depends", NAMES), ("extensions", ELEMENTS),
@@ -330,11 +334,14 @@ class Extension(_Migrated, _CatalogRecord, _Immutable, Atom):
     """One contribution of a module to a type: ``module``, ``extends`` (the type name), ``entity`` (the
     entity-level fields it states, and ``kind``: ``relationship`` for a relationship type, omitted for an
     entity) and ``elements`` (the Attribute, Role, Intent and Constraint records it declares, with the
-    fields it states)."""
+    fields it states).  ``value_types_enforced`` (Task 22e; omitted when false) marks the data extension an
+    acceptance of this revision wrote (the value of its accepting statement): the value types of the stored fields it
+    states are enforced; it puts the record in ``semantic_evolution``.  A code module's Extension never carries it
+    (its Module record does)."""
 
     __type_name__ = "proto_db.catalog.Extension"
     _fields = dict((("module", TEXT), ("extends", TEXT), ("entity", ENTITY_MAP), ("elements", ELEMENTS),
-                    ("ext", EXT)))
+                    ("value_types_enforced", BOOL), ("ext", EXT)))
     _required_fields = ("module", "extends")
 
 

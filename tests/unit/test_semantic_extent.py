@@ -247,3 +247,18 @@ def test_a_cell_handle_is_the_entity_an_extent_row_reads(db, cells):
     answer = ask(db, {"from": ["extent", CUSTOMER]}, members=True)
     assert {version.entity for version in answer["members"]} == {cells["bob"], cells["ann"]}
     assert all(isinstance(version.entity, MutableObject) for version in answer["members"])
+
+
+def test_an_extent_finds_an_entity_in_a_cell_named_for_a_second_supertype(space):
+    """``acme.rc.S`` is a subtype of ``T`` and ``U``: an entity created as a ``U`` and reclassified as an ``S`` keeps
+    its cell named for ``U``, which is not in ``T``'s family by name; the extent of ``T`` still finds it."""
+    rc = space.new_database("rc")
+    rc.run(lambda tr: tr.install_module("acme_reclass"))
+    t = rc.run(lambda tr: semantic(tr).create("acme.rc.T", label="plain"))
+    u = rc.run(lambda tr: semantic(tr).create("acme.rc.U", x=1))
+    rc.run(lambda tr: semantic(tr).reclassify(u, "acme.rc.S"))
+    assert u.name.startswith("acme.rc.U#")
+    assert t.name.startswith("acme.rc.T#")
+    rows = ask(rc, {"from": ["extent", "acme.rc.T"], "select": ["label"]})["rows"]
+    assert rows == [{"label": "plain"}, {}]          # in cell name order: T#... before U#... (no label: left out)
+    assert ask(rc, {"from": ["extent", "acme.rc.S"], "select": ["x"]})["rows"] == [{"x": 1}]

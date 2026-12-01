@@ -444,6 +444,19 @@ def _check_data_extension(model: Mapping, kind: str, value) -> None:
 _VALUE_CHECKS["data_extension"] = _check_data_extension
 
 
+def mark_data_extension(value: Mapping) -> dict:
+    """The value of a ``data_extension`` statement as an acceptance of this revision writes it (Task 22e): with
+    ``value_types_enforced`` true when it states a stored field with a value type, so the value types of the fields
+    it states are enforced (the acceptance's commit audits them over the stored entities,
+    :func:`~proto_db.semantic.migrations.audit_transaction`); unchanged otherwise.  A data extension an earlier
+    revision accepted carries no marker: its fields stay described until a promotion audits them."""
+    from .compose import states_typed_field
+    value = dict(value)
+    if states_typed_field({"extensions": [value]}):
+        value["value_types_enforced"] = True
+    return value
+
+
 def _plain_item(value, field: str | None = None):
     """``value`` as an item of the neutral model: every mapping a dict and every sequence a list, but under a field
     that holds canonical values (:data:`_VALUE_FIELDS`), kept as given."""
@@ -611,19 +624,25 @@ def _data_layer(model: Mapping, extensions: list) -> dict:
     the statement id of each data extension that declared or changed it.  A data-declared field is never
     ``required`` and a data-declared rule never enforced: either is a promotion, a ``tighten`` migration audited
     over the stored data (spec section 6.4), and a data-declared role is optional at both ends (a cardinality
-    ``one`` or ``1..*`` would break every stored entity).  :class:`DataLayerRefusal` otherwise.  Engine code over catalog
-    records: it evaluates no expression (P-C)."""
+    ``one`` or ``1..*`` would break every stored entity).  :class:`DataLayerRefusal` otherwise.  A stored field that a
+    data extension carrying ``value_types_enforced`` states (one an acceptance of this revision wrote,
+    :func:`mark_data_extension`) has its value type enforced: the composed field gains ``value_type_enforced`` (Task
+    22e).  Engine code over catalog records: it evaluates no expression (P-C)."""
     from .compose import MODULE_VERSION, compose_modules
     code_entities = model["entities"]
     modules = dict(model["modules"])
     code_names = sorted(modules)
     owners, previous = {}, None
     _checked_extensions(code_entities, extensions)
+    enforcing = set()
     for statement in extensions:
         value, key = statement["value"], statement["id"]
+        extension = {k: v for k, v in copy.deepcopy(dict(value)).items() if k != "value_types_enforced"}
         modules[key] = {"name": key, "version": MODULE_VERSION, "depends": code_names + ([previous] if previous else []),
-                        "extensions": [copy.deepcopy(dict(value))]}
+                        "extensions": [extension]}
         owners[key], previous = value["module"], key
+        if value.get("value_types_enforced"):
+            enforcing.add(key)
     try:
         entities = compose_modules(modules)["entities"]
     except ProtoValidationError as e:
@@ -640,6 +659,9 @@ def _data_layer(model: Mapping, extensions: list) -> dict:
         entity["provenance"] = named(entity.get("provenance", []))
         for field in _ELEMENT_FIELDS:
             for element in entity.get(field, ()):
+                if enforcing.intersection(element["provenance"]) and field == "attributes" \
+                        and element.get("kind", "field") == "field" and "value_type" in element:
+                    element["value_type_enforced"] = True   # a data extension this revision accepted states it (22e)
                 element["provenance"] = named(element["provenance"])
                 if not is_data_declared(element) or "inherited_from" in element:
                     continue

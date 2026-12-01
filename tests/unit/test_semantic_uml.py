@@ -29,7 +29,7 @@ from proto_db.semantic.verbalize import verbalize
 from proto_db.storage import format as fmt
 from proto_db.storage.memory import MemoryStorage
 from proto_db.values import MutableObject
-from tests.support.semantic_statements import ann
+from tests.support.semantic_statements import ann, installed_by_an_earlier_writer
 from tests.unit.semantic_modules import MAPPING
 
 pytestmark = [pytest.mark.timeout(180)]
@@ -966,14 +966,6 @@ def test_a_renamed_key_field_keeps_the_key(lc):
 
 
 # -- a key a catalog stored before keys were enforced --------------------------------------------------------------
-
-def installed_by_an_earlier_writer(db, module: str) -> None:
-    """Install ``module`` as a writer of the revision before keys were enforced did: its Module item without
-    ``keys_enforced``, so the relationship keys it states are described only."""
-    from proto_db.semantic import store
-    with mock.patch.object(store, "mark_enforcing", lambda item, *args: item):
-        db.run(lambda tr: tr.install_module(module))
-
 
 def stored_duplicate(lc):
     """A basket whose ``items`` end holds two atoms of one fruit, written while the key of acme.lc.Item is described

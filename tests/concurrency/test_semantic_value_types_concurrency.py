@@ -16,8 +16,8 @@ import pytest
 from proto_db.errors import ProtoConflictError, ProtoConstraintError, ProtoValidationError
 from proto_db.semantic import semantic
 from tests.support.semantic_statements import ann
-from tests.unit.test_semantic_value_types import (NUMBER, ORDER, base, field, installed_by_an_earlier_writer,  # noqa
-                                                  old, order, promote_number, space)
+from tests.unit.test_semantic_value_types import (NUMBER, ORDER, base, field, old, order, promote_number,  # noqa
+                                                  space)
 
 pytestmark = [pytest.mark.freethreaded, pytest.mark.timeout(240)]
 
@@ -105,6 +105,35 @@ def test_no_value_of_another_kind_survives_a_promotion_under_any_schedule(old, w
     for thread in threads:
         thread.join()
     assert errors == []
+    numbers = stored_numbers(old)
     if promoted:
         assert field(old, ORDER, "number")["value_type_enforced"] is True
-        assert all(type(number) is int for number in stored_numbers(old))
+        assert all(type(number) is int for number in numbers)
+    else:                                       # never vacuous: the only refusal is a value of another kind stored
+        assert field(old, ORDER, "number")["value_type_enforced"] is False
+        assert any(type(number) is not int for number in numbers)
+
+
+def test_a_promotion_that_wins_the_race_refuses_every_later_value_of_another_kind(old):
+    """The schedule where the promotion commits before any write of another kind: deterministic, so the property
+    above is exercised on its promoted branch every run."""
+    cells = base(old)
+    order(old, cells, 1)
+    old.run(promote_number, attribution=ann)
+    start = threading.Barrier(4)
+    outcomes: list = []
+
+    def write(i):
+        start.wait()
+        try:
+            order(old, cells, f"n{i}")
+            outcomes.append("stored")
+        except ProtoConstraintError:
+            outcomes.append("refused")
+
+    threads = [threading.Thread(target=write, args=(i,)) for i in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert outcomes == ["refused"] * 4 and stored_numbers(old) == [1]

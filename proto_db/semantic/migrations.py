@@ -100,6 +100,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
+from typing import NamedTuple
 
 from ..catalog.atoms import LEGACY_CARDINALITIES, MIGRATION_OPS, MIGRATION_STATES
 from ..catalog.model import VALUE_KINDS, cardinality_bounds
@@ -220,19 +221,20 @@ def value_kind(value) -> str | None:
 _WITHHELD = frozenset({"personal", "secret"})
 
 
-def holds_value_type(element: Mapping, value) -> bool:
-    """Whether ``value`` may be stored in the stored field ``element`` as its declared value type says (Task 22e):
-    nil, an unset value (MISSING), ``UNKNOWN`` and ``NO_VALUE`` (whether the field opts in to those is D83's check,
-    made apart), or a value of the kind ``element["value_type"]`` (:func:`value_kind` of its canonical form: an
-    ``int`` is not a ``decimal`` nor a ``bool`` an ``int``, as a conversion's result is judged).  Engine code: no
-    expression of the model is evaluated."""
-    if value is MISSING or value is None or value is UNKNOWN or value is NO_VALUE:
-        return True
-    try:
-        value = canonical(value)
-    except (ProtoValidationError, TypeError, ValueError):
-        return False
-    return value_kind(value) == element.get("value_type")
+def _absent(value) -> bool:
+    """Whether ``value`` is nil, an unset value (MISSING), ``UNKNOWN`` or ``NO_VALUE``: what a value type never refuses
+    (whether the field opts in to the last two is D83's check, made apart)."""
+    return value is MISSING or value is None or value is UNKNOWN or value is NO_VALUE
+
+
+def accepts_value(element: Mapping, value) -> bool:
+    """The one acceptance predicate of a declared value type (Task 22e, fix round 1): whether a semantic write would
+    accept ``value`` in the stored field ``element``, so whether a stored ``value`` conforms.  Absent values
+    (:func:`_absent`), a value of the kind ``element["value_type"]`` (:func:`value_kind` of its canonical form), and
+    a value a lossless widening takes to it (:func:`stored_form`: an ``int`` in a ``decimal`` field, or in a ``float``
+    field that holds it exactly; a ``bool`` is never an ``int``).  Writes, the install, promotion and transaction
+    audits, and the commit checks all judge by it.  Engine code: no expression of the model is evaluated."""
+    return _absent(value) or stored_form(element, value) is not MISSING
 
 
 def value_type_refusal(type_name: str, element: Mapping, value, where: str, cell: str | None = None):
@@ -261,33 +263,41 @@ def value_type_refusal(type_name: str, element: Mapping, value, where: str, cell
 _WIDENINGS = {("int", "decimal"): Decimal, ("int", "float"): float}
 
 
-def _widened(element: Mapping, value):
-    """``value`` widened losslessly to the kind of the stored field ``element``, or MISSING when no lossless widening
-    applies."""
+def stored_form(element: Mapping, value):
+    """``value`` as a semantic write stores it in the stored field ``element``: itself when it is of the field's
+    kind, its lossless widening (:data:`_WIDENINGS`, stored as the wider value), or MISSING when neither applies."""
     try:
         kind = value_kind(canonical(value))
     except (ProtoValidationError, TypeError, ValueError):
         return MISSING
-    widen = _WIDENINGS.get((kind, element.get("value_type")))
+    declared = element.get("value_type")
+    if kind == declared:
+        return value
+    widen = _WIDENINGS.get((kind, declared))
     if widen is None:
         return MISSING
-    widened = widen(value)
+    try:
+        widened = widen(value)
+    except OverflowError:                                     # an int beyond every float
+        return MISSING
     return widened if int(widened) == value else MISSING      # a float that cannot hold the int exactly is lossy
 
 
 def check_value_type(model: Mapping, type_name: str, element: Mapping, value, where: str, cell: str | None = None):
-    """The value a semantic write stores for ``value`` in the stored field ``element`` of ``type_name``: when the
-    field's value type is enforced (:func:`~proto_db.semantic.compose.value_type_enforced`), ``value`` itself if it is
-    of that kind (:func:`holds_value_type`), its lossless widening (an ``int`` into a ``decimal`` or ``float`` field,
-    stored as the wider value), or a refusal (:func:`value_type_refusal`).  A field whose value type is described (a
-    catalog stored before value types were enforced, awaiting a promotion) stores any value as given."""
+    """The value a semantic write stores for ``value`` in the stored field ``element`` of ``type_name``: its
+    :func:`stored_form` (itself, or its lossless widening, applied whether the field's value type is enforced or
+    described, so stored data converges on the declared kind); else, when the value type is enforced
+    (:func:`~proto_db.semantic.compose.value_type_enforced`), a refusal (:func:`value_type_refusal`), and when it is
+    described (a catalog stored before value types were enforced, awaiting a promotion), ``value`` as given."""
     from .compose import value_type_enforced
-    if not value_type_enforced(model, element) or holds_value_type(element, value):
+    if _absent(value) or "value_type" not in element:
         return value
-    widened = _widened(element, value)
-    if widened is MISSING:
+    form = stored_form(element, value)
+    if form is not MISSING:
+        return form
+    if value_type_enforced(model, element):
         raise value_type_refusal(type_name, element, value, where, cell)
-    return widened
+    return value
 
 
 def _own(record, name: str):
@@ -809,7 +819,7 @@ def check_installed(transaction, model: Mapping, touched: Mapping, reader=None) 
         kinds = subtypes(model, type_name) | {type_name}
         for handle, record in touched.items():
             value = _stored_value(element, record)
-            if getattr(type(record), "__type_name__", None) in kinds and not holds_value_type(element, value):
+            if getattr(type(record), "__type_name__", None) in kinds and not accepts_value(element, value):
                 raise value_type_refusal(type(record).__type_name__, element, value,
                                          "The commit of this transaction's install", handle.name)
     added = _added_invariants(stored, model)
@@ -1031,15 +1041,15 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
         if type_name not in families:
             families[type_name] = family_records(stored, type_name, snapshot)
         _, records = families[type_name]
-        violators = [cell for cell, record in records if not holds_value_type(element, _stored_value(element, record))]
+        violators = [cell for cell, record in records if not accepts_value(element, _stored_value(element, record))]
         if violators:
             count = len(violators)
             raise ProtoValidationError(
                 f"The install enforces on the stored type {type_name!r} the value type of its field "
                 f"{element['name']!r}, {element['value_type']!r}, which {count} stored entit"
                 f"{'y does' if count == 1 else 'ies do'} not hold (first: {violators[0]}, whose value is of another "
-                f"kind): nothing stricter takes effect over stored data without an audit (D84, Task 22e).  Give those "
-                f"entities values of the kind {element['value_type']!r} (or nil) first, then install")
+                f"kind): nothing stricter takes effect over stored data without an audit (D84, Task 22e).  First "
+                f"{_rewrite(element)}, then install")
     _audit_invariants(transaction, stored, model, invariants, families, snapshot)
     for names, _ in families.values():
         _read_through(transaction, names)
@@ -1854,6 +1864,7 @@ def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict
     through the transaction, so a write that lands before the commit conflicts it (P5).  ``ProtoValidationError``
     naming the number of violators when it is not zero; else the report."""
     from . import rules
+    hint = ""
     found = _element(model["entities"], subject, constraints=True)
     if found is None or found[1] not in ("constraints", "attributes", None):
         raise _invalid(f"a promotion takes an operational rule ('Type.constraint'), a field ('Type.attr'), an end "
@@ -1872,6 +1883,7 @@ def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict
     elif to == {"value_type_enforced": True}:
         report = _audit_value_type(session, f"{subject}.value_type", type_name, element, model)
         what = "value type of the field"
+        hint = f"; {_rewrite(element)}"
     elif collection == "attributes" and to == {"enforced": True} and "enumeration" in element:
         name = element["enumeration"]
         values = model["enumerations"][name]["values"]
@@ -1893,8 +1905,15 @@ def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict
         raise ProtoValidationError(
             f"The {what} {subject!r} cannot be promoted: at version {report['version']}, {violators} violator(s) "
             f"and 0 exception(s) in force; a promotion needs none of either, so that every stored entity satisfies "
-            f"what becomes structural (spec section 6.4)")
+            f"what becomes structural (spec section 6.4){hint}")
     return report
+
+
+def _rewrite(element: Mapping) -> str:
+    """How a violator of the value type of the stored field ``element`` is repaired (Task 22e): the hint of a
+    refusal."""
+    return (f"rewrite each violator's {element['name']} as a value of the kind {element['value_type']!r} (or nil) with "
+            f"a semantic update (an int a write widens into a decimal or float field already conforms)")
 
 
 def _stored_value(element: Mapping, record):
@@ -1906,7 +1925,7 @@ def _stored_value(element: Mapping, record):
 
 def _audit_value_type(session, label: str, type_name: str, element: Mapping, model: Mapping) -> dict:
     """The audit report (named ``label``) of "the field ``element`` holds a value of its value type, or none"
-    (:func:`holds_value_type`) over every entity of ``type_name`` or a subtype, as
+    (:func:`accepts_value`) over every entity of ``type_name`` or a subtype, as
     :func:`~proto_db.semantic.rules.audit_direct` computes one: the records of the snapshot of the version the
     transaction read, read without a precondition and judged by engine code (no expression of the model: nothing to
     keep from under a lock, P-C), then the family's cell names and cells read through the transaction (P5).  The
@@ -1914,7 +1933,7 @@ def _audit_value_type(session, label: str, type_name: str, element: Mapping, mod
     from .rules import REPORT_SAMPLE, _read_through, _unrecorded
     snapshot = _unrecorded(session)._source
     names, records = family_records(model, type_name, snapshot)
-    violators = [cell for cell, record in records if not holds_value_type(element, _stored_value(element, record))]
+    violators = [cell for cell, record in records if not accepts_value(element, _stored_value(element, record))]
     _read_through(session._transaction(), names)
     return {"rule": label, "kind": "audit", "version": snapshot.version, "checked": len(records),
             "conforming": len(records) - len(violators), "exempted": 0, "violators": violators[:REPORT_SAMPLE]}
@@ -2021,7 +2040,7 @@ def check_tightened(session, touched: Mapping) -> None:
                             meaning=f"Every {type_name} is of one of its subtypes", entity=handle.name, values={})
                 elif change.get("value_type_enforced") and not item["value"]["from"].get("value_type_enforced"):
                     value = _stored_value(change, record)
-                    if not holds_value_type(change, value):
+                    if not accepts_value(change, value):
                         raise value_type_refusal(record_type, change, value,
                                                  "The commit of this transaction's promotion", handle.name)
                 elif "target" in change:
@@ -2130,19 +2149,23 @@ def audit_transaction(session) -> list:
     The records are read from a snapshot of the version read, without a precondition, and evaluated outside every lock
     through the guarded :func:`~proto_db.semantic.rules.evaluate_rule` (P-C); then the family's cell names and cells are
     read through the transaction, so a write that lands before the commit conflicts it, and one after it holds
-    ``__semanticCatalog`` (R37), which this commit rewrites, so it conflicts and its retry meets ``final`` (P5).  Return
-    the rules audited (``(type name, constraint)``), which the commit then checks on the transaction's own writes
+    ``__semanticCatalog`` (R37), which this commit rewrites, so it conflicts and its retry meets ``final`` (P5).
+
+    A value type the final composition enforces on a stored field where the version read did not (a data extension
+    accepted by this revision, Task 22e: :func:`_added_value_types`, the install's comparison) is audited alike over
+    the family's stored entities with the one acceptance predicate (:func:`accepts_value`; engine code).  Return what
+    was audited (:class:`Reaudited`), which the commit then checks on the transaction's own writes
     (:func:`check_reaudited`)."""
     from .rules import (_read_through, _tally, _unrecorded, atom_owner, atom_tally, composition_operations,
                         exempted, rule_name, REPORT_SAMPLE)
     transaction = session._transaction()
     if not transaction._statements_change:
-        return []
+        return Reaudited([], [])
     unrecorded = _unrecorded(session)
     stored = unrecorded._verified()
     final = session._verified()
     if stored is None or final is None:
-        return []
+        return Reaudited([], [])
     stored_items, own = session._statement_items()
     found = rules_reaudited(stored, final)
     promoted = {rule_name(type_name, constraint) for type_name, constraint, newly in found if newly}
@@ -2176,8 +2199,30 @@ def audit_transaction(session) -> list:
             transaction._add_audit_report(rule, report)
         if (violators or exceptions) and refusal is None:
             refusal = (rule, constraint, report, violators, exceptions)
+    promoted_fields = {item["subject"] for item in own
+                       if item["kind"] == "migration" and item["status"] == "accepted"
+                       and item["value"]["op"] == "tighten" and item["value"]["to"].get("value_type_enforced")}
+    typed = [(type_name, element) for type_name, element in _added_value_types(stored, final)
+             if f"{type_name}.{element['name']}" not in promoted_fields]      # a promotion: check_promotable's
+    typed_refusal = None
+    for type_name, element in typed:
+        if type_name not in families:
+            families[type_name] = family_records(final, type_name, snapshot)
+        violators = [cell for cell, record in families[type_name][1]
+                     if not accepts_value(element, _stored_value(element, record))]
+        if violators and typed_refusal is None:
+            typed_refusal = (type_name, element, violators)
     for names, _ in families.values():
         _read_through(transaction, names)
+    if typed_refusal is not None and refusal is None:
+        type_name, element, violators = typed_refusal
+        count = len(violators)
+        raise ProtoValidationError(
+            f"The statements this transaction changes enforce on the stored type {type_name!r} the value type of its "
+            f"field {element['name']!r}, {element['value_type']!r} (a data extension accepted by this revision "
+            f"states it), which {count} stored entit{'y does' if count == 1 else 'ies do'} not hold (first: "
+            f"{violators[0]}, whose value is of another kind): nothing stricter takes effect over stored data "
+            f"without an audit (D84, Task 22e).  First {_rewrite(element)}, then accept it")
     if refusal is not None:
         rule, constraint, report, violators, exceptions = refusal
         if rule in promoted:
@@ -2200,12 +2245,21 @@ def audit_transaction(session) -> list:
             if located is not None and located[1] == "constraints":
                 continue                    # a rule: audited above, with every rule this transaction makes stricter
             check_promotable(session, item["subject"], change, final)
-    return [(type_name, constraint) for type_name, constraint, _ in found]
+    return Reaudited([(type_name, constraint) for type_name, constraint, _ in found], typed)
 
 
-def check_reaudited(model: Mapping, rules: list, touched: Mapping, reader) -> None:
+class Reaudited(NamedTuple):
+    """What :func:`audit_transaction` audited over the stored data, for the commit to check on the transaction's own
+    writes (:func:`check_reaudited`): ``rules`` (``(type name, constraint)``) and ``value_types`` (``(type name,
+    field)``: value types the transaction's statement changes enforce, Task 22e)."""
+    rules: list
+    value_types: list
+
+
+def check_reaudited(model: Mapping, reaudited: Reaudited, touched: Mapping, reader) -> None:
     """At commit (:func:`proto_db.semantic.constraints.check_commit`): the entities ``touched`` (handle -> the record
-    the commit writes) must satisfy each rule of ``rules`` (:func:`audit_transaction`'s, ``(type name, constraint)``)
+    the commit writes) must hold each value type of ``reaudited.value_types`` (:func:`accepts_value`) and satisfy each
+    rule of ``reaudited.rules`` (:func:`audit_transaction`'s, ``(type name, constraint)``)
     under the transaction's composition ``model``, every operand counted as changed: the audit read the version the
     transaction started from, so it did not see the transaction's own writes, and a write before a promotion or a
     statement change was checked against the old composition.  ``ProtoConstraintError`` naming the rule.  A
@@ -2214,7 +2268,14 @@ def check_reaudited(model: Mapping, rules: list, touched: Mapping, reader) -> No
     from .compose import subtypes
     from .constraints import check_invariant
     entities = model["entities"]
-    for type_name, constraint in rules:
+    for type_name, element in reaudited.value_types:
+        kinds = subtypes(model, type_name) | {type_name}
+        for handle, record in touched.items():
+            value = _stored_value(element, record)
+            if getattr(type(record), "__type_name__", None) in kinds and not accepts_value(element, value):
+                raise value_type_refusal(type(record).__type_name__, element, value,
+                                         "The commit of this transaction's statement changes", handle.name)
+    for type_name, constraint in reaudited.rules:
         if "roles" in entities[type_name]:
             continue
         kinds = subtypes(model, type_name) | {type_name}

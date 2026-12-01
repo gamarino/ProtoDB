@@ -544,7 +544,10 @@ of a value that is not of the kind a stored field declares is refused (`ProtoCon
 `<type>.<field>.value_type`, naming the kind of the value and never the value); nil, an unset field and the opt-in
 `UNKNOWN` / `NO_VALUE` of section 12 stay allowed where they are today; an `int` written to a `decimal` field, or to a
 `float` field that holds it exactly, is widened losslessly and stored as the wider value (controller ruling of
-2026-12-01), and nothing else converts. As for keys and relationship invariants, an
+2026-12-01), on every field with a value type, enforced or described, and nothing else converts; one predicate, "a
+write would accept it", judges writes and every audit, so a stored `int` in a `decimal` field conforms (fix round 1).
+A field a data extension declares is enforced when this revision accepts the extension, its acceptance audited over
+the stored entities by the transaction audit; one accepted earlier reads described until promoted. As for keys and relationship invariants, an
 upgrade never makes stored data stricter: a field is enforced only when a module of its provenance carries
 `value_types_enforced` (one marker per Module record, written by an install of this revision) or its Attribute carries
 `value_type_enforced`, which a `tighten` promotion (`to={"value_type_enforced": True}`) composes after auditing the

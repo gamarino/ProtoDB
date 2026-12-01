@@ -91,3 +91,31 @@ def installed_composition(registry) -> dict:
     model = compose_modules({name: mark_enforcing(item, relationships) for name, item in items.items()})
     check_enforceable(model["entities"])
     return model
+
+
+def installed_by_an_earlier_writer(db, module: str) -> None:
+    """Install ``module`` as a writer of a revision before the install markers did: its Module item without
+    ``keys_enforced``, ``invariants_enforced`` or ``value_types_enforced``, so the relationship keys, relationship
+    invariants and value types it states are described only (Tasks 21, 22c, 22e)."""
+    from unittest import mock
+    from proto_db.semantic import store
+    with mock.patch.object(store, "mark_enforcing", lambda item, *args, **kwargs: item):
+        db.run(lambda tr: tr.install_module(module))
+
+
+def written_by_an_earlier_writer(db, body, **kwargs):
+    """Run ``body`` (a function of a transaction) as a writer of a revision before value types were enforced or
+    widened (Task 22e): every semantic write stores its value as given."""
+    from unittest import mock
+    from proto_db.semantic import entities
+    with mock.patch.object(entities, "check_value_type", lambda model, type_name, element, value, *args: value):
+        return db.run(body, **kwargs)
+
+
+def accepted_by_an_earlier_writer(db, type_name: str, *, elements, attribution: Mapping | None = ann) -> str:
+    """:func:`accepted_extension` as a writer of a revision before value types were enforced: the accepted data
+    extension carries no ``value_types_enforced``, so the value types it states are described only (Task 22e)."""
+    from unittest import mock
+    from proto_db.semantic import session
+    with mock.patch.object(session._statements, "mark_data_extension", lambda value: value):
+        return accepted_extension(db, type_name, elements=elements, attribution=attribution)

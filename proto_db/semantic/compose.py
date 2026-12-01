@@ -60,14 +60,16 @@ Relationship keys and lifecycles (spec section 11, D84, Task 21)
 
 Declared value types (Task 22e)
     A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
-    stored field, :func:`mark_enforcing`) enforces the value type of every stored field it states: a composed field
-    is enforced when any module of its ``provenance`` carries the marker (information added, inherited with the
-    field; :func:`value_type_enforced`), so the install writes one marker per Module record and none per field.  A
+    stored field, :func:`mark_enforcing`) enforces the value type of every stored field whose ``provenance`` names it,
+    one it declares or one it restates (with or without the value type): a composed field is enforced when any module
+    of its ``provenance`` carries the marker (information added, inherited with the field; :func:`value_type_enforced`),
+    so the install writes one marker per Module record and none per field; making a stored field enforced this way is
+    audited by the install (``migrations.audit_install``).  A data extension that an acceptance of this revision
+    marked does the same for the fields it states (``statements._data_layer``).  A
     Module item a catalog stored before value types were enforced does not carry it, so its fields stay described (any
     value is stored) until a ``tighten`` promotion (``{"value_type_enforced": True}``, the one per-field marker, so a
     field is promoted on its own) or a later module's install that states the field, each audited over the stored
-    entities, enforces it.  Like ``keys_enforced`` it is the install's,
-    never the code's.  :func:`describe` states ``value_type_enforced`` (true or false) on every stored field.
+    entities, enforces it.  Like ``keys_enforced`` it is the install's, never the code's.  :func:`describe` states ``value_type_enforced`` (true or false) on every stored field.
 
 Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
@@ -429,8 +431,8 @@ def mark_enforcing(item: dict, relationships=frozenset()) -> dict:
     relationship key, so the keys it states are enforced (Task 21, D84), with ``invariants_enforced`` true when it
     states a structural invariant of a relationship (one of ``relationships``, the relationship types the install
     knows, or one it declares), so the invariants it states are enforced on the atoms (Task 22c), and with
-    ``value_types_enforced`` true when it states a stored field, so the value types of the fields it states are
-    enforced (Task 22e); unchanged otherwise (byte for byte).  A Module item a catalog stored before then carries none
+    ``value_types_enforced`` true when it states a stored field, so the value type of every stored field whose
+    provenance names the module is enforced (Task 22e); unchanged otherwise (byte for byte).  A Module item a catalog stored before then carries none
     of them: what it states stays described until an audited promotion (an upgrade never makes stored data
     stricter)."""
     if states_relationship_key(item):
