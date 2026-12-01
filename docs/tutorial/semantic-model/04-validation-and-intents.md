@@ -1,9 +1,21 @@
 # 4. Validation and intents
 
-A model says what may be stored. The semantic session checks it at two moments: an **operation** (`create`,
-`update`, `link`, `relate`, `invoke`) is refused at once when its result would break a declaration, and a
-**commit** is refused when the transaction's final state leaves an entity incomplete. An **intent** names an
-operation of the domain and states when it applies.
+A rule such as "a probability is between 0 and 1" has an obvious home: the form where people type the
+probability. The form checks it, the user sees a friendly message, and the rule seems enforced. Then a nightly
+import writes probabilities from the CRM, a support engineer corrects one with a script, and an agent updates a
+deal through an API. None of them goes through the form. The rule was never the database's; it was the form's
+copy of it, and the other writers never saw the copy.
+
+A rule that is part of the truth belongs in the model, where it is checked on **every** path that writes. The
+semantic session checks the model at two moments: an **operation** (`create`, `update`, `link`, `relate`,
+`invoke`) is refused at once when its result would break a declaration, and a **commit** is refused when the
+transaction's final state leaves an entity incomplete. Such a rule is
+**[structural](glossary.md#structural-rule)**: what is stored satisfies it, whoever wrote it. An
+**[intent](glossary.md#intent)** goes one step further: it names an operation of the domain, says what it means,
+and states when it applies, so that "how is a deal moved forward?" is also answered by the model.
+
+The setup is one user, one contact and one deal. `refused` runs an action in a new transaction and commits it, and
+says whether the model accepted it or which refusal it raised:
 
 ```python
 import re
@@ -144,7 +156,6 @@ available to code that holds the session.
 
 ```python
 print("a direct update:", refused(lambda s: s.update(deal, stage="lead")))
-space.close()
 ```
 
 Output:
@@ -155,14 +166,219 @@ a direct update: accepted
 
 Route the application's changes through intents, and keep `update` for corrections and migrations: the
 catalog then tells an agent or another program which operations exist and when each applies.
+## Ask the model: which deals can move forward?
+
+A salesperson's screen should offer "move to the next stage" only on the deals where it applies. The obvious
+implementation copies the condition into the screen's code (`if deal.stage not in ("won", "lost")`), one more
+copy to drift the day the rule changes. The model states the condition as the intent's `requires`, an expression
+of the same language a query uses, so the screen can ask the database with the model's own words:
+
+```python
+def load_more(tr):
+    s = semantic(tr)
+    return [s.create("erp.Opportunity", number=n, title=f"deal {n}", amount=Decimal(amount), stage=stage,
+                     owner=ann, contact=pat)
+            for n, amount, stage in ((3, "4000", "proposal"), (4, "2500", "lost"))]
+
+db.run(load_more)
+tr = db.new_transaction()
+s = semantic(tr)
+move_to = next(i for i in s.describe("erp.Opportunity")["intents"] if i["name"] == "move_to")
+print(move_to["meaning"])
+print("requires:", move_to["requires"]["ast"])
+movable = s.query({"from": ["via", ["cell", ann.name], "opportunities"], "where": move_to["requires"]["ast"],
+                   "select": ["number", "stage"]})
+print("movable:", sorted((row["number"], row["stage"]) for row in movable["rows"]))
+tr.abort()
+```
+
+Output:
+
+```text
+Move the opportunity to another stage; a won or lost opportunity is closed
+requires: ['and', ['!=', ['attr', 'stage'], ['const', 'won']], ['!=', ['attr', 'stage'], ['const', 'lost']]]
+movable: [(1, 'lead'), (2, 'lead'), (3, 'proposal')]
+```
+
+Deal 1 is a lead again after the direct update above, deal 2 was created in the commit-refusal example, and deal 4
+is lost. If the rule changes ("a deal on hold cannot move either"), the model changes, and the screen, which never
+held the condition, follows.
+
+> **The copy that drifts.** The tempting home for a rule is the code in front of the database: a form's
+> validator, an API handler. The rule then holds for that path only. Below, the form's check is correct and is
+> simply not on the path a script takes; the invariant in the model is on every path:
+
+```python
+def form_save(s, deal, probability):                 # the form's copy of the rule
+    if not 0 <= probability <= 1:
+        return "the form refuses it"
+    s.update(deal, probability=probability)
+    return "saved"
+
+def script(s, deal, probability):                    # a correction script: no form on its path
+    s.update(deal, probability=probability)
+    return "saved"
+
+def attempt(writer):
+    tr = db.new_transaction()
+    try:
+        said = writer(semantic(tr), deal, Decimal("1.5"))
+        tr.commit()
+        return said
+    except ProtoConstraintError as error:
+        if tr.is_active:
+            tr.abort()
+        return f"the model refuses it: {error}"
+
+for writer in (form_save, script):
+    print(f"{writer.__name__:10}", attempt(writer))
+```
+
+Output:
+
+```text
+form_save  the form refuses it
+script     the model refuses it: The probability 1.5 is not between 0 and 1
+```
+
+Both writers meet a refusal, and only one of them needed to have been written carefully: the script's author
+never thought of the rule, and the model applied it anyway. The form may keep its check for a friendlier message, as a convenience that reads the model's rule
+(the invariant's `message` is catalogued for that), never as the rule itself.
 
 ## What is not checked
 
-Chapter 1 showed that a field's type and an `Enum`'s values are catalogued, not enforced, in this release. A
-`required` field or an invariant that a *later* module adds is not checked against the entities that existed
-before it (chapter 6). Everything else in this chapter is checked on every operation and commit, under
-concurrency too: an invariant over a maintained aggregate (a credit limit over the total of a customer's
-orders) is checked on the state the transaction would commit, and two concurrent orders that each fit but
-not together end with one refused; the kit's step 4 runs it on seven threads.
+The model checks what it states as a structural rule, and nothing else. Three things in this chapter's
+neighbourhood are **not** checked, and the tutorial says so rather than let a reader assume otherwise:
+
+* **A field's value type and an unnamed `Enum`'s values** are catalogued, not enforced (chapter 1). A named,
+  enforced enumeration is a rule (chapter 13).
+* **An intent is not a lock.** `update` remains available, as the "direct update" above showed: a won deal was
+  set back to `lead`. A rule about *which changes* are allowed is a lifecycle (chapter 13), checked on every write.
+* **A structural invariant that a later module adds is not checked against the entities already stored.** It is
+  checked on the writes that follow. An install that adds a *required field*, a `one` end or a bound is audited
+  against the stored entities and refused while any violates it (chapter 6); an invariant is not, in this release.
+  `examples/tutorial/erp_positive.py` adds the structural rule "an opportunity has a positive amount" over a deal
+  stored with an amount of zero:
+
+```python
+zero = db.run(lambda tr: semantic(tr).create("erp.Opportunity", number=5, title="free pilot",
+                                              amount=Decimal("0"), owner=ann, contact=pat))
+db.run(lambda tr: tr.install_module("erp_positive"))
+
+tr = db.new_transaction()
+s = semantic(tr)
+print([line for line in s.verbalization("erp.Opportunity") if "amount_positive" in line])
+print("stored amount:", s.get(zero).amount)
+tr.abort()
+print("a write that keeps it:", refused(lambda s: s.update(zero, title="free pilot, extended")))
+print("a write that changes it:", refused(lambda s: s.update(zero, amount=Decimal("-1"))))
+```
+
+Output:
+
+```text
+['Rule amount_positive (structural): An opportunity has a positive amount.']
+stored amount: 0
+a write that keeps it: accepted
+a write that changes it: ProtoConstraintError: The amount -1 is not positive
+```
+
+The model now calls the rule structural while a stored deal violates it, and a write that does not touch the
+amount is accepted. A reader who took "structural" to mean "every stored entity satisfies it" would be wrong about
+this deal. The way to make a rule structural over data that already exists is the audited one: declare it
+operational (`enforced=False`, level `audited`), audit, fix the violators, and promote it, which refuses while any
+violator remains (chapters 10 and 11). Declare a structural invariant with the type, or promote it later; do not
+add it to a stored type by an install.
+
+Everything else in this chapter is checked on every operation and commit, under concurrency too: an invariant over
+a maintained aggregate (a credit limit over the total of a customer's orders) is checked on the state the
+transaction would commit, and two concurrent orders that each fit but not together end with one refused; the
+kit's step 4 runs it on seven threads.
+
+## Exercises
+
+**1.** A script wants to set a probability to 1.5 "for a moment", inside one transaction, and set it back to 0.5
+before committing. Does the model allow it?
+
+<details>
+<summary>Solution</summary>
+
+No. An invariant is checked on the version each *operation* produces, not only at commit, so the first update is
+refused and nothing of it is applied:
+
+```python
+def detour(s):
+    s.update(deal, probability=Decimal("1.5"))
+    s.update(deal, probability=Decimal("0.5"))
+
+print(refused(detour))
+```
+
+Output:
+
+```text
+ProtoConstraintError: The probability 1.5 is not between 0 and 1
+```
+
+Cardinalities are the opposite case: a `one` end is checked at commit, so an entity may be created first and linked
+later in the same transaction (the "linked in the same transaction" example above).
+
+</details>
+
+**2.** Before offering "move to won" on deal 4, ask the model whether it applies, without invoking it.
+
+<details>
+<summary>Solution</summary>
+
+The precondition is an expression of the model; a query that filters deal 4 by it answers the question, and an
+empty answer means it does not apply:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+fourth = {"from": ["via", ["cell", ann.name], "opportunities"],
+          "where": ["and", ["==", ["attr", "number"], ["const", 4]], move_to["requires"]["ast"]], "select": ["number"]}
+print("move_to applies to deal 4:", bool(s.query(fourth)["rows"]))
+tr.abort()
+```
+
+Output:
+
+```text
+move_to applies to deal 4: False
+```
+
+Deal 4 is lost, and the model says a lost opportunity is closed.
+
+</details>
+
+**3.** An edge case: `Database.run` retries a conflict. Does it retry a broken rule?
+
+<details>
+<summary>Solution</summary>
+
+No. A conflict means the world changed and the function may succeed on the new version; a broken rule means the
+function asks for something the model forbids, and running it again would ask for it again:
+
+```python
+attempts = []
+def overconfident(tr):
+    attempts.append(1)
+    semantic(tr).update(deal, probability=Decimal("2"))
+
+try:
+    db.run(overconfident)
+except ProtoConstraintError as error:
+    print("refused after", len(attempts), "attempt:", error)
+space.close()
+```
+
+Output:
+
+```text
+refused after 1 attempt: The probability 2 is not between 0 and 1
+```
+
+</details>
 
 Next: [5. Modules and composition](05-modules-and-composition.md)

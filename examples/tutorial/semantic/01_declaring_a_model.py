@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 01-declaring-a-model.md, line 62 ----------------------------------------
+# -- 01-declaring-a-model.md, line 72 ----------------------------------------
 from proto_db import MemoryStorage, ObjectSpace
 from proto_db.semantic import semantic
 
@@ -72,13 +72,13 @@ erp.Quote        An offer sent to a contact for an opportunity, with the terms o
 erp.User         A person who signs in to the ERP and owns opportunities
 """)
 
-# -- 01-declaring-a-model.md, line 92 ----------------------------------------
+# -- 01-declaring-a-model.md, line 102 ----------------------------------------
 print([entity["type_name"] for entity in s.list_entities("deal")], [entity["type_name"] for entity in s.list_entities("sale")])
 _expect("""
 ['erp.Opportunity'] ['erp.Opportunity']
 """)
 
-# -- 01-declaring-a-model.md, line 109 ----------------------------------------
+# -- 01-declaring-a-model.md, line 119 ----------------------------------------
 described = s.describe("erp.Opportunity")
 print(described["meaning"], "| also called:", described["synonyms"])
 for attribute in described["attributes"]:
@@ -100,12 +100,44 @@ A possible sale to a customer, owned by a user, moving through stages | also cal
 intents: ['move_to'] | constraints: ['probability_range']
 """)
 
-# -- 01-declaring-a-model.md, line 144 ----------------------------------------
+# -- 01-declaring-a-model.md, line 156 ----------------------------------------
+for entity in s.list_entities():
+    described = s.describe(entity["type_name"])
+    personal = [a["name"] for a in described["attributes"] if a.get("sensitivity") == "personal"]
+    if personal:
+        print(f"{entity['type_name']:12} personal: {personal}")
+_expect("""
+erp.Person   personal: ['name']
+erp.User     personal: ['name']
+""")
+
+# -- 01-declaring-a-model.md, line 175 ----------------------------------------
+from proto_db.agent import operations
+
+def load_group(tr):
+    s = semantic(tr)
+    ann = s.create("erp.User", login="ann", name="Ann Lee")
+    sales = s.create("erp.Group", name="sales")
+    s.relate("erp.Membership", user=ann, group=sales)
+    return ann, sales
+
+ann, sales = db.run(load_group)
+members = {"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "user.name"]}
+print("agent:  ", [row["values"] for row in operations.query(db, members)["rows"]])
+tr.abort()
+tr = db.new_transaction()
+s = semantic(tr)
+print("program:", s.query(members)["rows"])
+_expect("""
+agent:   [{'user.login': 'ann'}]
+program: [{'user.login': 'ann', 'user.name': 'Ann Lee'}]
+""")
+
+# -- 01-declaring-a-model.md, line 210 ----------------------------------------
 from decimal import Decimal
 
 def load(tr):
     s = semantic(tr)
-    ann = s.create("erp.User", login="ann", name="Ann Lee")
     pat = s.create("erp.Person", name="Pat Doe", company="Globex")
     return s.create("erp.Opportunity", number="seven", title="ERP licences", stage="maybe",
                     amount=Decimal("12000"), owner=ann, contact=pat)
@@ -113,11 +145,55 @@ def load(tr):
 odd = db.run(load)
 tr.abort()
 tr = db.new_transaction()
-print(semantic(tr).get(odd).stage, semantic(tr).get(odd).number)
+s = semantic(tr)
+print(s.get(odd).stage, s.get(odd).number)
+_expect("""
+maybe seven
+""")
+
+# -- 01-declaring-a-model.md, line 245 ----------------------------------------
+DATA_DICTIONARY = {"erp.Opportunity": ["number", "title", "stage", "amount", "probability", "expected",
+                                       "owner", "contact", "quotes"]}           # written by hand, once
+
+tr.abort()
+db.run(lambda tr: tr.install_module("erp_forecast"))                           # another team's module
+tr = db.new_transaction()
+s = semantic(tr)
+catalog = [a["name"] for a in s.describe("erp.Opportunity")["attributes"]]
+print("the dictionary misses:", sorted(set(catalog) - set(DATA_DICTIONARY["erp.Opportunity"])))
+print("the catalog's label of title:", next(a["label"] for a in s.describe("erp.Opportunity")["attributes"]
+                                            if a["name"] == "title"))
+_expect("""
+the dictionary misses: ['close_date']
+the catalog's label of title: {'und': 'Subject'}
+""")
+
+# -- 01-declaring-a-model.md, line 281 ----------------------------------------
+for entity in s.list_entities("contact"):
+    print(f"{entity['type_name']:14} {entity['meaning']}")
+contact = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "contact")
+print("an opportunity's contact:", contact["target"])
+_expect("""
+erp.KeyAccount A contact at a customer the company manages as a key account
+erp.Person     A contact at a customer company
+erp.Quote      An offer sent to a contact for an opportunity, with the terms of that moment
+an opportunity's contact: erp.Person
+""")
+
+# -- 01-declaring-a-model.md, line 311 ----------------------------------------
+amount = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "amount")
+print(amount["unit"], "|", amount["meaning"])
+_expect("""
+currency:company | The amount of the sale if it is won
+""")
+
+# -- 01-declaring-a-model.md, line 334 ----------------------------------------
+expected = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
+print(expected["kind"], expected["expression"]["ast"])
 tr.abort()
 space.close()
 _expect("""
-maybe seven
+computed ['*', ['attr', 'amount'], ['attr', 'probability']]
 """)
 
 print("01_declaring_a_model: OK")

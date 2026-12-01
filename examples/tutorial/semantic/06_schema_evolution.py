@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 06-schema-evolution.md, line 28 ----------------------------------------
+# -- 06-schema-evolution.md, line 36 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -88,7 +88,7 @@ ann won: 8000 | stored: False
 regions: [None, None, None]
 """)
 
-# -- 06-schema-evolution.md, line 77 ----------------------------------------
+# -- 06-schema-evolution.md, line 85 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(deals[2], amount=Decimal("5500")))
 tr = db.new_transaction()
 s = semantic(tr)
@@ -98,7 +98,19 @@ _expect("""
 ann won: 8500 | stored: True
 """)
 
-# -- 06-schema-evolution.md, line 114 ----------------------------------------
+# -- 06-schema-evolution.md, line 122 ----------------------------------------
+def regions(label):
+    tr = db.new_transaction()
+    region = semantic(tr).coverage("erp.Opportunity")["attributes"]["region"]
+    print(f"{label:16} {region['with_value']} of 3 have a region, from {region['sources']}")
+    tr.abort()
+
+regions("before the fill:")
+_expect("""
+before the fill: 0 of 3 have a region, from {}
+""")
+
+# -- 06-schema-evolution.md, line 147 ----------------------------------------
 def backfill(tr):
     s = semantic(tr)
     changed = 0
@@ -109,17 +121,19 @@ def backfill(tr):
             changed += 1
     return changed
 
-print("backfilled:", db.run(backfill))
+print("backfilled:", db.run(backfill, attribution={"agent": "carla", "activity": "backfill-regions"}))
 tr = db.new_transaction()
 s = semantic(tr)
 print([(s.get(deal).number, s.get(deal).region) for deal in deals])
 tr.abort()
+regions("after the fill:")
 _expect("""
 backfilled: 3
 [(1, 'south'), (2, 'north'), (3, 'south')]
+after the fill:  3 of 3 have a region, from {'carla': 3}
 """)
 
-# -- 06-schema-evolution.md, line 149 ----------------------------------------
+# -- 06-schema-evolution.md, line 188 ----------------------------------------
 db.run(lambda tr: semantic(tr).promote("erp.Opportunity.region", reason="Every deal has a region"),
        attribution={"agent": "carla"})
 
@@ -134,7 +148,42 @@ _expect("""
 a new one without a region: 'erp.Opportunity' has the required fields ['region'] with no value; required fields are given at creation
 """)
 
-# -- 06-schema-evolution.md, line 187 ----------------------------------------
+# -- 06-schema-evolution.md, line 242 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+[tighten] = [st for st in s.statements(kind="migration", status="accepted") if st["value"]["op"] == "tighten"]
+by = next(entry.attribution for entry in db.history() if entry.version == tighten["transaction"])
+print(tighten["subject"], "| by", by["agent"], "at version", tighten["transaction"], "|", tighten["reason"])
+tr.abort()
+_expect("""
+erp.Opportunity.region | by carla at version 6 | Every deal has a region
+""")
+
+# -- 06-schema-evolution.md, line 266 ----------------------------------------
+def deal_4(tr):
+    s = semantic(tr)
+    return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("4000"), region="north",
+                    owner=ann, contact=pat)
+
+fourth = db.run(deal_4)
+db.run(lambda tr: semantic(tr).update(fourth, stage="won"))
+tr = db.new_transaction()
+print("ann won:", semantic(tr).get(ann).won)
+tr.abort()
+_expect("""
+ann won: 12500
+""")
+
+# -- 06-schema-evolution.md, line 295 ----------------------------------------
+db.run(lambda tr: semantic(tr).create("erp.Person", name="Lou Kim"))
+try:
+    db.run(lambda tr: semantic(tr).promote("erp.Person.company", reason="Every contact has a company"),
+           attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1].split(";")[0])
 space.close()
+_expect("""
+refused: at version 9, 1 violator(s) and 0 exception(s) in force
+""")
 
 print("06_schema_evolution: OK")

@@ -1,9 +1,17 @@
 # 6. Schema evolution
 
 A database outlives its first model. New fields, new aggregates and new rules arrive as new modules, installed
-into a database that already holds entities. Nothing is rewritten at installation: the catalog changes in one
-commit, and the existing entities meet the new declarations as they are read and written. This chapter shows
-what that means for each kind of addition, and how to migrate the data when the model needs it.
+into a database that already holds entities. The moment is dangerous for a source of truth, because the model is
+about to say something new about data that was written before anyone said it. If the new model claims "every
+opportunity has a region" over a database where none does, the model lies, and everything that trusts it (the
+planner, `describe`, an agent, a report) is wrong about the data with full confidence.
+
+So the rule of this chapter is that the model never claims more than the data supports. Nothing is rewritten at
+installation: the catalog changes in one commit, and the existing entities meet the new declarations as they are
+read and written. A declaration that would make the model *stricter* than the stored data (a required field, a
+`one` end, a bound) is **[audited](glossary.md#audit)** against the stored entities first, and refused while any
+would violate it. This chapter shows what that means for each kind of addition, and how to bring the data up to
+the model when the model needs it.
 
 The change is `examples/tutorial/erp_regions.py`:
 
@@ -105,6 +113,31 @@ and that is why `erp_regions` declares the region **optional**. The path to a re
 names, in three steps: declare it optional, give the stored entities their values, then make it required with an
 audited promotion.
 
+## Ask the model: how far is the data from the model?
+
+Before anyone decides to make the region required, the question is how many opportunities have one, and who wrote
+them. The obvious way is a script that loops over the deals and counts; the model already answers it, from the
+data and the attribution of the commits, with `coverage`:
+
+```python
+def regions(label):
+    tr = db.new_transaction()
+    region = semantic(tr).coverage("erp.Opportunity")["attributes"]["region"]
+    print(f"{label:16} {region['with_value']} of 3 have a region, from {region['sources']}")
+    tr.abort()
+
+regions("before the fill:")
+```
+
+Output:
+
+```text
+before the fill: 0 of 3 have a region, from {}
+```
+
+The model knows the field and the data does not have it yet: exactly the gap the refused install pointed at. The
+next section closes it, and the same question is asked again afterwards.
+
 ## Migrating the data
 
 A migration is ordinary code: a transaction that reads the entities and writes the new field. Run it through
@@ -122,11 +155,12 @@ def backfill(tr):
             changed += 1
     return changed
 
-print("backfilled:", db.run(backfill))
+print("backfilled:", db.run(backfill, attribution={"agent": "carla", "activity": "backfill-regions"}))
 tr = db.new_transaction()
 s = semantic(tr)
 print([(s.get(deal).number, s.get(deal).region) for deal in deals])
 tr.abort()
+regions("after the fill:")
 ```
 
 Output:
@@ -134,7 +168,12 @@ Output:
 ```text
 backfilled: 3
 [(1, 'south'), (2, 'north'), (3, 'south')]
+after the fill:  3 of 3 have a region, from {'carla': 3}
 ```
+
+Coverage now finds a region on every opportunity, and names where the values came from: the backfill's commit,
+which declared its agent. A backfill run without an attribution would show `None` there, an unknown source;
+declaring one is the habit that keeps "who wrote this?" answerable.
 
 A large migration is better split into batches, each its own `Database.run`: one transaction that writes every
 entity conflicts with every concurrent writer of any of them (the [concurrency chapter](../05-concurrency.md)
@@ -184,8 +223,93 @@ the number of violators, and the model would have stayed as it was.
   Deploy the module's code everywhere before installing it.
 * **The past.** Old versions keep the catalog they were committed with (chapter 7).
 
+> **The copy that drifts.** The tempting way to say "every opportunity has a region" is where it is convenient: in
+> the import's validator, in the onboarding wiki, in the agent's prompt ("every deal has a region; group by it").
+> Each copy states a rule the stored data does not meet, and nothing checks it: the agent groups by region and
+> silently drops three deals. The model refused to state it until it was true (the first block of this chapter),
+> and once it was promoted, it holds on every write path. A rule that lives in the model cannot be ahead of the
+> data, because the database audits it before it takes effect.
+
+## Exercises
+
+**1.** Who made the region required, when and why? Answer from the model, not from the chapter's code.
+
+<details>
+<summary>Solution</summary>
+
+The promotion is a `tighten` migration statement with a reason, and its commit carries the attribution:
+
 ```python
+tr = db.new_transaction()
+s = semantic(tr)
+[tighten] = [st for st in s.statements(kind="migration", status="accepted") if st["value"]["op"] == "tighten"]
+by = next(entry.attribution for entry in db.history() if entry.version == tighten["transaction"])
+print(tighten["subject"], "| by", by["agent"], "at version", tighten["transaction"], "|", tighten["reason"])
+tr.abort()
+```
+
+Output:
+
+```text
+erp.Opportunity.region | by carla at version 6 | Every deal has a region
+```
+
+</details>
+
+**2.** Create deal 4 in the "north" region, win it, and predict Ann's `won` before reading it.
+
+<details>
+<summary>Solution</summary>
+
+`won` sums the amounts of Ann's won deals: 3000 and 5500 so far, plus the new 4000 once it is won.
+
+```python
+def deal_4(tr):
+    s = semantic(tr)
+    return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("4000"), region="north",
+                    owner=ann, contact=pat)
+
+fourth = db.run(deal_4)
+db.run(lambda tr: semantic(tr).update(fourth, stage="won"))
+tr = db.new_transaction()
+print("ann won:", semantic(tr).get(ann).won)
+tr.abort()
+```
+
+Output:
+
+```text
+ann won: 12500
+```
+
+</details>
+
+**3.** An edge case: a contact is stored without a company. Can `company` be made required now?
+
+<details>
+<summary>Solution</summary>
+
+A promotion audits every stored person first, and is refused while one lacks the value; the model stays as it
+was, and the refusal says how many entities stand in the way:
+
+```python
+db.run(lambda tr: semantic(tr).create("erp.Person", name="Lou Kim"))
+try:
+    db.run(lambda tr: semantic(tr).promote("erp.Person.company", reason="Every contact has a company"),
+           attribution={"agent": "carla"})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[-1].split(";")[0])
 space.close()
 ```
+
+Output:
+
+```text
+refused: at version 9, 1 violator(s) and 0 exception(s) in force
+```
+
+The path is the one of this chapter: fill the company in (or decide the field stays optional), then promote.
+
+</details>
 
 Next: [7. History](07-history.md)

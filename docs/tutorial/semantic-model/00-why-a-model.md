@@ -1,17 +1,18 @@
 # 0. Why a model: one truth, many readers
 
-This chapter has no new API. It states the problem the semantic model of `proto_db` exists to solve, says what
-the model is in plain terms, and says precisely what "the model is the source of truth" means, including what
-it does *not* mean. It ends with the one habit every later chapter trains: **to answer a question about the
-business, ask the model first.** Words in bold the first time are defined in the [glossary](glossary.md).
+This chapter has no new API. It states the problem the semantic model of `proto_db` exists to solve, says what the
+model is in plain terms, and says precisely what "the model is the [source of truth](glossary.md#source-of-truth)"
+means, including what it does *not* mean. It ends with the one habit every later chapter trains: **to answer a
+question about the business, ask the model first.** Words in bold the first time are defined in the
+[glossary](glossary.md).
 
 ## The problem: the truth about a business lives in copies
 
-Ask a company what its "pipeline" is and you will get an answer from wherever the asker happens to look. The
-sales application computes it in code. The finance report has its own SQL, written from a wiki page. The AI
-assistant that answers managers' questions was given a paragraph in its prompt. A senior salesperson knows "the
-real rule" from a meeting two years ago. Each of those is a **copy** of one piece of knowledge, and each copy
-was correct on the day it was made.
+Ask a company what its "pipeline" is and you will get an answer from wherever the asker happens to look. The sales
+application computes it in code. The finance report has its own SQL, written from a wiki page. The AI assistant that
+answers managers' questions was given a paragraph in its prompt. A senior salesperson knows "the real rule" from a
+meeting two years ago. Each of those is a **[copy](glossary.md#copy-that-drifts)** of one piece of knowledge, and
+each copy was correct on the day it was made.
 
 Copies drift. Nobody decides that the finance report should disagree with the application; it simply was not
 changed when the application was. The cost is not the disagreement itself but that nobody can tell, from any one
@@ -93,16 +94,18 @@ description of the business that is stored *in the database*, next to the data i
 of content, and every one of them is readable by any program, in any language, without the code that declared
 it:
 
-* **Concepts**: the kinds of things the business talks about, the **entity types** (`erp.User`,
-  `erp.Opportunity`), each with a **meaning** in words, a label and synonyms (an opportunity is also a "deal").
+* **Concepts**: the kinds of things the business talks about, the **[entity types](glossary.md#entity-type)**
+  (`erp.User`, `erp.Opportunity`), each with a **[meaning](glossary.md#meaning)** in words, a label and synonyms (an
+  opportunity is also a "deal").
 * **Relations**: how entities connect, declared once with both ends (an opportunity has exactly one owner, a
   user has any number of opportunities).
 * **Attributes with meaning and units**: `amount` is "the amount of the sale if it is won", in the company's
   currency; `expected` is computed as `amount * probability`; `pipeline` is a sum with a stated condition.
 * **Rules, with a level**: what must be true (`probability` is between 0 and 1), and how strongly the database
-  holds it: refused at commit (**structural**), or warned and audited (**operational**).
+  holds it: refused at commit (**[structural](glossary.md#structural-rule)**), or warned and audited
+  (**[operational](glossary.md#operational-rule)**).
 * **Provenance**: which module declared each element, and for every change of meaning, who stated it, when, on
-  whose behalf and why (**attribution** and **statements**).
+  whose behalf and why (**[attribution](glossary.md#attribution)** and **[statements](glossary.md#statement)**).
 * **History**: every version of the model stays readable, so "what did 'pipeline' mean in March?" has an exact
   answer.
 
@@ -132,9 +135,9 @@ Rule probability_range (structural): A probability is between 0 and 1.
 
 The first line is the meaning a person reads. The second is the same definition as an expression tree, which a
 program reads and evaluates: a won deal (`stage != 'lost'`) counts, so the model settles the argument of the
-previous section, and it settles it the same way for a Python program, a report in another language and an
-agent. The sentences are the **verbalization**: plain English derived from the model every time it is asked,
-never written by hand, so they cannot drift from it either.
+previous section, and it settles it the same way for a Python program, a report in another language and an agent.
+The sentences are the **[verbalization](glossary.md#verbalization)**: plain English derived from the model every
+time it is asked, never written by hand, so they cannot drift from it either.
 
 ## What "source of truth" means, precisely
 
@@ -277,14 +280,14 @@ Output:
   probability  4 with a value, from [('crm-import', 2), ('the-ceo', 1), (None, 1)]
 ```
 
-Two deals still hold the version the import wrote. Of the two changed since, one was last written by a commit
-that declared the agent `the-ceo`, and the other by a commit that declared nothing (`None`: unknown). Coverage counts each
-entity once, by the source of its newest version, so "where does this value come from?" has an answer
-without reading the code that wrote it, and "unknown" is an answer too.
+Two deals still hold the version the import wrote. Of the two changed since, one was last written by a commit that
+declared the agent `the-ceo`, and the other by a commit that declared nothing (`None`: unknown). Coverage counts
+each entity once, by the source of its newest version, so "where does this value come from?" has an answer without
+reading the code that wrote it, and "unknown" is an answer too.
 
-The fifth question is history. A definition changes through a **statement**: Ann proposes a sharper meaning for
-`pipeline`, and Carla accepts it with a reason. Afterwards the model answers what the meaning is, what it was
-before, and who changed it:
+The fifth question is history. A definition changes through a [statement](glossary.md#statement): Ann proposes a
+sharper meaning for `pipeline`, and Carla accepts it with a reason. Afterwards the model answers what the meaning
+is, what it was before, and who changed it:
 
 ```python
 SHARPER = "The total amount of the user's opportunities that are not lost; a won deal stays until it is invoiced"

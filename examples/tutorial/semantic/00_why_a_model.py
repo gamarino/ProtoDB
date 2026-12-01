@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 00-why-a-model.md, line 23 ----------------------------------------
+# -- 00-why-a-model.md, line 24 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace
@@ -71,7 +71,7 @@ def load(tr):
 
 ann, deals = db.run(load, attribution={"agent": "loader", "source": "crm-import"})
 
-# -- 00-why-a-model.md, line 52 ----------------------------------------
+# -- 00-why-a-model.md, line 53 ----------------------------------------
 OPEN = ("lead", "qualified", "proposal")
 
 def finance_report(s, user):            # the report's SQL, transcribed from the wiki
@@ -92,7 +92,7 @@ assistant:      6500.0
 the model:      20000
 """)
 
-# -- 00-why-a-model.md, line 111 ----------------------------------------
+# -- 00-why-a-model.md, line 114 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 pipeline = next(a for a in s.describe("erp.User")["attributes"] if a["name"] == "pipeline")
@@ -110,7 +110,7 @@ Each Opportunity has any number of quotes: a Quote.
 Rule probability_range (structural): A probability is between 0 and 1.
 """)
 
-# -- 00-why-a-model.md, line 154 ----------------------------------------
+# -- 00-why-a-model.md, line 157 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 try:
@@ -121,7 +121,7 @@ _expect("""
 refused: The probability 2 is not between 0 and 1
 """)
 
-# -- 00-why-a-model.md, line 186 ----------------------------------------
+# -- 00-why-a-model.md, line 189 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_rules"))
 db.run(lambda tr: semantic(tr).update(deals[3], stage="maybe"))
 db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("60000")), attribution={"agent": "the-ceo"})
@@ -138,7 +138,7 @@ reported: [('erp.Opportunity.amount_cap', 1)]
 recorded author: {'agent': 'the-ceo'}
 """)
 
-# -- 00-why-a-model.md, line 236 ----------------------------------------
+# -- 00-why-a-model.md, line 239 ----------------------------------------
 from proto_db.agent import operations
 
 answer = operations.check_answerable(db, ["deal", "pipeline", "revenue"])
@@ -152,7 +152,7 @@ answerable: False | unknown: ['revenue']
   revenue   []
 """)
 
-# -- 00-why-a-model.md, line 261 ----------------------------------------
+# -- 00-why-a-model.md, line 264 ----------------------------------------
 tr = db.new_transaction()
 covered = semantic(tr).coverage("erp.Opportunity")
 print(covered["entities"], "opportunities")
@@ -167,7 +167,7 @@ _expect("""
   probability  4 with a value, from [('crm-import', 2), ('the-ceo', 1), (None, 1)]
 """)
 
-# -- 00-why-a-model.md, line 289 ----------------------------------------
+# -- 00-why-a-model.md, line 292 ----------------------------------------
 SHARPER = "The total amount of the user's opportunities that are not lost; a won deal stays until it is invoiced"
 proposal = db.run(lambda tr: semantic(tr).propose("definition", "erp.User.pipeline", {"en": SHARPER}),
                   attribution={"agent": "ann"})
@@ -191,7 +191,7 @@ before: The total amount of the user's opportunities that are not lost
 changed by carla at version 7 because 'sales review, March'
 """)
 
-# -- 00-why-a-model.md, line 345 ----------------------------------------
+# -- 00-why-a-model.md, line 348 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", ann.name], "opportunities"],
                              "where": ["!=", ["attr", "stage"], ["const", "lost"]],
@@ -202,7 +202,7 @@ _expect("""
 [{'sum': Decimal('33500.0')}] at version 7
 """)
 
-# -- 00-why-a-model.md, line 374 ----------------------------------------
+# -- 00-why-a-model.md, line 377 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 stage = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "stage")
@@ -216,7 +216,7 @@ rules: ['Rule probability_range (structural): A probability is between 0 and 1.'
 stored stages: ['lost', 'maybe', 'proposal', 'won']
 """)
 
-# -- 00-why-a-model.md, line 409 ----------------------------------------
+# -- 00-why-a-model.md, line 412 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 print("(a)", all(s.get(deal).probability <= 1 for deal in deals))

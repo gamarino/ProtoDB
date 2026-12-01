@@ -1,9 +1,16 @@
 # 5. Modules and composition
 
 A model is rarely one module. A sales module declares opportunities; a forecasting module, written later and
-perhaps by another team, adds a close date to them; a customer-care module adds a kind of contact. None of
-them edits the others. Each is a registry module that **depends** on the ones it builds on, and what the
-database describes is the **composition** of the modules installed in it, with each element's provenance.
+perhaps by another team, adds a close date to them; a customer-care module adds a kind of contact. The obvious way
+for the second team to get what it needs is to copy the first team's model and edit the copy, or to keep its own
+list of "our fields" beside it. Both produce two models of one business, and the source of truth splits in two
+the day they are made: which one says what an opportunity *is*?
+
+The semantic model keeps one model and lets many modules contribute to it. None of them edits the others. Each is
+a registry module that **depends** on the ones it builds on, and what the database describes is the
+**[composition](glossary.md#composition)** of the modules installed in it, with each element's
+**[provenance](glossary.md#provenance)**: which modules declared it. There is still one answer to "what is an
+opportunity?", and it says which team contributed which part.
 
 This chapter installs `examples/tutorial/erp_forecast.py` on top of `erp_model`:
 
@@ -147,7 +154,6 @@ tr = db.new_transaction()
 s = semantic(tr)
 print([s.get(deal).label(), s.get(deal).currency])
 tr.abort()
-space.close()
 ```
 
 Output:
@@ -155,6 +161,56 @@ Output:
 ```text
 ['#1 ERP licences (lead)', 'ARS']
 ```
+> **The copy that drifts.** Behaviour can be copied too. A report that formats a deal's label itself, with
+> `f"#{number} {title} ({stage})"`, matches `label()` today. Then the CRM team installs `erp_crm`, which refines
+> the label to show the expected value and the currency, and the report keeps printing the old form. Code that
+> calls the model's behaviour follows the change; code that copied it does not:
+
+```python
+def report_label(deal):                              # the report's copy of the label
+    return f"#{deal.number} {deal.title} ({deal.stage})"
+
+db.run(lambda tr: tr.install_module("erp_crm"))
+tr = db.new_transaction()
+s = semantic(tr)
+print("the copy: ", report_label(s.get(deal)))
+print("the model:", s.get(deal).label())
+tr.abort()
+```
+
+Output:
+
+```text
+the copy:  #1 ERP licences (lead)
+the model: #1 ERP licences (lead), expected 1200.0 USD
+```
+
+## Ask the model: who contributed what?
+
+A question reaches the forecasting team: "who owns `close_date`, and what else did you change?". The answer is
+in the catalog, not in a team wiki: every element lists its provenance, so the contribution of each module is a
+question to the model.
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+for entity in s.list_entities():
+    described = s.describe(entity["type_name"])
+    contributed = [a["name"] for a in described["attributes"] if "erp_forecast" in a["provenance"]]
+    if contributed:
+        print(f"{entity['type_name']:16} type from {described['provenance']}, erp_forecast elements: {contributed}")
+tr.abort()
+```
+
+Output:
+
+```text
+erp.KeyAccount   type from ['erp_forecast'], erp_forecast elements: ['tier']
+erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements: ['title', 'close_date']
+```
+
+`erp_forecast` declared the key account and its tier, added `close_date`, and touched `title` (its label, as the
+"before and after" showed). Everything else in the model is `erp_model`'s.
 
 ## The rules of composition
 
@@ -170,5 +226,86 @@ Output:
   the subject of [extensible models](../../source/tutorials/extensible-models.rst), sections 5 to 8; the
   design and its trade-offs are in [the registry chapter of the design
   guide](../../source/design-guide/registry.rst).
+
+## Exercises
+
+**1.** In a new database with only `erp_model`, install `erp_crm`. Which modules does the database list, and why?
+
+<details>
+<summary>Solution</summary>
+
+`erp_crm` depends on `erp_labels`, which depends on `erp_model`; installing a module installs what it depends on
+first:
+
+```python
+other = space.new_database("erp-2")
+other.run(lambda tr: tr.install_module("erp_model"))
+other.run(lambda tr: tr.install_module("erp_crm"))
+tr = other.new_transaction()
+print(tr.installed_modules())
+tr.abort()
+```
+
+Output:
+
+```text
+('base', 'erp_model', 'erp_labels', 'erp_crm')
+```
+
+</details>
+
+**2.** An edge case: list the tier of the contact of each of Ann's deals. Deal 1's contact is a plain person, who
+has no tier. What does the query do with it?
+
+<details>
+<summary>Solution</summary>
+
+`tier` is declared on the subtype, and a `contact` may hold one, so the path is a term of the model and the query
+accepts it. A contact that is not a key account has no tier, and its row simply has no value for that term:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+rows = s.query({"from": ["via", ["cell", ann.name], "opportunities"], "select": ["number", "contact.tier"]})["rows"]
+print(sorted(rows, key=lambda row: row["number"]))
+tr.abort()
+```
+
+Output:
+
+```text
+[{'number': 1}, {'number': 2, 'contact.tier': 'gold'}]
+```
+
+A program that must tell "not a key account" from "a key account with no tier" asks the contact's type, which the
+model also knows (`type(version.record).__type_name__`).
+
+</details>
+
+**3.** Find, from the model, which label a form should show for `title` today, and which module set it.
+
+<details>
+<summary>Solution</summary>
+
+The label is a declaration with a provenance; the later module's presentation wins, and both are listed:
+
+```python
+tr = db.new_transaction()
+title = next(a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "title")
+print(title["label"], title["provenance"])
+tr.abort()
+space.close()
+```
+
+Output:
+
+```text
+{'und': 'Subject'} ['erp_model', 'erp_forecast']
+```
+
+A form that reads the label from the model shows "Subject"; a form that hard-coded "Title" is the copy that drifts
+of chapter 1.
+
+</details>
 
 Next: [6. Schema evolution](06-schema-evolution.md)

@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 05-modules-and-composition.md, line 26 ----------------------------------------
+# -- 05-modules-and-composition.md, line 33 ----------------------------------------
 from datetime import date
 from decimal import Decimal
 
@@ -90,7 +90,7 @@ title       before ('Title', ['erp_model'])           after ('Subject', ['erp_mo
 close_date  before None                               after (None, ['erp_forecast'])
 """)
 
-# -- 05-modules-and-composition.md, line 81 ----------------------------------------
+# -- 05-modules-and-composition.md, line 88 ----------------------------------------
 def plan(tr):
     s = semantic(tr)
     print("before setting it:", s.get(deal).close_date)
@@ -103,7 +103,7 @@ before setting it: None
 after: 2026-12-15
 """)
 
-# -- 05-modules-and-composition.md, line 103 ----------------------------------------
+# -- 05-modules-and-composition.md, line 110 ----------------------------------------
 def key_account(tr):
     s = semantic(tr)
     acme = s.create("erp.KeyAccount", name="Lee Wong", company="Acme", tier="gold")
@@ -129,15 +129,74 @@ supertypes: ['erp.Person']
 the key account's deals: [(2, 'gold')]
 """)
 
-# -- 05-modules-and-composition.md, line 144 ----------------------------------------
+# -- 05-modules-and-composition.md, line 151 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_labels"))
 tr = db.new_transaction()
 s = semantic(tr)
 print([s.get(deal).label(), s.get(deal).currency])
 tr.abort()
-space.close()
 _expect("""
 ['#1 ERP licences (lead)', 'ARS']
+""")
+
+# -- 05-modules-and-composition.md, line 169 ----------------------------------------
+def report_label(deal):                              # the report's copy of the label
+    return f"#{deal.number} {deal.title} ({deal.stage})"
+
+db.run(lambda tr: tr.install_module("erp_crm"))
+tr = db.new_transaction()
+s = semantic(tr)
+print("the copy: ", report_label(s.get(deal)))
+print("the model:", s.get(deal).label())
+tr.abort()
+_expect("""
+the copy:  #1 ERP licences (lead)
+the model: #1 ERP licences (lead), expected 1200.0 USD
+""")
+
+# -- 05-modules-and-composition.md, line 194 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+for entity in s.list_entities():
+    described = s.describe(entity["type_name"])
+    contributed = [a["name"] for a in described["attributes"] if "erp_forecast" in a["provenance"]]
+    if contributed:
+        print(f"{entity['type_name']:16} type from {described['provenance']}, erp_forecast elements: {contributed}")
+tr.abort()
+_expect("""
+erp.KeyAccount   type from ['erp_forecast'], erp_forecast elements: ['tier']
+erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements: ['title', 'close_date']
+""")
+
+# -- 05-modules-and-composition.md, line 240 ----------------------------------------
+other = space.new_database("erp-2")
+other.run(lambda tr: tr.install_module("erp_model"))
+other.run(lambda tr: tr.install_module("erp_crm"))
+tr = other.new_transaction()
+print(tr.installed_modules())
+tr.abort()
+_expect("""
+('base', 'erp_model', 'erp_labels', 'erp_crm')
+""")
+
+# -- 05-modules-and-composition.md, line 266 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+rows = s.query({"from": ["via", ["cell", ann.name], "opportunities"], "select": ["number", "contact.tier"]})["rows"]
+print(sorted(rows, key=lambda row: row["number"]))
+tr.abort()
+_expect("""
+[{'number': 1}, {'number': 2, 'contact.tier': 'gold'}]
+""")
+
+# -- 05-modules-and-composition.md, line 292 ----------------------------------------
+tr = db.new_transaction()
+title = next(a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "title")
+print(title["label"], title["provenance"])
+tr.abort()
+space.close()
+_expect("""
+{'und': 'Subject'} ['erp_model', 'erp_forecast']
 """)
 
 print("05_modules_and_composition: OK")

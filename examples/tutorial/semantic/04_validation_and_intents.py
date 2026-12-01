@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 04-validation-and-intents.md, line 8 ----------------------------------------
+# -- 04-validation-and-intents.md, line 20 ----------------------------------------
 import re
 from decimal import Decimal
 
@@ -81,7 +81,7 @@ def refused(action):
             tr.abort()
         return f"{type(error).__name__}: " + re.sub(r"#[0-9a-f]{32}", "#...", str(error))
 
-# -- 04-validation-and-intents.md, line 43 ----------------------------------------
+# -- 04-validation-and-intents.md, line 55 ----------------------------------------
 cases = {
     "a required field missing": lambda s: s.create("erp.Opportunity", number=2, amount=Decimal(1), owner=ann, contact=pat),
     "a name the type does not declare": lambda s: s.update(deal, colour="red"),
@@ -97,7 +97,7 @@ a computed attribute written       ProtoValidationError: update('erp.Opportunity
 a probability of 2                 ProtoConstraintError: The probability 2 is not between 0 and 1
 """)
 
-# -- 04-validation-and-intents.md, line 83 ----------------------------------------
+# -- 04-validation-and-intents.md, line 95 ----------------------------------------
 def linked_later(s):
     second = s.create("erp.Opportunity", number=2, title="CRM", amount=Decimal("3000"))
     s.link(second, "owner", ann)
@@ -110,7 +110,7 @@ linked in the same transaction: accepted
 an owner removed:               ProtoConstraintError: The opportunity erp.Opportunity#... has no owner (cardinality one)
 """)
 
-# -- 04-validation-and-intents.md, line 118 ----------------------------------------
+# -- 04-validation-and-intents.md, line 130 ----------------------------------------
 def advance(tr):
     s = semantic(tr)
     s.get(deal).move_to("proposal")                           # a call on a version
@@ -125,11 +125,117 @@ once won: ProtoConstraintError: The intent 'move_to' does not apply to 'erp.Oppo
 no such intent: ProtoValidationError: The intent 'close' of 'erp.Opportunity#...': 'erp.Opportunity' has no intent named 'close'
 """)
 
-# -- 04-validation-and-intents.md, line 145 ----------------------------------------
+# -- 04-validation-and-intents.md, line 157 ----------------------------------------
 print("a direct update:", refused(lambda s: s.update(deal, stage="lead")))
-space.close()
 _expect("""
 a direct update: accepted
+""")
+
+# -- 04-validation-and-intents.md, line 176 ----------------------------------------
+def load_more(tr):
+    s = semantic(tr)
+    return [s.create("erp.Opportunity", number=n, title=f"deal {n}", amount=Decimal(amount), stage=stage,
+                     owner=ann, contact=pat)
+            for n, amount, stage in ((3, "4000", "proposal"), (4, "2500", "lost"))]
+
+db.run(load_more)
+tr = db.new_transaction()
+s = semantic(tr)
+move_to = next(i for i in s.describe("erp.Opportunity")["intents"] if i["name"] == "move_to")
+print(move_to["meaning"])
+print("requires:", move_to["requires"]["ast"])
+movable = s.query({"from": ["via", ["cell", ann.name], "opportunities"], "where": move_to["requires"]["ast"],
+                   "select": ["number", "stage"]})
+print("movable:", sorted((row["number"], row["stage"]) for row in movable["rows"]))
+tr.abort()
+_expect("""
+Move the opportunity to another stage; a won or lost opportunity is closed
+requires: ['and', ['!=', ['attr', 'stage'], ['const', 'won']], ['!=', ['attr', 'stage'], ['const', 'lost']]]
+movable: [(1, 'lead'), (2, 'lead'), (3, 'proposal')]
+""")
+
+# -- 04-validation-and-intents.md, line 211 ----------------------------------------
+def form_save(s, deal, probability):                 # the form's copy of the rule
+    if not 0 <= probability <= 1:
+        return "the form refuses it"
+    s.update(deal, probability=probability)
+    return "saved"
+
+def script(s, deal, probability):                    # a correction script: no form on its path
+    s.update(deal, probability=probability)
+    return "saved"
+
+def attempt(writer):
+    tr = db.new_transaction()
+    try:
+        said = writer(semantic(tr), deal, Decimal("1.5"))
+        tr.commit()
+        return said
+    except ProtoConstraintError as error:
+        if tr.is_active:
+            tr.abort()
+        return f"the model refuses it: {error}"
+
+for writer in (form_save, script):
+    print(f"{writer.__name__:10}", attempt(writer))
+_expect("""
+form_save  the form refuses it
+script     the model refuses it: The probability 1.5 is not between 0 and 1
+""")
+
+# -- 04-validation-and-intents.md, line 263 ----------------------------------------
+zero = db.run(lambda tr: semantic(tr).create("erp.Opportunity", number=5, title="free pilot",
+                                              amount=Decimal("0"), owner=ann, contact=pat))
+db.run(lambda tr: tr.install_module("erp_positive"))
+
+tr = db.new_transaction()
+s = semantic(tr)
+print([line for line in s.verbalization("erp.Opportunity") if "amount_positive" in line])
+print("stored amount:", s.get(zero).amount)
+tr.abort()
+print("a write that keeps it:", refused(lambda s: s.update(zero, title="free pilot, extended")))
+print("a write that changes it:", refused(lambda s: s.update(zero, amount=Decimal("-1"))))
+_expect("""
+['Rule amount_positive (structural): An opportunity has a positive amount.']
+stored amount: 0
+a write that keeps it: accepted
+a write that changes it: ProtoConstraintError: The amount -1 is not positive
+""")
+
+# -- 04-validation-and-intents.md, line 309 ----------------------------------------
+def detour(s):
+    s.update(deal, probability=Decimal("1.5"))
+    s.update(deal, probability=Decimal("0.5"))
+
+print(refused(detour))
+_expect("""
+ProtoConstraintError: The probability 1.5 is not between 0 and 1
+""")
+
+# -- 04-validation-and-intents.md, line 336 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+fourth = {"from": ["via", ["cell", ann.name], "opportunities"],
+          "where": ["and", ["==", ["attr", "number"], ["const", 4]], move_to["requires"]["ast"]], "select": ["number"]}
+print("move_to applies to deal 4:", bool(s.query(fourth)["rows"]))
+tr.abort()
+_expect("""
+move_to applies to deal 4: False
+""")
+
+# -- 04-validation-and-intents.md, line 363 ----------------------------------------
+attempts = []
+def overconfident(tr):
+    attempts.append(1)
+    semantic(tr).update(deal, probability=Decimal("2"))
+
+try:
+    db.run(overconfident)
+except ProtoConstraintError as error:
+    print("refused after", len(attempts), "attempt:", error)
+space.close()
+_expect("""
+refused after 1 attempt: The probability 2 is not between 0 and 1
 """)
 
 print("04_validation_and_intents: OK")

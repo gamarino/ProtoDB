@@ -1,10 +1,23 @@
 # 3. Computed attributes and aggregates
 
-Some attributes are not stored by the application: they follow from other data. A **`Computed`** attribute is
-an expression over the entity's own fields, evaluated when it is read. An **`Aggregate`** sums or counts over a
-relation; a **maintained** aggregate is stored on the entity and moved by every change of the relation, in the
-same transaction. Both are declared in the catalog as expressions, so a program in another language reads the
+Some of the most argued-about numbers in a business are not stored by anyone: they follow from other data. The
+expected value of a deal is its amount weighted by its chance of winning; a salesperson's pipeline is the total of
+their deals that are not lost. The obvious way to provide them is to compute them where they are needed: the
+dashboard multiplies, the report sums, the agent is told the formula in its prompt. That is chapter 0's drift
+story exactly, one definition and three copies of it. The other obvious way, a stored total that the application
+adds to and subtracts from, is a copy too: correct while every program that changes a deal remembers to update
+it.
+
+The semantic model states such a value once, as part of the model. A
+**[`Computed`](glossary.md#computed-attribute)** attribute is an expression over the entity's own fields,
+evaluated when it is read. An **[`Aggregate`](glossary.md#aggregate)** sums or counts over a relation; a
+**[maintained](glossary.md#maintained-aggregate)** aggregate is stored on the entity and moved by every change of
+the relation, in the same transaction, by the database rather than by the application. Both are declared in the
+catalog as expressions of a small neutral language, so a program in another language reads, and evaluates, the
 same definitions.
+
+The examples start from Ann's three deals, one of them lost; `show` prints her pipeline and the expected values of
+her deals after each change:
 
 ```python
 from decimal import Decimal
@@ -136,7 +149,6 @@ def raise_second(tr):
 db.run(raise_second)
 print("through Database.run:", len(attempts), "attempts")
 show("both changes in")
-space.close()
 ```
 
 Output:
@@ -153,5 +165,144 @@ way to write semantic entities; [the concurrency chapter](../05-concurrency.md) 
 explains the retry and its limits. When a hot entity collects many concurrent changes (a busy user, a company
 with every order), a maintained aggregate serialises them; leave it unmaintained, and pay the walk on reads,
 if that contention costs more than the reads do.
+
+## Ask the model: is it stored, and what does it count?
+
+An analyst about to build a dashboard asks three questions of every number on it: what it means, how it is
+computed, and whether reading it for a thousand users is cheap. The model answers all three:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+for type_name, name in (("erp.Opportunity", "expected"), ("erp.User", "pipeline")):
+    element = next(a for a in s.describe(type_name)["attributes"] if a["name"] == name)
+    print(f"{name}: {element['kind']} | {element['meaning']}")
+    print(f"  {element['expression']['ast']}")
+tr.abort()
+```
+
+Output:
+
+```text
+expected: computed | The amount weighted by the chance of winning
+  ['*', ['attr', 'amount'], ['attr', 'probability']]
+pipeline: computed_stored | The total amount of the user's opportunities that are not lost
+  ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
+```
+
+`expected` is `computed`: evaluated on each read from the deal's own fields, which is cheap. `pipeline` is
+`computed_stored`, a maintained aggregate: stored on the user, so reading it for a thousand users reads a thousand
+records and walks no relation. The condition, `stage != 'lost'`, says that a won deal counts. The dashboard reads
+these attributes; it does not re-derive them.
+
+> **The copy that drifts.** The tempting design for a total is a field the application keeps up to date: add the
+> amount when a deal is created, subtract it when the deal is lost. The script that bulk-imports deals, the
+> correction made by hand and the intent written next year each have to remember it, and the one that forgets
+> leaves a total that no longer matches its deals, with nothing to say so. In the model the total has one writer,
+> the database, and no program can write it at all:
+
+```python
+from proto_db import ProtoValidationError
+
+try:
+    db.run(lambda tr: semantic(tr).update(ann, pipeline=Decimal("99999")))
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[1])
+```
+
+Output:
+
+```text
+refused: 'pipeline' of 'erp.User' is a maintained aggregate; it is never written
+```
+
+The same holds for `expected`. Every program that changes a deal moves the pipeline by the same rule, because
+the rule is applied by the commit, not by the program.
+
+## Exercises
+
+**1.** Bob's deal 3 is won. Predict Bob's pipeline from the model before running it, then check.
+
+<details>
+<summary>Solution</summary>
+
+The pipeline's condition is `stage != 'lost'`, so a won deal still counts: Bob's pipeline stays at its amount,
+8000.
+
+```python
+db.run(lambda tr: semantic(tr).update(third, stage="won"))
+tr = db.new_transaction()
+print("bob's pipeline:", semantic(tr).get(bob).pipeline)
+tr.abort()
+```
+
+Output:
+
+```text
+bob's pipeline: 8000
+```
+
+</details>
+
+**2.** What is the total expected value of Ann's deals? Answer with one query tree, so that the sum is the
+engine's and carries the version it read.
+
+<details>
+<summary>Solution</summary>
+
+`expected` is an attribute of the model, so a query aggregates it like a stored one:
+
+```python
+tr = db.new_transaction()
+answer = semantic(tr).query({"from": ["via", ["cell", ann.name], "opportunities"],
+                             "aggregate": ["sum", ["attr", "expected"]]})
+print(answer["rows"], "at version", answer["version"]["number"])
+tr.abort()
+```
+
+Output:
+
+```text
+[{'sum': Decimal('8600.0')}] at version 10
+```
+
+Deal 1 is 16500 at 0.5 (8250) and deal 2 is 3500 at 0.1 (350). The lost deal is included, because the question
+did not exclude it; its expected value is what its probability makes it.
+
+</details>
+
+**3.** An edge case: a deal created without a probability. What is its expected value, and where does the factor
+come from?
+
+<details>
+<summary>Solution</summary>
+
+A field the version does not store reads as its declared default, and the expression reads it the same way.
+The model declares `probability` with the default 0.1:
+
+```python
+def without_probability(tr):
+    s = semantic(tr)
+    return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("2000"), owner=ann, contact=pat)
+
+fourth = db.run(without_probability)
+tr = db.new_transaction()
+s = semantic(tr)
+default = next(a["default"] for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "probability")
+print(s.get(fourth).expected, "| the default:", default, "| stored:", s.get(fourth).record.has_defined_attr("probability"))
+tr.abort()
+space.close()
+```
+
+Output:
+
+```text
+200.0 | the default: 0.1 | stored: False
+```
+
+The factor is the model's default, not a value the deal stores. If the model's default changes, this deal's
+expected value changes with it; a deal that must keep its probability stores it.
+
+</details>
 
 Next: [4. Validation and intents](04-validation-and-intents.md)
