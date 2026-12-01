@@ -187,3 +187,71 @@ def test_diagnose_records_no_reads_in_a_transaction(db, cells):
     assert [d["code"] for d in found] == ["mixed_units"]        # the probe did run
     assert len(tr._read_log._preconditions) == before
     tr.abort()
+
+
+# -- a step of the 'from' path that the catalog does not declare (Task 22c) ------------------------------------------
+# A step naming no relation used to read as an end with no members, so a count answered 0 with confidence while an
+# undeclared attribute in a term was refused; the path is checked against the catalog as the terms are.
+
+UNKNOWN_STEPS = [
+    (["deals"], "the type 'acme.core.Company' declares no attribute or role 'deals'"),
+    (["orders", "nope"], "the type 'acme.sales.Order' declares no attribute or role 'nope'"),
+]
+
+
+@pytest.mark.parametrize("steps, message", UNKNOWN_STEPS)
+def test_the_session_query_refuses_an_undeclared_step(db, cells, steps, message):
+    tree = {"from": ["via", ["cell", cells["company"]], *steps], "aggregate": ["count"]}
+    with pytest.raises(ProtoValidationError, match=f"^the query's 'from': {message}$"):
+        semantic(db.new_transaction()).query(tree)
+
+
+@pytest.mark.parametrize("steps, message", UNKNOWN_STEPS)
+def test_the_agent_query_refuses_an_undeclared_step(db, cells, steps, message):
+    tree = {"from": ["via", ["cell", cells["company"]], *steps], "aggregate": ["count"]}
+    with pytest.raises(ProtoValidationError, match=f"^the query's 'from': {message}$"):
+        operations.query(db, tree)
+    with pytest.raises(ProtoValidationError, match=f"^the query's 'from': {message}$"):
+        operations.query(db, tree, checked=True)
+
+
+@pytest.mark.parametrize("steps, message", UNKNOWN_STEPS)
+def test_check_query_refuses_an_undeclared_step(db, cells, steps, message):
+    tree = {"from": ["via", ["cell", cells["company"]], *steps], "aggregate": ["count"]}
+    with pytest.raises(ProtoValidationError, match=f"^the query's 'from': {message}$"):
+        operations.check_query(db, tree)
+
+
+def test_check_query_refuses_an_undeclared_attribute_as_query_does(db, cells):
+    tree = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["==", ["attr", "revenue"], ["const", 1]]}
+    message = "^the query's 'where': the type 'acme.sales.Order' declares no attribute or role 'revenue'$"
+    with pytest.raises(ProtoValidationError, match=message):
+        operations.query(db, tree)
+    with pytest.raises(ProtoValidationError, match=message):
+        operations.check_query(db, tree)
+
+
+def test_a_step_in_the_wrong_direction_is_refused_and_check_query_still_names_the_inverse(db, cells):
+    tree = {"from": ["via", ["cell", cells["bob"]], "customer"]}
+    with pytest.raises(ProtoValidationError, match="declares no attribute or role 'customer'"):
+        operations.query(db, tree)
+    answer = operations.check_query(db, tree)
+    assert answer["ok"] is False and [d["code"] for d in answer["diagnostics"]] == ["wrong_direction"]
+    assert "follow 'orders' instead" in answer["diagnostics"][0]["repair"]
+
+
+@pytest.mark.parametrize("operation", ["query", "check_query"])
+def test_a_withheld_step_is_still_refused_as_withheld_not_as_undeclared(db, cells, operation):
+    """The screen for withheld attributes runs first: a step through a personal attribute is refused for what it is,
+    whatever the catalog check would say, so the new refusal tells an agent nothing about what is withheld."""
+    tree = {"from": ["via", ["cell", cells["bob"]], "name"], "aggregate": ["count"]}
+    with pytest.raises(ProtoValidationError, match="reads the attribute 'name' of acme.sales.Customer, which is "
+                                                   "personal") as refused:
+        getattr(operations, operation)(db, tree)
+    assert "declares no" not in str(refused.value)
+
+
+def test_a_declared_path_still_answers(db, cells):
+    tree = {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["count"]}
+    assert operations.check_query(db, tree)["ok"] is True
+    assert operations.query(db, tree)["rows"] == semantic(db.new_transaction()).query(tree)["rows"]

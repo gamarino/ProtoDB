@@ -1724,10 +1724,8 @@ class Operations:
                                  "Database.snapshot_at(<ref>) and query it")
         origin, where, select, aggregate = tree["from"], tree.get("where"), tree.get("select"), tree.get("aggregate")
         of_type = tree.get("of_type")
-        if of_type is not None and self.schema is not None:
-            self.schema.entity(of_type)
         if self.schema is not None:
-            self._check_declared(origin, of_type, tree)
+            self.check_declared(tree)
         session_reader = self.reader
         if self.schema is not None and type(session_reader) is _ConceptReader:
             self.reader = _QueryReader(self.source, self.schema, self._convert)
@@ -1786,13 +1784,28 @@ class Operations:
             answer["members"] = [self._row_version(raw, member) for raw, member in members]
         return answer
 
+    def check_declared(self, tree) -> None:
+        """Refuse (``ProtoValidationError``), before anything is read, a query ``tree`` (of a valid shape) that
+        names what the catalog does not declare: an ``of_type`` that is no type, a step of its ``from`` path, or a
+        term (:meth:`_check_declared`).  Catalog mode only; it reads the catalog alone."""
+        of_type = tree.get("of_type")
+        if of_type is not None:
+            self.schema.entity(of_type)
+        self._check_declared(tree["from"], of_type, tree)
+
     def _check_declared(self, origin, of_type, tree) -> None:
-        """Refuse, before anything is read, a term whose path names an attribute or a role that the members'
-        type does not declare (catalog mode): read as missing, it would make a sum answer 0.  The members' type
-        is ``of_type`` or the type the ``from`` reaches, subtypes included; when the ``from`` says nothing
-        about it (a root origin, or a cell the catalog does not type), nothing is refused here: each row is
-        checked as it is read (:class:`_QueryReader`).  A step after an attribute that is not a role, or one
-        starting with ``@``, is not checked."""
+        """Refuse, before anything is read, a step of the ``from`` path or a term whose path names an attribute or
+        a role that the type it is read on does not declare (catalog mode): read as missing, a step would make a
+        count answer 0 and a term a sum, with confidence.  The ``from`` path of a ``via`` from a cell the catalog
+        types is checked from that type, subtypes included (a cell named for a supertype may hold an entity
+        reclassified into a subtype).  The members' type is ``of_type`` or the type the ``from`` reaches,
+        subtypes included; when the ``from`` says nothing about it (a root origin, or a cell the catalog does not
+        type), no term is refused here: each row is checked as it is read (:class:`_QueryReader`).  A step after an
+        attribute that is not a role, or one starting with ``@``, is not checked."""
+        if origin[0] == "via" and origin[1][0] == "cell":
+            start = origin[1][1].rsplit("#", 1)[0]
+            if self.schema.has(start):
+                self._check_path(_FROM, origin[2:], start)
         where, aggregate, select = tree.get("where"), tree.get("aggregate"), tree.get("select")
         base = of_type if of_type is not None else self._static_types(origin)[1]
         if base is None:

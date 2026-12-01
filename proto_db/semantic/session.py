@@ -623,6 +623,15 @@ class SemanticSession:
         of the query it arose in (see :func:`~proto_db.semantic.entities.scrubbed`)."""
         return self._operations().query(tree, with_members=members, selection=selection)
 
+    def check_declared(self, tree) -> None:
+        """Refuse (``ProtoValidationError``) the query ``tree`` as :meth:`query` refuses it before reading anything:
+        a tree that is not a query, or one that names what the catalog does not declare (an ``of_type``, a step of
+        its ``from`` path, an attribute or a role a term reads); nothing is read but the catalog, nothing is run.
+        What the agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query``
+        refuses."""
+        _entities.check_query(tree)
+        self._operations().check_declared(tree)
+
     # -- statements (phase 3; :mod:`proto_db.semantic.statements`) -------------------------------------------
 
     def _statement_items(self) -> tuple:

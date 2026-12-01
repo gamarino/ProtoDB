@@ -193,20 +193,28 @@ _expect("""
 """)
 
 # -- 02-entities-and-relations.md, line 261 ----------------------------------------
+from proto_db.agent import operations
+
 tr = db.new_transaction()
 s = semantic(tr)
-try:
-    s.query({"from": ["via", ["cell", ann.name], "opportunities"], "aggregate": ["sum", ["attr", "revenue"]]})
-except ProtoValidationError as error:
-    print("an unknown attribute:", str(error).split(": ", 1)[-1])
-print("an unknown step:     ", s.query({"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]})["rows"])
+for tree in ({"from": ["via", ["cell", ann.name], "opportunities"], "aggregate": ["sum", ["attr", "revenue"]]},
+             {"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]}):
+    try:
+        s.query(tree)
+    except ProtoValidationError as error:
+        print("query refused:      ", error)
 tr.abort()
+try:
+    operations.check_query(db, {"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]})
+except ProtoValidationError as error:
+    print("check_query refused:", error)
 _expect("""
-an unknown attribute: the type 'erp.Opportunity' declares no attribute or role 'revenue'
-an unknown step:      [{'count': 0}]
+query refused:       the query's aggregate: the type 'erp.Opportunity' declares no attribute or role 'revenue'
+query refused:       the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
+check_query refused: the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
 """)
 
-# -- 02-entities-and-relations.md, line 291 ----------------------------------------
+# -- 02-entities-and-relations.md, line 301 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 for sentence in s.verbalization("erp.Quote"):
@@ -221,7 +229,7 @@ Each Quote has exactly one recipient: a Person.
   recipient   -> erp.Person      one  binding: version
 """)
 
-# -- 02-entities-and-relations.md, line 320 ----------------------------------------
+# -- 02-entities-and-relations.md, line 330 ----------------------------------------
 def keep_a_copy(tr):
     semantic(tr).update(ann, deal_numbers=[1])
 
@@ -233,7 +241,7 @@ _expect("""
 refused: 'erp.User' has no attribute or role 'deal_numbers'
 """)
 
-# -- 02-entities-and-relations.md, line 351 ----------------------------------------
+# -- 02-entities-and-relations.md, line 361 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", sales.name], "memberships", "user", "opportunities"],
                              "select": ["number", "contact.company"]})
@@ -243,7 +251,7 @@ _expect("""
 [{'number': 1, 'contact.company': 'Initech'}]
 """)
 
-# -- 02-entities-and-relations.md, line 376 ----------------------------------------
+# -- 02-entities-and-relations.md, line 386 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     s.unlink(licences, "owner", bob)
@@ -259,7 +267,7 @@ _expect("""
 owner: ann | ann's: [1] | bob's: []
 """)
 
-# -- 02-entities-and-relations.md, line 407 ----------------------------------------
+# -- 02-entities-and-relations.md, line 417 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(pat, company="Umbrella"))
 tr = db.new_transaction()
 s = semantic(tr)

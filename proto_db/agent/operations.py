@@ -1217,7 +1217,8 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
     error; warnings leave it true.  It screens the tree exactly as :func:`query` does, before anything is
     probed: a tree that reads a withheld attribute, or names an origin the version lacks, is refused the same way,
     so a diagnostic is never an oracle on what ``query`` withholds.  A tree that is not a query is
-    ``ProtoValidationError``, as for :func:`query`.  Raw mode has no catalog to check against: it answers ok,
+    ``ProtoValidationError``, as for :func:`query`, and so is one that names what the catalog does not declare
+    (a step of its ``from`` path, an attribute or a role a term reads) when no diagnostic is an error.  Raw mode has no catalog to check against: it answers ok,
     with no diagnostics."""
     tree = _referenced(db, tree, raw)
     check_shape(tree)
@@ -1225,6 +1226,10 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
         return {"ok": True, "diagnostics": []}
     _, run, session, policy, _ = _screened(db, tree, "check_query", raw)
     found = _diagnosed(session, run, policy)
+    if not any(d["severity"] == "error" for d in found):
+        # What query refuses before reading (an undeclared step or term) is refused here too.  An error finding
+        # comes first: its repair (a role followed in the wrong direction) says more than "not declared".
+        session.check_declared(run)
     return {"ok": not any(d["severity"] == "error" for d in found), "diagnostics": to_json(found),
             "version": to_json(session.version())}
 

@@ -253,34 +253,44 @@ tutorial](../queries/README.md) works on the same records.
 
 ### An edge case: a step the model does not have
 
-A query is checked against the model: a condition, a projection or an aggregate that names an attribute the type
-does not declare is refused. A step of `from` is the exception in this release, and the honest sample shows it:
-`deals` is a synonym of the *type* `erp.Opportunity`, not a relation of the user, and a `via` through it is not
-refused; it reads as an end with no members.
+A query is checked against the model before anything is read: every step of its `from` path must be a relation
+(or attribute) the type declares, and so must every attribute a condition, a projection or an aggregate reads.
+The edge case is a name that *sounds* right. `deals` is a synonym of the type `erp.Opportunity`, an easy word
+for a person or an agent to reach for, but the user's relation is `opportunities`:
 
 ```python
+from proto_db.agent import operations
+
 tr = db.new_transaction()
 s = semantic(tr)
-try:
-    s.query({"from": ["via", ["cell", ann.name], "opportunities"], "aggregate": ["sum", ["attr", "revenue"]]})
-except ProtoValidationError as error:
-    print("an unknown attribute:", str(error).split(": ", 1)[-1])
-print("an unknown step:     ", s.query({"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]})["rows"])
+for tree in ({"from": ["via", ["cell", ann.name], "opportunities"], "aggregate": ["sum", ["attr", "revenue"]]},
+             {"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]}):
+    try:
+        s.query(tree)
+    except ProtoValidationError as error:
+        print("query refused:      ", error)
 tr.abort()
+try:
+    operations.check_query(db, {"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]})
+except ProtoValidationError as error:
+    print("check_query refused:", error)
 ```
 
 Output:
 
 ```text
-an unknown attribute: the type 'erp.Opportunity' declares no attribute or role 'revenue'
-an unknown step:      [{'count': 0}]
+query refused:       the query's aggregate: the type 'erp.Opportunity' declares no attribute or role 'revenue'
+query refused:       the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
+check_query refused: the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
 ```
 
-A count of zero for a relation that does not exist is a wrong answer delivered with confidence. It is a gap in
-the current release: the query's terms are checked against the catalog, its path is not (the agent interface and
-`check_query` of chapter 8 accept it too). It has been reported for repair. Until it is closed, the habit of
-chapter 0 covers it: ask `describe` (or the verbalization, below) which relations a type has before writing a
-path.
+Why refuse instead of answering 0? Because a relation that does not exist has no members to count, and
+`[{'count': 0}]` would be a wrong answer delivered with confidence: "Ann owns no deals". The model is the source of
+truth for what *can* be asked as much as for what is stored, so a question it cannot answer is refused, naming
+the type and the name it does not declare, the same way for a program (`query`), for an agent (the agent
+interface's `query`) and for a check made before asking (`check_query` of chapter 8). The refusal is the repair
+hint: ask `describe` (or the verbalization, below) which relations `erp.User` has, and the answer is
+`opportunities`.
 
 ## Ask the model: what can this entity be connected to?
 

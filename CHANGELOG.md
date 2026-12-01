@@ -256,6 +256,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A query whose `from` path names a step the catalog does not declare (a `via` through `deals` where the
+  relation is `opportunities`) is refused with `ProtoValidationError` ("the query's 'from': the type 'erp.User'
+  declares no attribute or role 'deals'"), as an undeclared attribute in a term already was, in
+  `SemanticSession.query` and the agent interface's `query` and `check_query` (decision D80); it used to answer as
+  an empty end (`[{'count': 0}]`). `check_query` also refuses an undeclared attribute or role in a term, as `query`
+  does, when none of its diagnostics is an error. New `SemanticSession.check_declared(tree)`.
 - An install that adds a required field, a `one` or `1..*` end or a bound to a type with stored entities now audits
   them at `install_module` call time and is refused while one would violate it, and the commit checks the
   transaction's own entities of that type against it (decision D84; previously a new required field was checked only
