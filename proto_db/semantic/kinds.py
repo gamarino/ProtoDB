@@ -312,7 +312,8 @@ class _Judge:
             repair = f"write the constant as a {_shown(kind)}{spelled}"
         else:
             repair = "compare terms of one kind"
-        self.refuse(path, right if _const(left) else left, type_name, why, repair)
+        # reported by the element of the side that reads one (the left's when both do)
+        self.refuse(path, left if self.subject(left, type_name) is not None else right, type_name, why, repair)
 
     def visit(self, node, type_name, path: str) -> None:
         if not (isinstance(node, list) and node and isinstance(node[0], str)) or node[0] in ("const", "attr"):
