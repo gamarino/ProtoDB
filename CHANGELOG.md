@@ -402,7 +402,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The stored statements are decoded once per statements root (final review I1, decision D104): a bounded cache
   (`proto_db.semantic.statements.STATEMENTS_CACHE_SIZE`, 16 roots) keyed by the root's stored identity, so it is
   never stale; the migrations in force of a stored root are derived once as well. With 6000 proposals a program
-  query went from 277 ms to 2.6 ms and an ordinary `create` commit from 566 ms to 9.6 ms on the reviewer's probe.
+  query went from 277 ms to 2.5 ms and an ordinary `create` commit from 566 ms to 9.7 ms on the reviewer's probe.
 - The agent interface bounds the open proposals of one attribution (decision D104): `operations.propose` takes
   `max_open` (default `operations.OPEN_PROPOSALS_LIMIT`, 100), the MCP server `max_open_proposals` and its command
   line `--max-open-proposals N`. One more proposal is refused with a message that says a person makes room by
