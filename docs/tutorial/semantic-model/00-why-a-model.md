@@ -1,12 +1,15 @@
 # 0. Why a model: one truth, many readers
 
-**Where `proto_db` stands, plainly.** `proto_db` aims to *derive the data from the ontology*: the model is the
-source of truth, and it governs the facts `proto_db` stores. Those facts are checked against the model's rules at
-commit, their history is kept, and every change of meaning is an attributed statement. Keeping a separate ontology
-over a system of record that lives in a legacy database (PostgreSQL, Snowflake and the like) is possible, for
-example by loading or syncing the facts into `proto_db`, but it is not the main objective, and it is not the only
-way to evaluate `proto_db`. The honest consequence: the model's guarantees (rules at commit, history, reads as of a
-version) apply to the facts stored in `proto_db`; data that stays in another system is governed by that system.
+**Where `proto_db` stands, plainly.** `proto_db` aims to *derive the data from the ontology*: the ontology is the
+schema of record. Facts are stored as instances of the model and checked by it, not described by a layer over
+another schema. The model is the source of truth, and it governs the facts `proto_db` stores: they are checked
+against the model's rules at commit, their history is kept, and every change of meaning is an attributed
+statement. Keeping a separate ontology over a system of record that lives in a legacy database (PostgreSQL,
+Snowflake and the like) is possible, for example by loading or syncing the facts into `proto_db`, but it is not the
+main objective, and it is not the only way to evaluate `proto_db`. The honest consequence: the model's guarantees
+(rules at commit, history, reads as of a version) apply to the facts stored in `proto_db`; data that stays in
+another system is governed by that system. [Chapter 14a](14a-a-legacy-system-of-record.md) works that path through,
+with a sync from a small legacy database, and says what it keeps and what it loses.
 
 This chapter has no API to learn. It states the problem the semantic model of `proto_db` exists to solve, says what
 the model is in plain terms, and says precisely what "the model is the [source of truth](glossary.md#source-of-truth)"
@@ -323,8 +326,10 @@ Output:
 ```
 
 Two deals still hold the version the import wrote. Of the two changed since, one was last written by a commit that
-declared the agent `the-ceo`, and the other by a commit that declared nothing (`None`: unknown). Coverage counts
-each entity once, by the source of its newest version, so "where does this value come from?" has an answer without
+declared the agent `the-ceo`, and the other by a commit that declared nothing (`None`: unknown). The **source** of a
+version is read from its commit's attribution: its `source` when the commit declares one (the import's
+`crm-import`), else its `agent` (`the-ceo`), else `None`. Coverage counts each entity once, by the source of its
+newest version, so "where does this value come from?" has an answer without
 reading the code that wrote it, and "unknown" is an answer too.
 
 The fifth question is history. A definition changes through a [statement](glossary.md#statement): Ann proposes a
@@ -346,8 +351,7 @@ s = semantic(tr)
 print("now:   ", meaning(s))
 print("before:", meaning(semantic(db.snapshot_at(before))))
 accepted = s.statements(subject="erp.User.pipeline", status="accepted")[-1]
-by = next(entry.attribution for entry in db.history() if entry.version == accepted["transaction"])
-print("changed by", by["agent"], "at version", accepted["transaction"], "because", repr(accepted["reason"]))
+print("changed by", accepted["attribution"]["agent"], "at version", accepted["transaction"], "because", repr(accepted["reason"]))
 tr.abort()
 ```
 
@@ -378,7 +382,7 @@ know where `proto_db`'s model overlaps, where it differs, and where the other to
 
 | | What it is for | How `proto_db`'s model differs | Where the other is the better choice |
 |---|---|---|---|
-| **Semantic layer, metrics store** (dbt Semantic Layer/MetricFlow, Cube, LookML) | metrics and dimensions defined once in files, compiled to SQL over a warehouse, served to BI tools | the model lives in the database with the data it describes; rules are checked at commit over the stored facts, not only when a metric is read; every version of model and data stays readable together; changes of meaning are attributed statements in the database, not commits to a repository | a SQL warehouse already holds the data; BI tools and SQL clients must read it; analytical scale. `proto_db` has no SQL endpoint and no BI connector |
+| **Semantic layer, metrics store** (dbt Semantic Layer/MetricFlow, Cube, LookML) | metrics and dimensions defined once in files, compiled to SQL over a warehouse, served to BI tools | the model lives in the database with the data it describes; rules are checked at commit over the stored facts, not only when a metric is read; every version of model and data stays readable together; changes of meaning are attributed statements in the database, not commits to a repository | a SQL warehouse already holds the data; BI tools and SQL clients must read it; analytical scale; metrics the query language here cannot state in one query: a ratio of two aggregates (a conversion rate, a margin, a share), a time grain (a sum per month or per quarter: the expression language has no date functions), a join on values ([2a](02a-query-reference.md#what-the-language-does-not-have)). `proto_db` has no SQL endpoint and no BI connector |
 | **Knowledge graph, ontology** (RDF, OWL, SKOS) | sharing vocabularies and facts across systems and organisations, open-world reasoning, standard query (SPARQL) and publication | a closed, operational model of one database: a rule is a check that refuses or reports, not an inference; no reasoner, no RDF export. It borrows the vocabulary words (labels, synonyms, scope notes follow SKOS) and the provenance model (attribution follows W3C PROV) | linking data across organisations, inference over class hierarchies, standards-based publishing |
 | **Data catalog** (governance tools) | documenting many datasets in many systems: owners, lineage, glossary | describes only its own data, and its descriptions are checked against that data at commit | many systems to govern, none of which can hold its own model |
 | **Semantic layers with an agent interface** (dbt MCP, Cube, AtScale, Looker, Snowflake Cortex Analyst, Databricks Genie) | governed metrics compiled to SQL; synonyms and sample values; verified or certified queries; row and column security as the authenticated user; evaluation sets and feedback in some products | checked units and typed diagnostics before a query runs; caveats from unaudited or broken rules, returned with the rows; answers that name the version they are true of, and reads of data as of an earlier version with the definitions of that time; the attributed history of meaning | authentication of the agent's user; built-in evaluation and answer feedback; search over stored values; SQL and BI access at warehouse scale; published accuracy figures, where `proto_db` has none |
@@ -386,7 +390,8 @@ know where `proto_db`'s model overlaps, where it differs, and where the other to
 What the model does that the others do not combine: **rules checked at commit over the stored facts**, a **history**
 in which every version of the data is read with the model of its time, **attributed statements** of meaning
 (who said what, on whose behalf, why), and **agents that propose** while people accept (chapter 15). What it does not
-do: serve SQL, scale as a warehouse, reason like an OWL engine. A company can use both: the model as the source of
+do: serve SQL, scale as a warehouse, reason like an OWL engine, or compute a ratio of aggregates, a sum per month, or
+a join on values in one query. A company can use both: the model as the source of
 truth of an operational database, a semantic layer over the warehouse it feeds.
 
 Three facts decide whether it fits, and they belong here, before fifteen chapters:
@@ -395,7 +400,8 @@ Three facts decide whether it fits, and they belong here, before fifteen chapter
   its history is this database's history. The aim is that the facts are derived from the model and live here. If
   the system of record stays in PostgreSQL, a warehouse or a SaaS application, you can still use `proto_db` that
   way, by loading or syncing facts into it, but the guarantees then cover the copy held here, and the source system
-  remains governed by its own rules. That is a supported use, not the main objective; a model over a dataset you
+  remains governed by its own rules ([14a](14a-a-legacy-system-of-record.md) works it through, with code). That is
+  a supported use, not the main objective; a model over a dataset you
   only read is closer to a catalog, and the tools in the table do that well.
 * **What an agent gets here, and what it does not.** Several semantic layers serve metrics to language models too,
   and that is the right comparison; the last row of the table lists both sides. What this design adds is stored
@@ -416,8 +422,10 @@ Three facts decide whether it fits, and they belong here, before fifteen chapter
   rules with levels and reports, migrations, data modules, and richer structure.
 * Chapter 14 is the capstone: one definition changed once, and every consumer following it. Chapter 15 runs the
   same model behind the real tool server an AI agent uses.
-* Two companion pages: [1a](01a-your-first-model.md), where you write a model of your own, and
-  [2a](02a-query-reference.md), the reference of the query language.
+* Four companion pages: [1a](01a-your-first-model.md), where you write a model of your own and start it as an
+  application does; [2a](02a-query-reference.md), the reference of the query language;
+  [14a](14a-a-legacy-system-of-record.md), a model over a legacy system of record; and
+  [15a](15a-evaluating-an-agent.md), evaluating an agent.
 
 Each chapter has the same shape: the concept and why it belongs in the model; worked examples on the ERP (a
 simple case, a realistic one, an edge case); an "ask the model" example; a box on the copy that drifts; and

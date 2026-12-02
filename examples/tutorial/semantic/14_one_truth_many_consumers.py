@@ -228,9 +228,8 @@ tr = db.new_transaction()
 s = semantic(tr)
 print("before:", booked_at(semantic(old)))
 print("now:   ", booked_at(s))
-authors = {entry.version: entry.attribution for entry in db.history()}
 for item in s.statements(subject="erp.Opportunity.booked"):
-    who = authors[item["transaction"]]
+    who = item["attribution"]
     print(f"  v{item['transaction']} {item['kind']:15} {item['status']:10} by {who['agent']:6}",
           f"for {who.get('on_behalf_of') or '-':5} | {item['reason']}")
 tr.abort()
@@ -246,7 +245,7 @@ now:    ['==', ['attr', 'stage'], ['const', 'won']]
   v12 defined_concept superseded by carla  for -     | applied by the replacement of the definition of booked
 """)
 
-# -- 14-one-truth-many-consumers.md, line 331 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 330 ----------------------------------------
 def board_deck(session):                       # the deck's formula, copied from the sales team in March
     return sum(o.amount for user in (ann, bob) for o in session.get(user).opportunities if o.stage != "lost")
 
@@ -259,7 +258,7 @@ _expect("""
 the deck: 28000 | the model: 11000 | the deck is stale: True
 """)
 
-# -- 14-one-truth-many-consumers.md, line 357 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 356 ----------------------------------------
 import re
 
 from proto_db import ProtoConstraintError
@@ -285,7 +284,7 @@ promotion refused: The rule 'erp.Opportunity.booked_dated' cannot be promoted: a
 finance rule: structural
 """)
 
-# -- 14-one-truth-many-consumers.md, line 395 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 394 ----------------------------------------
 SIGNED_TOO = ["or", FINANCE_SAYS, ["==", ["attr", "stage"], ["const", "proposal"]]]
 
 def count_proposals(tr):
@@ -300,7 +299,7 @@ _expect("""
 replacement refused: The statements this transaction changes alter what the structural rule 'erp.Opportunity.booked_dated' (A booked deal has a close date) evaluates, which 1 stored entity does not satisfy under the new composition (deal 1)
 """)
 
-# -- 14-one-truth-many-consumers.md, line 418 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 417 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(deals[0], close_date=date(2026, 12, 15)), attribution={"agent": "ann"})
 db.run(count_proposals, attribution={"agent": "carla"})
 signed = consumers()
@@ -321,7 +320,7 @@ finance rule    structural
 write refused: booked_dated
 """)
 
-# -- 14-one-truth-many-consumers.md, line 522 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 524 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 tr = db.new_transaction()
@@ -336,7 +335,7 @@ _expect("""
 {'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural
 """)
 
-# -- 14-one-truth-many-consumers.md, line 552 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 554 ----------------------------------------
 [match] = operations.check_answerable(db, ["revenue"])["matches"]["revenue"]
 user = operations.describe(db, match["type_name"])
 revenue = next(a for a in user["attributes"] if a["name"] == "revenue")
@@ -349,7 +348,7 @@ erp.User | The total amount of the user's booked deals | ['sum', 'opportunities'
 booked | A deal that counts as revenue | ['and', ['==', ['attr', 'stage'], ['const', 'won']], ['not', ['is_missing', ['attr', 'close_date']]]]
 """)
 
-# -- 14-one-truth-many-consumers.md, line 580 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 582 ----------------------------------------
 statements_before = len(semantic(db.new_transaction()).statements())
 db.run(lambda tr: semantic(tr).update(deals[3], stage="won", close_date=date(2026, 11, 30)),
        attribution={"agent": "bob"})

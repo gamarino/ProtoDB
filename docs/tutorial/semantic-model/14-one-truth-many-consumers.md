@@ -295,9 +295,8 @@ tr = db.new_transaction()
 s = semantic(tr)
 print("before:", booked_at(semantic(old)))
 print("now:   ", booked_at(s))
-authors = {entry.version: entry.attribution for entry in db.history()}
 for item in s.statements(subject="erp.Opportunity.booked"):
-    who = authors[item["transaction"]]
+    who = item["attribution"]
     print(f"  v{item['transaction']} {item['kind']:15} {item['status']:10} by {who['agent']:6}",
           f"for {who.get('on_behalf_of') or '-':5} | {item['reason']}")
 tr.abort()
@@ -495,14 +494,17 @@ Each question can be answered by asking the model, which is the point.
    facts no rule covers (chapter 0).
 10. **Do the words agree with the expressions?** A meaning is words for people, and nothing checks them against
     what is computed; whoever accepts a definition reads both (chapter 0).
-11. **Does every program read only names the model declares?** A query refuses an unknown name; a read of a
+11. **Does every program read and ask only what the model declares?** A query refuses an unknown name; a read of a
     version answers `None`, the evolution signal ("no previous value"), so code takes its names from `describe` or
-    reads names that come from outside through a checked reader such as `read` of [1a](01a-your-first-model.md).
+    reads names that come from outside through the checked read of [1a](01a-your-first-model.md), `read`. A query
+    is asked of the model before it runs (`diagnose`, as `checked_query` of 1a does), so a value the model does not
+    list is a finding, not an empty answer.
 12. **Do consumers outside your process reach the model?** Everything in this chapter ran in one Python process.
     An AI agent or a service in another language reaches the same model through the tool server of [chapter
     15](15-agent-over-the-model.md), which speaks JSON over stdio. There is no SQL endpoint and no BI connector: a
     BI tool reads exports or a service built on the agent interface, and that copy is then one more consumer to
-    check against the model.
+    check against the model. If the system of record is another database, [14a](14a-a-legacy-system-of-record.md)
+    says what a sync into `proto_db` keeps and what it loses.
 
 If a question gets "no", the fix is the same each time: put that truth into the model, once, and make the copy
 read it.
@@ -597,4 +599,5 @@ new statements: 0
 </details>
 
 Next: [15. An agent over the model](15-agent-over-the-model.md), the same model seen from outside the process,
-through the real tool server an AI agent uses.
+through the real tool server an AI agent uses; or, if your facts live in another database,
+[14a. A model over a legacy system of record](14a-a-legacy-system-of-record.md).

@@ -1,10 +1,12 @@
 # The semantic model tutorial
 
-`proto_db` aims to *derive the data from the ontology*: the model is the source of truth, and it governs the facts
-`proto_db` stores (checked at commit, with history and attributed changes of meaning). Keeping a separate ontology
-over a system of record in a legacy database (PostgreSQL, Snowflake and the like) is possible, for example by
-loading or syncing facts into `proto_db`, but it is not the main objective. The model's guarantees apply to the
-facts stored in `proto_db`; data that stays in another system is governed by that system.
+`proto_db` aims to *derive the data from the ontology*: the ontology is the schema of record, and the facts are
+stored as instances of the model and checked by it (at commit, with history and attributed changes of meaning), not
+described by a layer over another schema. Keeping a separate ontology over a system of record in a legacy database
+(PostgreSQL, Snowflake and the like) is possible, for example by loading or syncing facts into `proto_db`, but it is
+not the main objective. The model's guarantees apply to the facts stored in `proto_db`; data that stays in another
+system is governed by that system. [14a](14a-a-legacy-system-of-record.md) works that path through, with code: what
+a sync keeps and what it loses.
 
 The truth about a business (what "pipeline" means, who counts as a key account, which rules hold) usually lives
 in copies: in the application's code, in a report's SQL, in a wiki, in an AI agent's prompt, in people's heads.
@@ -57,8 +59,9 @@ it fails.
 1. [Declaring a model](01-declaring-a-model.md): registry modules, type names, the descriptors, installing,
    and what the catalog says (and what it does not enforce).
    * 1a. [Your first model](01a-your-first-model.md), hands-on: write a complete module for a small library, install
-     it, ask it `describe`, the verbalization and a query, see it refuse a write, and see an agent get the same
-     answers from the model.
+     it, ask it `describe` and the verbalization, check a query with `diagnose` before running it, read a name
+     through a checked read, see it refuse a write, start it as a real application does (files, first run and
+     restart), and see an agent get the same answers from the model.
 2. [Entities and relations](02-entities-and-relations.md): cells and versions, handles, both ends of a relation,
    relationships that carry data, binding to a version, and query trees.
    * 2a. [Query reference](02a-query-reference.md): every part of a query tree (origins, conditions, projections,
@@ -100,6 +103,10 @@ stated, and models that change without a rewrite.
     verbalization, audits, commit reports), a structural rule over the definition that every change of it is
     audited against, and history answering what it was before, who changed it and why; with a checklist, "is my
     model the source of truth?".
+    * 14a. [A model over a legacy system of record](14a-a-legacy-system-of-record.md): the secondary path, an
+      ontology over facts that stay in another database, synced by a job from a small SQLite CRM; what the copy
+      keeps (rules at write, audits, history, checked reads, an agent held to the model) and what it loses (writes
+      that bypass `proto_db`, history between syncs, who wrote a fact upstream).
 15. [An agent over the model](15-agent-over-the-model.md): the real MCP server, started with a fixed attribution;
     what a language model receives; a round trip from `check_answerable` to `propose`; screening, propose-only
     and attribution as the boundary; verified queries; `describe` in a context window; a retry loop that answers the
@@ -112,11 +119,14 @@ stated, and models that change without a rewrite.
 
 ## Reading paths
 
-* **A Python developer starting a model:** 0, 1, 1a, 2, 2a, 3, 4, then 8 to 14 in order. Chapters 5 to 7 when your
+* **A Python developer starting a model:** 0, 1, 1a (it includes the application's start-up), 2, 2a, 3, 4, then 8
+  to 14 in order. Chapters 5 to 7 when your
   model has several modules or history to keep.
-* **A builder of AI agents or data products** ("one definition everyone uses"): 0 (with its comparison with semantic
-  layers and knowledge graphs), 1, 1a, 2a, 3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports,
-  caveats), 14, 15 and 15a.
+* **A builder of AI agents or data products** ("one definition everyone uses"): start with the quickstart at the
+  top of 15, which points to the four sections that show the whole agent picture (the server, one round trip, the
+  answer policy, the boundary); then 0 (with its comparison with semantic layers and knowledge graphs), 1, 1a, 2a,
+  3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports, caveats), 14, 14a if your facts live in
+  another database, 15 and 15a.
 * **A course:** every chapter in order; each ends with exercises and worked solutions.
 
 ## Reference

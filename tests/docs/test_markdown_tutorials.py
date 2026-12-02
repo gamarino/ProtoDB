@@ -367,9 +367,10 @@ if __name__ == "__main__":
 def test_the_semantic_model_chapters_are_numbered_00_to_15():
     """The semantic model tutorial is chapter 0 (why a model), 1 to 7 (building it), 8 to 13 (evolving it), the
     capstone, 14, and the agent over the model, 15, with no gap and no duplicate number: the README and the glossary
-    cite them by number.  A lettered page (``01a``, ``02a``) is a companion of the numbered chapter it follows."""
+    cite them by number.  A lettered page (``01a``, ``02a``, ``14a``, ``15a``) is a companion of the numbered chapter
+    it follows."""
     names = sorted(n for n in os.listdir(os.path.join(REPO, "docs", "tutorial", "semantic-model")) if CHAPTER.match(n))
     numbers = [CHAPTER.match(n).group(1) for n in names]
     assert [n for n in numbers if n.isdigit()] == [f"{number:02d}" for number in range(16)]
     companions = [n for n in numbers if not n.isdigit()]
-    assert companions == ["01a", "02a", "15a"], companions
+    assert companions == ["01a", "02a", "14a", "15a"], companions

@@ -2,8 +2,10 @@
 
 Every term the [semantic model tutorial](README.md) uses, with a one-line definition and the chapter that teaches
 it. Chapters link a term here the first time they use it. Terms are in alphabetical order; a term in *italics*
-inside a definition has its own entry. Two companion pages go with the chapters: [1a](01a-your-first-model.md), a
-model of your own, and [2a](02a-query-reference.md), the query reference, which every query term below points to.
+inside a definition has its own entry. Four companion pages go with the chapters: [1a](01a-your-first-model.md), a
+model of your own; [2a](02a-query-reference.md), the query reference, which every query term below points to;
+[14a](14a-a-legacy-system-of-record.md), a model over a legacy system of record; and
+[15a](15a-evaluating-an-agent.md), evaluating an agent.
 
 The one idea behind all of them is chapter 0's: the model is the **source of truth** for what the business
 means and which rules hold, and every consumer (code, query, report, agent) reads it instead of keeping a copy.
@@ -121,13 +123,25 @@ hidden label), which are values an attribute declares (*grounded*), and which it
 The check of a query tree against the model's meaning before it runs (units, declared values, direction of
 relations), returning diagnostics with suggested repairs. Taught in [8](08-one-question-one-tree.md).
 
+### checked query
+A query asked of the model before it runs: in a program, `check_declared` and `diagnose` first (the helper
+`checked_query` of [1a](01a-your-first-model.md)); for an agent, *check_query*, or `query` with `checked=True` (the
+server's `--checked`). A plain `query` checks names and kinds only, and carries a value outside a described list as a
+warning in its `diagnostics`. Taught in [1a](01a-your-first-model.md), [8](08-one-question-one-tree.md) and
+[15](15-agent-over-the-model.md).
+
+### checked read
+A read of an attribute that refuses a name the model does not declare, where `version.name` answers `None`: the
+helper `read` of [1a](01a-your-first-model.md), which asks `describe`. `proto_db` has no strict reader built in.
+
 ### commit order
 The order in which *statements* compose: the version their commit produced, then their position in it. Every
 process reads it alike. Taught in [9](09-statements-and-attribution.md).
 
 ### commit report
-The reports of `warned` and `audited` rules that a commit's writes violated, stored with that version. Taught in
-[10](10-rules-and-reports.md).
+The reports of `warned` and `audited` rules that a commit's writes violated, stored with that version; the next
+commit's replaces it as "the last commit's", and each finding also stays with its rule as a *write report*. Taught
+in [10](10-rules-and-reports.md).
 
 ### composition
 The model a database describes: the catalog composed from every installed module, each element with its
@@ -157,7 +171,8 @@ model changes. Each chapter has a box on one. Taught in [0](00-why-a-model.md) a
 
 ### coverage
 `coverage(type)`: how many entities hold a value of each attribute, and the source of each entity's current
-version, read from the commits' *attribution*. Taught in [0](00-why-a-model.md).
+version, read from the commits' *attribution*: the attribution's `source` when the commit declares one, else its
+`agent`, else `None` (unknown). Taught in [0](00-why-a-model.md).
 
 ## D
 
@@ -187,8 +202,8 @@ The *rule level* of a rule that is catalogued and verbalized, and never checked 
 ### diagnostic
 One finding of *check_query*: a code (`mixed_units`, `undeclared_value`, `wrong_direction`, `many_step`, `caveat`,
 `wrong_kind`),
-a severity (an error refuses the query, a warning qualifies it), the path in the tree and a repair. Taught in
-[8](08-one-question-one-tree.md).
+a severity (an error refuses the query, a warning qualifies it), the path in the tree and a repair; `diagnose(session,
+tree)` returns them in a program. Taught in [1a](01a-your-first-model.md) and [8](08-one-question-one-tree.md).
 
 ### disjoint
 Two types no entity may belong to at once (`__disjoint_with__`). Taught in [13](13-richer-models.md).
@@ -493,6 +508,11 @@ match it. Taught in [1](01-declaring-a-model.md).
 
 ## T
 
+### system of record
+The system whose writes are the authoritative facts. `proto_db` aims to be it, with the data derived from the model;
+a model over another database's facts, loaded or synced into `proto_db`, is possible and secondary. Taught in
+[0](00-why-a-model.md) and [14a](14a-a-legacy-system-of-record.md).
+
 ### tighten
 The declared *migration* that makes the model stricter (an operational rule structural, a field required, a bound
 narrower), accepted only after an *audit*. Taught in [10](10-rules-and-reports.md) and [11](11-migrations.md).
@@ -549,7 +569,9 @@ recorded in the *commit report* and the commit proceeds. Taught in [0](00-why-a-
 [10](10-rules-and-reports.md).
 
 ### withdraw
-Closing an open proposal without accepting it (`withdraw`); mentioned in [9](09-statements-and-attribution.md).
+Closing a *proposed* statement without accepting it: a new statement with the status `superseded`. It changes
+nothing anyone reads, so no *acceptance policy* applies. Taught in [9](09-statements-and-attribution.md) and
+[14](14-one-truth-many-consumers.md).
 
 ### withheld
 Not shown to an agent: a personal or secret attribute, and anything computed from one, never reaches the *agent
@@ -560,7 +582,7 @@ interface*, as a value, in a verified query or in a report's sample. Taught in [
 `ProtoConflictError`: a commit refused because a concurrent commit changed what it read; `Database.run` retries
 it. Taught in [3](03-computed-and-aggregates.md).
 
-### withdraw
-Closing a *proposed* statement without accepting it: a new statement with the status `superseded`. It changes
-nothing anyone reads, so no *acceptance policy* applies. Taught in [9](09-statements-and-attribution.md) and
-[14](14-one-truth-many-consumers.md).
+### write report
+The latest commit report that found an operational rule violated since the rule's last *audit*, kept with the rule
+until an audit or a later violating write replaces it; a *caveat* carries it as `write_report`. Taught in
+[10](10-rules-and-reports.md).
