@@ -36077,6 +36077,11 @@
    ]
   }
  },
+ "promote_note": {
+  "model": "promote_note_model.json",
+  "catalog": "catalog_model.json",
+  "canonical": "catalog/promote-note-canonical.msgpack"
+ },
  "data_extensions": {
   "model": "data_extensions_model.json",
   "catalog": "catalog_model.json",

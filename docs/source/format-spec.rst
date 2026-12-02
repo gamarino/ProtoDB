@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``bd4ed2ec13cacbe8650ffc9c864eea1cab66ff691998b4df6fed95a9ccb97df2``. ``test_conformance.py`` checks that the committed files
+of that list file is ``09d5e5440f5cafc2bb4dd5fddaf65a310e211685ccbf67c3a2dd527f37c28768``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.

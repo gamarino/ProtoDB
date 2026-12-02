@@ -1,0 +1,234 @@
+{
+ "catalog": "catalog_model.json",
+ "statements": [
+  {
+   "id": "stmt#66666666666666666666666666666666",
+   "kind": "migration",
+   "subject": "conformance.sales.Product.name",
+   "value": {
+    "op": "promote_note",
+    "from": {
+     "name": "name",
+     "kind": "field",
+     "value_type": "str",
+     "required": true
+    },
+    "to": {
+     "name": "name",
+     "kind": "field",
+     "value_type": "str",
+     "required": true
+    },
+    "state": "declared"
+   },
+   "status": "proposed",
+   "transaction": 4,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#77777777777777777777777777777777",
+   "kind": "migration",
+   "subject": "conformance.sales.Order.number",
+   "value": {
+    "op": "promote_note",
+    "from": {
+     "name": "number",
+     "kind": "field",
+     "value_type": "int",
+     "required": true,
+     "label": {
+      "und": "Number"
+     },
+     "meaning": "Sequential per customer, assigned at creation",
+     "examples": [
+      1001
+     ]
+    },
+    "to": {
+     "name": "number",
+     "kind": "field",
+     "value_type": "int",
+     "required": true,
+     "label": {
+      "und": "Number"
+     },
+     "meaning": "Sequential per customer, assigned at creation",
+     "examples": [
+      1001
+     ]
+    },
+    "state": "declared",
+    "conversion": {
+     "ast": [
+      "+",
+      [
+       "attr",
+       "number"
+      ],
+      [
+       "const",
+       1000
+      ]
+     ]
+    }
+   },
+   "status": "proposed",
+   "transaction": 4,
+   "sequence": 1
+  },
+  {
+   "id": "stmt#88888888888888888888888888888888",
+   "kind": "migration",
+   "subject": "conformance.sales.Product.name",
+   "value": {
+    "op": "promote_note",
+    "from": {
+     "name": "name",
+     "kind": "field",
+     "value_type": "str",
+     "required": true
+    },
+    "to": {
+     "name": "name",
+     "kind": "field",
+     "value_type": "str",
+     "required": true
+    },
+    "state": "declared"
+   },
+   "status": "accepted",
+   "transaction": 5,
+   "sequence": 0,
+   "supersedes": "stmt#66666666666666666666666666666666"
+  },
+  {
+   "id": "stmt#99999999999999999999999999999999",
+   "kind": "migration",
+   "subject": "conformance.sales.Order.number",
+   "value": {
+    "op": "promote_note",
+    "from": {
+     "name": "number",
+     "kind": "field",
+     "value_type": "int",
+     "required": true,
+     "label": {
+      "und": "Number"
+     },
+     "meaning": "Sequential per customer, assigned at creation",
+     "examples": [
+      1001
+     ]
+    },
+    "to": {
+     "name": "number",
+     "kind": "field",
+     "value_type": "int",
+     "required": true,
+     "label": {
+      "und": "Number"
+     },
+     "meaning": "Sequential per customer, assigned at creation",
+     "examples": [
+      1001
+     ]
+    },
+    "state": "declared",
+    "conversion": {
+     "ast": [
+      "+",
+      [
+       "attr",
+       "number"
+      ],
+      [
+       "const",
+       1000
+      ]
+     ]
+    }
+   },
+   "status": "accepted",
+   "transaction": 5,
+   "sequence": 1,
+   "supersedes": "stmt#77777777777777777777777777777777"
+  }
+ ],
+ "conversions": [
+  {
+   "type": "conformance.sales.Product",
+   "state": {
+    "list_price": "12.50"
+   },
+   "notes": {
+    "name": "chair"
+   },
+   "converted": {
+    "list_price": "12.50",
+    "name": "chair"
+   }
+  },
+  {
+   "type": "conformance.sales.Product",
+   "state": {
+    "name": "desk"
+   },
+   "notes": {
+    "name": "chair"
+   },
+   "converted": null
+  },
+  {
+   "type": "conformance.sales.Product",
+   "state": {
+    "list_price": "3"
+   },
+   "notes": {},
+   "converted": null
+  },
+  {
+   "type": "conformance.sales.Product",
+   "state": {
+    "list_price": "3"
+   },
+   "notes": null,
+   "converted": null
+  },
+  {
+   "type": "conformance.sales.Order",
+   "state": {
+    "date": "2026-11-30"
+   },
+   "notes": {
+    "number": 7
+   },
+   "converted": {
+    "date": "2026-11-30",
+    "number": 1007
+   }
+  },
+  {
+   "type": "conformance.sales.RushOrder",
+   "state": {
+    "priority": 2
+   },
+   "notes": {
+    "number": 8
+   },
+   "converted": {
+    "priority": 2,
+    "number": 1008
+   }
+  },
+  {
+   "type": "conformance.sales.Order",
+   "state": {
+    "number": 5
+   },
+   "notes": {
+    "number": 7
+   },
+   "converted": null
+  }
+ ]
+}

@@ -623,6 +623,37 @@ def test_migrations_vector():
             assert convert(converted, found, ConversionReader()) is converted         # idempotent
 
 
+
+def test_promote_note_vector():
+    """README step 24 (D82): a ``promote_note`` composes as the field unchanged and converts a stored record that lacks
+    the field while its entity carries the note, through the migration's conversion when it states one; a record
+    that holds the field, an entity without the note and a record read with no identity convert to themselves."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.dbobject import DBObject
+    from proto_db.semantic.migrations import ConversionReader, convert, type_migrations
+    from proto_db.semantic.statements import compose_statements
+    entry = MANIFEST["promote_note"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    items = data["statements"]
+    composed = compose_statements(catalog, items)
+    assert canonical_form(composed) == _bytes(entry["canonical"])
+    def fields(model):
+        return [{k: v for k, v in a.items() if k != "provenance"}
+                for a in model["entities"]["conformance.sales.Product"]["attributes"]]
+    assert fields(composed) == fields(compose_statements(catalog, []))         # the statement joins the provenance
+    assert {case["converted"] is None for case in data["conversions"]} == {True, False}
+    for case in data["conversions"]:
+        record = DBObject(**case["state"])
+        notes = case["notes"]
+        reader = ConversionReader(notes=None if notes is None else (lambda: notes))
+        converted = convert(record, type_migrations(composed, items, case["type"]), reader)
+        if case["converted"] is None:
+            assert converted is record, case
+        else:
+            assert dict(converted._state()) == case["converted"], case
+            assert convert(converted, type_migrations(composed, items, case["type"]), reader) is converted, case
+
 def test_migration_record_vector():
     """README step 20: a Migration (alias 38, feature ``semantic_evolution``) whose ``from``, ``to`` and ``conversion``
     are refs decodes to the listed state and re-encodes byte for byte; a reader of format 7 refuses its version."""

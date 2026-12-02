@@ -28,6 +28,8 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/migrations-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the migration statements of `migrations_model.json` (D78): a rename, a change of type and a retirement composed into the catalog |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
+| `vectors/catalog/promote-note-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the `promote_note` statements of `promote_note_model.json` (D82): a promotion leaves its field as it is, its statement joining the field's provenance |
+| `promote_note_model.json` | The `promote_note` statements of the promote_note vector over `catalog_model.json` (`catalog`): the promotion of the note `name` of `conformance.sales.Product` and of the note `number` of `conformance.sales.Order` (inherited by `RushOrder`) with a conversion; and `conversions`, stored record states with their entity's notes and the state they convert to |
 | `vectors/catalog/data-extensions-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the statements of `data_extensions_model.json` (D76): data extensions folded as layer 2, before every other statement |
 | `data_extensions_model.json` | The statements of the data extensions vector over `catalog_model.json` (`catalog`): a data extension of `conformance.sales.Customer` (module `data:crm`: a field, a computed attribute, an optional role with its inverse, an operational rule, the type's meaning), a definition of the new field committed after it, a data extension of `conformance.sales.Order` (module `data:sales`: a field its subtype inherits, a new label of a code field) and a later `data:crm` extension restating the field's meaning; their ids do not sort in commit order |
 | `catalog_model.json` | The neutral model of the catalog vector (`proto_db.catalog.model`): types `conformance.sales.Customer`, `Order`, `OrderLine` and the subtype `RushOrder`, modules `base`, `conformance.catalog_base` and `conformance.catalog_sales` |
@@ -277,6 +279,16 @@ A reader passes when, for every entry of `manifest.json`:
     bytes of `canonical`. `record` is an `Attribute` atom (alias 29) that carries `transitions`, so it uses
     `semantic_evolution` beside `catalog`: decode it to the listed `state` and re-encode it byte for byte; a reader of
     format 7 refuses its version.
+24. `promote_note`: the promotion of a note to a stored field (format spec, "Migrations"; D82). `model`
+    (`promote_note_model.json`) lists two `promote_note` migration statements as items, as in step 20, over
+    `catalog`; composed as in step 20, a `promote_note` leaves its field as it is (its statement id joins the field's
+    `provenance`), and the canonical form must be the
+    bytes of `canonical`. Then convert each record of `conversions`, given `notes`, the notes its entity carries at
+    the record's version (`null`: the record is read with no identity, so no note is read): a `promote_note`
+    applies when the record does not hold the field's storage key and `notes` holds the field's name; the field then
+    holds the note's value, through the conversion when the migration states one (evaluated with the record, the
+    note's value in the field, as the current element). The result must be `converted` (`null`: the record converts
+    to itself).
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

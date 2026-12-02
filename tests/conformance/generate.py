@@ -1140,6 +1140,26 @@ def gen_migrations(manifest):
     manifest["migrations"] = entry
 
 
+#: The ``promote_note`` vector (D82, Task 19; added by Task 24): two ``promote_note`` migrations over the catalog vector's
+#: model, one with a conversion, and conversion cases: stored record states, each with the entity's stored notes at the
+#: record's version (``null``: the record is read with no identity, so no note is read) and the state the migrations
+#: convert it to (``null``: none applies).
+PROMOTE_NOTE_MODEL = HERE / "promote_note_model.json"
+
+
+def gen_promote_note(manifest):
+    """``vectors/catalog/promote-note-canonical.msgpack``: the canonical form of the catalog vector's model composed
+    with the ``promote_note`` statements of :data:`PROMOTE_NOTE_MODEL` (format spec, "Migrations"; D82)."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(PROMOTE_NOTE_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    manifest["promote_note"] = {
+        "model": PROMOTE_NOTE_MODEL.name, "catalog": data["catalog"],
+        "canonical": _write("catalog/promote-note-canonical.msgpack",
+                            canonical_form(compose_statements(catalog, data["statements"])))}
+
+
 #: The data extensions vector (D76, Task 18): ``data_extension`` statements over the catalog vector's model, with a
 #: definition committed between two of them (layer 2 composes before it whatever the commit order); their ids do not
 #: sort in commit order.
@@ -1900,6 +1920,7 @@ def main():
     gen_unknown_database(manifest)
     gen_statements(manifest)
     gen_migrations(manifest)
+    gen_promote_note(manifest)
     gen_data_extensions(manifest)
     gen_uml(manifest)
     gen_keys_lifecycles(manifest)
