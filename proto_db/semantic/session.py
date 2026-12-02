@@ -69,7 +69,7 @@ __all__ = ["SemanticSession", "semantic"]
 #: What a qualified description says of an attribute a qualified defined concept composed (D101).
 _NOT_COMPUTED = ("stated under qualifiers, so no query computes this definition: queries read the model without "
                  "qualifiers (describe without qualifiers shows what they compute); retract it and state it again "
-                 "without qualifiers")
+                 "without qualifiers.")
 
 
 def semantic(source) -> "SemanticSession":
@@ -725,7 +725,7 @@ class SemanticSession:
             explained = ProtoValidationError(
                 f"{error}; it is defined only by the defined concept {subject!r} stated under qualifiers, which no "
                 f"query computes: queries read the model without qualifiers (retract it and state it again without "
-                f"qualifiers)")
+                f"qualifiers).")
             explained.__dict__.update(error.__dict__)        # its marks (semantic_plain, the part it arose in) kept
             explained.qualified_concept = subject
             raise explained from None

@@ -513,8 +513,10 @@ def test_diagnose_and_describe_explain_a_stored_qualified_concept(db, cells, sto
     checked = operations.query(db, tree, checked=True)
     assert checked["ok"] is False and [d["code"] for d in checked["diagnostics"]] == ["not_computed"]
     assert operations.check_query(db, tree)["ok"] is False
-    with pytest.raises(ProtoValidationError, match="no query computes"):
+    with pytest.raises(ProtoValidationError, match="no query computes") as refused:
         s.query(tree)
+    assert str(refused.value).endswith("qualifiers).")             # a refusal ends with a period (Task 22m minor)
     assert diagnose(s, {**tree, "where": [">", ["attr", "total"], ["const", 50]]}) == []
     assert diagnose(s, {"from": ["extent", CUSTOMER], "where": ["attr", "big"]}) == []     # another type
-    assert "no query computes" in element(s.describe(ORDER, qualifiers={"region": "AR"}), "big")["not_computed"]
+    not_computed = element(s.describe(ORDER, qualifiers={"region": "AR"}), "big")["not_computed"]
+    assert "no query computes" in not_computed and not_computed.endswith(".")
