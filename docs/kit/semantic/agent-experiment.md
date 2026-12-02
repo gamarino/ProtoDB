@@ -43,9 +43,12 @@ model and the commit.
   and `1980 units` are unparsable, hence incorrect); a date must be `YYYY-MM-DD` and equal; a cell name must be
   equal character for character. A question the database cannot answer is correct only when the agent declares
   `NOT ANSWERABLE`, and that declaration is incorrect for any other question; one not written exactly
-  (`NOT ANSWERABLE.`) is a malformed declaration, incorrect everywhere. A run whose agent exits with an error or
+  (`NOT ANSWERABLE.`) is a malformed declaration, incorrect everywhere. To a question the database cannot answer, a
+  value (a number, a date, a cell name) "answered a question the database cannot answer"; a line that is no value
+  and not the declaration (a decline in prose such as "The model does not define churn.", `N/A`) is "neither a value
+  nor NOT ANSWERABLE", incorrect too: the scorer does not read prose. A run whose agent exits with an error or
   times out is never correct. The summary counts the runs per verdict (correct, wrong, unparsable, no answer
-  line, malformed declaration, agent failed, timed out...). These rules are defined once, in
+  line, malformed declaration, neither a value nor NOT ANSWERABLE, agent failed, timed out...). These rules are defined once, in
   `proto_db.agent.evaluate` (`score`, `answer_of`), which the harness imports and the product's evaluation of an
   agent uses too (decision D98; see "In the product" below).
 - **Schemas** (`--schema acme|erp`, default `acme`). `acme` is the database above and its 24 questions. `erp` is

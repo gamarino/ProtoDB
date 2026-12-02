@@ -210,7 +210,7 @@ margin  -   NOT ANSWERABLE       expected not_answerable       correct | [] | 1 
 {'won': 'some_tree_the_agent_ran_same_result_at_version', 'ann': 'some_tree_the_agent_ran_same_result_at_version', 'largest': 'some_tree_the_agent_ran_same_result_at_version', 'open': 'no_tree_the_agent_ran_same_result_at_version', 'margin': 'not_applicable'}
 """)
 
-# -- 15a-evaluating-an-agent.md, line 280 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 283 ----------------------------------------
 space = ObjectSpace(FileStorage(PATH))
 db = space.open_database("erp")
 NARROWER = dict(VERIFIED["open"], tree=dict(VERIFIED["open"]["tree"],
@@ -243,7 +243,7 @@ verified against its inputs; report in today.json
 open, today: 1 from stmt#... | at the run's version: 2
 """)
 
-# -- 15a-evaluating-an-agent.md, line 329 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 332 ----------------------------------------
 evaluate("--verify", "report.json")
 ANSWERS["answers"]["open"]["answer"] = "2"
 with open(os.path.join(home.name, "answers.json"), "w", encoding="utf-8") as f:
@@ -257,7 +257,7 @@ the report verifies
 exit status: 1
 """)
 
-# -- 15a-evaluating-an-agent.md, line 377 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 380 ----------------------------------------
 from proto_db.agent import evaluate as ev
 
 space = ObjectSpace(FileStorage(PATH))

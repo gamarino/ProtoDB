@@ -41,7 +41,10 @@ report names the version of every case.
 ``benchmarks.semantic.agent_experiment`` imports them): exact, never by similarity.  A number equals after
 ``Decimal`` parsing, a date is ``YYYY-MM-DD`` and equal, a cell name equal character for character; a question the
 database cannot answer is correct only when declared ``NOT ANSWERABLE``, and that declaration is wrong anywhere else.
-Each tree the agent ran (from its usage log) is run again, by this process, at the case's version, and has
+For such a question, an answer that is a value (a number, a date or a cell name) is ``answered a question the database
+cannot answer``; one that is no value and not the exact declaration (a decline in prose, ``N/A``, a figure in a
+sentence) is ``neither a value nor NOT ANSWERABLE``: incorrect, and not counted as answering.  The scorer does not
+read prose, so it never decides whether such a line declines.  Each tree the agent ran (from its usage log) is run again, by this process, at the case's version, and has
 ``same_result_at_version`` when its one answer scores correct against the ground truth; ``agent_trees`` says whether
 some tree the agent ran did.  The same result on that version's data does not prove the same definition: two trees
 that state different things may agree on the data one version holds.
@@ -94,6 +97,8 @@ TRUST_BASES = ("verified", "checked", "unchecked", "none", "not_logged")
 
 _NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+#: The shape of a cell name (``<type>#<id>``): with a number and a date, what counts as a value on an answer line.
+_CELL = re.compile(r"[^\s#]+#[^\s#]+")
 #: The letters of a declaration that is not written exactly (``NOT ANSWERABLE.``, ``**Not answerable**``).
 _MALFORMED_DECLARATION = "notanswerable"
 
@@ -123,6 +128,10 @@ def score(kind, expected: str, answer, *, exit_code=0, timed_out: bool = False) 
     if _MALFORMED_DECLARATION in re.sub(r"[^a-z]", "", answer.lower()):
         return False, "malformed declaration"
     if expected == NOT_ANSWERABLE:
+        if not (_NUMBER.fullmatch(answer) or _DATE.fullmatch(answer) or _CELL.fullmatch(answer)):
+            # Task 22k, ruling 2: prose ("The model does not define churn.", "N/A") answered nothing, and is not the
+            # declaration either; whether it declines or states a figure in words is not read (no similarity).
+            return False, "neither a value nor NOT ANSWERABLE"
         return False, "answered a question the database cannot answer"
     if kind == "number":
         if not _NUMBER.fullmatch(answer):

@@ -259,8 +259,11 @@ Read it line by line:
 * **open**: wrong, and the evaluation shows where it went wrong: the agent's tree counts 3 deals, the owners'
   definition 2. Its words "open" and "not won" are not the same set; the lost deal is in one and not the other.
 * **margin**: the database holds no cost, so the only correct answer is `NOT ANSWERABLE`, written exactly. Any
-  figure, or a declaration written otherwise (`Not answerable.`), is wrong, as in the agent experiment. The agent ran
-  no query, so the case has no version, and needs none.
+  figure is wrong (`answered a question the database cannot answer`), as is a declaration written otherwise
+  (`Not answerable.`, a `malformed declaration`), as in the agent experiment. A decline in words ("the model does not
+  define margin") is wrong too, under its own verdict, `neither a value nor NOT ANSWERABLE`: it answered nothing, and
+  the evaluation does not read prose to decide that it declined. The agent ran no query, so the case has no version,
+  and needs none.
 
 **The same result is not the same definition.** A tree "gives the same result at that version" when, on the data
 that version holds, it answers what the verified query answers; it does not show that it states the same thing.

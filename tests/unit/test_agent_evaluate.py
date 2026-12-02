@@ -127,6 +127,10 @@ def test_the_comparison_is_exact_on_decimals_dates_cells_and_not_answerable(db, 
         "answered a question the database cannot answer"]
     assert wrong["summary"]["verdicts"] == {"answered a question the database cannot answer": 1,
                                             "declared not answerable": 1, "unparsable": 2, "wrong": 2}
+    declined = ev.evaluate(db, _cases(ids), _answers(c6="The model does not define churn."), version=_now(db))
+    [prose] = [case for case in declined["cases"] if case["id"] == "c6"]
+    assert (prose["correct"], prose["verdict"]) == (False, "neither a value nor NOT ANSWERABLE")
+    assert declined["summary"]["not_answerable_detected"] == 0
     missing = ev.evaluate(db, _cases(ids), {"agent": None, "answers": {}}, version=_now(db))
     assert {case["verdict"] for case in missing["cases"]} == {"no answer line"}
     assert {case["agent_trees"] for case in missing["cases"]} == {"not_measured", "not_applicable"}

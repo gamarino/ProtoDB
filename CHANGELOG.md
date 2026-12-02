@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A new evaluation verdict, `neither a value nor NOT ANSWERABLE` (Task 22k, amendment to D98): to a question the
+  database cannot answer, an answer line that is no value (number, date or cell name) and not the declaration, such
+  as a decline in prose ("The model does not define churn.") or `N/A`, is no longer reported as `answered a question
+  the database cannot answer`. Still incorrect; the scorer, shared with the agent experiment's harness, reads no
+  prose.
 - What a write found outlives the commit report (Task 22k, decision D99): a commit that violates a `warned` or
   `audited` rule also stores its report under the rule in the new root `__semanticWriteReports`, where it stays until
   the next commit that violates the rule or the next audit of it (`__commitReport` still describes only the commit of
