@@ -170,8 +170,9 @@ form one group whose value is ``None`` (``null`` in the agent's JSON).
 
 An operator measures whether an agent answers settled questions the way the model's owners do with
 ``python -m proto_db.agent.evaluate`` (Task 22j, decision D98): an evaluation set (a file of questions, each tied to a
-verified query or marked not answerable), the agent's recorded answers and the server's usage logs, scored exactly at
-one version, with the agent's own trees run again and a self-checking report. It is no agent tool, and the agent
+verified query or marked not answerable), the agent's recorded answers and the server's usage logs
+(``--usage-log FILE --log-trees``), scored exactly at the version each run read, with the agent's own trees run again
+there (the same result on that version's data, not proof of the same definition) and a self-checking report. It is no agent tool, and the agent
 experiment scores with the same functions.
 
 Queries gain grouping, ordering, limits and more aggregates so that a question is one tree; a query can be

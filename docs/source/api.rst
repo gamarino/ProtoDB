@@ -345,7 +345,7 @@ proto_db.agent.evaluate
 
 .. automodule:: proto_db.agent.evaluate
    :members: score, answer_of, read_usage, load_cases, load_answers, evaluate, evaluate_files, verify, summarize,
-             EvaluationError
+             EvaluationError, AGENT_TREES, TRUST_BASES
 
 proto_db.agent.step6
 ~~~~~~~~~~~~~~~~~~~~

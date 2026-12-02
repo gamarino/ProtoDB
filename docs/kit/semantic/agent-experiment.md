@@ -69,8 +69,9 @@ model and the commit.
 - **Cost measures**, counted on the server side, never reported by the agent: the server of each run is started
   with `--usage-log FILE` (`python -m proto_db.agent`) and appends one JSON line per tool call,
   `{"tool", "request_bytes", "response_bytes"}` (the UTF-8 bytes of the JSON arguments, as the server validated
-  them, and of the answer, or of the error message); a `query` line also holds the `tree` the agent sent and the
-  `trust` its answer stated (D98), which the harness does not use. A run's `tool_calls` is the number of lines and its
+  them, and of the answer, or of the error message); the harness also passes `--log-trees`, so a `query` line holds
+  the `tree` the agent sent, the `trust` its answer stated and the `version` it read (D98), which the harness keeps
+  in the transcript and does not score. A run's `tool_calls` is the number of lines and its
   `context_bytes` the UTF-8 bytes of the prompt plus every `response_bytes`: the part of the agent's context the
   database fills. Both are `null` when not measured, and 0 tool calls is a measurement (the agent never asked the
   server). The usage lines are kept in the transcript and `--verify` recounts both; the summary gives, per
@@ -92,8 +93,9 @@ wants to know whether an agent answers *their* settled questions the way the mod
 `python -m proto_db.agent.evaluate` (decision D98; taught in
 [tutorial page 15a](../../tutorial/semantic-model/15a-evaluating-an-agent.md)): an evaluation set (a JSON file of
 questions, each tied to a verified query of the model with its parameters, or marked not answerable), the agent's
-recorded answers and the server's usage log of each run, scored by the same `score` at one version, with each tree
-the agent ran executed again at that version and a report that checks itself (`--verify`). It is an operator's
+recorded answers and the server's usage log of each run (`--usage-log FILE --log-trees`), scored by the same `score`
+at the version each run read, with each tree the agent ran executed again at that version (the same result there,
+not proof of the same definition) and a report that checks itself (`--verify`). It is an operator's
 command, not an agent tool, it is not part of this experiment's baseline, and like this page it publishes no
 accuracy figure: it measures one agent on one set.
 
