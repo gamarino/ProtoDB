@@ -295,12 +295,11 @@ declared them, and says which values are still only notes:
 ```python
 tr = db.new_transaction()
 s = semantic(tr)
-authors = {entry.version: entry.attribution for entry in db.history()}
 for name in ("competitor", "large", "region"):
     element = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == name)
     module, statement = element["provenance"][0], element["provenance"][1]
     accepted = next(st for st in s.statements(kind="data_extension") if st["id"] == statement)
-    print(f"{name:10} {element['kind']:8} from {module:15} accepted by {authors[accepted['transaction']]['agent']}")
+    print(f"{name:10} {element['kind']:8} from {module:15} accepted by {accepted['attribution']['agent']}")
 print("still notes:", s.notes_usage("erp.Opportunity"))
 tr.abort()
 ```

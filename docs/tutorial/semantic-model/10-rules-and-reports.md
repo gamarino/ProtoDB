@@ -113,8 +113,10 @@ An operational rule has a level, and each one costs something different:
 | `audited` | as `warned`, and also checked over *all* stored entities when an audit is run | a scan, when someone asks |
 
 The level `warned` is checked in the commit that makes the write, on the entities that commit touched. A
-violation cannot refuse the commit, so it is recorded where the next reader will see it: a commit report,
-stored with the version, replaced by the next commit.
+violation cannot refuse the commit, so it is recorded twice. The **commit report** is stored with the version and
+describes that commit only, so the next commit replaces it. The finding also stays with the rule, as its **write
+report**, until an audit of the rule or a later violating write replaces it; "Caveats with the rows", below, is
+where a reader meets it.
 
 ```python
 db.run(lambda tr: semantic(tr).update(deals[3], amount=Decimal("60000")), attribution={"agent": "ann"})
@@ -286,12 +288,13 @@ describe shows the report of version 11 | the same one: True
 A report is no use if the reader who needs it never opens it. The reader who needs it most is an agent that
 just summed an attribute governed by a rule that is known to be violated.
 
-The obvious fix is to put the warning in the attribute's meaning. A meaning is read once, when the model is
-learned, and the sum is asked later, in another context. The design instead attaches the warning **to the
-answer**. When a query's `where`, `aggregate`, `group_by` or `order_by` reads an attribute that an operational
-rule's expression reads, the answer carries a `caveats` list: the rule, its level, its latest report and the
-paths in the tree of the terms that read the attribute. The agent receives the caveat in the same message as the rows, so it
-cannot answer without having been told.
+The obvious fix is to put the warning in the attribute's meaning. A meaning is read once, when the model is learned,
+and the sum is asked later, in another context. The design instead attaches the warning **to the answer**. When a
+query's `where`, `aggregate`, `group_by` or `order_by` reads an attribute that an operational rule's expression
+reads, the answer carries a `caveats` list: the rule, its level, its latest **audit** report (`report`, `None` when
+the rule was never audited), the latest **write** that found it violated since that audit (`write_report`, absent
+when none did), and the paths in the tree of the terms that read the attribute. The agent receives the caveat in the
+same message as the rows, so it cannot answer without having been told.
 
 ```python
 tr = db.new_transaction()
@@ -346,6 +349,11 @@ unit warning that comes with it (chapter 8's table says when that one appears, a
 `amount` carries it). A caveat names a rule the model states about the very attribute summed, with its level and
 what is known of it. "No audit yet" is not filler; it is the honest answer to "is this rule known to hold?", and
 the way to turn it into a better answer is to audit, after which the caveat carries a report with its version.
+Read the two reports for what they are: "no audit" means nobody has checked every entity, not that no violation is
+known (a write report says what writes found), and "no write report" means only that no write found a violation
+since the last audit, over the entities those writes touched. So every rule that governs a figure an agent or a
+report gives out deserves a **scheduled audit** (`audit(rule)`, run by an operator's job): it is the only report
+that speaks for every stored entity at one version.
 **What should an agent say?** The figure, the version it is true of, and each caveat in a plain sentence: "Total
 72000, as of the version the answer names; two deals break 'an opportunity has a positive amount' at the audit of version 11; the
 50000 cap has never been audited, and a write found a deal above it at version 5." [Chapter 15](15-agent-over-the-model.md) builds that sentence from the JSON an

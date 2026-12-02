@@ -26,6 +26,15 @@ returned, captured, never written by hand. You will see:
 * the production shape: the server running beside a live application, the host's configuration, and a reviewer's
   queue where proposals wait for a person under a stricter acceptance policy.
 
+**A quickstart for agent builders.** If you came for the agent, read four sections first and come back for the rest:
+[Starting the server](#starting-the-server) (the command line, and why the server imports your modules), [One round
+trip](#one-round-trip) (`check_answerable`, `describe`, `check_query` and `query`, and how to read an answer's
+`trust` and `caveats`), [One answer policy](#one-answer-policy) (the six rules a host gives its agent) and [The
+boundary](#the-boundary) (what an agent can never do, and why). Each names the earlier chapter that explains its
+parts. The same server serves any model: for the library of [chapter 1a](01a-your-first-model.md), start it with
+`--path` set to the library's directory, `--database library` and the folder of `library_model.py` on its
+`PYTHONPATH`.
+
 The source-of-truth idea is the same as everywhere else, seen from the outside: the agent holds **no copy** of the
 model. Its system prompt does not define "pipeline", "won" or "amount"; it asks the server, which reads the
 catalog, every time.
@@ -296,7 +305,10 @@ def answer_text(answer, label, unanswered=()):
     for caveat in payload.get("caveats", ()):
         report = caveat["report"]
         rule = caveat["rule"].rsplit(".", 1)[1]
-        if report is None:
+        if report is None and caveat.get("write_report") is None:
+            lines.append(f"The rule '{rule}' ({caveat['level']}) governs these figures; it has never been audited, "
+                         f"and no write has reported a violation of it.")
+        elif report is None:
             lines.append(f"The rule '{rule}' ({caveat['level']}) governs these figures and has never been audited.")
         else:
             lines.append(f"The rule '{rule}' ({caveat['level']}) had {len(report['violators'])} violation(s) "
@@ -320,7 +332,7 @@ print(answer_text(won, "Won"))
 Output:
 
 ```text
-Won: 11000 (as of version 7). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
+Won: 11000 (as of version 7). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures; it has never been audited, and no write has reported a violation of it. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
 A caveat is attached whenever an operational rule reads an attribute the answer depends on, directly or through
@@ -332,7 +344,24 @@ this model*: `amount` is declared in `currency:company`, a source the catalog ca
 it warns, grouped or not (chapter 8 has the table of when the warning appears). That is a decision the modeller
 made, and the way to remove it is to change the model, not to filter the sentence: give the deal its currency (a
 field `currency`, and the unit `currency:currency`), and the check reads each deal's currency and stays silent
-whenever a sum is over one.
+whenever a sum is over one. Chapter 8 makes that change on a database of its own and shows the sums that come back
+with nothing to qualify.
+
+Nor is every answer qualified. A qualification appears when the figure depends on something the model does not know
+for certain, and only then. "How many deals did we win?" reads `stage` alone, which has no unit and which no
+operational rule reads, so its answer says only what every answer says, its version and its trust:
+
+```python
+WON_COUNT = {**WON, "aggregate": ["count"]}
+_, _, (counted,) = ask(("query", {"tree": WON_COUNT}))
+print(answer_text(counted, "Won deals"))
+```
+
+Output:
+
+```text
+Won deals: 2 (as of version 7). Checked against the model, not verified by a person.
+```
 
 ### A question with words the model does not have
 
@@ -371,6 +400,27 @@ unmatched: ['closed', 'last quarter']
 closed. "Last quarter" is not: it needs the date a deal closed, and this database has none (the forecast module
 that adds `close_date`, chapter 5, is not installed, and `describe` lists no date at all). Whatever the agent
 answers, it cannot restrict the figure to last quarter, and it must not pretend that it did.
+
+`settle` is a **demonstration**, not a method: a whole-word search over every meaning. On a small model it finds the
+one sentence that matters; on a real one, common words appear in many meanings, and a match proves only that the
+word occurs. Asked about "sale" (as in "the deals in the sale stage", a stage this model does not have), it
+"grounds" the word in a sentence about something else:
+
+```python
+print(settle("sale", json.loads(opportunity)))
+```
+
+Output:
+
+```text
+the meaning of amount: 'The amount of the sale if it is won'
+```
+
+The meaning of `amount` mentions a sale; it says nothing about a stage called "sale". A real host does not decide
+from a substring. It gives the language model the meanings `settle` found, and lets it judge whether one of them
+states the word (here: no, so that part of the question is not answered); when one does, the agent proposes the
+word as a defined concept, with that sentence as its evidence (below, for "closed"), so that once a person accepts
+it the next agent finds the word with `check_answerable` and no search is needed.
 
 A model that guesses instead of reading writes `stage == "closed"`:
 
@@ -440,11 +490,12 @@ attempt 2: ok
 Closed deals: 2 (as of version 7). Checked against the model, not verified by a person. Not answered: 'last quarter' (the model states nothing it means), so the figure does not take it into account.
 ```
 
-Three rules make the loop safe. It is **bounded**, and when it runs out the agent says that it could not answer,
-never a number it could not check. A **warning** (`severity` `warning`, such as "unit not checked") does not stop
-the loop (this host makes one exception, a value the model does not list, which it repairs): the answer is
-meaningful and qualified, and the qualification travels with it. And a **word the model
-does not state is never dropped in silence**: the figure is "2 closed deals, at any date", and the sentence says
+Three rules make the loop safe. It is **bounded**: when it runs out, the agent says that it could not answer, never
+a number it could not check. It **stops for an error and goes on with a warning**: a warning such as "unit not
+checked" leaves the answer meaningful, and the qualification travels with it. This host adds one rule of its own:
+it also repairs a value the model does not list (`undeclared_value`), because such a value is far more often a
+mistake than a real stored stage, even where the list is only described. And a **word the model does not state is
+never dropped in silence**: the figure is "2 closed deals, at any date", and the sentence says
 that the date was not applied. A host that cannot say that should not answer at all; one that can lets the manager
 decide whether "closed, ever" is useful.
 
@@ -487,8 +538,10 @@ agent's side, and they do not contradict one another:
 3. **A warning is answered and stated.** "Unit not checked" means the figure is meaningful under an assumption the
    model cannot verify; the answer states the assumption. Which queries warn is predictable from the model
    (chapter 8's table); a warning that appears on every sum is the model's design, changed in the model.
-4. **A caveat is answered and stated**, with the rule's level and its last audit (chapter 10). It follows what
-   the figure depends on, so asking the question another way does not remove it.
+4. **A caveat is answered and stated**, with the rule's level, its last audit and the last write that found it
+   violated since (chapter 10). "Never audited" means that nobody checked every entity, not that no violation is
+   known, so a rule that governs a figure agents give out deserves a scheduled audit. A caveat follows what the
+   figure depends on, so asking the question another way does not remove it.
 5. **Every answer names the version it is true of and how far it is trusted**, and prefers a [verified
    query](#verified-queries-and-their-parameters) when one asks the same question. The server says which in the
    answer's `trust`: `verified` (a person accepted this tree for this question), `checked` (the model's checks
@@ -580,7 +633,7 @@ space = ObjectSpace(FileStorage(PATH))
 db = space.open_database("erp")
 tr = db.new_transaction()
 [statement] = semantic(tr).statements(subject="erp.Opportunity.amount", status="proposed")
-print(statement["status"], next(e.attribution for e in db.history() if e.version == statement["transaction"]))
+print(statement["status"], statement["attribution"])
 tr.abort()
 ```
 
@@ -616,8 +669,9 @@ Output:
 The amount of the sale if it is won, taxes excluded, in the company's currency
 ```
 
-This is chapter 14's experiment with a consumer outside the process: the server, a separate program that imported
-no business definition, follows the change because it reads the catalog. An agent whose system prompt had
+This is chapter 14's experiment with a consumer outside the process: the server, a separate program whose answers
+come from the catalog, not from a copy in its prompt or in its code, follows the change because it reads the catalog
+at each call. An agent whose system prompt had
 *copied* the meaning of `amount` would still be saying the old one.
 
 ## Who changed it, and why
@@ -725,7 +779,7 @@ How much has one owner won? {'login': 'str'}
 ERROR Error executing tool query: The verified query stmt#... needs the parameters ['login']; it declares {'login': 'str'}
 ERROR Error executing tool query: The parameter 'login' takes a value of the kind 'str'; the value given is not one
 {"basis": "verified", "verified_query": "stmt#...", "verified_by": {"agent": "carla"}, "verified_in": {"number": 6}}
-Won by ann: 3000 (as of version 12). A question carla verified, in version 6. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
+Won by ann: 3000 (as of version 12). A question carla verified, in version 6. The rule 'amount_cap' (warned) governs these figures; it has never been audited, and no write has reported a violation of it. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
 The answer of a verified query says so: its `trust` is `verified`, with the statement's id, the attribution of the
@@ -847,7 +901,9 @@ kept for the whole conversation. That is supported, on one machine, without a cl
   verifies the listed modules' code (the loading rule, chapter 5), the server included: it loads the new module
   at that call and goes on. Deploy the module's code where the server imports from, then install it. If the code
   is not there, every tool answers that the server cannot load the module and that its operator must make the
-  code importable; once that is done, the next call loads it, still without a restart.
+  code importable; once that is done, the next call loads it, still without a restart. The operational
+  consequence: the server's environment is coupled to the model's Python code and is deployed with it; only a
+  reader in another language, through the format spec, is free of it.
 
 All four, against the real process. The application keeps its own space open throughout; the server is started
 once, and the application commits between two of its calls:
@@ -954,15 +1010,13 @@ attribution with [`history`](#who-changed-it-and-why)):
 
 ```python
 def proposed_by(db, statement_id):
-    """The attribution of the commit that wrote the statement statement_id, or None (not found, not committed)."""
+    """The attribution the statement statement_id records (its commit's), or None (not found, not committed)."""
     tr = db.new_transaction()
     try:
         found = [st for st in semantic(tr).statements() if st["id"] == statement_id]
     finally:
         tr.abort()
-    if not found or found[0]["transaction"] is None:
-        return None
-    return next(entry.attribution for entry in db.history() if entry.version == found[0]["transaction"])
+    return found[0]["attribution"] if found else None
 
 def queue(db):
     """The proposals no later statement has decided: the reviewers' queue."""
@@ -1144,7 +1198,7 @@ Output:
 
 ```text
 erp.User 1843 | The total amount of the user's opportunities that are not lost | ['sum', 'opportunities', ['attr', 'amount'], ['!=', ['attr', 'stage'], ['const', 'lost']]]
-Company pipeline: 27000 (as of version 17). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures and has never been audited. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
+Company pipeline: 27000 (as of version 17). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures; it has never been audited, and no write has reported a violation of it. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 ```
 
 The per-user pipeline is an attribute, and the company's is the sum of it over every user: one tree that names the

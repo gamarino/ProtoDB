@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 15a-evaluating-an-agent.md, line 30 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 55 ----------------------------------------
 import json
 import os
 import subprocess
@@ -102,7 +102,7 @@ def verify(tr, value):
 ids = {name: db.run(lambda tr: verify(tr, value), attribution={"agent": "carla"}) for name, value in VERIFIED.items()}
 space.close()
 
-# -- 15a-evaluating-an-agent.md, line 93 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 118 ----------------------------------------
 CASES = {"cases": [
     {"id": "won", "question": "What is our total of won business?", "answer": "number",
      "ground_truth": {"verified": ids["won"]}},
@@ -117,7 +117,7 @@ CASES = {"cases": [
 with open(os.path.join(home.name, "cases.json"), "w", encoding="utf-8") as f:
     json.dump(CASES, f, indent=2)
 
-# -- 15a-evaluating-an-agent.md, line 122 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 147 ----------------------------------------
 import asyncio
 
 from mcp import ClientSession, StdioServerParameters
@@ -143,7 +143,7 @@ def recorded(case_id, *calls):
                     return [(await client.call_tool(tool, arguments)).content[0].text for tool, arguments in calls]
     return asyncio.run(session())
 
-# -- 15a-evaluating-an-agent.md, line 152 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 177 ----------------------------------------
 WON_TREE = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}
 NOT_WON = {"from": DEALS, "where": ["!=", ["attr", "stage"], ["const", "won"]], "aggregate": ["count"]}
 BIGGEST = {"from": DEALS, "order_by": [[["attr", "amount"], "desc"]], "limit": 1, "select": ["number", "amount"]}
@@ -172,7 +172,7 @@ _expect("""
 ['request_bytes', 'response_bytes', 'tool', 'tree', 'trust', 'version'] ['!=', ['attr', 'stage'], ['const', 'won']] {'basis': 'checked'} version 6
 """)
 
-# -- 15a-evaluating-an-agent.md, line 196 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 221 ----------------------------------------
 def evaluate(*args):
     done = subprocess.run([sys.executable, "-m", "proto_db.agent.evaluate", "--path", PATH, "--database", "erp",
                            *args], cwd=home.name, env=ENV, capture_output=True, text=True)
@@ -188,7 +188,7 @@ trust of the queries it ran {'verified': 1, 'checked': 3, 'unchecked': 0, 'none'
 verified against its inputs; report in report.json
 """)
 
-# -- 15a-evaluating-an-agent.md, line 220 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 245 ----------------------------------------
 with open(os.path.join(home.name, "report.json"), encoding="utf-8") as f:
     report = json.load(f)
 
@@ -210,7 +210,7 @@ margin  -   NOT ANSWERABLE       expected not_answerable       correct | [] | 1 
 {'won': 'some_tree_the_agent_ran_same_result_at_version', 'ann': 'some_tree_the_agent_ran_same_result_at_version', 'largest': 'some_tree_the_agent_ran_same_result_at_version', 'open': 'no_tree_the_agent_ran_same_result_at_version', 'margin': 'not_applicable'}
 """)
 
-# -- 15a-evaluating-an-agent.md, line 283 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 308 ----------------------------------------
 space = ObjectSpace(FileStorage(PATH))
 db = space.open_database("erp")
 NARROWER = dict(VERIFIED["open"], tree=dict(VERIFIED["open"]["tree"],
@@ -243,7 +243,7 @@ verified against its inputs; report in today.json
 open, today: 1 from stmt#... | at the run's version: 2
 """)
 
-# -- 15a-evaluating-an-agent.md, line 332 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 357 ----------------------------------------
 evaluate("--verify", "report.json")
 ANSWERS["answers"]["open"]["answer"] = "2"
 with open(os.path.join(home.name, "answers.json"), "w", encoding="utf-8") as f:
@@ -257,7 +257,7 @@ the report verifies
 exit status: 1
 """)
 
-# -- 15a-evaluating-an-agent.md, line 380 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 408 ----------------------------------------
 from proto_db.agent import evaluate as ev
 
 space = ObjectSpace(FileStorage(PATH))

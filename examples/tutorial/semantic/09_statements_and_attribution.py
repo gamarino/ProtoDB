@@ -81,12 +81,7 @@ _expect("""
 2 {'agent': 'loader', 'activity': 'crm-import', 'source': 'crm:lead/4411'}
 """)
 
-# -- 09-statements-and-attribution.md, line 101 ----------------------------------------
-def written_by(db, statement):
-    """The attribution of the commit that wrote statement (None: unknown), read from the history."""
-    return next((entry.attribution for entry in db.history() if entry.version == statement["transaction"]), None)
-
-# -- 09-statements-and-attribution.md, line 153 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 146 ----------------------------------------
 MEANING = "A possible sale: from the first qualified contact until it is won or lost"
 
 def propose(tr):
@@ -109,7 +104,7 @@ A possible sale: from the first qualified contact until it is won or lost
 [('proposed', False), ('accepted', True)]
 """)
 
-# -- 09-statements-and-attribution.md, line 195 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 188 ----------------------------------------
 second = db.run(lambda tr: semantic(tr).propose("definition", "erp.Opportunity", {"en": "Any deal, signed or not"}),
                 attribution={"agent": "ann"})
 db.run(lambda tr: semantic(tr).withdraw(second, reason="too vague; the accepted meaning stands"),
@@ -127,7 +122,7 @@ superseded supersedes the second proposal: True
 A possible sale: from the first qualified contact until it is won or lost
 """)
 
-# -- 09-statements-and-attribution.md, line 243 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 236 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 def define_then_replace(tr):
@@ -147,7 +142,7 @@ A contact at a customer company
 [('accepted', 2)]
 """)
 
-# -- 09-statements-and-attribution.md, line 279 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 272 ----------------------------------------
 db.run(lambda tr: semantic(tr).retract(replacement, reason="'customer company' excludes suppliers' contacts"),
        attribution={"agent": "carla"})
 tr = db.new_transaction()
@@ -160,7 +155,7 @@ A contact
 ['proposed', 'accepted', 'accepted', 'retracted']
 """)
 
-# -- 09-statements-and-attribution.md, line 311 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 304 ----------------------------------------
 def accepted(kind, subject, value, **qualifiers):
     proposal = db.run(lambda tr: semantic(tr).propose(kind, subject, value, qualifiers=qualifiers or None),
                       attribution={"agent": "ann"})
@@ -187,7 +182,7 @@ _expect("""
 ('The contract value of the sale, over its whole term', None)
 """)
 
-# -- 09-statements-and-attribution.md, line 352 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 357 ----------------------------------------
 accepted("definition", "erp.Opportunity.amount", {"en": "The amount booked in Argentina"}, country="AR")
 tr = db.new_transaction()
 described = semantic(tr).describe("erp.Opportunity", qualifiers={"business_unit": "retail", "country": "AR"})
@@ -199,7 +194,7 @@ _expect("""
 The amount of the sale if it is won
 """)
 
-# -- 09-statements-and-attribution.md, line 395 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 400 ----------------------------------------
 from proto_db.agent import operations
 
 operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "prospect"},
@@ -219,7 +214,7 @@ proposed erp.Opportunity
 refused: the acceptance policy refuses this statement
 """)
 
-# -- 09-statements-and-attribution.md, line 426 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 431 ----------------------------------------
 MONDAY = {"question": "What is the amount of the ERP licences deal?",
           "tree": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "number"], ["const", 1]],
                    "aggregate": ["sum", ["attr", "amount"]]}}
@@ -233,7 +228,7 @@ What is the amount of the ERP licences deal?
 [{'sum': '12500'}]
 """)
 
-# -- 09-statements-and-attribution.md, line 449 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 454 ----------------------------------------
 import re
 
 BY_NUMBER = {"question": "What is the amount of a deal, by its number?", "parameters": {"number": "int"},
@@ -254,7 +249,7 @@ refused: The verified query <id> needs the parameters ['number']; it declares {'
 refused: The parameter 'number' takes a value of the kind 'int'; the value given is not one
 """)
 
-# -- 09-statements-and-attribution.md, line 499 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 505 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 described = s.describe("erp.Opportunity", qualifiers={"business_unit": "retail"})
@@ -263,9 +258,8 @@ print("meaning:", next(a["meaning"] for a in described["attributes"] if a["name"
                  if st["qualifiers"] == {"business_unit": "retail"}]
 proposal = next(st for st in s.statements(subject="erp.Opportunity.amount")
                 if st["id"] == retail_rule["supersedes"])
-authors = {entry.version: entry.attribution for entry in db.history()}
-print("proposed by", authors[proposal["transaction"]]["agent"], "at version", proposal["transaction"])
-print("accepted by", authors[retail_rule["transaction"]]["agent"], "at version", retail_rule["transaction"])
+print("proposed by", proposal["attribution"]["agent"], "at version", proposal["transaction"])
+print("accepted by", retail_rule["attribution"]["agent"], "at version", retail_rule["transaction"])
 tr.abort()
 _expect("""
 meaning: The invoiced amount of the sale, taxes excluded
@@ -273,7 +267,7 @@ proposed by ann at version 11
 accepted by carla at version 12
 """)
 
-# -- 09-statements-and-attribution.md, line 532 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 537 ----------------------------------------
 WIKI = {"erp.Opportunity.amount": "The amount of the sale if it is won"}       # copied once, never updated
 
 tr = db.new_transaction()
@@ -288,7 +282,7 @@ retail    the wiki agrees: False | the model: The invoiced amount of the sale, t
 projects  the wiki agrees: False | the model: The contract value of the sale, over its whole term
 """)
 
-# -- 09-statements-and-attribution.md, line 565 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 570 ----------------------------------------
 def synonyms():
     tr = db.new_transaction()
     found = semantic(tr).describe("erp.Opportunity")["synonyms"]
@@ -303,7 +297,7 @@ before: ['deal']
 after:  ['deal', 'prospect']
 """)
 
-# -- 09-statements-and-attribution.md, line 600 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 605 ----------------------------------------
 accepted("definition", "erp.Opportunity.amount", {"en": "The invoiced amount of a retail sale in Argentina"},
          business_unit="retail", country="AR")
 tr = db.new_transaction()
@@ -314,7 +308,7 @@ _expect("""
 None | The invoiced amount of a retail sale in Argentina
 """)
 
-# -- 09-statements-and-attribution.md, line 626 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 631 ----------------------------------------
 print(next(entry.attribution for entry in db.history() if entry.version == 4))
 space.close()
 _expect("""

@@ -171,12 +171,11 @@ EMEA {'region': 'EMEA'}
 # -- 12-data-modules-and-notes.md, line 295 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
-authors = {entry.version: entry.attribution for entry in db.history()}
 for name in ("competitor", "large", "region"):
     element = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == name)
     module, statement = element["provenance"][0], element["provenance"][1]
     accepted = next(st for st in s.statements(kind="data_extension") if st["id"] == statement)
-    print(f"{name:10} {element['kind']:8} from {module:15} accepted by {authors[accepted['transaction']]['agent']}")
+    print(f"{name:10} {element['kind']:8} from {module:15} accepted by {accepted['attribution']['agent']}")
 print("still notes:", s.notes_usage("erp.Opportunity"))
 tr.abort()
 _expect("""
@@ -186,7 +185,7 @@ region     field    from data:regions    accepted by carla
 still notes: {'erp.Opportunity': {'region': 1}}
 """)
 
-# -- 12-data-modules-and-notes.md, line 325 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 324 ----------------------------------------
 SPREADSHEET = {1: "EMEA"}                         # deal number -> region, kept by hand
 
 db.run(lambda tr: semantic(tr).update(licences, region="APAC"), attribution={"agent": "ann"})
@@ -202,7 +201,7 @@ spreadsheet: EMEA
 the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 11
 """)
 
-# -- 12-data-modules-and-notes.md, line 356 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 355 ----------------------------------------
 RULE = {"name": "large_names_competitor", "scope": "entity", "enforced": False, "level": "warned",
         "meaning": "A large deal names its competitor",
         "expression": {"ast": ["or", ["not", ["attr", "large"]], ["not", ["is_missing", ["attr", "competitor"]]]]}}
@@ -227,7 +226,7 @@ _expect("""
 [('erp.Opportunity.large_names_competitor', 1)]
 """)
 
-# -- 12-data-modules-and-notes.md, line 392 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 391 ----------------------------------------
 def required(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[
         {"name": "competitor", "kind": "field", "value_type": "str", "required": True}])
@@ -240,7 +239,7 @@ _expect("""
 refused: its field 'required' is False, and the extension states True
 """)
 
-# -- 12-data-modules-and-notes.md, line 428 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 427 ----------------------------------------
 def misspelt(tr):
     s = semantic(tr)
     deal = s.query({"from": ["extent", "erp.Opportunity"],

@@ -284,9 +284,11 @@ trees is a well-formed query. The result is a number that means nothing, deliver
 correct one.
 
 The obvious repair is documentation: write the pitfalls in the model's meanings and trust the reader. That is
-what the catalog already does, and the experiment found no measured gain from it on these questions. The one
-technique that the proposal behind the design found with an external measurement is checking the *query*
-against the model before running it. `check_query(tree)` does that. It returns `ok`, or a list of diagnostics,
+what the catalog already does, and the experiment found no measured gain from it on these questions. The design's
+answer is to check the *query* against the model before running it, which catches a wrong question whether or not
+the reader read the meanings. Whether that helps an agent measurably is argued here, not measured: the
+experiment's mode that would measure it has not been run (below, "What the check does not claim"). `check_query(tree)`
+does that check. It returns `ok`, or a list of diagnostics,
 each with the path of the node in the tree, the element involved, what the catalog says about it (its meaning,
 cardinality, unit or rule level) and a suggested repair:
 
@@ -358,6 +360,80 @@ deal that stores its currency (a field `currency`, the unit `currency:currency`)
 nothing when the deals summed share a currency, and is refused when they do not. Chapter 15 turns the warning
 into one sentence of the agent's answer.
 
+Here is that model choice made, so that you see a sum come back with nothing to qualify. The unit of a stored field
+is part of its shape (chapter 5), so a module cannot change `amount`'s; a module that prices each deal in its own
+currency declares a field `currency` and an amount in it, `price`, in `currency:currency`. To leave this chapter's
+database as it is, the block uses a database of its own, and writes the module into a temporary folder as chapter
+1a does:
+
+```python
+import pathlib
+import sys
+import tempfile
+
+from proto_db.agent import operations
+
+PRICED = """
+from decimal import Decimal
+
+from proto_db.registry import module
+from proto_db.semantic import Extension, Field
+
+priced = module("erp_priced", depends=("erp_model",))
+
+
+class PricedOpportunity(Extension):
+    __extends__ = "erp.Opportunity"
+    currency = Field(str, meaning="The ISO 4217 code of the currency the deal is priced in")
+    price = Field(Decimal, unit="currency:currency", meaning="The price of the sale, in the deal's currency")
+"""
+priced_code = tempfile.TemporaryDirectory(prefix="erp-priced-")
+pathlib.Path(priced_code.name, "erp_priced.py").write_text(PRICED, encoding="utf-8")
+sys.path.insert(0, priced_code.name)
+
+with ObjectSpace(MemoryStorage()) as priced_space:
+    priced_db = priced_space.new_database("erp")
+    priced_db.run(lambda tr: tr.install_module("erp_priced"))
+
+    def priced_deals(tr):
+        s = semantic(tr)
+        ann = s.create("erp.User", login="ann", name="Ann Lee")
+        pat = s.create("erp.Person", name="Pat Doe")
+        for number, currency, price in ((1, "EUR", "12000"), (2, "EUR", "3000"), (3, "USD", "5000")):
+            s.create("erp.Opportunity", number=number, title=f"deal {number}", amount=Decimal(price),
+                     currency=currency, price=Decimal(price), owner=ann, contact=pat)
+    priced_db.run(priced_deals)
+
+    PRICES = {"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "price"]]}
+    for label, tree in (("in euros", {**PRICES, "where": ["==", ["attr", "currency"], ["const", "EUR"]]}),
+                        ("per currency", {**PRICES, "group_by": [["attr", "currency"]],
+                                          "order_by": [[["attr", "currency"], "asc"]]}),
+                        ("everything", PRICES)):
+        answer = operations.query(priced_db, tree, checked=True)
+        if "rows" in answer:
+            print(f"{label:12}", answer["rows"], "| diagnostics:", answer.get("diagnostics", []),
+                  "| caveats:", answer.get("caveats", []))
+        else:
+            print(f"{label:12} refused |", answer["diagnostics"][0]["repair"])
+sys.path.remove(priced_code.name)
+priced_code.cleanup()
+```
+
+Output:
+
+```text
+in euros     [{'sum': '15000'}] | diagnostics: [] | caveats: []
+per currency [{'group': ['EUR'], 'sum': '15000'}, {'group': ['USD'], 'sum': '5000'}] | diagnostics: [] | caveats: []
+everything   refused | erp.Opportunity.price is in 'currency:currency', and a group holds more than one currency: group by currency (or filter to one)
+```
+
+The euros and the per-currency sums come back clean: the check read each deal's currency, found one per group, and
+had nothing to add (and no operational rule governs `price`, so there is no caveat either). The sum of everything
+adds euros to dollars, and the checked query refuses it with the repair. A warning that appears on every sum is
+therefore not a property of `proto_db`: it is what this ERP's `currency:company` says, and the model is where it
+changes. (A program's plain `query` does not run this unit check, which reads data to decide; it is one of
+`diagnose`'s findings, so a program that sums money asks `diagnose` first, as `checked_query` of chapter 1a does.)
+
 **Why errors and warnings differ.** An error means the answer cannot mean what the question meant: summing
 two currencies has no value to be right about. The query is refused, and the diagnostics come back in place of
 rows, so the agent repairs and asks again. A warning means the answer is *meaningful but qualified*: the amount
@@ -367,11 +443,16 @@ with the qualification; turning an error into a warning would deliver the meanin
 exists to stop. The line is whether a correct reading of the answer *exists*.
 
 **A declared list that is not enforced.** `stage` is an unnamed `Enum`: its values are described, not enforced
-(chapter 1), so a stored deal *can* hold `maybe`. Why, then, is `stage == "maybe"` an error and not a warning? Because
-the check judges the question against the model, and the model says the stages are those five: a tree comparing
-with a sixth almost always means a word the asker invented ("closed", "open"), and answering it would hide the
-mistake behind an empty result. The question an auditor really means, "which deals hold a stage outside the list?",
-is written as such, with `not in` over the declared values, and the check accepts it:
+(chapter 1), so a stored deal *can* hold `maybe`. That is why `stage == "maybe"` is a warning and not an error. The
+check judges the question against the model, and the model says the stages are those five, so a tree comparing with
+a sixth almost always means a word the asker invented ("closed", "open"); but the list is not a guarantee, so the
+answer still depends on what is stored, and the query runs. Where the finding reaches the asker matters, so here it
+is for each one: a program's plain `query` checks names and kinds before reading, refuses only a comparison that can
+never match (over an enforced list), and otherwise answers with the finding in its `diagnostics`; `diagnose`, run
+before the query, reports it in a program; `check_query`, and `query` with `checked=True`, report it to an agent.
+None of them answers a bare `0`, and a program that reads only `rows` misses it, which is why chapter 1a's
+`checked_query` asks `diagnose` first. The question an auditor really means, "which deals hold a stage outside the
+list?", is written as such, with `not in` over the declared values, and the check accepts it:
 
 ```python
 OFF_LIST = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
@@ -548,12 +629,16 @@ the repaired question?
 
 `closed` is not a declared value of `stage`, so the check returns an `undeclared_value` finding naming the values the
 model declares: a warning, since the list is described and not enforced, so `ok` stays true and the query would answer
-0 with the warning beside it. The business meaning of "closed" is "won or lost", which the repaired tree says with `in`:
+0 with the warning beside it. What "closed" means is a question for the model, not for whoever writes the tree: the
+agent looks for the word in what `describe` states, and finds it in the meaning of the intent `move_to`:
 
 ```python
 checked = operations.check_query(db, {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]],
                                       "aggregate": ["sum", ["attr", "amount"]]})
 print(checked["ok"], [d["code"] for d in checked["diagnostics"]])
+described = operations.describe(db, "erp.Opportunity")
+print([f"{element['name']}: {element['meaning']}" for element in described["attributes"] + described["intents"]
+       if "closed" in (element.get("meaning") or "")])
 repaired = {"from": DEALS, "where": ["in", ["attr", "stage"], ["const", ["won", "lost"]]],
             "aggregate": ["sum", ["attr", "amount"]]}
 print(operations.check_query(db, repaired)["ok"], operations.query(db, repaired)["rows"])
@@ -564,12 +649,15 @@ Output:
 
 ```text
 True ['undeclared_value', 'mixed_units']
+['move_to: Move the opportunity to another stage; a won or lost opportunity is closed']
 True [{'sum': '26500'}]
 ```
 
-The first check holds the `undeclared_value` warning and the "unit not checked" warning on `amount`; the repaired
-tree keeps only the second. The agent interface answers in JSON, so the decimal sum comes back
-as a string, exactly as stored.
+The first check holds the `undeclared_value` warning and the "unit not checked" warning on `amount`. The model states
+the meaning of "closed" in one sentence, "a won or lost opportunity is closed", and the repaired tree says exactly
+that with `in`; it keeps only the unit warning. (Chapter 15 makes this search a function of the agent's host,
+`settle`, and has the agent propose "closed" as a defined concept so that the next one finds it as a term.) The agent
+interface answers in JSON, so the decimal sum comes back as a string, exactly as stored.
 
 </details>
 

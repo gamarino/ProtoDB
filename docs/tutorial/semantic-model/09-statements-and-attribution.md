@@ -94,21 +94,14 @@ hook.
 agent writing a proposal for a person. The two names are different facts, and a trail that kept one would lose
 the one a reviewer needs.
 
-**Who wrote a statement, as a recipe.** A statement records the version of the commit that wrote it
-(`transaction`), not its author: the author is the attribution of that commit, read from the history. Every
-"who changed it?" in this tutorial is that one join, and it is worth naming once:
-
-```python
-def written_by(db, statement):
-    """The attribution of the commit that wrote statement (None: unknown), read from the history."""
-    return next((entry.attribution for entry in db.history() if entry.version == statement["transaction"]), None)
-```
-
-Its cost is the cost of `db.history()`, which lists every version of the database, newest first: fine for an
-audit or a review screen, wasteful inside a loop over many statements. For many statements, build the map once,
-`authors = {entry.version: entry.attribution for entry in db.history()}`, and look each one up in it, as the
-sections below do. (A statement that carried its author would make this a field read; the design keeps the author
-on the commit, where it cannot disagree with the data, and pays this lookup for it.)
+**Who wrote a statement: a field, not a lookup.** A statement records the version its commit produced
+(`transaction`) and a copy of that commit's attribution (`attribution`), written by the engine at commit. So "who
+changed this meaning?" is a field read, `statement["attribution"]`, and every later chapter reads it that way. The
+copy cannot disagree with the commit: the writer declares the attribution once, for the commit, and the engine copies
+it into each statement the commit writes. (Two cases read `None`: a statement still pending in an open transaction,
+which has no commit yet, and a record written before the field existed, whose author is the attribution of its
+commit in `db.history()`.) The agent interface answers the same question for a subject with its `history` operation,
+`operations.history(db, subject)`, which chapter 15 shows from the tool server; a Python program may call it too.
 
 ## Six mechanisms or one
 
@@ -339,6 +332,18 @@ Output:
 ('The contract value of the sale, over its whole term', None)
 ```
 
+**What a qualifier scopes, and what it does not.** A qualifier scopes *words*: definitions, labels, notes, what
+`describe` and the verbalization say to a reader of that scope. It never changes what is stored or computed. A
+query has no qualified view: it reads the stored `amount` and evaluates every expression as the unqualified model
+states it, whoever asks. So the two meanings above are correct only as descriptions of *what each unit stores*: the
+retail unit's deals hold the invoiced amount, the projects unit's deals hold the contract value, each written by
+that unit's own process. They are not two computations over one number, and a sum across both units adds two kinds
+of figure. The model should then say which kind each deal holds, as a stored field a query can filter or group by
+(chapter 13's `BusinessUnit.sales_basis` is one), not leave it to the reader's scope. A metric whose *computation*
+differs per unit is two defined concepts, with two names (`invoiced_revenue`, `contract_revenue`), each with its own
+expression and meaning. The model accepts a qualified `defined_concept`, and `describe` in that scope shows its
+expression, but no query evaluates it: queries read the unqualified model. Do not use qualifiers for computations.
+
 What if two statements say different things in the same scope? The tempting rule is "last write wins", and it
 is the wrong one for meaning: it would let a later, careless statement silently overturn an earlier, careful
 one with no one noticing. Two accepted statements in force with the same subject, the same kind, the same
@@ -494,7 +499,8 @@ pretending this hook is it.
 
 A retail analyst is about to sum amounts, and asks the question every analyst should ask first: what does this
 attribute mean *for my unit*, who said so, and when? The obvious answer is to ask a colleague, who remembers a
-meeting. The model answers from its statements and the attribution of their commits, without anyone's memory:
+meeting. The model answers from its statements, each of which carries the attribution of its commit, without anyone's
+memory:
 
 ```python
 tr = db.new_transaction()
@@ -505,9 +511,8 @@ print("meaning:", next(a["meaning"] for a in described["attributes"] if a["name"
                  if st["qualifiers"] == {"business_unit": "retail"}]
 proposal = next(st for st in s.statements(subject="erp.Opportunity.amount")
                 if st["id"] == retail_rule["supersedes"])
-authors = {entry.version: entry.attribution for entry in db.history()}
-print("proposed by", authors[proposal["transaction"]]["agent"], "at version", proposal["transaction"])
-print("accepted by", authors[retail_rule["transaction"]]["agent"], "at version", retail_rule["transaction"])
+print("proposed by", proposal["attribution"]["agent"], "at version", proposal["transaction"])
+print("accepted by", retail_rule["attribution"]["agent"], "at version", retail_rule["transaction"])
 tr.abort()
 ```
 

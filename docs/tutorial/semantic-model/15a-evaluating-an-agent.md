@@ -23,6 +23,31 @@ evaluation reads that record, exactly as it would read the record of a real run.
   its run read;
 * the report's self-check, and what this measurement does **not** claim.
 
+## The contract between the host and the evaluator
+
+The evaluation reads one line of the agent's final answer, and the host decides what goes into it. The agent ends
+its answer with a line `ANSWER: <value>`, where the value is a figure (a number or a date), a cell (the entity a
+question about *which* entity names), or exactly `NOT ANSWERABLE`. Everything before that line is free text for the
+user: the sentence of chapter 15's answer policy, with the version, the trust, the caveats and the parts of the
+question not answered. A host that builds that sentence with `answer_text` (chapter 15) prints it and then the line:
+
+```text
+Won: 11000 (as of version 7). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures; ...
+ANSWER: 11000
+```
+
+Three consequences, worth knowing before you build a host:
+
+* **The policy sentence is not scored.** Whether the agent stated the version, the trust, the caveats or the part
+  it dropped is not measured here (see "What this measures, and what it does not", below).
+* **A refusal is the exact marker.** When nothing meaningful of the question remains (chapter 15, rule 1), the
+  line is `ANSWER: NOT ANSWERABLE`. A refusal written in words ("the model does not define churn") is free text: as
+  a final answer it is scored as neither a value nor the marker, and counts as wrong, because the evaluation never
+  reads prose to decide what an answer meant.
+* **A partial answer is scored as a figure.** "Closed deals, at any date" (chapter 15) answers part of the
+  question; its line carries the figure, and the evaluation compares it with the owners' answer to the *whole*
+  question. Answering part of a question is honest when the sentence says so, and still a different figure.
+
 ## The database and its verified queries
 
 The ERP of chapter 15, five deals (one lost), and the questions the sales manager settled, as verified queries:
@@ -182,9 +207,9 @@ Output:
 ['request_bytes', 'response_bytes', 'tool', 'tree', 'trust', 'version'] ['!=', ['attr', 'stage'], ['const', 'won']] {'basis': 'checked'} version 6
 ```
 
-The answers file is what a host records from a real run: per case the text after `ANSWER:` (the format of the
-agent experiment, chapter 8), and the path of that case's usage log, relative to the file. A run that failed can
-say so with `"exit_code"` or `"timed_out"`, and is then never correct.
+The answers file is what a host records from a real run: per case the text after `ANSWER:` (the contract above,
+which is also the agent experiment's, chapter 8), and the path of that case's usage log, relative to the file. A run
+that failed can say so with `"exit_code"` or `"timed_out"`, and is then never correct.
 
 ## The evaluation
 
@@ -356,6 +381,9 @@ exit status: 1
   the ones the database cannot answer.
 * **The same result, not the same definition.** A tree of the agent's that gives the owners' figure on one version's
   data may still state something else; only a question the data can tell apart shows it.
+* **Not the answer policy.** Only the value after `ANSWER:` is scored. Whether the answer named its version and
+  trust, stated its caveats and warnings, or said which part of the question it did not answer (chapter 15's six
+  rules) is not graded; a host that wants those checked checks them itself, from the usage log and the answer text.
 * **Only settled questions.** A question no verified query covers has no ground truth here; the evaluation does
   not judge an answer by its likeness to another answer, and no language model grades another.
 * **Repetition is the operator's.** A language model may answer differently on each run; one run per question is
