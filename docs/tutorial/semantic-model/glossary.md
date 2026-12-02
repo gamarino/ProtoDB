@@ -221,7 +221,7 @@ is shared by every field that names it and is enforced (structural) or described
 ### evaluation (of an agent)
 The operator's measurement of whether an agent answers settled questions the way the model's owners do: an
 *evaluation set* (a file of questions, each tied to a *verified_query* or marked not answerable), an agent's
-recorded answers and usage logs, scored exactly at one version (`python -m proto_db.agent.evaluate`). It is no agent
+recorded answers and usage logs, scored exactly at the version each run read (`python -m proto_db.agent.evaluate`). It is no agent
 tool and publishes no accuracy figure. Taught in [15a](15a-evaluating-an-agent.md).
 
 ### exception

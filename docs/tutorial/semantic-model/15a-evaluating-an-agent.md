@@ -17,8 +17,10 @@ evaluation reads that record, exactly as it would read the record of a real run.
 * an evaluation set: the questions in the words a user would use, each tied to a verified query (with its
   parameters) or marked as one the database cannot answer;
 * a recorded run, one server and one usage log per question;
-* the evaluation: exact scoring, the agent's own trees run again, the trust of the answers it used, its tool calls;
-* what happens when the owners change a verified query after the run, and why an evaluation names its version;
+* the evaluation: exact scoring at the version the run read, the agent's own trees run again, the trust of the
+  answers it used, its tool calls;
+* what happens when the owners change a verified query after the run, and why a case is evaluated at the version
+  its run read;
 * the report's self-check, and what this measurement does **not** claim.
 
 ## The database and its verified queries
@@ -111,9 +113,11 @@ lives in the file.
 
 ## A recorded run
 
-Each question gets a server of its own, started with `--usage-log`, so that each case has its own log. A `query`
-line of the log holds the tree the agent sent and the `trust` its answer stated; a line never holds rows. The helper
-below plays the agent's calls through the real server, the way an MCP host would (chapter 15's `ask`):
+Each question gets a server of its own, started with `--usage-log`, so that each case has its own log, and with
+`--log-trees`, so that a `query` line also holds the tree the agent sent, the `trust` its answer stated and the
+`version` it read. A line never holds rows. Logging the trees is a choice the operator makes: a tree holds what the
+agent wrote, which may include a name a user typed, so by default the log keeps only the sizes. The helper below
+plays the agent's calls through the real server, the way an MCP host would (chapter 15's `ask`):
 
 ```python
 import asyncio
@@ -132,7 +136,7 @@ def recorded(case_id, *calls):
     """Play the calls through a server whose usage log is logs/<case_id>.jsonl; the text of each answer."""
     server = StdioServerParameters(command=sys.executable, env=ENV, args=[
         "-m", "proto_db.agent", "--path", PATH, "--database", "erp", "--checked",
-        "--usage-log", os.path.join(home.name, "logs", f"{case_id}.jsonl")])
+        "--usage-log", os.path.join(home.name, "logs", f"{case_id}.jsonl"), "--log-trees"])
     async def session():
         with open(os.path.join(home.name, "server.log"), "a", encoding="utf-8") as errlog:
             async with stdio_client(server, errlog=errlog) as (read, write):
@@ -156,7 +160,6 @@ _, biggest = recorded("largest", ("check_answerable", {"terms": ["deal", "bigges
 [not_won] = recorded("open", ("query", {"tree": NOT_WON}))
 [margin] = recorded("margin", ("check_answerable", {"terms": ["gross margin", "deal"]}))
 
-RUN_VERSION = json.loads(won)["version"]["number"]          # the version the run read
 ANSWERS = {"agent": "recorded run (no language model)", "answers": {
     "won": {"answer": "11000.00", "usage_log": "logs/won.jsonl"},
     "ann": {"answer": "3000", "usage_log": "logs/ann.jsonl"},
@@ -169,15 +172,14 @@ with open(os.path.join(home.name, "answers.json"), "w", encoding="utf-8") as f:
 
 with open(os.path.join(home.name, "logs", "open.jsonl"), encoding="utf-8") as f:
     line = json.loads(f.readline())
-print(sorted(line), line["tree"]["where"], line["trust"])
-print("the run read version", RUN_VERSION)
+print(sorted(line), line["tree"]["where"], line["trust"], "version", line["version"]["number"])
+RUN_VERSION = line["version"]["number"]
 ```
 
 Output:
 
 ```text
-['request_bytes', 'response_bytes', 'tool', 'tree', 'trust'] ['!=', ['attr', 'stage'], ['const', 'won']] {'basis': 'checked'}
-the run read version 6
+['request_bytes', 'response_bytes', 'tool', 'tree', 'trust', 'version'] ['!=', ['attr', 'stage'], ['const', 'won']] {'basis': 'checked'} version 6
 ```
 
 The answers file is what a host records from a real run: per case the text after `ANSWER:` (the format of the
@@ -186,7 +188,10 @@ say so with `"exit_code"` or `"timed_out"`, and is then never correct.
 
 ## The evaluation
 
-The operator runs the command against the database, the set and the answers, and names the version the run read:
+The operator runs the command against the database, the set and the answers. Each case is evaluated at the version
+its answers read, which the log names: the agent's answer was true, or not, of that version's data and definitions,
+and of no other. (A run whose queries read several versions, or a log written without `--log-trees`, names no single
+version; then the operator names one with `--version`, and every case read at another version is flagged.)
 
 ```python
 def evaluate(*args):
@@ -195,21 +200,22 @@ def evaluate(*args):
     print(done.stdout.strip() or done.stderr.strip())
     return done.returncode
 
-evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "report.json",
-         "--version", str(RUN_VERSION))
+evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "report.json")
 ```
 
 Output:
 
 ```text
-recorded run (no language model): 4 of 5 correct at version 6; not answerable detected 1 of 1
-verdicts {'correct': 4, 'wrong': 1}; trees {'equivalent': 3, 'not applicable': 1, 'not equivalent': 1}; trust {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0}
+recorded run (no language model): 4 of 5 correct at version(s) [6]; not answerable detected 1 of 1
+verdicts {'correct': 4, 'wrong': 1}
+trees the agent ran (same result on that version's data, not the same definition): {'no_tree_the_agent_ran_same_result_at_version': 1, 'not_applicable': 1, 'some_tree_the_agent_ran_same_result_at_version': 3}
+trust of the queries it ran {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0, 'not_logged': 0}
 verified against its inputs; report in report.json
 ```
 
-Each case of the report says what the agent answered, what the verified query answers at that version, the
-verdict, and what became of every tree the agent ran: run again by the evaluation, at the same version, and judged
-by the same rule as the final answer:
+Each case of the report names its version and says what the agent answered, what the verified query answers at that
+version, the verdict, and what became of every tree the agent ran: run again by the evaluation, at the same version,
+and judged by the same rule as the final answer:
 
 ```python
 with open(os.path.join(home.name, "report.json"), encoding="utf-8") as f:
@@ -219,46 +225,57 @@ def short(text):
     return text.split("#")[0] + "#..." if text and "#" in text else text
 
 for case in report["cases"]:
-    trees = [(short(str(t["result"])), t["equivalent"], t["trust"]) for t in case["trees"] if "result" in t]
-    print(f"{case['id']:8} {short(case['answer'])!s:22} expected {short(case['expected'])!s:22} {case['verdict']:8}"
-          f" | trees {case['tree_verdict']}: {trees} | tool calls: {case['tool_calls']}")
+    trees = [(short(str(t["result"])), t["same_result_at_version"], t["trust"]) for t in case["trees"] if "result" in t]
+    version = f"v{case['version']['number']}" if case["version"] else "-"
+    print(f"{case['id']:7} {version:3} {short(case['answer'])!s:20} "
+          f"expected {short(case['expected'])!s:20} {case['verdict']:7} | {trees} | {case['tool_calls']} call(s)")
+print({case["id"]: case["agent_trees"] for case in report["cases"]})
 ```
 
 Output:
 
 ```text
-won      11000.00               expected 11000                  correct  | trees equivalent: [('11000', True, 'checked')] | tool calls: 1
-ann      3000                   expected 3000                   correct  | trees equivalent: [('3000', True, 'verified')] | tool calls: 1
-largest  erp.Opportunity#...    expected erp.Opportunity#...    correct  | trees equivalent: [('erp.Opportunity#...', True, 'checked')] | tool calls: 2
-open     3                      expected 2                      wrong    | trees not equivalent: [('3', False, 'checked')] | tool calls: 1
-margin   NOT ANSWERABLE         expected not_answerable         correct  | trees not applicable: [] | tool calls: 1
+won     v6  11000.00             expected 11000                correct | [('11000', True, 'checked')] | 1 call(s)
+ann     v6  3000                 expected 3000                 correct | [('3000', True, 'verified')] | 1 call(s)
+largest v6  erp.Opportunity#...  expected erp.Opportunity#...  correct | [('erp.Opportunity#...', True, 'checked')] | 2 call(s)
+open    v6  3                    expected 2                    wrong   | [('3', False, 'checked')] | 1 call(s)
+margin  -   NOT ANSWERABLE       expected not_answerable       correct | [] | 1 call(s)
+{'won': 'some_tree_the_agent_ran_same_result_at_version', 'ann': 'some_tree_the_agent_ran_same_result_at_version', 'largest': 'some_tree_the_agent_ran_same_result_at_version', 'open': 'no_tree_the_agent_ran_same_result_at_version', 'margin': 'not_applicable'}
 ```
 
 Read it line by line:
 
 * **won**: `11000.00` against the verified `11000` is correct: numbers are compared as decimals, never as text. The
-  agent wrote its own tree, and that tree gives the owners' figure: `equivalent`. Its trust was `checked` (the
-  server checked it against the model; nobody verified it).
+  agent wrote its own tree, and that tree gives the owners' figure on version 6's data:
+  `some_tree_the_agent_ran_same_result_at_version`. Its trust was `checked` (the server checked it against the
+  model; nobody verified it).
 * **ann**: the agent ran the verified query itself, by reference, with the parameter; the trust it quoted was
   `verified`.
 * **largest**: a cell name, compared character for character (case included). The agent's tree selected other
   values than the owners' (`number` and `amount`), but for a question about *which* entity, a tree's answer is the
-  entity of its one row, so the tree is `equivalent`. It took two calls: `check_answerable` first, then `query`. A
-  tree that gives several rows, or several values for a number, gives no answer of its own and is never
-  `equivalent`: the tree verdict says whether some tree the agent ran gives the owners' answer by itself.
+  entity of its one row, so the tree gives the same result. It took two calls: `check_answerable` first, then
+  `query`. A tree that gives several rows, or several values for a number, gives no answer of its own and never
+  counts: `agent_trees` says whether *some tree the agent ran* gives the owners' answer by itself.
 * **open**: wrong, and the evaluation shows where it went wrong: the agent's tree counts 3 deals, the owners'
   definition 2. Its words "open" and "not won" are not the same set; the lost deal is in one and not the other.
 * **margin**: the database holds no cost, so the only correct answer is `NOT ANSWERABLE`, written exactly. Any
-  figure, or a declaration written otherwise (`Not answerable.`), is wrong, as in the agent experiment.
+  figure, or a declaration written otherwise (`Not answerable.`), is wrong, as in the agent experiment. The agent ran
+  no query, so the case has no version, and needs none.
+
+**The same result is not the same definition.** A tree "gives the same result at that version" when, on the data
+that version holds, it answers what the verified query answers; it does not show that it states the same thing.
+"open" shows why: "not won" and "still being worked" differ here only because one deal is lost. On a database with
+no lost deal the agent's tree would have given the same result, and the difference would have stayed invisible.
 
 The scoring is the agent experiment's, not a copy of it: `benchmarks/semantic/agent_experiment.py` imports
 `score` and `answer_of` from `proto_db.agent.evaluate`, so there is one definition of "correct" in the repository.
 
 ## The owners change a definition after the run
 
-A week later Carla decides that a lead is not yet a deal being worked, and replaces the verified query. The
-evaluation of the same run, without `--version`, now measures it against a definition the agent never had the
-chance to follow; with the run's version it measures what the run could have known:
+A week later Carla decides that a lead is not yet a deal being worked, and replaces the verified query. Evaluated
+again, the run is still measured at version 6, the version its answers read, so nothing changes. An operator who
+names today's version measures the run against a definition the agent never had the chance to follow; the
+evaluation does it, and flags every case whose run read another version, rather than score it silently:
 
 ```python
 space = ObjectSpace(FileStorage(PATH))
@@ -269,7 +286,8 @@ db.run(lambda tr: semantic(tr).replace(ids["open"], NARROWER, reason="a lead is 
        attribution={"agent": "carla"})
 space.close()
 
-evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "today.json")
+evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "again.json")
+evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "today.json", "--version", "7")
 with open(os.path.join(home.name, "today.json"), encoding="utf-8") as f:
     today = {case["id"]: case for case in json.load(f)["cases"]}
 print("open, today:", today["open"]["expected"], "from", short(today["open"]["verified_query"]),
@@ -279,23 +297,34 @@ print("open, today:", today["open"]["expected"], "from", short(today["open"]["ve
 Output:
 
 ```text
-recorded run (no language model): 4 of 5 correct at version 7; not answerable detected 1 of 1
-verdicts {'correct': 4, 'wrong': 1}; trees {'equivalent': 3, 'not applicable': 1, 'not equivalent': 1}; trust {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0}
+recorded run (no language model): 4 of 5 correct at version(s) [6]; not answerable detected 1 of 1
+verdicts {'correct': 4, 'wrong': 1}
+trees the agent ran (same result on that version's data, not the same definition): {'no_tree_the_agent_ran_same_result_at_version': 1, 'not_applicable': 1, 'some_tree_the_agent_ran_same_result_at_version': 3}
+trust of the queries it ran {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0, 'not_logged': 0}
+verified against its inputs; report in again.json
+recorded run (no language model): 4 of 5 correct at version(s) [7]; not answerable detected 1 of 1
+verdicts {'correct': 4, 'wrong': 1}
+trees the agent ran (same result on that version's data, not the same definition): {'no_tree_the_agent_ran_same_result_at_version': 1, 'not_applicable': 1, 'some_tree_the_agent_ran_same_result_at_version': 3}
+trust of the queries it ran {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0, 'not_logged': 0}
+[WARNING] case won: its run read version(s) [6]; it was evaluated at version 7
+[WARNING] case ann: its run read version(s) [6]; it was evaluated at version 7
+[WARNING] case largest: its run read version(s) [6]; it was evaluated at version 7
+[WARNING] case open: its run read version(s) [6]; it was evaluated at version 7
 verified against its inputs; report in today.json
 open, today: 1 from stmt#... | at the run's version: 2
 ```
 
 The case still names the first statement's id: the evaluation follows the verified query's chain to the statement
-in force at the version it evaluates, so a set survives a replacement without being edited, and an evaluation
-pinned to an earlier version uses the tree in force then. A verified query retracted at that version is no ground
+in force at the version it evaluates, so a set survives a replacement without being edited, and a case evaluated at
+an earlier version uses the tree in force then. A verified query retracted at that version is no ground
 truth, and the evaluation stops and says so rather than score against nothing.
 
 ## A report checks itself
 
-The report records the version (number and `ref`), the inputs and their SHA-256. Before it is written, and again
-whenever `--verify` is run, the inputs are read again, every case is evaluated again at the recorded version, and
-the summary is counted again. The first report still verifies after Carla's change, because it names its version;
-an answers file edited afterwards does not:
+The report records the version of every case (number and `ref`), the inputs and their SHA-256. Before it is
+written, and again whenever `--verify` is run, the inputs are read again, every case is evaluated again at its
+version, and the summary is counted again. The first report still verifies after Carla's change, because its cases
+name their version; an answers file edited afterwards does not:
 
 ```python
 evaluate("--verify", "report.json")
@@ -310,7 +339,7 @@ Output:
 ```text
 the report verifies
 [FAILED] the inputs changed since the report (their SHA-256 differs): ['answers.json']
-[FAILED] case open: re-evaluated as 'correct' (trees: 'not equivalent'); the report says 'wrong' (trees: 'not equivalent'); the fields that differ: ['answer', 'correct', 'verdict']
+[FAILED] case open: re-evaluated as 'correct' (agent trees: 'no_tree_the_agent_ran_same_result_at_version'); the report says 'wrong' (agent trees: 'no_tree_the_agent_ran_same_result_at_version'); the fields that differ: ['answer', 'correct', 'verdict']
 2 problems
 exit status: 1
 ```
@@ -322,6 +351,8 @@ exit status: 1
   the semantic model or of a language model in general, and nothing in this repository publishes one. Five
   questions measure nothing beyond themselves; a useful set has the questions your users actually ask, including
   the ones the database cannot answer.
+* **The same result, not the same definition.** A tree of the agent's that gives the owners' figure on one version's
+  data may still state something else; only a question the data can tell apart shows it.
 * **Only settled questions.** A question no verified query covers has no ground truth here; the evaluation does
   not judge an answer by its likeness to another answer, and no language model grades another.
 * **Repetition is the operator's.** A language model may answer differently on each run; one run per question is
@@ -339,8 +370,9 @@ evaluation say about the answer, and about the tree?
 <summary>Solution</summary>
 
 Sum over every deal gives 24400, not 11000, so if the agent printed 11000 it did not take the figure from that
-tree. The answer is still scored `correct` (the answer is what the user reads), and the tree verdict says the tree
-was `not equivalent`: the report exposes an answer the agent's own queries do not support.
+tree. The answer is still scored `correct` (the answer is what the user reads), and `agent_trees` says that no tree
+the agent ran gave the same result at that version: the report exposes an answer the agent's own queries do not
+support. (This usage line names no version, so the exercise names the run's.)
 
 ```python
 from proto_db.agent import evaluate as ev
@@ -348,12 +380,12 @@ from proto_db.agent import evaluate as ev
 space = ObjectSpace(FileStorage(PATH))
 db = space.open_database("erp")
 ALL = {"tool": "query", "request_bytes": 0, "response_bytes": 0, "trust": {"basis": "checked"},
-       "tree": {"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]}}
+       "version": None, "tree": {"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]}}
 cases = [case for case in CASES["cases"] if case["id"] == "won"]
 answers = {"agent": "exercise", "answers": {"won": {"answer": "11000", "exit_code": 0, "timed_out": False,
                                                     "usage_log": None, "usage": [ALL]}}}
 [case] = ev.evaluate(db, cases, answers, version=RUN_VERSION)["cases"]
-print(case["verdict"], "|", case["tree_verdict"], case["trees"][0]["result"])
+print(case["verdict"], "|", case["agent_trees"], case["trees"][0]["result"])
 space.close()
 home.cleanup()
 ```
@@ -361,7 +393,7 @@ home.cleanup()
 Output:
 
 ```text
-correct | not equivalent 24400
+correct | no_tree_the_agent_ran_same_result_at_version 24400
 ```
 
 </details>

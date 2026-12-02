@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 15a-evaluating-an-agent.md, line 28 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 30 ----------------------------------------
 import json
 import os
 import subprocess
@@ -102,7 +102,7 @@ def verify(tr, value):
 ids = {name: db.run(lambda tr: verify(tr, value), attribution={"agent": "carla"}) for name, value in VERIFIED.items()}
 space.close()
 
-# -- 15a-evaluating-an-agent.md, line 91 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 93 ----------------------------------------
 CASES = {"cases": [
     {"id": "won", "question": "What is our total of won business?", "answer": "number",
      "ground_truth": {"verified": ids["won"]}},
@@ -117,7 +117,7 @@ CASES = {"cases": [
 with open(os.path.join(home.name, "cases.json"), "w", encoding="utf-8") as f:
     json.dump(CASES, f, indent=2)
 
-# -- 15a-evaluating-an-agent.md, line 118 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 122 ----------------------------------------
 import asyncio
 
 from mcp import ClientSession, StdioServerParameters
@@ -134,7 +134,7 @@ def recorded(case_id, *calls):
     """Play the calls through a server whose usage log is logs/<case_id>.jsonl; the text of each answer."""
     server = StdioServerParameters(command=sys.executable, env=ENV, args=[
         "-m", "proto_db.agent", "--path", PATH, "--database", "erp", "--checked",
-        "--usage-log", os.path.join(home.name, "logs", f"{case_id}.jsonl")])
+        "--usage-log", os.path.join(home.name, "logs", f"{case_id}.jsonl"), "--log-trees"])
     async def session():
         with open(os.path.join(home.name, "server.log"), "a", encoding="utf-8") as errlog:
             async with stdio_client(server, errlog=errlog) as (read, write):
@@ -143,7 +143,7 @@ def recorded(case_id, *calls):
                     return [(await client.call_tool(tool, arguments)).content[0].text for tool, arguments in calls]
     return asyncio.run(session())
 
-# -- 15a-evaluating-an-agent.md, line 148 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 152 ----------------------------------------
 WON_TREE = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}
 NOT_WON = {"from": DEALS, "where": ["!=", ["attr", "stage"], ["const", "won"]], "aggregate": ["count"]}
 BIGGEST = {"from": DEALS, "order_by": [[["attr", "amount"], "desc"]], "limit": 1, "select": ["number", "amount"]}
@@ -154,7 +154,6 @@ _, biggest = recorded("largest", ("check_answerable", {"terms": ["deal", "bigges
 [not_won] = recorded("open", ("query", {"tree": NOT_WON}))
 [margin] = recorded("margin", ("check_answerable", {"terms": ["gross margin", "deal"]}))
 
-RUN_VERSION = json.loads(won)["version"]["number"]          # the version the run read
 ANSWERS = {"agent": "recorded run (no language model)", "answers": {
     "won": {"answer": "11000.00", "usage_log": "logs/won.jsonl"},
     "ann": {"answer": "3000", "usage_log": "logs/ann.jsonl"},
@@ -167,29 +166,29 @@ with open(os.path.join(home.name, "answers.json"), "w", encoding="utf-8") as f:
 
 with open(os.path.join(home.name, "logs", "open.jsonl"), encoding="utf-8") as f:
     line = json.loads(f.readline())
-print(sorted(line), line["tree"]["where"], line["trust"])
-print("the run read version", RUN_VERSION)
+print(sorted(line), line["tree"]["where"], line["trust"], "version", line["version"]["number"])
+RUN_VERSION = line["version"]["number"]
 _expect("""
-['request_bytes', 'response_bytes', 'tool', 'tree', 'trust'] ['!=', ['attr', 'stage'], ['const', 'won']] {'basis': 'checked'}
-the run read version 6
+['request_bytes', 'response_bytes', 'tool', 'tree', 'trust', 'version'] ['!=', ['attr', 'stage'], ['const', 'won']] {'basis': 'checked'} version 6
 """)
 
-# -- 15a-evaluating-an-agent.md, line 191 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 196 ----------------------------------------
 def evaluate(*args):
     done = subprocess.run([sys.executable, "-m", "proto_db.agent.evaluate", "--path", PATH, "--database", "erp",
                            *args], cwd=home.name, env=ENV, capture_output=True, text=True)
     print(done.stdout.strip() or done.stderr.strip())
     return done.returncode
 
-evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "report.json",
-         "--version", str(RUN_VERSION))
+evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "report.json")
 _expect("""
-recorded run (no language model): 4 of 5 correct at version 6; not answerable detected 1 of 1
-verdicts {'correct': 4, 'wrong': 1}; trees {'equivalent': 3, 'not applicable': 1, 'not equivalent': 1}; trust {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0}
+recorded run (no language model): 4 of 5 correct at version(s) [6]; not answerable detected 1 of 1
+verdicts {'correct': 4, 'wrong': 1}
+trees the agent ran (same result on that version's data, not the same definition): {'no_tree_the_agent_ran_same_result_at_version': 1, 'not_applicable': 1, 'some_tree_the_agent_ran_same_result_at_version': 3}
+trust of the queries it ran {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0, 'not_logged': 0}
 verified against its inputs; report in report.json
 """)
 
-# -- 15a-evaluating-an-agent.md, line 214 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 220 ----------------------------------------
 with open(os.path.join(home.name, "report.json"), encoding="utf-8") as f:
     report = json.load(f)
 
@@ -197,18 +196,21 @@ def short(text):
     return text.split("#")[0] + "#..." if text and "#" in text else text
 
 for case in report["cases"]:
-    trees = [(short(str(t["result"])), t["equivalent"], t["trust"]) for t in case["trees"] if "result" in t]
-    print(f"{case['id']:8} {short(case['answer'])!s:22} expected {short(case['expected'])!s:22} {case['verdict']:8}"
-          f" | trees {case['tree_verdict']}: {trees} | tool calls: {case['tool_calls']}")
+    trees = [(short(str(t["result"])), t["same_result_at_version"], t["trust"]) for t in case["trees"] if "result" in t]
+    version = f"v{case['version']['number']}" if case["version"] else "-"
+    print(f"{case['id']:7} {version:3} {short(case['answer'])!s:20} "
+          f"expected {short(case['expected'])!s:20} {case['verdict']:7} | {trees} | {case['tool_calls']} call(s)")
+print({case["id"]: case["agent_trees"] for case in report["cases"]})
 _expect("""
-won      11000.00               expected 11000                  correct  | trees equivalent: [('11000', True, 'checked')] | tool calls: 1
-ann      3000                   expected 3000                   correct  | trees equivalent: [('3000', True, 'verified')] | tool calls: 1
-largest  erp.Opportunity#...    expected erp.Opportunity#...    correct  | trees equivalent: [('erp.Opportunity#...', True, 'checked')] | tool calls: 2
-open     3                      expected 2                      wrong    | trees not equivalent: [('3', False, 'checked')] | tool calls: 1
-margin   NOT ANSWERABLE         expected not_answerable         correct  | trees not applicable: [] | tool calls: 1
+won     v6  11000.00             expected 11000                correct | [('11000', True, 'checked')] | 1 call(s)
+ann     v6  3000                 expected 3000                 correct | [('3000', True, 'verified')] | 1 call(s)
+largest v6  erp.Opportunity#...  expected erp.Opportunity#...  correct | [('erp.Opportunity#...', True, 'checked')] | 2 call(s)
+open    v6  3                    expected 2                    wrong   | [('3', False, 'checked')] | 1 call(s)
+margin  -   NOT ANSWERABLE       expected not_answerable       correct | [] | 1 call(s)
+{'won': 'some_tree_the_agent_ran_same_result_at_version', 'ann': 'some_tree_the_agent_ran_same_result_at_version', 'largest': 'some_tree_the_agent_ran_same_result_at_version', 'open': 'no_tree_the_agent_ran_same_result_at_version', 'margin': 'not_applicable'}
 """)
 
-# -- 15a-evaluating-an-agent.md, line 263 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 280 ----------------------------------------
 space = ObjectSpace(FileStorage(PATH))
 db = space.open_database("erp")
 NARROWER = dict(VERIFIED["open"], tree=dict(VERIFIED["open"]["tree"],
@@ -217,19 +219,31 @@ db.run(lambda tr: semantic(tr).replace(ids["open"], NARROWER, reason="a lead is 
        attribution={"agent": "carla"})
 space.close()
 
-evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "today.json")
+evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "again.json")
+evaluate("--cases", "cases.json", "--answers", "answers.json", "--out", "today.json", "--version", "7")
 with open(os.path.join(home.name, "today.json"), encoding="utf-8") as f:
     today = {case["id"]: case for case in json.load(f)["cases"]}
 print("open, today:", today["open"]["expected"], "from", short(today["open"]["verified_query"]),
       "| at the run's version:", report["cases"][3]["expected"])
 _expect("""
-recorded run (no language model): 4 of 5 correct at version 7; not answerable detected 1 of 1
-verdicts {'correct': 4, 'wrong': 1}; trees {'equivalent': 3, 'not applicable': 1, 'not equivalent': 1}; trust {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0}
+recorded run (no language model): 4 of 5 correct at version(s) [6]; not answerable detected 1 of 1
+verdicts {'correct': 4, 'wrong': 1}
+trees the agent ran (same result on that version's data, not the same definition): {'no_tree_the_agent_ran_same_result_at_version': 1, 'not_applicable': 1, 'some_tree_the_agent_ran_same_result_at_version': 3}
+trust of the queries it ran {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0, 'not_logged': 0}
+verified against its inputs; report in again.json
+recorded run (no language model): 4 of 5 correct at version(s) [7]; not answerable detected 1 of 1
+verdicts {'correct': 4, 'wrong': 1}
+trees the agent ran (same result on that version's data, not the same definition): {'no_tree_the_agent_ran_same_result_at_version': 1, 'not_applicable': 1, 'some_tree_the_agent_ran_same_result_at_version': 3}
+trust of the queries it ran {'verified': 1, 'checked': 3, 'unchecked': 0, 'none': 0, 'not_logged': 0}
+[WARNING] case won: its run read version(s) [6]; it was evaluated at version 7
+[WARNING] case ann: its run read version(s) [6]; it was evaluated at version 7
+[WARNING] case largest: its run read version(s) [6]; it was evaluated at version 7
+[WARNING] case open: its run read version(s) [6]; it was evaluated at version 7
 verified against its inputs; report in today.json
 open, today: 1 from stmt#... | at the run's version: 2
 """)
 
-# -- 15a-evaluating-an-agent.md, line 300 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 329 ----------------------------------------
 evaluate("--verify", "report.json")
 ANSWERS["answers"]["open"]["answer"] = "2"
 with open(os.path.join(home.name, "answers.json"), "w", encoding="utf-8") as f:
@@ -238,27 +252,27 @@ print("exit status:", evaluate("--verify", "report.json"))
 _expect("""
 the report verifies
 [FAILED] the inputs changed since the report (their SHA-256 differs): ['answers.json']
-[FAILED] case open: re-evaluated as 'correct' (trees: 'not equivalent'); the report says 'wrong' (trees: 'not equivalent'); the fields that differ: ['answer', 'correct', 'verdict']
+[FAILED] case open: re-evaluated as 'correct' (agent trees: 'no_tree_the_agent_ran_same_result_at_version'); the report says 'wrong' (agent trees: 'no_tree_the_agent_ran_same_result_at_version'); the fields that differ: ['answer', 'correct', 'verdict']
 2 problems
 exit status: 1
 """)
 
-# -- 15a-evaluating-an-agent.md, line 345 ----------------------------------------
+# -- 15a-evaluating-an-agent.md, line 377 ----------------------------------------
 from proto_db.agent import evaluate as ev
 
 space = ObjectSpace(FileStorage(PATH))
 db = space.open_database("erp")
 ALL = {"tool": "query", "request_bytes": 0, "response_bytes": 0, "trust": {"basis": "checked"},
-       "tree": {"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]}}
+       "version": None, "tree": {"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]}}
 cases = [case for case in CASES["cases"] if case["id"] == "won"]
 answers = {"agent": "exercise", "answers": {"won": {"answer": "11000", "exit_code": 0, "timed_out": False,
                                                     "usage_log": None, "usage": [ALL]}}}
 [case] = ev.evaluate(db, cases, answers, version=RUN_VERSION)["cases"]
-print(case["verdict"], "|", case["tree_verdict"], case["trees"][0]["result"])
+print(case["verdict"], "|", case["agent_trees"], case["trees"][0]["result"])
 space.close()
 home.cleanup()
 _expect("""
-correct | not equivalent 24400
+correct | no_tree_the_agent_ran_same_result_at_version 24400
 """)
 
 print("15a_evaluating_an_agent: OK")
