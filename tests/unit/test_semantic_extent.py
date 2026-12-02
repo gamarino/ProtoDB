@@ -189,7 +189,9 @@ def test_check_query_knows_an_extent(db, cells):
         operations.check_query(db, {"from": ["extent", ORDER], "select": ["nope"]})
     answer = operations.check_query(db, {"from": ["extent", ORDER], "where": ["==", ["attr", "state"],
                                                                               ["const", "shipped"]]})
-    assert answer["ok"] is False and [d["code"] for d in answer["diagnostics"]] == ["undeclared_value"]
+    # state's values are described, not enforced: a warning (Task 22k, ruling 3)
+    assert answer["ok"] is True and [(d["code"], d["severity"]) for d in answer["diagnostics"]] == \
+        [("undeclared_value", "warning")]
 
 
 # -- the agent interface -----------------------------------------------------------------------------------------------

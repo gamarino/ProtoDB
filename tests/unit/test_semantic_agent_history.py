@@ -364,7 +364,9 @@ def test_a_warning_leaves_an_answer_checked_and_an_error_gives_no_answer(db, cel
     total = {"from": ["via", ["cell", cells["company"]], "orders"], "aggregate": ["sum", ["attr", "total"]]}
     warned = operations.query(db, total, checked=True)
     assert warned["diagnostics"] and warned["trust"] == {"basis": "checked"}
-    wrong = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["==", ["attr", "state"], ["const", "won"]],
+    # A date compared with a text (wrong_kind): an error.  ("won" against the described values of state is a warning
+    # since Task 22k, ruling 3.)
+    wrong = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["==", ["attr", "date"], ["const", "won"]],
              "aggregate": ["count"]}
     refused = operations.query(db, wrong, checked=True)
     assert refused["ok"] is False and "trust" not in refused and "rows" not in refused

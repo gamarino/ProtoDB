@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A comparison with a value outside a field's declared `values` is never a silent 0 (Task 22k, decision D100): over
+  enforced values (a named enumeration declared enforced) every query, a program's `SemanticSession.query` and the
+  agent's `query`, refuses it before reading (`ProtoValidationError`), and `check_query` reports an error; over values
+  that are only described, every query runs and its answer carries the `undeclared_value` warning in `diagnostics`
+  (a program's answer gains that key when there is a warning), and `check_query`/a checked query report a warning
+  (`ok` true) where they reported an error. Nil is never an undeclared value. `diagnostics.refuse_wrong_kinds` is
+  now `refuse_before_reading` (it also returns the warnings), and `diagnostics.wrong_kinds` is now `before_reading`
+  (the static findings of both codes). The experiment's baseline answers as before.
 - A new evaluation verdict, `neither a value nor NOT ANSWERABLE` (Task 22k, amendment to D98): to a question the
   database cannot answer, an answer line that is no value (number, date or cell name) and not the declaration, such
   as a decline in prose ("The model does not define churn.") or `N/A`, is no longer reported as `answered a question
@@ -66,7 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `check_query` and `diagnose` report it as the new diagnostic code `wrong_kind` (an error). An `in` whose list of
   constants holds another kind than its term's is judged too. Every expression the model declares keeps D28 (false),
   and so do queries over the stored structure alone and terms whose kind the catalog does not state. New:
-  `semantic.kinds.query_refusals`, `semantic.diagnostics.wrong_kinds` and `refuse_wrong_kinds`.
+  `semantic.kinds.query_refusals`, `semantic.diagnostics.wrong_kinds` and `refuse_wrong_kinds` (since Task 22k
+  `before_reading` and `refuse_before_reading`).
 - A live MCP server follows a module another process installs (Task 22h, decision D94): on the module-list mismatch
   or a module it could not load, it rebuilds its registry (`ObjectSpace.reload_registry`) and calls again, so
   `propose` keeps working without a restart once the code is where the server imports from; without the code,

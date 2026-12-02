@@ -377,22 +377,25 @@ A model that guesses instead of reading writes `stage == "closed"`:
 ```python
 CLOSED = {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "closed"]],
           "aggregate": ["count"]}
-_, _, (diagnosed, refused) = ask(("check_query", {"tree": CLOSED}), ("query", {"tree": CLOSED}))
+_, _, (diagnosed, answered) = ask(("check_query", {"tree": CLOSED}), ("query", {"tree": CLOSED}))
 print(shown(diagnosed))
-print(shown(refused) == shown(diagnosed))
+print(json.loads(answered)["rows"], json.loads(answered)["diagnostics"] == json.loads(diagnosed)["diagnostics"])
 ```
 
 Output:
 
 ```text
-{"ok": false, "diagnostics": [{"code": "undeclared_value", "severity": "error", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them"}], "version": {"number": 7, "ref": "..."}}
-True
+{"ok": true, "diagnostics": [{"code": "undeclared_value", "severity": "warning", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them"}], "version": {"number": 7, "ref": "..."}}
+[{'count': 0}] True
 ```
 
-The tree is well-formed, and without the check it would have answered `0`: no stored deal has that stage. The
-check answers instead with a diagnostic, an `error`, and a **repair** naming the values the model declares; with
-`--checked`, `query` itself answers the same diagnostics in place of rows. The repair is text written for the model
-to read: put back in its context, it is what the next attempt is written from.
+The tree is well-formed, and no stored deal has that stage. The check answers with a diagnostic and a **repair**
+naming the values the model declares. It is a `warning`, not an `error`, because the stages are an unnamed `Enum`,
+described and not enforced: a stored deal could hold "closed", so the query runs, and its `0` comes with the same
+warning beside it, from every query (with or without `--checked`, and a program's too): never a silent `0`. Over an
+enforced list (a named enumeration declared enforced) the same comparison could never match, and every query refuses
+it before reading. The repair is text written for the model to read: put back in its context, it is what the next
+attempt is written from.
 
 ### A retry loop that answers the whole question, or says what it dropped
 
@@ -412,7 +415,9 @@ def answer_with_retries(tree, attempts=3):
     for attempt in range(1, attempts + 1):
         _, _, (checked,) = ask(("check_query", {"tree": tree}))
         diagnostics = json.loads(checked)["diagnostics"]
-        errors = [d for d in diagnostics if d["severity"] == "error"]
+        # An error stops the tree; so does a value the model does not list, a probable mistake even where the list
+        # is only described (a warning): this host repairs it rather than answer 0.
+        errors = [d for d in diagnostics if d["severity"] == "error" or d["code"] == "undeclared_value"]
         print(f"attempt {attempt}: {[d['code'] for d in errors] or 'ok'}")
         if not errors:
             _, _, (answer,) = ask(("query", {"tree": tree}))
@@ -437,7 +442,8 @@ Closed deals: 2 (as of version 7). Checked against the model, not verified by a 
 
 Three rules make the loop safe. It is **bounded**, and when it runs out the agent says that it could not answer,
 never a number it could not check. A **warning** (`severity` `warning`, such as "unit not checked") does not stop
-the loop: the answer is meaningful and qualified, and the qualification travels with it. And a **word the model
+the loop (this host makes one exception, a value the model does not list, which it repairs): the answer is
+meaningful and qualified, and the qualification travels with it. And a **word the model
 does not state is never dropped in silence**: the figure is "2 closed deals, at any date", and the sentence says
 that the date was not applied. A host that cannot say that should not answer at all; one that can lets the manager
 decide whether "closed, ever" is useful.

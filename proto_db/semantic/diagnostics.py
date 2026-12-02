@@ -25,8 +25,14 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     its own is judged by the units of the attributes its expression reads (D88: the dependency walk of the caveats,
     :func:`~proto_db.semantic.rules.term_reads`); one read through many members of it is a ``unit not checked``
     warning, since one probe cannot group its values.
-``undeclared_value`` (error)
-    A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them.
+``undeclared_value`` (error when the values are enforced, else a warning)
+    A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them (nil is never
+    outside: it is how a field without a value reads).  When the list is enforced (the field names an enforced
+    enumeration, :func:`~proto_db.semantic.compose.values_enforced`), no stored value lies outside it, so the
+    comparison can never depend on the data: an error, and every query over the catalog refuses the tree before
+    anything is read (:func:`refuse_before_reading`).  When the list is only described, a stored value may lie
+    outside it: a warning, which every query answer carries in ``diagnostics`` beside its rows, so a 0 is never
+    silent (Task 22k, ruling 3).
 ``wrong_direction`` (error)
     A ``via`` or ``attr`` step the current type ``T`` does not declare, which is a role of some type ``U`` whose
     target is ``T``: the ``repair`` names ``T``'s inverse role of it.
@@ -41,9 +47,12 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     for every value), arithmetic, ``sum`` or ``avg`` over a kind other than int and decimal, ``and``, ``or`` or
     ``not`` over a value that is not a boolean, an ``in`` whose list of constants holds a kind its term never equals.
     Static, from the declared kinds only: the finding never depends on
-    what is stored.  Its ``catalog`` adds the element's ``value_type``.  :func:`wrong_kinds` gives these findings
-    alone, without probing; every query over the catalog refuses such a tree before anything is read
-    (:func:`refuse_wrong_kinds`: a program's ``SemanticSession.query`` and the agent's alike).
+    what is stored.  Its ``catalog`` adds the element's ``value_type``.  Every query over the catalog refuses such a
+    tree before anything is read (:func:`refuse_before_reading`: a program's ``SemanticSession.query`` and the
+    agent's alike).
+
+:func:`before_reading` gives the static findings alone (``wrong_kind`` and ``undeclared_value``), with no probing
+query, so nothing is read but the catalog: the one check every query runs before reading.
 
 Diagnostics are advisory and never widen a transaction's conflict surface: the probing query of ``mixed_units``
 runs on a read-only snapshot of the session's version, so a session over a transaction records no read (D73) and
@@ -61,9 +70,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..errors import ProtoDBError, ProtoValidationError
+from .compose import values_enforced
 from .entities import _single as single_end, many_step_refusal
 
-__all__ = ["DIAGNOSTIC_CODES", "diagnose", "wrong_kinds", "refuse_wrong_kinds"]
+__all__ = ["DIAGNOSTIC_CODES", "diagnose", "before_reading", "refuse_before_reading"]
 
 DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat", "wrong_kind")
 
@@ -226,7 +236,8 @@ class _Diagnosis:
             self.walk(f"{path}/{index}", child, owners)
 
     def _check_values(self, path: str, node: list) -> None:
-        """Report a comparison or ``in`` of an attribute with declared ``values`` against a constant outside them."""
+        """Report a comparison or ``in`` of an attribute with declared ``values`` against a constant outside them (nil
+        excepted): an error when the values are enforced, a warning when they are only described."""
         if len(node) != 3:
             return
         sides = [(node[1], node[2]), (node[2], node[1])] if node[0] in _COMPARISONS else [(node[1], node[2])]
@@ -238,11 +249,21 @@ class _Diagnosis:
                 continue
             owner, element = found
             constants = other[1] if node[0] == "in" and isinstance(other[1], (list, tuple)) else [other[1]]
-            outside = [value for value in constants if value not in element["values"]]
-            if outside:
+            outside = [value for value in constants if value is not None and value not in element["values"]]
+            if not outside:
+                continue
+            name, listed, written = (f"{owner}.{element['name']}", ", ".join(map(repr, element["values"])),
+                                     ", ".join(map(repr, outside)))
+            if values_enforced(self.schema.model, element):
                 self.report("undeclared_value", "error", path, owner, element,
-                            f"{owner}.{element['name']} takes only {', '.join(map(repr, element['values']))}; "
-                            f"{', '.join(map(repr, outside))} is not one of them")
+                            f"{name} takes only {listed}; {written} is not one of them, and the values are enforced "
+                            f"(no stored value lies outside them), so the comparison never depends on the data: "
+                            f"compare with one of them")
+            else:
+                self.report("undeclared_value", "warning", path, owner, element,
+                            f"{name} takes only {listed}; {written} is not one of them, but the values are "
+                            f"described, not enforced, so a stored value may still be {written}: the query runs; "
+                            f"check the spelling, or compare with one of them")
 
     # -- units ------------------------------------------------------------------------------------------------
 
@@ -345,6 +366,14 @@ class _Diagnosis:
     def run(self) -> list:
         if self.base is None:
             return self.found
+        owners = self.walk_tree()
+        self.wrong_kinds()
+        self.mixed_units(owners)
+        return self.found
+
+    def walk_tree(self) -> dict:
+        """Walk every term of the tree (:meth:`walk`), with no probing query; ``path -> (owner, element, steps)`` of
+        every attribute read."""
         tree, owners = self.tree, {}
         if tree.get("where") is not None:
             self.walk("/where", tree["where"], owners)
@@ -358,9 +387,7 @@ class _Diagnosis:
                 self.walk(f"/order_by/{index}/0", term, owners)
         for index, name in enumerate(tree.get("select") or ()):
             self.walk(f"/select/{index}", ["attr", *name.split(".")], owners)
-        self.wrong_kinds()
-        self.mixed_units(owners)
-        return self.found
+        return owners
 
 
 def diagnose(session, tree: Mapping) -> list[dict]:
@@ -370,18 +397,24 @@ def diagnose(session, tree: Mapping) -> list[dict]:
     return _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"}).run()
 
 
-def wrong_kinds(session, tree: Mapping) -> list[dict]:
-    """The ``wrong_kind`` findings of the query ``tree`` against the catalog of ``session``'s version (see the module
-    docstring), alone: static, from the declared kinds, with no probing query, so nothing is read but the catalog.
-    Every query over the catalog refuses a query that has one before running it (:func:`refuse_wrong_kinds`; Task
-    22h, D93).  The tree is assumed well
-    formed."""
+#: The codes of the findings a query is judged by before anything is read (:func:`before_reading`).
+_BEFORE_READING = ("wrong_kind", "undeclared_value")
+
+
+def before_reading(session, tree: Mapping) -> list[dict]:
+    """The static findings of the query ``tree`` against the catalog of ``session``'s version (see the module
+    docstring): ``wrong_kind`` (an error) and ``undeclared_value`` (an error over enforced values, a warning over
+    described ones), errors first.  No probing query: nothing is read but the catalog, and the findings never depend
+    on what is stored.  The one check every query over the catalog runs before reading (:func:`refuse_before_reading`;
+    Task 22h, D93; Task 22k).  The tree is assumed well formed."""
     diagnosis = _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"})
     if diagnosis.base is None:
         return []
     diagnosis.found = []          # the origin's own findings (a wrong direction) are diagnose's to report
+    diagnosis.walk_tree()
     diagnosis.wrong_kinds()
-    return diagnosis.found
+    found = [finding for finding in diagnosis.found if finding["code"] in _BEFORE_READING]
+    return sorted(found, key=lambda finding: (finding["severity"] != "error", finding["code"] != "wrong_kind"))
 
 
 #: How a refusal names the part of a query tree, as the engine's evaluation failures name it.
@@ -389,15 +422,24 @@ _PARTS = {"where": "the query's 'where'", "aggregate": "the query's aggregate", 
           "order_by": "the query's 'order_by'"}
 
 
-def refuse_wrong_kinds(session, tree: Mapping, keep=None) -> None:
-    """Refuse (``ProtoValidationError``) the query ``tree`` when it has a ``wrong_kind`` finding (:func:`wrong_kinds`;
-    with ``keep``, the first finding ``keep(finding)`` accepts): one behaviour for every query over the catalog,
-    decided by the declared kinds before anything is read, so it never depends on what is stored (Task 22h, D93).
-    The message names the part of the tree and its path, the operator, the terms (an attribute by its path, a
-    constant as "a constant", never its value), their kinds and the repair; it holds no stored value, so it is
-    marked ``semantic_plain`` and an agent boundary reports it as it is."""
-    for found in wrong_kinds(session, tree):
-        if keep is None or keep(found):
-            error = ProtoValidationError(f"{_PARTS[found['path'].split('/')[1]]} at {found['path']}: {found['repair']}")
+def refuse_before_reading(session, tree: Mapping, keep=None) -> list[dict]:
+    """Refuse (``ProtoValidationError``) the query ``tree`` when :func:`before_reading` finds an error (with ``keep``,
+    the first one ``keep(finding)`` accepts): one behaviour for every query over the catalog, decided by the catalog
+    before anything is read, so it never depends on what is stored (Task 22h, D93; Task 22k).  Return the warnings
+    ``keep`` accepts (a comparison with a value outside described values), which the answer carries.  The message
+    names the part of the tree and its path and the repair: the terms by their paths and kinds, a constant of a
+    ``wrong_kind`` as "a constant", never its value; an ``undeclared_value`` names the constant the tree itself
+    wrote and the declared values.  It holds no stored value, so it is marked ``semantic_plain`` and an agent
+    boundary reports it as it is."""
+    warnings = []
+    for found in before_reading(session, tree):
+        if keep is not None and not keep(found):
+            continue
+        if found["severity"] == "error":
+            part = found["path"].split("/")[1]
+            error = ProtoValidationError(f"{_PARTS.get(part, f'the query part {part!r}')} at {found['path']}: "
+                                         f"{found['repair']}")
             error.semantic_plain = True
             raise error
+        warnings.append(found)
+    return warnings

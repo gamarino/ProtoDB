@@ -660,13 +660,18 @@ class SemanticSession:
         With ``selection`` (a callable from a member's type name to the paths to select), each row evaluates
         only the paths it gives for that member's type.  An evaluation failure propagates tagged with the part
         of the query it arose in (see :func:`~proto_db.semantic.entities.scrubbed`).  A comparison or a computation
-        across the kinds the catalog declares (a date compared with a text) is refused before anything is read
-        (:func:`~proto_db.semantic.diagnostics.refuse_wrong_kinds`, Task 22h; D28's "false" stays where no kind is
-        declared)."""
-        from .diagnostics import refuse_wrong_kinds
+        across the kinds the catalog declares (a date compared with a text) is refused before anything is read, and so
+        is a comparison with a value outside a field's enforced ``values``; one outside values that are only described
+        runs, and the answer carries the ``undeclared_value`` warning in ``"diagnostics"`` (absent when there is none),
+        so a 0 is never silent (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`, the one check of every
+        query: Task 22h, D93; Task 22k; D28's "false" stays where no kind is declared)."""
+        from .diagnostics import refuse_before_reading
         _entities.check_query(tree)
-        refuse_wrong_kinds(self, tree)
-        return self._operations().query(tree, with_members=members, selection=selection)
+        warnings = refuse_before_reading(self, tree)
+        answer = self._operations().query(tree, with_members=members, selection=selection)
+        if warnings:
+            answer["diagnostics"] = warnings
+        return answer
 
     def check_declared(self, tree) -> None:
         """Refuse (``ProtoValidationError``) the query ``tree`` as :meth:`query` refuses it before reading anything:

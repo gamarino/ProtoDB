@@ -146,15 +146,17 @@ def test_a_caveat_warns_and_rows_still_come(caveat_db, cells):
 
 
 def test_a_checked_query_answers_diagnostics_instead_of_rows(db, cells):
-    answer = operations.query(db, {"from": ["via", ["cell", cells["company"]], "orders"],
-                                   "where": ["==", ["attr", "state"], ["const", "closed"]]}, checked=True)
+    answer = operations.query(db, {"from": ["via", ["cell", cells["bob"]], "customer"]}, checked=True)
     assert answer["ok"] is False and "rows" not in answer and set(answer) == {"ok", "diagnostics", "version"}
+    assert [d["code"] for d in answer["diagnostics"]] == ["wrong_direction"]
 
 
-def test_catalog_mode_runs_no_diagnostics(db, cells):
+def test_catalog_mode_runs_only_the_check_every_query_runs(db, cells):
+    """Catalog mode probes nothing: of the diagnostics, it carries only the static check of every query (Task 22k)."""
     answer = operations.query(db, {"from": ["via", ["cell", cells["company"]], "orders"],
-                                   "where": ["==", ["attr", "state"], ["const", "closed"]]})
-    assert answer["rows"] == [] and "diagnostics" not in answer
+                                   "where": ["==", ["attr", "state"], ["const", "closed"]],
+                                   "aggregate": ["sum", ["attr", "total"]]})
+    assert [(d["code"], d["severity"]) for d in answer["diagnostics"]] == [("undeclared_value", "warning")]
 
 
 def test_a_clean_checked_query_answers_as_before(db, cells):
@@ -165,10 +167,9 @@ def test_a_clean_checked_query_answers_as_before(db, cells):
 
 
 def test_check_query_answers_ok_or_the_diagnostics(db, cells):
-    bad = {"from": ["via", ["cell", cells["company"]], "orders"],
-           "where": ["==", ["attr", "state"], ["const", "closed"]]}
+    bad = {"from": ["via", ["cell", cells["bob"]], "customer"]}
     answer = operations.check_query(db, bad)
-    assert answer["ok"] is False and [d["code"] for d in answer["diagnostics"]] == ["undeclared_value"]
+    assert answer["ok"] is False and [d["code"] for d in answer["diagnostics"]] == ["wrong_direction"]
     good = {"from": ["via", ["cell", cells["company"]], "orders"]}
     assert operations.check_query(db, good)["ok"] is True
     assert operations.check_query(db, bad, raw=True) == {"ok": True, "diagnostics": []}
@@ -340,3 +341,61 @@ def test_a_many_step_over_entities_whose_end_is_empty_is_refused_not_an_empty_an
 def test_a_many_end_as_the_last_step_or_in_the_from_path_is_not_a_many_step(db, cells):
     assert semantic(db.new_transaction()).query(
         {"from": ["via", ["cell", cells["company"]], "orders", "lines"], "aggregate": ["count"]})["rows"]
+
+
+# -- a value outside the declared values, for every query (Task 22k, ruling 3) ------------------------------------
+
+def _orders_where(cells, value, op="=="):
+    return {"from": ["via", ["cell", cells["company"]], "orders"], "where": [op, ["attr", "state"], ["const", value]],
+            "aggregate": ["count"]}
+
+
+def _erp_orders_where(value):
+    return {"from": ["extent", "erp.SalesOrder"], "where": ["==", ["attr", "state"], ["const", value]],
+            "aggregate": ["count"]}
+
+
+def test_a_program_query_outside_described_values_answers_with_a_warning(db, cells):
+    """acme.sales.Order.state is an unnamed Enum: its values are described, so a stored value may lie outside them."""
+    answer = semantic(db.new_transaction()).query(_orders_where(cells, "closed"))
+    assert answer["rows"] == [{"count": 0}]
+    [d] = answer["diagnostics"]
+    assert (d["code"], d["severity"], d["path"]) == ("undeclared_value", "warning", "/where")
+    assert "'closed'" in d["repair"] and "not enforced" in d["repair"]
+
+
+def test_a_program_query_outside_enforced_values_is_refused_before_reading(erp_db, monkeypatch):
+    from proto_db.semantic import entities
+    monkeypatch.setattr(entities.Operations, "query",
+                        lambda *a, **k: pytest.fail("the query was run"))
+    with pytest.raises(ProtoValidationError, match="erp.SalesOrder.state takes only") as refused:
+        semantic(erp_db.new_transaction()).query(_erp_orders_where("Z"))
+    assert "'Z'" in str(refused.value) and "enforced" in str(refused.value)
+
+
+def test_a_declared_value_or_nil_raises_nothing(db, cells, erp_db):
+    for value in ("open", None):
+        assert "diagnostics" not in semantic(db.new_transaction()).query(_orders_where(cells, value))
+        assert "diagnostics" not in semantic(erp_db.new_transaction()).query(_erp_orders_where("A" if value else None))
+        assert diagnose(semantic(db.new_transaction()), _orders_where(cells, value)) == []
+
+
+def test_the_agent_query_warns_or_refuses_as_a_program_does(db, cells, erp_db):
+    plain = operations.query(db, _orders_where(cells, "closed"))
+    assert plain["rows"] == [{"count": 0}] and [d["code"] for d in plain["diagnostics"]] == ["undeclared_value"]
+    assert plain["diagnostics"][0]["severity"] == "warning" and plain["trust"] == {"basis": "unchecked"}
+    checked = operations.query(db, _orders_where(cells, "closed"), checked=True)
+    assert checked["rows"] == [{"count": 0}] and checked["trust"] == {"basis": "checked"}
+    assert [d["severity"] for d in checked["diagnostics"]] == ["warning"]
+    with pytest.raises(ProtoValidationError, match="erp.SalesOrder.state takes only"):
+        operations.query(erp_db, _erp_orders_where("Z"))
+    refused = operations.query(erp_db, _erp_orders_where("Z"), checked=True)
+    assert refused["ok"] is False and [d["severity"] for d in refused["diagnostics"]] == ["error"]
+    assert "diagnostics" not in operations.query(db, _orders_where(cells, "closed"), baseline=True)
+
+
+def test_check_query_says_the_same(db, cells, erp_db):
+    described = operations.check_query(db, _orders_where(cells, "closed"))
+    assert described["ok"] is True and [d["severity"] for d in described["diagnostics"]] == ["warning"]
+    enforced = operations.check_query(erp_db, _erp_orders_where("Z"))
+    assert enforced["ok"] is False and [d["code"] for d in enforced["diagnostics"]] == ["undeclared_value"]

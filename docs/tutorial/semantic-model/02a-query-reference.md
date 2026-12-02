@@ -447,15 +447,17 @@ print(s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"
 Output:
 
 ```text
-undeclared_value error /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them
-False
+undeclared_value warning /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
+True
 {'from': ['extent', 'erp.Opportunity'], 'plan': None, 'indexed': [], 'residual': [['==', ['attr', 'stage'], ['const', 'won']]]}
 ```
 
-The `undeclared_value` error is about the model's list of stages, which an unnamed `Enum` describes and does not
-enforce (chapter 1). So it refuses `stage == "closed"` as a probable mistake, not as an impossible value: the
-question an auditor means, "which deals hold a stage outside the list?", is asked with `not in`, which the check
-accepts:
+The `undeclared_value` finding is about the model's list of stages, which an unnamed `Enum` describes and does not
+enforce (chapter 1). So it is a warning: `stage == "closed"` is a probable mistake, not an impossible value, and
+every query that compares with it runs and carries the warning in its answer (`diagnostics`), so its `0` is never
+silent. Over an enforced list (a named enumeration declared enforced) no stored value lies outside it, and every
+query refuses the comparison before reading. The question an auditor means, "which deals hold a stage outside the
+list?", is asked with `not in`, which raises nothing:
 
 ```python
 tr.abort()
@@ -487,7 +489,9 @@ agent's boundary:
   is about. Personal and secret attributes are left out of `values`.
 * **The agent's boundary refuses silent empty answers**: naming a root or a cell that does not exist is refused,
   where a program's query answers empty. Comparing terms of two kinds the model declares (a date with a text) is
-  refused by every query, a program's and the agent's, before anything is read, whatever is stored.
+  refused by every query, a program's and the agent's, before anything is read, whatever is stored. So is comparing a field
+  with a value outside its enforced values; outside values that are only described, every query answers with an
+  `undeclared_value` warning.
 
 ```python
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],

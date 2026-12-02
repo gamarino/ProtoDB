@@ -321,7 +321,7 @@ tr.abort()
 Output:
 
 ```text
-undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them
+undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them, but the values are described, not enforced, so a stored value may still be 'maybe': the query runs; check the spelling, or compare with one of them
 many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path does not name one value: use a via over 'quotes' (and read the attribute of its members)
 mixed_units /aggregate/1 | unit not checked: erp.Quote.amount is in 'currency:company', and 'company' is not a path of erp.Quote, so the catalog does not say which unit each value is in: check that the values share one, or filter to one
 wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
@@ -429,13 +429,13 @@ Output:
 [{'group': ['ann'], 'sum': '23000'}] at version 3
 now: [{'group': ['bob'], 'sum': '25500'}]
 as answered: [{'group': ['ann'], 'sum': '23000'}]
-erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them
+erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
 ```
 
 The agent added nothing and compared nothing: the leader, the sum and the version all came from the database. The
 answer can be re-derived from the version it names, by anyone, at any later date. The last line is the same agent
-asking a question with a word the model does not have ("closed"): the interface answers with the repair instead of
-an empty list.
+asking a question with a word the model does not have ("closed"): the interface answers with the repair beside the
+rows, never with an empty list alone.
 
 > **The copy that drifts.** The tempting way to answer a grouped question is to fetch the rows and finish the job
 > in the caller: a loop that sums per owner, a spreadsheet, the agent's own addition. The caller's code is a copy
@@ -546,8 +546,9 @@ the repaired question?
 <details>
 <summary>Solution</summary>
 
-`closed` is not a declared value of `stage`, so the check returns an `undeclared_value` error naming the values the
-model declares. The business meaning of "closed" is "won or lost", which the repaired tree says with `in`:
+`closed` is not a declared value of `stage`, so the check returns an `undeclared_value` finding naming the values the
+model declares: a warning, since the list is described and not enforced, so `ok` stays true and the query would answer
+0 with the warning beside it. The business meaning of "closed" is "won or lost", which the repaired tree says with `in`:
 
 ```python
 checked = operations.check_query(db, {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]],
@@ -562,12 +563,12 @@ space.close()
 Output:
 
 ```text
-False ['undeclared_value', 'mixed_units']
+True ['undeclared_value', 'mixed_units']
 True [{'sum': '26500'}]
 ```
 
-The first check holds the `undeclared_value` error and the "unit not checked" warning on `amount`; the repaired
-tree keeps the warning, which leaves `ok` true. The agent interface answers in JSON, so the decimal sum comes back
+The first check holds the `undeclared_value` warning and the "unit not checked" warning on `amount`; the repaired
+tree keeps only the second. The agent interface answers in JSON, so the decimal sum comes back
 as a string, exactly as stored.
 
 </details>

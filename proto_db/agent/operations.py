@@ -153,7 +153,7 @@ from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_cat
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..semantic import semantic
 from ..semantic import compose as _compose
-from ..semantic.diagnostics import diagnose, refuse_wrong_kinds
+from ..semantic.diagnostics import diagnose, refuse_before_reading
 from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
 from ..semantic.rules import required_rule
 from ..semantic.statements import bind_parameters, in_force, is_statement_id, plain, resolve_subject, \
@@ -1646,8 +1646,7 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
     found = _diagnosed(session, run, policy) if checked and not raw else []
     if any(d["severity"] == "error" for d in found):
         return {"ok": False, "diagnostics": to_json(found), "version": to_json(session.version())}
-    if not raw:
-        _refuse_wrong_kinds(session, run, policy)
+    warnings = [] if raw else _refuse_before_reading(session, run, policy)
     aggregate, select = tree.get("aggregate"), tree.get("select")
     default = select is None and aggregate is None
     chosen: dict = {}
@@ -1672,8 +1671,10 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
         return _answer(answer, tree, policy, raw)
     with checking_reached(policy.check_member), agent_rules():
         answer = scrubbed("the query", answered, log=_LOG)
-    if found:
-        answer["diagnostics"] = to_json(found)
+    if found or (warnings and not baseline):
+        # checked: every diagnostic (the warnings among them); else the warnings of the check every query runs, so a
+        # comparison with an undeclared value never answers a silent 0 (Task 22k).  The baseline answers as it did.
+        answer["diagnostics"] = to_json(found or warnings)
     if not baseline:
         answer["trust"] = _trust(db, reference, checked and not raw)
     return answer
@@ -1692,12 +1693,13 @@ def _trust(db, reference, checked: bool) -> dict:
             "verified_in": {"number": item["transaction"]}}
 
 
-def _refuse_wrong_kinds(session, tree: Mapping, policy: _Strictest) -> None:
-    """Refuse, before anything is read, a query that applies an operator to declared kinds it cannot take
-    (:func:`~proto_db.semantic.diagnostics.refuse_wrong_kinds`, the refusal of every query over the catalog), here
-    outside the evaluation's scrub; a finding about an element ``policy`` withholds is not used (the screen refused
-    such a tree before)."""
-    refuse_wrong_kinds(session, tree, keep=lambda found: not policy.withheld(*_element_of(found)))
+def _refuse_before_reading(session, tree: Mapping, policy: _Strictest) -> list:
+    """Refuse, before anything is read, a query that applies an operator to declared kinds it cannot take or compares
+    a field with a value outside its enforced values (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`,
+    the refusal of every query over the catalog), here outside the evaluation's scrub; return its warnings (a value
+    outside described values).  A finding about an element ``policy`` withholds is not used (the screen refused such
+    a tree before)."""
+    return refuse_before_reading(session, tree, keep=lambda found: not policy.withheld(*_element_of(found)))
 
 
 def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:

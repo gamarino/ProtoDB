@@ -101,7 +101,9 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "skipped as a caveat {\"kind\": \"skipped_unknown\", \"skipped\": n, \"path\"}.  ") + (
     "  A rule caveat {\"kind\": \"rule\", \"rule\", \"level\", \"report\", \"paths\"} names a rule over what "
     "the query reads: 'report' is its latest audit (null: never audited), and 'write_report', when present, the "
-    "latest write that found it violated since that audit.") + (
+    "latest write that found it violated since that audit.  A comparison with a value outside a field's enforced "
+    "values is refused before anything is read; outside values that are only described, the query runs and the "
+    "answer carries an undeclared_value warning in 'diagnostics'.") + (
     "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
     "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
     "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "
