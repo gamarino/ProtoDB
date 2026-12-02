@@ -559,3 +559,53 @@ def test_the_baseline_and_raw_answers_are_unchanged(erp_db, erp_cells):
     assert "diagnostics" not in baseline and "trust" not in baseline
     raw = {"from": ["via", ["cell", erp_cells["company"]], "payments"], "aggregate": ["sum", ["attr", "amount"]]}
     assert "diagnostics" not in operations.query(erp_db, raw, raw=True)
+
+
+def test_the_unit_findings_judge_the_transaction_s_own_writes_as_its_rows_do(erp_db):
+    """Round 1 (I1): within a transaction, the finding describes the data the rows read, its own pending writes
+    included: two currencies written in it are reported, never a silent number."""
+    import datetime
+    from decimal import Decimal
+    tr = erp_db.new_transaction()
+    s = semantic(tr)
+    company = s.create("erp.Company", name="Probe Co")
+    for day, amount, currency in ((1, "100", "USD"), (2, "200", "EUR")):
+        s.create("erp.Payment", date=datetime.date(2026, 1, day), amount=Decimal(amount), currency=currency,
+                 company=company)
+    tree = {"from": ["extent", "erp.Payment"], "where": ["==", ["attr", "company", "name"], ["const", "Probe Co"]],
+            "aggregate": ["sum", ["attr", "amount"]]}
+    answer = s.query(tree)
+    assert answer["rows"] == [{"sum": Decimal("300")}]
+    assert [(d["code"], d["severity"]) for d in answer["diagnostics"]] == [("mixed_units", "error")]
+    tr.abort()
+
+
+def test_a_pending_fix_to_one_currency_carries_no_unit_error(erp_db, erp_cells):
+    """Round 1 (I1), the other direction: every payment moved to USD in the transaction sums with no finding, though
+    the committed data still mixes currencies."""
+    tr = erp_db.new_transaction()
+    s = semantic(tr)
+    payments = {"from": ["via", ["cell", erp_cells["company"]], "payments"]}
+    listed = s.query({**payments, "select": ["currency"]}, members=True)
+    for row, member in zip(listed["rows"], listed["members"]):
+        if row["currency"] != "USD":
+            s.update(member, currency="USD")
+    answer = s.query({**payments, "aggregate": ["sum", ["attr", "amount"]]})
+    assert answer["rows"] and "diagnostics" not in answer
+    assert semantic(erp_db.new_transaction()).query({**payments, "aggregate": ["sum", ["attr", "amount"]]})[
+        "diagnostics"][0]["severity"] == "error"                   # the committed data still mixes them
+    tr.abort()
+
+
+def test_checked_mode_and_the_baseline_probe_the_units_once(erp_db, erp_cells, monkeypatch):
+    """Round 1 (minor 3): the checked query's diagnostics already hold the unit findings and the baseline drops them,
+    so neither pays the session's probe again; a plain query pays it once."""
+    from proto_db.semantic import diagnostics
+    calls = []
+    original = diagnostics._Diagnosis._distinct_per_group
+    monkeypatch.setattr(diagnostics._Diagnosis, "_distinct_per_group",
+                        lambda self, *a: calls.append(1) or original(self, *a))
+    for kwargs, probes in (({"checked": True}, 1), ({"baseline": True}, 0), ({}, 1)):
+        calls.clear()
+        operations.query(erp_db, _payments(erp_cells), **kwargs)
+        assert len(calls) == probes, kwargs

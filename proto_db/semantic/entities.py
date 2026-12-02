@@ -2043,7 +2043,9 @@ class Operations:
             found = [(t, e) for t in sorted(self.schema.subtypes(base))
                      for e in (self.schema.lookup(t, step),) if e is not None]
             if not found:
-                raise _plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}"))
+                error = _plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}"))
+                error.undeclared = (base, step)         # what is not declared, for the session to explain (D101)
+                raise error
             targets = {e["target"] for _, e in found if "target" in e}
             if len(targets) != 1 or len(targets) != len(found):
                 return                      # an attribute (or roles to different types): not followed further

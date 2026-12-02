@@ -82,22 +82,6 @@ def semantic(source) -> "SemanticSession":
     return SemanticSession(source)
 
 
-def _attribute_names(tree) -> set:
-    """The names the ``attr`` paths and the selected paths of the query ``tree`` read, at any depth."""
-    names, stack = set(), [tree]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, Mapping):
-            names.update(step for path in node.get("select") or () if isinstance(path, str)
-                         for step in path.split("."))
-            stack.extend(node.values())
-        elif isinstance(node, (list, tuple)):
-            if node and node[0] == "attr":
-                names.update(step for step in node[1:] if isinstance(step, str))
-            stack.extend(node)
-    return names
-
-
 class SemanticSession:
     """The semantic catalog of one database version (see the module docstring).  Open it with
     :func:`semantic`.  Its answers are neutral data (dicts, lists, strings and canonical values)."""
@@ -693,16 +677,24 @@ class SemanticSession:
         query: Task 22h, D93; Task 22k; D28's "false" stays where no kind is declared).  A ``sum``, ``min``, ``max`` or
         ``avg`` over an attribute with a ``<dimension>:<path>`` unit also carries in ``"diagnostics"`` the
         ``mixed_units`` finding :func:`~proto_db.semantic.diagnostics.diagnose` gives (the same computation,
-        :func:`~proto_db.semantic.diagnostics.unit_findings`, probing a read-only snapshot): an ``error`` when a group
-        holds more than one unit, a ``warning`` when the unit cannot be checked.  Carried, never refused: the query
-        answered as before, and the answer says its number may add different units (Task 22m, D102).  A refusal that
-        names an attribute only a stored qualified defined concept defines says that no query computes it (D101)."""
+        :func:`~proto_db.semantic.diagnostics.unit_findings`), its probe read through this session, so the finding
+        judges the data the rows read (a transaction's own writes included; the probe's reads enter its read set as
+        the query's do): an ``error`` when a group holds more than one unit, a ``warning`` when the unit cannot be
+        checked.  Carried, never refused: the query answered as before, and the answer says its number may add
+        different units (Task 22m, D102).  A refusal of an attribute that only a stored qualified defined concept of
+        the type defines says that no query computes it (D101)."""
+        return self._query(tree, members=members, selection=selection)
+
+    def _query(self, tree, *, members: bool = False, selection=None, units: bool = True) -> dict:
+        """:meth:`query`; ``units=False`` leaves the unit findings out, for a caller that has them already or drops
+        them (the agent's checked mode and the experiment's baseline), so their probe is never paid twice."""
         from .diagnostics import refuse_before_reading, unit_findings
         _entities.check_query(tree)
-        with self._explaining_qualified(tree):
+        with self._explaining_qualified():
             warnings = refuse_before_reading(self, tree)
             answer = self._operations().query(tree, with_members=members, selection=selection)
-        warnings += unit_findings(self, tree)
+        if units:
+            warnings += unit_findings(self, tree)
         if warnings:
             answer["diagnostics"] = warnings
         return answer
@@ -714,29 +706,60 @@ class SemanticSession:
         What the agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query``
         refuses."""
         _entities.check_query(tree)
-        with self._explaining_qualified(tree):
+        with self._explaining_qualified():
             self._operations().check_declared(tree)
 
+    def _qualified_concept_refusal(self, tree):
+        """The refusal :meth:`check_declared` raises for ``tree`` when it names an attribute that only a stored
+        qualified defined concept defines (D101), or ``None``: what :func:`~proto_db.semantic.diagnostics.diagnose`
+        raises, since no finding of its says that a name is not computed.  Nothing is read when no such concept is in
+        force."""
+        stored, own = self._statement_items()
+        if not _statements.qualified_concepts(stored + own):
+            return None
+        try:
+            self.check_declared(tree)
+        except ProtoValidationError as error:
+            if getattr(error, "qualified_concept", None) is not None:
+                return error
+        return None
+
     @contextlib.contextmanager
-    def _explaining_qualified(self, tree):
-        """Re-raise a refusal of the query ``tree`` that names an attribute the tree reads which only a qualified
-        defined concept defines (one stored before such statements were refused, D101) with the reason the query
-        does not see it: queries read the model without qualifiers.  Any other refusal propagates as it is."""
+    def _explaining_qualified(self):
+        """Re-raise a refusal of an undeclared attribute (marked ``undeclared``, ``(type, name)``, by the query
+        engine) that a stored qualified defined concept of that type, a supertype or a subtype defines (one stored
+        before such statements were refused, D101) with the reason the query does not see it: queries read the
+        model without qualifiers.  The match is on the type and the name the refused term resolves to, never on the
+        message; any other refusal propagates as it is."""
         try:
             yield
         except ProtoValidationError as error:
-            stored, own = self._statement_items()
-            names = {subject.rpartition(".")[2] for subject in _statements.qualified_concepts(stored + own).values()}
-            read = names & _attribute_names(tree) if names else set()
-            named = sorted(name for name in read if repr(name) in str(error))
-            if not named:
+            subject = self._qualified_subject(getattr(error, "undeclared", None))
+            if subject is None:
                 raise
             explained = ProtoValidationError(
-                f"{error}; {', '.join(repr(name) for name in named)} is defined only by a defined concept stated "
-                f"under qualifiers, which no query computes: queries read the model without qualifiers (retract it "
-                f"and state it again without qualifiers)")
+                f"{error}; it is defined only by the defined concept {subject!r} stated under qualifiers, which no "
+                f"query computes: queries read the model without qualifiers (retract it and state it again without "
+                f"qualifiers)")
             explained.__dict__.update(error.__dict__)        # its marks (semantic_plain, the part it arose in) kept
+            explained.qualified_concept = subject
             raise explained from None
+
+    def _qualified_subject(self, undeclared):
+        """The subject ``Type.name`` of a qualified defined concept in force that defines the name of ``undeclared``
+        (``(type, name)``) on that type, one of its supertypes or one of its subtypes, or ``None``."""
+        if undeclared is None:
+            return None
+        base, name = undeclared
+        stored, own = self._statement_items()
+        model = self._verified()
+        related = _compose.subtypes(model, base)
+        for subject in sorted(_statements.qualified_concepts(stored + own).values()):
+            owner, _, concept = subject.rpartition(".")
+            if concept == name and owner in model["entities"] and (
+                    owner in related or base in _compose.subtypes(model, owner)):
+                return subject
+        return None
 
     # -- statements (phase 3; :mod:`proto_db.semantic.statements`) -------------------------------------------
 

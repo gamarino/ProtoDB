@@ -25,7 +25,8 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     its own is judged by the units of the attributes its expression reads (D88: the dependency walk of the caveats,
     :func:`~proto_db.semantic.rules.term_reads`); one read through many members of it is a ``unit not checked``
     warning, since one probe cannot group its values.  A query that is not checked carries these findings beside its
-    rows, never refused (:func:`unit_findings`; Task 22m, D102).
+    rows, never refused, probed through the query's own session so that they judge the data its rows read
+    (:func:`unit_findings`; Task 22m, D102).
 ``undeclared_value`` (error when the filter can never match, else a warning)
     A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them (nil is never
     outside: it is how a field without a value reads).  When the list is enforced (the field names an enforced
@@ -61,7 +62,9 @@ query, so nothing is read but the catalog: the one check every query runs before
 
 Diagnostics are advisory and never widen a transaction's conflict surface: the probing query of ``mixed_units``
 runs on a read-only snapshot of the session's version, so a session over a transaction records no read (D73) and
-the probe does not see the transaction's own uncommitted writes (nor its pending module installs).  The agent
+the probe does not see the transaction's own uncommitted writes (nor its pending module installs).  The unit
+findings a plain query carries are the exception (:func:`unit_findings`): they sit beside rows the query read through
+the transaction, so their probe reads through it too, and enters its read set as the query does.  The agent
 interface (:func:`proto_db.agent.operations.check_query`) screens the tree for withheld attributes before
 calling this, and drops any finding about a withheld element; this function judges the catalog, not
 sensitivity.
@@ -99,9 +102,9 @@ def _is_node(value) -> bool:
 class _Diagnosis:
     """One run of :func:`diagnose`: the findings so far and the catalog they are judged against."""
 
-    def __init__(self, session, tree: Mapping):
+    def __init__(self, session, tree: Mapping, *, probe_in_place: bool = False):
         self.session = session
-        self._probe_session = None
+        self._probe_session = session if probe_in_place else None
         self.schema = session._operations().schema
         self.tree = tree
         self.found: list = []
@@ -411,7 +414,12 @@ class _Diagnosis:
 def diagnose(session, tree: Mapping) -> list[dict]:
     """The diagnostics of the query ``tree`` against the catalog of ``session``'s version (see the module
     docstring); an empty list when the catalog finds nothing to say.  The tree is assumed well formed
-    (:func:`~proto_db.semantic.entities.check_query`)."""
+    (:func:`~proto_db.semantic.entities.check_query`).  A tree that reads an attribute only a stored qualified
+    defined concept defines (one stored before such statements were refused) is ``ProtoValidationError``, the
+    refusal every query makes of it, which says that no query computes it (D101): no finding says so."""
+    refusal = session._qualified_concept_refusal(tree)
+    if refusal is not None:
+        raise refusal
     return _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"}).run()
 
 
@@ -436,15 +444,16 @@ def before_reading(session, tree: Mapping) -> list[dict]:
 
 
 def unit_findings(session, tree: Mapping) -> list[dict]:
-    """The ``mixed_units`` findings of the query ``tree`` against the catalog of ``session``'s version, exactly as
-    :func:`diagnose` gives them (one computation: :meth:`_Diagnosis.mixed_units`, with its probing query on a
-    read-only snapshot): what a query that is not checked carries beside its rows, never a refusal, so a sum across
-    currencies is never a silent number (Task 22m, D102).  A query whose aggregate reads no unit (none, or ``count``)
-    costs nothing here.  The tree is assumed well formed."""
+    """The ``mixed_units`` findings of the query ``tree`` against the catalog of ``session``'s version, as
+    :func:`diagnose` gives them (one computation: :meth:`_Diagnosis.mixed_units`), its probing query run through
+    ``session`` itself, so the findings judge the data a query of the session reads, a transaction's own writes
+    included (the probe's reads enter its read set as the query's do): what a query that is not checked carries
+    beside its rows, never a refusal, so a sum across currencies is never a silent number (Task 22m, D102).  A query
+    whose aggregate reads no unit (none, or ``count``) costs nothing here.  The tree is assumed well formed."""
     aggregate = tree.get("aggregate")
     if not aggregate or aggregate[0] not in _AGGREGATES:
         return []
-    diagnosis = _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"})
+    diagnosis = _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"}, probe_in_place=True)
     if diagnosis.base is None:
         return []
     owners = diagnosis.walk_tree()

@@ -100,7 +100,7 @@ QUALIFIED_CONCEPT_REFUSAL = (
     "qualifiers; when the computation differs by case, state one concept per case, each under its own name (for "
     "example amount_ar and amount_us); to scope what a concept means rather than how it is computed, write a "
     "definition or a scope note about it, which take qualifiers. A qualified defined concept already stored is "
-    "retracted, then stated again without qualifiers")
+    "retracted, then stated again without qualifiers.")
 #: The statuses of a statement, in lifecycle order.
 STATUSES = STATEMENT_STATUSES
 #: The kinds this revision reads (spec section 4.2): a kind is added with its reader, never before (S2).

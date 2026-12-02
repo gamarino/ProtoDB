@@ -433,23 +433,23 @@ def _strength_refusal(stored_item: dict, code_item: dict, model: dict) -> str | 
                             f"which loads as the model holds it now) or the model's level now.  A level between "
                             f"them would be a change of the model that no promotion, relaxation or statement made: "
                             f"declare it {holds} or {installed}; to hold it {stated}, {path}, and then the file may "
-                            f"declare it")
+                            f"declare it.")
             if direction < 0:
                 return (f"The module file declares {subject} {stated}, looser than the stored model, which holds it "
                         f"{holds}{since}.  A module file never weakens the stored model: declare it {either}; to "
-                        f"loosen the model, {path}, and then the file may declare it")
+                        f"loosen the model, {path}, and then the file may declare it.")
             if direction > 0:
                 if levels is not None and "structural" not in levels[:2]:
                     return (f"The module file declares {subject} {stated}, stricter than the stored model, which "
                             f"holds it {holds}{since}.  A rule's level is the model's, changed in the database: "
-                            f"declare it {either}; to hold it {stated}, {path}, and then the file may declare it")
+                            f"declare it {either}; to hold it {stated}, {path}, and then the file may declare it.")
                 return (f"The module file declares {subject} {stated}, stricter than the stored model, which holds it "
                         f"{holds}{since}.  Nothing stricter takes effect over stored data without an audit: declare "
-                        f"it {either}, or {path}, and then the file may declare it")
+                        f"it {either}, or {path}, and then the file may declare it.")
             return (f"The module file declares {subject} {stated}, while the stored model holds it {holds}{since}.  "
                     f"A module file states the shape of the model, not a new strength: declare it {either}, or "
                     f"change it in the database (promote, audited, or an accepted 'relax' migration), and then the "
-                    f"file may declare it")
+                    f"file may declare it.")
     return None
 
 

@@ -454,7 +454,7 @@ def test_a_query_of_a_stored_qualified_defined_concept_is_refused_saying_why(db,
                 lambda: operations.check_query(db, tree)):
         with pytest.raises(ProtoValidationError, match="declares no attribute or role 'big'") as refused:
             run()
-        assert "defined only by a defined concept stated under qualifiers" in str(refused.value)
+        assert "defined only by the defined concept 'acme.sales.Order.big' stated under qualifiers" in str(refused.value)
         assert "queries read the model without qualifiers" in str(refused.value)
 
 
@@ -470,3 +470,42 @@ def test_a_stored_qualified_defined_concept_is_retracted_but_never_accepted_or_r
     assert all(e["name"] != "big" for e in described(db, ORDER, qualifiers={"region": "AR"})["attributes"])
     accepted(db, "defined_concept", ORDER + ".big", BIG_TREE)
     assert "not_computed" not in element(described(db, ORDER, qualifiers={"region": "AR"}), "big")
+
+
+def test_the_explanation_names_only_the_type_that_holds_the_qualified_concept(db, cells, stored_qualified):
+    """Round 1 (I2): the qualified ``Order.big`` says nothing about a ``Customer`` query of ``big``, which is
+    refused as any undeclared name; the explanation names the concept's full subject."""
+    with pytest.raises(ProtoValidationError) as refused:
+        semantic(db.new_transaction()).query({"from": ["extent", CUSTOMER], "where": ["attr", "big"]})
+    assert "declares no attribute or role 'big'" in str(refused.value) and "qualifiers" not in str(refused.value)
+    with pytest.raises(ProtoValidationError, match=r"the defined concept 'acme\.sales\.Order\.big' stated under"):
+        semantic(db.new_transaction()).query({"from": ["extent", ORDER], "where": ["attr", "big"]})
+
+
+def test_the_explanation_never_joins_a_refusal_of_another_kind(db, monkeypatch):
+    """Round 1 (I2): a qualified ``Customer.total`` stored, a query comparing ``Order.total`` (an ordinary attribute)
+    with a date is refused for its kinds only."""
+    import datetime
+    original = statements.check_statement
+    with monkeypatch.context() as patch:
+        patch.setattr(statements, "check_statement", lambda model, item, **kw: original(
+            model, {k: v for k, v in item.items() if k != "qualifiers"}, **kw))
+        proposal = db.run(lambda tr: semantic(tr).propose("defined_concept", CUSTOMER + ".total", ["const", 1],
+                                                          qualifiers={"region": "AR"}), attribution={"agent": "ann"})
+        db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "ann"})
+    tree = {"from": ["extent", ORDER], "where": ["==", ["attr", "total"], ["const", datetime.date(2026, 1, 1)]]}
+    with pytest.raises(ProtoValidationError) as refused:
+        semantic(db.new_transaction()).query(tree)
+    assert "qualifiers" not in str(refused.value)
+
+
+def test_diagnose_and_describe_explain_a_stored_qualified_concept(db, cells, stored_qualified):
+    """Round 1: a program's ``diagnose`` refuses a tree that reads it, saying no query computes it; ``describe`` in
+    its scope marks it ``not_computed``; a tree that does not read it is diagnosed as before."""
+    from proto_db.semantic.diagnostics import diagnose
+    s = semantic(db.new_transaction())
+    tree = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["attr", "big"], "aggregate": ["count"]}
+    with pytest.raises(ProtoValidationError, match="no query computes"):
+        diagnose(s, tree)
+    assert diagnose(s, {**tree, "where": [">", ["attr", "total"], ["const", 50]]}) == []
+    assert "no query computes" in element(s.describe(ORDER, qualifiers={"region": "AR"}), "big")["not_computed"]

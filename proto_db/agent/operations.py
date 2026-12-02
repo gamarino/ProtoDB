@@ -1671,7 +1671,7 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
 
     def answered() -> dict:
         answer = query_stored(snapshot, run, with_members=True, selection=use) if raw else \
-            session.query(run, members=True, selection=use)
+            session._query(run, members=True, selection=use, units=not checked and not baseline)
         units.extend(d for d in answer.get("diagnostics", ())
                      if d["code"] == "mixed_units" and not policy.withheld(*_element_of(d)))
         return _answer(answer, tree, policy, raw)
