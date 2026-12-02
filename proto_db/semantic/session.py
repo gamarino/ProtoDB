@@ -709,21 +709,6 @@ class SemanticSession:
         with self._explaining_qualified():
             self._operations().check_declared(tree)
 
-    def _qualified_concept_refusal(self, tree):
-        """The refusal :meth:`check_declared` raises for ``tree`` when it names an attribute that only a stored
-        qualified defined concept defines (D101), or ``None``: what :func:`~proto_db.semantic.diagnostics.diagnose`
-        raises, since no finding of its says that a name is not computed.  Nothing is read when no such concept is in
-        force."""
-        stored, own = self._statement_items()
-        if not _statements.qualified_concepts(stored + own):
-            return None
-        try:
-            self.check_declared(tree)
-        except ProtoValidationError as error:
-            if getattr(error, "qualified_concept", None) is not None:
-                return error
-        return None
-
     @contextlib.contextmanager
     def _explaining_qualified(self):
         """Re-raise a refusal of an undeclared attribute (marked ``undeclared``, ``(type, name)``, by the query

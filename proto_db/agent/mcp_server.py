@@ -121,10 +121,11 @@ _BASELINE_CHECK_QUERY_HELP = (
     "or warning), the path in the tree, the catalog element, what the catalog says of it and a repair.  query "
     "answers the same diagnostics instead of rows when one is an error.")
 
-#: The description of the check_query tool: the baseline's, with the code of Task 22h (D93).
+#: The description of the check_query tool: the baseline's, with the codes of Task 22h (D93) and Task 22m (D101).
 _CHECK_QUERY_HELP = _BASELINE_CHECK_QUERY_HELP.replace(
-    "many_step or caveat)", "many_step, caveat or wrong_kind: a comparison of two kinds that are never equal, or "
-    "arithmetic or a sum over a kind it does not take)")
+    "many_step or caveat)", "many_step, caveat, wrong_kind: a comparison of two kinds that are never equal, or "
+    "arithmetic or a sum over a kind it does not take, or not_computed: a name that only a definition stated under "
+    "qualifiers gives, which no query computes)")
 
 
 #: The description of the describe tool of the interface the experiment's baseline serves (spec section 9).

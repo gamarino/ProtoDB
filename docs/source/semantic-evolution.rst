@@ -59,7 +59,8 @@ refused while such a statement is in force, and names it (decision D74). A ``def
 queries read the model without qualifiers, so no query would compute a qualified one, and it is refused when it is
 proposed, accepted or replaced, with a message that names the alternatives (one concept per case, or a qualified
 ``definition`` about it); one a development build stored still reads, is described in its scope as
-``not_computed``, and is retracted as any statement (decision D101).
+``not_computed``, is the ``not_computed`` error finding of ``diagnose`` and ``check_query`` for a tree that reads it,
+and is retracted as any statement (decision D101).
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which

@@ -450,8 +450,7 @@ def test_a_stored_qualified_defined_concept_keeps_reading_and_is_described_as_no
 
 def test_a_query_of_a_stored_qualified_defined_concept_is_refused_saying_why(db, cells, stored_qualified):
     tree = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["attr", "big"], "select": ["number"]}
-    for run in (lambda: semantic(db.new_transaction()).query(tree), lambda: operations.query(db, tree),
-                lambda: operations.check_query(db, tree)):
+    for run in (lambda: semantic(db.new_transaction()).query(tree), lambda: operations.query(db, tree)):
         with pytest.raises(ProtoValidationError, match="declares no attribute or role 'big'") as refused:
             run()
         assert "defined only by the defined concept 'acme.sales.Order.big' stated under qualifiers" in str(refused.value)
@@ -500,12 +499,22 @@ def test_the_explanation_never_joins_a_refusal_of_another_kind(db, monkeypatch):
 
 
 def test_diagnose_and_describe_explain_a_stored_qualified_concept(db, cells, stored_qualified):
-    """Round 1: a program's ``diagnose`` refuses a tree that reads it, saying no query computes it; ``describe`` in
-    its scope marks it ``not_computed``; a tree that does not read it is diagnosed as before."""
+    """Rounds 1 and 2: a program's ``diagnose`` answers a tree that reads it with a ``not_computed`` error finding
+    (it never raises for a problem in the tree), the agent's checked query stops on it as on any error, and a plain
+    query refuses; ``describe`` in its scope marks it ``not_computed``; a tree that does not read it is diagnosed as
+    before."""
     from proto_db.semantic.diagnostics import diagnose
     s = semantic(db.new_transaction())
     tree = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["attr", "big"], "aggregate": ["count"]}
+    [finding] = diagnose(s, tree)
+    assert (finding["code"], finding["severity"], finding["path"], finding["element"]) == \
+        ("not_computed", "error", "/where/1", ORDER + ".big")
+    assert "no query computes" in finding["repair"] and finding["catalog"] == {}
+    checked = operations.query(db, tree, checked=True)
+    assert checked["ok"] is False and [d["code"] for d in checked["diagnostics"]] == ["not_computed"]
+    assert operations.check_query(db, tree)["ok"] is False
     with pytest.raises(ProtoValidationError, match="no query computes"):
-        diagnose(s, tree)
+        s.query(tree)
     assert diagnose(s, {**tree, "where": [">", ["attr", "total"], ["const", 50]]}) == []
+    assert diagnose(s, {"from": ["extent", CUSTOMER], "where": ["attr", "big"]}) == []     # another type
     assert "no query computes" in element(s.describe(ORDER, qualifiers={"region": "AR"}), "big")["not_computed"]

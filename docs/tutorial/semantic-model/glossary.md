@@ -202,7 +202,7 @@ The *rule level* of a rule that is catalogued and verbalized, and never checked 
 
 ### diagnostic
 One finding of *check_query*: a code (`mixed_units`, `undeclared_value`, `wrong_direction`, `many_step`, `caveat`,
-`wrong_kind`),
+`wrong_kind`, `not_computed`),
 a severity (an error refuses the query, a warning qualifies it), the path in the tree and a repair; `diagnose(session,
 tree)` returns them in a program. Taught in [1a](01a-your-first-model.md) and [8](08-one-question-one-tree.md).
 

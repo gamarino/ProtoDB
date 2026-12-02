@@ -52,10 +52,11 @@ def cells(request):
     return {key: value.name for key, value in world.items() if isinstance(value, MutableObject)}
 
 
-def test_the_codes_are_the_five_of_the_spec_and_wrong_kind():
-    """Spec section 8.2's five, and ``wrong_kind`` (Task 22h, D93; the section as amended)."""
+def test_the_codes_are_the_five_of_the_spec_wrong_kind_and_not_computed():
+    """Spec section 8.2's five, ``wrong_kind`` (Task 22h, D93; the section as amended) and ``not_computed`` (Task 22m,
+    D101)."""
     assert DIAGNOSTIC_CODES == ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat",
-                                "wrong_kind")
+                                "wrong_kind", "not_computed")
 
 
 def test_a_sum_across_currencies_is_mixed_units(erp_db, erp_cells):

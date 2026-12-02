@@ -57,6 +57,13 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     tree before anything is read (:func:`refuse_before_reading`: a program's ``SemanticSession.query`` and the
     agent's alike).
 
+``not_computed`` (error)
+    An ``attr`` step the type does not declare, which a qualified defined concept in force defines on that type, a
+    supertype or a subtype: one stored before such statements were refused (D101).  Queries read the model without
+    qualifiers, so no query computes it; a query refuses the tree (the refusal says the same), and the repair is to
+    retract the concept and state it again without qualifiers.  Its ``catalog`` is empty: the model declares no such
+    element.
+
 :func:`before_reading` gives the static findings alone (``wrong_kind`` and ``undeclared_value``), with no probing
 query, so nothing is read but the catalog: the one check every query runs before reading.
 
@@ -83,7 +90,8 @@ from .entities import _single as single_end, many_step_refusal
 
 __all__ = ["DIAGNOSTIC_CODES", "diagnose", "before_reading", "refuse_before_reading", "unit_findings"]
 
-DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat", "wrong_kind")
+DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat", "wrong_kind",
+                    "not_computed")
 
 #: The catalog keys a finding reports about its element.
 _CATALOG_KEYS = ("meaning", "cardinality", "unit", "values", "level", "caveats")
@@ -173,6 +181,19 @@ class _Diagnosis:
                         f"{type_name} has no {step!r}; {owner}.{step} points at {type_name}, which reaches "
                         f"{owner} through its own role {inverse!r} (the inverse): follow {inverse!r} instead")
 
+    def _not_computed(self, path: str, type_name: str, step: str) -> None:
+        """Report ``step``, which ``type_name`` does not declare, when a qualified defined concept in force defines it
+        on that type, a supertype or a subtype (one stored before such statements were refused, D101): no query
+        computes it, since queries read the model without qualifiers."""
+        subject = self.session._qualified_subject((type_name, step))
+        if subject is None:
+            return
+        owner, _, name = subject.rpartition(".")
+        self.report("not_computed", "error", path, owner, {"name": name},
+                    f"{subject} is defined only by a defined concept stated under qualifiers, which no query "
+                    f"computes: queries read the model without qualifiers; retract it and state it again without "
+                    f"qualifiers")
+
     def _origin_type(self):
         """The type of the members the ``from`` reaches, diagnosing its steps, or ``None`` when not known."""
         origin = self.tree["from"]
@@ -211,6 +232,7 @@ class _Diagnosis:
             declared = self._declared(type_name, step)
             if declared is None:
                 self._wrong_direction(here, type_name, step)
+                self._not_computed(here, type_name, step)
                 return None
             owner, element = declared
             last = (owner, element)
@@ -414,12 +436,7 @@ class _Diagnosis:
 def diagnose(session, tree: Mapping) -> list[dict]:
     """The diagnostics of the query ``tree`` against the catalog of ``session``'s version (see the module
     docstring); an empty list when the catalog finds nothing to say.  The tree is assumed well formed
-    (:func:`~proto_db.semantic.entities.check_query`).  A tree that reads an attribute only a stored qualified
-    defined concept defines (one stored before such statements were refused) is ``ProtoValidationError``, the
-    refusal every query makes of it, which says that no query computes it (D101): no finding says so."""
-    refusal = session._qualified_concept_refusal(tree)
-    if refusal is not None:
-        raise refusal
+    (:func:`~proto_db.semantic.entities.check_query`)."""
     return _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"}).run()
 
 

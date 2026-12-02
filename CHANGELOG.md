@@ -408,8 +408,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what to state instead: the concept without qualifiers, one concept per case under its own name when the computation
   differs, or a qualified `definition` or `scope_note` about it to scope what it means. Statements are unreleased
   (format 8), so no released catalog holds one; one written by a development build still reads, is withdrawn or
-  retracted as any statement, is described in a qualified view with `not_computed` (the plain reason), and a query
-  that names it is refused saying that no query computes it. The experiment's baseline `describe` leaves the field
+  retracted as any statement, is described in a qualified view with `not_computed` (the plain reason), a query
+  that names it is refused saying that no query computes it, and `diagnose`/`check_query` answer it with the new
+  error finding `not_computed` (`DIAGNOSTIC_CODES` gains it; a `checked` query stops on it). The experiment's baseline `describe` leaves the field
   out.
 - A plain query carries the unit findings (Task 22m, decision D102): `SemanticSession.query` and `operations.query`
   without `checked` now carry, in `"diagnostics"` beside the rows, the `mixed_units` findings `diagnose` and
