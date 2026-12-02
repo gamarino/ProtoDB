@@ -12,24 +12,24 @@ cell, all in-process, without a separate server.
 
 ### Five minutes: one definition, every consumer
 
-`proto_db` is model-first: it aims to **derive the data from the ontology**. The semantic model is the schema of
-record, and the facts are stored as instances of it and checked by it at commit, not described by a layer over
-another schema. Keeping a separate ontology over a legacy system of record is possible and may be used
-([14a](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md) works it through), but it is not the main
-goal, nor the only way to evaluate `proto_db`.
+`proto_db` is model-first: it aims to **derive the data from the ontology**, so the semantic model is the schema
+of record and governs the facts stored as its instances. Here a business definition lives in the model, once: which
+deals are *booked*. A program's query, a report and an AI agent's checked query all name `booked`; none restates its
+condition. Then finance changes the definition, once, by an ordinary commit that carries its author and its reason,
+and every consumer follows. The statements it uses are unreleased, so run it from a checkout, not from 2.0.0rc5:
 
-Here a business definition lives in the model, once: which deals are *booked*. A program's query, a report and an
-AI agent's checked query all name `booked`; none of them restates its condition. Then finance changes the
-definition, once, by an ordinary commit that carries its author and its reason, and every consumer follows. (The
-statements this uses are unreleased: run it from a checkout of this tree, `pip install -e .`, not from 2.0.0rc5.)
+```text
+git clone https://github.com/gamarino/ProtoDB && cd ProtoDB && pip install -e .
+```
 
 ```python
-import pathlib, sys
+import pathlib, sys, tempfile
 from proto_db import MemoryStorage, ObjectSpace
 from proto_db.agent import operations
 from proto_db.semantic import semantic
 
-pathlib.Path("sales_model.py").write_text('''
+home = tempfile.mkdtemp()        # the model module: in a project, a file beside your code
+pathlib.Path(home, "sales_model.py").write_text('''
 from decimal import Decimal
 from proto_db import DBObject
 from proto_db.registry import module
@@ -41,8 +41,8 @@ class Deal(DBObject):
     title = Field(str, required=True)
     amount = Field(Decimal, required=True)
     stage = Field(Enum("open", "won", "lost"), default="open")
-''')                             # the model module: in a project, a file beside your code
-sys.path.insert(0, ".")
+''')
+sys.path.insert(0, home)
 db = ObjectSpace(MemoryStorage()).new_database("sales")
 db.run(lambda tr: tr.install_module("sales_model"))
 
@@ -85,6 +85,10 @@ to the earlier version still gives the earlier figure.
 solves, and what the model is and is not authoritative for;
 [chapter 14](docs/tutorial/semantic-model/14-one-truth-many-consumers.md) runs the same experiment on a full ERP, with
 verified queries, audits, commit reports and the history of the change.
+
+Keeping a separate ontology over a legacy system of record is possible and may be used
+([14a](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md) works it through, with what a sync keeps and
+what it loses), but it is not the main goal, nor the only way to evaluate `proto_db`.
 
 ### Status
 
@@ -279,15 +283,20 @@ reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.r
 - **Migrations converted on read.** Renames keep the old name as an alias, and a declared conversion, a pure
   function, is applied when an old value is read, so stored data is not rewritten
   ([chapter 11](docs/tutorial/semantic-model/11-migrations.md)).
+- **Richer models (ER and UML).** Multiplicity bounds, abstract and complete types, disjoint subtypes,
+  relationship keys, named enumerations and lifecycles; a stricter rule over stored data takes effect only after
+  an audit of the stored entities
+  ([chapter 13](docs/tutorial/semantic-model/13-richer-models.md)).
 - **Agents that propose and check their queries.** An agent writes only proposals, under its own attribution, and
-  a person accepts them; it asks the model to diagnose a query before trusting its rows.
+  a person accepts them; it asks the model to diagnose a query before trusting its rows
+  ([chapter 15](docs/tutorial/semantic-model/15-agent-over-the-model.md)).
 
 The agent interface is an MCP server (`python -m proto_db.agent`) whose answers state a trust basis the server
 computes, not one the agent claims; `python -m proto_db.agent.evaluate` scores an agent's recorded answers against
 the model's verified queries ([15a](docs/tutorial/semantic-model/15a-evaluating-an-agent.md)). The
 [agent experiment kit](docs/kit/semantic/agent-experiment.md) compares an agent's answers with and without the
-catalog; it records one pilot run, and the experiment at the scale of its protocol (repeated runs, several models)
-has not been run, so this page quotes no figure from it.
+catalog; it records one run (one per question and mode), and the experiment at the scale of its protocol
+(repeated runs, several models) has not been run, so this page quotes no figure from it.
 
 ## Installation
 
