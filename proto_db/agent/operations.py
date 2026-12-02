@@ -994,8 +994,8 @@ def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
     if held >= max_open:
         who = wanted.get("agent", "this agent")
         raise ProtoValidationError(
-            f"{who} already holds {held} open proposals, the limit this server allows one attribution "
-            f"(--max-open-proposals, default {OPEN_PROPOSALS_LIMIT}): a person makes room by accepting a proposal "
+            f"{who} already holds {held} open proposals; the limit in force is {max_open} per attribution "
+            f"(a server's --max-open-proposals): a person makes room by accepting a proposal "
             f"or withdrawing it (semantic(tr).withdraw(id, reason=...)); history lists them.  Propose again after "
             f"that, or ask the person to review the queue.")
 

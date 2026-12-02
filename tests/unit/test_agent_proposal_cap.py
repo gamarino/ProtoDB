@@ -65,6 +65,7 @@ def test_an_attribution_at_its_cap_is_refused_saying_how_to_make_room(db):
     message = str(refused.value)
     assert "3 open proposals" in message and "withdraw" in message and "accept" in message
     assert "mcp-agent" in message and "--max-open-proposals" in message
+    assert "limit in force is 3" in message and "100" not in message       # the caller's limit, not the default
     assert sorted(_open(db)) == sorted(ids)
 
 

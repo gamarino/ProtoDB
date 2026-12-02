@@ -140,7 +140,9 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     if stored is not None:
         from . import migrations
         migrations.reused_names(stored["entities"], added, model)    # E3: a module never reuses a renamed or retired name
-        migrations.concept_names(stored["entities"], added, model)   # D103: nor the name of a defined concept in force
+        # D103: nor the name of a defined concept in force among the statements composed here, the committing
+        # transaction's own included (a concept it accepts is not yet in the stored entities).
+        migrations.concept_names(_with_statements(stored, statements), added, model)
         migrations.reused_enumeration_names(stored["entities"], model)
         migrations.stricter_on_stored(stored, model)                 # D84: stricter on stored data is an audited tighten
     check_enforceable(model["entities"])
@@ -159,6 +161,18 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     # earlier counts: the composition with the statements, as describe shows it).
     check_expressions(composed["entities"], added)
     return composed
+
+
+def _with_statements(stored: dict, statements) -> dict:
+    """The entities of the ``stored`` model's code layer composed with ``statements`` (items; ``None``: the stored
+    entities): the defined concepts in force that the commit's own composition will see.  A composition that fails
+    gives the stored entities; the composition of the install that follows raises it."""
+    if not statements:
+        return stored["entities"]
+    try:
+        return compose_statements(code_model(stored), statements)["entities"]
+    except ProtoValidationError:
+        return stored["entities"]
 
 
 def merged_semantic_catalog(current, registry: Registry, context, statements=None):

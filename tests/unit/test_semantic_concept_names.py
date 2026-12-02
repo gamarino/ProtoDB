@@ -89,6 +89,48 @@ def test_an_install_racing_the_acceptance_of_the_concept_is_refused_at_commit(db
     assert _foo(db)["kind"] == "computed" and "acme_x_foo" not in _installed(db)
 
 
+def _concept(tr) -> str:
+    s = semantic(tr)
+    return s.accept(s.propose("defined_concept", f"{ORDER}.foo", BIG))
+
+
+def test_one_transaction_that_accepts_the_concept_then_installs_the_module_is_refused(db):
+    """Final re-review residual: the check reads the concepts among the statements the commit composes, this
+    transaction's own included, not only the stored catalog's."""
+    def both(tr):
+        _concept(tr)
+        tr.install_module("acme_x_foo")
+    with pytest.raises(ProtoValidationError, match="defined concept"):
+        db.run(both, attribution=ann)
+    assert _foo(db) is None and "acme_x_foo" not in _installed(db)
+
+
+def test_one_transaction_that_installs_the_module_then_accepts_the_concept_is_refused(db):
+    def both(tr):
+        tr.install_module("acme_x_foo")
+        _concept(tr)
+    with pytest.raises(ProtoValidationError, match="not free"):
+        db.run(both, attribution=ann)
+    assert _foo(db) is None and "acme_x_foo" not in _installed(db)
+
+
+@pytest.mark.parametrize("concept_first", [True, False])
+def test_one_transaction_with_the_concept_and_a_data_extension_of_its_name_is_refused(space, concept_first):
+    db = space.new_database("kinds")
+    db.run(lambda tr: tr.install_module("acme_qty"))
+    elements = [{"name": "foo", "kind": "field", "value_type": "str"}]
+
+    def both(tr):
+        s = semantic(tr)
+        steps = [lambda: s.accept(s.propose("defined_concept", "acme.kind.Sub.foo", BIG)),
+                 lambda: s.accept(s.extend("acme.kind.Base", elements=elements))]
+        for step in steps if concept_first else reversed(steps):
+            step()
+    with pytest.raises(ProtoValidationError, match="defined concept" if concept_first else "not free"):
+        db.run(both, attribution=ann)
+    assert _foo(db, "acme.kind.Sub") is None
+
+
 def test_after_the_concept_is_retracted_the_install_goes_through(db):
     concept = accepted(db, "defined_concept", f"{ORDER}.foo", BIG)
     db.run(lambda tr: semantic(tr).retract(concept, reason="the code declares foo now"), attribution=ann)
