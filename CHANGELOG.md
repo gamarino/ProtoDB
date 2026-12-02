@@ -399,6 +399,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An install or a data extension that declares an element named like a defined concept in force on the type, a
+  supertype or a subtype is refused (final review C1, decision D103). Before, the module's element silently replaced
+  the accepted definition for every consumer, and a structural rule reading the name became stricter over stored data
+  with no audit. The message names the module, the element, the concept and its statement, and the ways out (retract
+  the concept, or give the module's element another name). An install racing the acceptance is refused at its
+  commit. A catalog a development build wrote with such a clash still opens and composes as before.
 - A `defined_concept` statement that states qualifiers is refused (Task 22m, decision D101): queries read the model
   without qualifiers, so no query would ever compute it, while `describe` in its scope showed it as if it were in
   force. `propose`, `accept` and `replace` refuse it (the agent's `propose` too), with a message that says why and

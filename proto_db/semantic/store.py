@@ -118,7 +118,9 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
     ``ProtoValidationError`` (E3; :func:`~proto_db.semantic.migrations.reused_names`), and so is one that makes the
     model stricter on the data a stored type may hold (an abstract or complete type, an enforced enumeration on a
     stored field, a lower bound on a stored type: an audited ``tighten``, D84;
-    :func:`~proto_db.semantic.migrations.stricter_on_stored`)."""
+    :func:`~proto_db.semantic.migrations.stricter_on_stored`), and so is one that declares an element named like a
+    defined concept in force on its type or a type of its hierarchy (D103;
+    :func:`~proto_db.semantic.migrations.concept_names`)."""
     names = registry.key
     if stored is None:
         if not has_contributions(registry):
@@ -136,10 +138,11 @@ def merged_model(stored: dict | None, registry: Registry, statements=None) -> di
         items[name] = mark_enforcing(item, relationships)
     model = compose_modules(items)
     if stored is not None:
-        from .migrations import reused_enumeration_names, reused_names, stricter_on_stored
-        reused_names(stored["entities"], added, model)      # E3: a module never reuses a renamed or retired name
-        reused_enumeration_names(stored["entities"], model)
-        stricter_on_stored(stored, model)                   # D84: stricter on stored data is an audited tighten
+        from . import migrations
+        migrations.reused_names(stored["entities"], added, model)    # E3: a module never reuses a renamed or retired name
+        migrations.concept_names(stored["entities"], added, model)   # D103: nor the name of a defined concept in force
+        migrations.reused_enumeration_names(stored["entities"], model)
+        migrations.stricter_on_stored(stored, model)                 # D84: stricter on stored data is an audited tighten
     check_enforceable(model["entities"])
     if stored is not None and "ext" in stored:
         model["ext"] = copy.deepcopy(stored["ext"])        # kept as written, never interpreted

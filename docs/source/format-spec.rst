@@ -2389,7 +2389,10 @@ its subject, by the same precedence over code ``label`` redefinitions and ``pref
 its subject and of every copy of the element in subtypes. ``defined_concept`` (subject ``Type.name``,
 ``value`` an expression tree) adds the Attribute ``{name, kind: "computed", expression: {ast: value},
 provenance: [statement id]}`` to the type and to each subtype (with ``inherited_from`` the type), in place
-of a defined concept of that name; a type on which a module declares the name keeps the module's element.
+of a defined concept of that name; a type on which a module declares the name keeps the module's element. A
+writer refuses an install or a data extension that declares the name of a defined concept in force on a type of
+its hierarchy (D103), so only a catalog a development build wrote composes that case; a reader composes it as
+stated here.
 ``pref_label`` and ``alt_label`` append their id to ``provenance`` as ``definition`` does. A subject that
 names a type is that type, even when it could also be read as ``Type.name``. A statement in force whose subject is
 not in the code layer, or whose value is malformed, makes the catalog malformed.

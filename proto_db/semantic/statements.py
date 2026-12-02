@@ -809,13 +809,15 @@ def _check_data_statement(model: Mapping, item: Mapping, statements) -> None:
     """The checks of a ``data_extension`` statement that states a value, against the composed catalog ``model`` and
     the statements ``statements`` (items; the stored ones and the transaction's own): it extends its subject, takes
     no qualifiers, declares what a data module may (:func:`_check_data_value`), reuses no name a migration made
-    perennial (E3, :func:`~proto_db.semantic.migrations.reused_names`), names no element that layer 3 gives the name
-    (a migration's rename or role, a defined concept: the data layer composes before them, so it would declare
-    another element), changes no structural field of the current element, and composes with the statements in force
-    (the catalog with it accepted is checked as an install's, :func:`~proto_db.semantic.constraints.check_enforceable`)."""
+    perennial (E3, :func:`~proto_db.semantic.migrations.reused_names`) nor the name of a defined concept in force on a
+    type of its subject's hierarchy (D103, :func:`~proto_db.semantic.migrations.concept_names`), names no element
+    that layer 3 gives the name (a migration's rename or role, a defined concept: the data layer composes before
+    them, so it would declare another element), changes no structural field of the current element, and composes
+    with the statements in force (the catalog with it accepted is checked as an install's,
+    :func:`~proto_db.semantic.constraints.check_enforceable`)."""
     from .compose import _merge
     from .constraints import check_enforceable
-    from .migrations import reused_names
+    from . import migrations
     from .store import code_model
     value, subject = item["value"], item["subject"]
     if value["extends"] != subject:
@@ -825,7 +827,8 @@ def _check_data_statement(model: Mapping, item: Mapping, statements) -> None:
     code = code_model(model)
     statements = list(statements or ())
     data = [s for s in applicable(statements)[0] if s["kind"] == "data_extension"]
-    reused_names(model["entities"], {value["module"]: {"extensions": [value]}}, model)
+    migrations.reused_names(model["entities"], {value["module"]: {"extensions": [value]}}, model)
+    migrations.concept_names(model["entities"], {value["module"]: {"extensions": [value]}}, model)      # D103
     _checked_extensions(code["entities"], data + [dict(item)])
     layer2 = _data_layer(code, data)
     current, before = model["entities"][subject], layer2[subject]

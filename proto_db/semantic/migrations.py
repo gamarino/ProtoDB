@@ -112,7 +112,7 @@ from .expressions import AGGREGATES, Reader, check_ast, evaluate, total_rules
 
 __all__ = ["MIGRATION_OPS", "MIGRATION_STATES", "BUILT_OPS", "ConversionReader", "applies", "convert",
            "aliases_of", "value_kind", "storage_key", "declared", "check_declarable", "check_free_name", "names_read",
-           "filed_names", "is_retired", "reused_names", "subject_type", "type_migrations", "pending",
+           "filed_names", "is_retired", "reused_names", "concept_names", "subject_type", "type_migrations", "pending",
            "in_force_migration", "family_cells", "family_records", "left_to_convert", "backfill", "backfill_batch",
            "dry_run", "check_promotable", "promote", "check_tightened"]
 
@@ -658,6 +658,41 @@ def reused_names(stored_entities: Mapping, modules: Mapping, model: Mapping) -> 
                 if element["name"] in taken:
                     raise _invalid(f"{where} with an element {element['name']!r}: the name is perennial, "
                                    f"{taken[element['name']]}; a name in the model is never reused")
+
+
+def concept_names(stored_entities: Mapping, modules: Mapping, model: Mapping) -> None:
+    """Refuse (``ProtoValidationError``) a module of ``modules`` (module name -> Module item: the code modules an
+    install adds, or the data module of a data extension) that declares an element named like a defined concept in
+    force of ``stored_entities`` (the stored composition, statements in force included) on a type that shares a
+    namespace with it in ``model``: the type itself, its supertypes and its subtypes, as :func:`reused_names` judges
+    a name (final review C1, D103).  The composition lets a declared element win over a defined concept of its name
+    (:func:`~proto_db.semantic.statements.compose_statements`), so accepting the module would silently replace the
+    accepted definition for every consumer, and make a structural rule reading the name stricter over stored data
+    with no audit.  Called where a module or a data extension is added, never on a read: a catalog that already
+    holds such a clash (a development build wrote it) keeps opening and composing as it did."""
+    from .compose import linearization, subtypes
+    from .statements import is_defined_concept
+    for module_name, module in sorted(modules.items()):
+        for extension in module.get("extensions", ()):
+            type_name = extension["extends"]
+            related = [type_name]
+            if type_name in model["entities"]:
+                related = sorted(set(linearization(model, type_name)) | set(subtypes(model, type_name)))
+            concepts = {}
+            for owner in related:
+                for element in stored_entities.get(owner, {}).get("attributes", ()):
+                    if is_defined_concept(element):
+                        concepts.setdefault(element["name"], (element.get("inherited_from", owner),
+                                                              element["provenance"][-1]))
+            for element in extension.get("elements", ()):
+                if element["name"] in concepts:
+                    owner, statement = concepts[element["name"]]
+                    raise ProtoValidationError(
+                        f"The module {module_name!r} extends {type_name!r} with an element {element['name']!r}, the "
+                        f"name of the defined concept {owner}.{element['name']} in force (statement {statement}): "
+                        f"the module's element would silently replace the accepted definition for every consumer.  "
+                        f"Retract the defined concept (retract({statement!r}, reason=...); propose it again under "
+                        f"another name if it is still wanted), or give the module's element another name.")
 
 
 def reused_enumeration_names(stored_entities: Mapping, model: Mapping) -> None:
