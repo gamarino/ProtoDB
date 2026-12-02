@@ -77,9 +77,9 @@ close_date  before None                               after (None, ['erp_forecas
 
 The installation wrote a new catalog into the database, composed from both modules. `title` keeps the type
 and the requirement `erp_model` declared, takes the label `erp_forecast` gives it, and lists both modules in
-its provenance; `close_date` is new. A module that builds on another (it names it in `depends=`) may change an
-element's presentation and meaning, and add elements; it may not change what an element *is* (its kind, its value type, a relation's target or
-cardinality): a module that redeclares `title` as an `int` is refused at installation with
+its provenance; `close_date` is new. A module later in the load order (normally one that names the other in
+`depends=`) may change an element's presentation and meaning, and add elements; it may not change what an element
+*is* (its kind, its value type, a relation's target or cardinality): a module that redeclares `title` as an `int` is refused at installation with
 `ProtoValidationError` ("a structural field is refused without a declared migration").
 
 The entities created before the installation are not rewritten. Reading the new field on one of them gives its

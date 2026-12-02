@@ -257,7 +257,7 @@ proposed accepted True True 1
 refused: positive_amount
 """)
 
-# -- 11-migrations.md, line 505 ----------------------------------------
+# -- 11-migrations.md, line 506 ----------------------------------------
 import os
 import pathlib
 import subprocess
@@ -268,19 +268,20 @@ import erp_rules
 from proto_db import FileStorage
 
 promoted = tempfile.TemporaryDirectory(prefix="promoted-")
-with ObjectSpace(FileStorage(promoted.name)) as files_space:
-    files_db = files_space.new_database("erp")
-    files_db.run(lambda tr: tr.install_module("erp_model"))
-    files_db.run(lambda tr: tr.install_module("erp_rules"))
+files_space = ObjectSpace(FileStorage(promoted.name))
+files_db = files_space.new_database("erp")
+files_db.run(lambda tr: tr.install_module("erp_model"))
+files_db.run(lambda tr: tr.install_module("erp_rules"))
 
-    def one_deal(tr):
-        s = semantic(tr)
-        lee = s.create("erp.User", login="lee", name="Lee Park")
-        sam = s.create("erp.Person", name="Sam Roe")
-        s.create("erp.Opportunity", number=1, title="deal 1", amount=Decimal("10"), owner=lee, contact=sam)
-    files_db.run(one_deal)
-    files_db.run(lambda tr: semantic(tr).promote(RULE, reason="every deal carries its value"),
-                 attribution={"agent": "carla"})
+def one_deal(tr):
+    s = semantic(tr)
+    lee = s.create("erp.User", login="lee", name="Lee Park")
+    sam = s.create("erp.Person", name="Sam Roe")
+    s.create("erp.Opportunity", number=1, title="deal 1", amount=Decimal("10"), owner=lee, contact=sam)
+files_db.run(one_deal)
+files_db.run(lambda tr: semantic(tr).promote(RULE, reason="every deal carries its value"),
+             attribution={"agent": "carla"})
+files_space.close()
 
 RESTART = """
 import sys
@@ -289,40 +290,67 @@ from proto_db.semantic import semantic
 with ObjectSpace(FileStorage(sys.argv[1])) as space:
     tr = space.open_database("erp").new_transaction()
     try:
-        [rule] = [c for c in semantic(tr).describe("erp.Opportunity")["constraints"] if c["name"] == "positive_amount"]
+        [rule] = [c for c in semantic(tr).describe("erp.Opportunity")["constraints"] if c["name"] == sys.argv[2]]
         print("opens, and the model holds the rule", rule["level"])
     except ProtoValidationError as error:
         print("refused:", error)
 """
-INSTALLED = 'name="positive_amount", enforced=False, level="audited"'
+POSITIVE = 'name="positive_amount", enforced=False, level="audited"'      # as erp_rules.py declares them
+CAP = 'name="amount_cap", enforced=False, level="warned"'
 
-def restart_with(declared):
-    """Open the database from a new process whose erp_rules.py declares positive_amount as `declared`."""
+def restart_with(installed, declared):
+    """Open the database from a new process whose erp_rules.py declares the rule `installed` as `declared`."""
+    rule = installed.split('"')[1]
     with tempfile.TemporaryDirectory(prefix="erp-rules-edited-") as edited:
         source = pathlib.Path(erp_rules.__file__).read_text(encoding="utf-8")
-        pathlib.Path(edited, "erp_rules.py").write_text(source.replace(INSTALLED, declared), encoding="utf-8")
+        pathlib.Path(edited, "erp_rules.py").write_text(source.replace(installed, declared), encoding="utf-8")
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([edited, *sys.path]))
-        return subprocess.run([sys.executable, "-c", RESTART, promoted.name], env=env, capture_output=True,
+        return subprocess.run([sys.executable, "-c", RESTART, promoted.name, rule], env=env, capture_output=True,
                               text=True).stdout.strip()
 
-for stated, declared in (("audited, as installed", INSTALLED),
-                         ("structural, as now", 'name="positive_amount"'),
-                         ("warned, looser than both", 'name="positive_amount", enforced=False, level="warned"')):
-    print(f"{stated}:\n  " + restart_with(declared).replace(".  ", ".\n  ").replace("; ", ";\n  "))
-promoted.cleanup()
+def show(stated, installed, declared):
+    print(f"{stated}:\n  " + restart_with(installed, declared).replace(".  ", ".\n  ").replace("; ", ";\n  "))
+
+show("positive_amount audited, as installed", POSITIVE, POSITIVE)
+show("positive_amount structural, as now", POSITIVE, 'name="positive_amount"')
+show("positive_amount warned, looser than both", POSITIVE, 'name="positive_amount", enforced=False, level="warned"')
+show("amount_cap structural, never promoted", CAP, 'name="amount_cap"')
 _expect("""
-audited, as installed:
+positive_amount audited, as installed:
   opens, and the model holds the rule structural
-structural, as now:
+positive_amount structural, as now:
   opens, and the model holds the rule structural
-warned, looser than both:
+positive_amount warned, looser than both:
   refused: The module file declares erp.Opportunity.positive_amount at level 'warned', looser than the stored model, which holds it at level 'structural';
   its install stored it at level 'audited'.
   A module file never weakens the stored model: declare it at level 'structural' or at level 'audited' (as its install stored it);
   to loosen the model, accept a 'relax' migration of erp.Opportunity.positive_amount to level 'warned' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it
+amount_cap structural, never promoted:
+  refused: The module file declares erp.Opportunity.amount_cap at level 'structural', stricter than the stored model, which holds it at level 'warned'.
+  Nothing stricter takes effect over stored data without an audit: declare it at level 'warned', or promote it (promote('erp.Opportunity.amount_cap', reason=...), audited over the stored data), and then the file may declare it
 """)
 
-# -- 11-migrations.md, line 592 ----------------------------------------
+# -- 11-migrations.md, line 594 ----------------------------------------
+files_space = ObjectSpace(FileStorage(promoted.name))
+files_space.open_database("erp").run(
+    lambda tr: semantic(tr).promote("erp.Opportunity.amount_cap", reason="large deals need two approvals, always"),
+    attribution={"agent": "carla"})
+files_space.close()
+
+show("amount_cap warned, as installed", CAP, CAP)
+show("amount_cap audited, between the two", CAP, 'name="amount_cap", enforced=False, level="audited"')
+promoted.cleanup()
+_expect("""
+amount_cap warned, as installed:
+  opens, and the model holds the rule structural
+amount_cap audited, between the two:
+  refused: The module file declares erp.Opportunity.amount_cap at level 'audited', which is neither how its install stored it (at level 'warned') nor how the stored model holds it now (at level 'structural').
+  A module file restates one of these two exactly: the install's record (the file as it was installed, which loads as the model holds it now) or the model's level now.
+  A level between them would be a change of the model that no promotion, relaxation or statement made: declare it at level 'structural' or at level 'warned';
+  to hold it at level 'audited', accept a 'relax' migration of erp.Opportunity.amount_cap to level 'audited' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it
+""")
+
+# -- 11-migrations.md, line 633 ----------------------------------------
 old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
 print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
 print(old.get(deals[0]).amount)
@@ -331,7 +359,7 @@ _expect("""
 1000
 """)
 
-# -- 11-migrations.md, line 616 ----------------------------------------
+# -- 11-migrations.md, line 657 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
 except ProtoValidationError as error:
@@ -340,7 +368,7 @@ _expect("""
 refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
 """)
 
-# -- 11-migrations.md, line 641 ----------------------------------------
+# -- 11-migrations.md, line 682 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
                                                      to={"name": "amount"}),

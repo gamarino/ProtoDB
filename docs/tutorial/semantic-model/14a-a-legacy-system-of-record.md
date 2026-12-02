@@ -115,7 +115,20 @@ Everything this tutorial taught applies to the copy, as to any data stored in `p
 
 **Rules at write.** The structural rule refused deal 4, above. The operational rules did not refuse deal 3, whose
 amount is 0, but the commit that copied it found `positive_amount` violated, and the finding stays with the rule
-([write report](glossary.md#write-report), chapter 10).
+([write report](glossary.md#write-report), chapter 10), however many commits came after it:
+
+```python
+tr = db.new_transaction()
+found = semantic(tr).write_reports()["erp.Opportunity.positive_amount"]
+tr.abort()
+print("positive_amount: a write found", len(found["violators"]), "violator(s) at version", found["version"])
+```
+
+Output:
+
+```text
+positive_amount: a write found 1 violator(s) at version 5
+```
 
 **Audits and caveats.** An audit checks every copied deal at one version, and an agent's answer over the copy
 carries what the model knows about its figures, with its version and its [trust](glossary.md#trust):
@@ -164,10 +177,12 @@ refused: []
 deal 1 now: 15000 | as of the first sync: 12000
 ```
 
-**Checked reads, and agents held to the model.** Every query over the copy is checked against the model, a
-program's and an agent's alike (chapters 1a, 8 and 15): a name the model does not declare is refused, and a value it
-does not list is a finding, not a silent empty answer. The agent never sees the legacy schema at all; it sees the
-model.
+**Checked reads, and agents held to the model.** Every query over the copy, a program's and an agent's alike, is
+checked against the model for names and kinds before it reads anything: a name the model does not declare is
+refused. A value the model does not list, or a unit that does not add up, is a finding the answer carries in its
+`diagnostics`, not a silent result; a checked query (`checked_query` of chapter 1a, `checked=True` for an agent,
+chapters 8 and 15) asks for all of it first and stops on an error. The agent never sees the legacy schema at all; it
+sees the model.
 
 ## What the copy loses
 

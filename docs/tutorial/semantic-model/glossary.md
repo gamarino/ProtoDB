@@ -508,12 +508,12 @@ stays in the history. Taught in [9](09-statements-and-attribution.md).
 Another word for a type (`__synonyms__`, or an *alt_label* statement); `list_entities` and `check_answerable`
 match it. Taught in [1](01-declaring-a-model.md).
 
-## T
-
 ### system of record
 The system whose writes are the authoritative facts. `proto_db` aims to be it, with the data derived from the model;
 a model over another database's facts, loaded or synced into `proto_db`, is possible and secondary. Taught in
 [0](00-why-a-model.md) and [14a](14a-a-legacy-system-of-record.md).
+
+## T
 
 ### tighten
 The declared *migration* that makes the model stricter (an operational rule structural, a field required, a bound

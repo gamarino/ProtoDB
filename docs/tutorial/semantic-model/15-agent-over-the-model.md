@@ -1005,7 +1005,7 @@ installation:
 
 A proposal waits until a person decides on it. The queue is a question the model answers: the proposals no later
 statement has accepted, rejected or withdrawn. The reviewers' application asks it, and shows, for each, who
-proposed it and for whom, read from the attribution of its commit (the recipe of chapter 9; an agent reads the same
+proposed it and for whom, read from the attribution of its commit (the field of chapter 9; an agent reads the same
 attribution with [`history`](#who-changed-it-and-why)):
 
 ```python
