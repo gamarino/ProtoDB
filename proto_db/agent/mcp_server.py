@@ -182,15 +182,15 @@ def _following(db, call):
     return call()
 
 
-def _usage_recorder(usage_log: str | None):
+def _usage_recorder(usage_log: str | None, log_trees: bool = False):
     """A decorator for the tool functions: with ``usage_log`` each call appends one JSON line
     ``{"tool", "request_bytes", "response_bytes"}`` to that file (the UTF-8 bytes of the JSON arguments and of the
-    answer, or of the error message when the tool fails); without it the function is returned as it is.  A ``query``
-    line also holds ``tree`` (the tree the agent sent, as it sent it) and ``trust`` (the trust its answer stated, D96;
-    ``None`` for a refusal, for diagnostics instead of rows and in the baseline): what an evaluation re-runs and
-    reports (:mod:`proto_db.agent.evaluate`, D98).  The line holds no row: the log is the operator's, but a tree
-    holds only what the agent wrote.  The agent experiment counts tool calls and context size from this log, on the
-    server side."""
+    answer, or of the error message when the tool fails); without it the function is returned as it is.  With
+    ``log_trees`` (opt-in: a tree may hold constants a user typed) a ``query`` line also holds ``tree`` (the tree the
+    agent sent, as it sent it), ``trust`` (the trust its answer stated, D96) and ``version`` (``{"number", "ref"}``
+    of the version its answer read), both ``None`` for a refusal and the trust for diagnostics instead of rows or in
+    the baseline: what an evaluation re-runs and reports (:mod:`proto_db.agent.evaluate`, D98).  A line never holds a
+    row.  The agent experiment counts tool calls and context size from this log, on the server side."""
     def decorate(function):
         if usage_log is None:
             return function
@@ -207,25 +207,29 @@ def _usage_recorder(usage_log: str | None):
             finally:
                 line = {"tool": function.__name__, "request_bytes": len(_dump(arguments).encode("utf-8")),
                         "response_bytes": len(answer.encode("utf-8"))}
-                if function.__name__ == "query":
-                    line.update(tree=arguments.get("tree"), trust=_stated_trust(answer))
+                if log_trees and function.__name__ == "query":
+                    line.update(tree=arguments.get("tree"), **_stated(answer))
                 with open(usage_log, "a", encoding="utf-8") as f:
                     f.write(json.dumps(line) + "\n")
         return logged
     return decorate
 
 
-def _stated_trust(answer: str):
-    """The ``trust`` a query's JSON ``answer`` stated, or ``None`` (an error message, diagnostics, the baseline)."""
+def _stated(answer: str) -> dict:
+    """``{"trust", "version"}`` a query's JSON ``answer`` stated, each ``None`` when it stated none (an error message;
+    no trust for diagnostics or in the baseline)."""
     try:
         found = json.loads(answer)
     except ValueError:
-        return None
-    return found.get("trust") if isinstance(found, dict) else None
+        found = None
+    if not isinstance(found, dict):
+        return {"trust": None, "version": None}
+    return {"trust": found.get("trust"), "version": found.get("version")}
 
 
 def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
-                 agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False):
+                 agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
+                 log_trees: bool = False):
     """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``,
     ``history`` (the statements about an element over time, Task 22i; ``describe`` then also takes ``as_of``) and
     ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
@@ -236,10 +240,11 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     no ``as_of`` on ``describe``; with ``checked`` (catalog mode
     only) ``query`` runs :func:`~proto_db.agent.operations.check_query` first and ``check_query``, one more tool,
     says what it found without running the query (mode C of the agent experiment).  ``usage_log`` names a file
-    each tool call appends its usage line to (see :func:`_usage_recorder`); ``None``: not measured."""
+    each tool call appends its usage line to, with each query's tree, trust and version when ``log_trees`` (see
+    :func:`_usage_recorder`); ``None``: not measured."""
     from mcp.server.fastmcp import FastMCP
 
-    recorded = _usage_recorder(usage_log)
+    recorded = _usage_recorder(usage_log, log_trees)
     # Raw mode reads the stored structure without the modules' code, so it has no registry to follow.
     follow = (lambda call: call()) if raw else functools.partial(_following, db)
 
@@ -340,11 +345,13 @@ def _operator_log(log: str | None):
 
 def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None, raw: bool = False,
           checked: bool = False, log: str | None = None, usage_log: str | None = None,
-          agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False) -> None:
+          agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
+          log_trees: bool = False) -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
     the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
-    ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured);
+    ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured), with each
+    query's tree, trust and version when ``log_trees``;
     ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`); ``baseline`` serves the 2026-11-18 interface only."""
     from ..storage.file import FileStorage
     from ..transactions import ObjectSpace
@@ -353,7 +360,8 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
         space = ObjectSpace(FileStorage(path), modules_mapping=dict(mapping) if mapping else None)
         try:
             server = build_server(space.open_database(database), raw=raw, checked=checked,
-                                  usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of, baseline=baseline)
+                                  usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of, baseline=baseline,
+                                  log_trees=log_trees)
             server.run("stdio")
         finally:
             space.close()

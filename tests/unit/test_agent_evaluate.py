@@ -90,6 +90,11 @@ def _cases(ids: dict) -> list:
     ]
 
 
+def _now(db) -> int:
+    """The number of the current version: the version named for cases whose run logged none."""
+    return db.snapshot_at(db.run(lambda tr: tr.snapshot_ref)).version
+
+
 def _answers(**given) -> dict:
     return {"agent": "planted", "answers": {case_id: {"answer": answer, "exit_code": 0, "timed_out": False,
                                                       "usage_log": None, "usage": None}
@@ -108,29 +113,31 @@ def test_the_comparison_is_exact_on_decimals_dates_cells_and_not_answerable(db, 
     ids = _verify_set(db, loaded)
     latest_cell = loaded["orders"][3].name          # order number 4
     report = ev.evaluate(db, _cases(ids), _answers(c1="4", c2="185.00", c3="2026-07-01", c4=latest_cell, c5="2",
-                                                    c6="NOT ANSWERABLE"))
+                                                    c6="NOT ANSWERABLE"), version=_now(db))
     by_id = {case["id"]: case for case in report["cases"]}
     assert [by_id[i]["expected"] for i in ("c1", "c3", "c4", "c5", "c6")] == \
         ["4", "2026-07-01", latest_cell, "2", "not_answerable"]
     assert {case["verdict"] for case in report["cases"]} == {"correct"}
     assert report["summary"]["correct"] == 6 and report["summary"]["not_answerable_detected"] == 1
     wrong = ev.evaluate(db, _cases(ids), _answers(c1="4 orders", c2="185.01", c3="July 1, 2026",
-                                                   c4=latest_cell.upper(), c5="NOT ANSWERABLE", c6="0"))
+                                                   c4=latest_cell.upper(), c5="NOT ANSWERABLE", c6="0"),
+                        version=_now(db))
     assert [case["verdict"] for case in wrong["cases"]] == [
         "unparsable", "wrong", "unparsable", "wrong", "declared not answerable",
         "answered a question the database cannot answer"]
     assert wrong["summary"]["verdicts"] == {"answered a question the database cannot answer": 1,
                                             "declared not answerable": 1, "unparsable": 2, "wrong": 2}
-    missing = ev.evaluate(db, _cases(ids), {"agent": None, "answers": {}})
+    missing = ev.evaluate(db, _cases(ids), {"agent": None, "answers": {}}, version=_now(db))
     assert {case["verdict"] for case in missing["cases"]} == {"no answer line"}
-    assert {case["tree_verdict"] for case in missing["cases"]} == {"not measured", "not applicable"}
+    assert {case["agent_trees"] for case in missing["cases"]} == {"not_measured", "not_applicable"}
+    assert {case["version_mismatch"] for case in missing["cases"]} == {False}
 
 
 def test_a_failed_run_is_never_correct(db, loaded):
     ids = _verify_set(db, loaded)
     answers = _answers(c1="4")
     answers["answers"]["c1"].update(exit_code=2)
-    [case] = ev.evaluate(db, _cases(ids)[:1], answers)["cases"]
+    [case] = ev.evaluate(db, _cases(ids)[:1], answers, version=_now(db))["cases"]
     assert (case["correct"], case["verdict"]) == (False, "agent failed (exit 2)")
 
 
@@ -144,7 +151,7 @@ def test_the_ground_truth_is_the_verified_query_in_force_at_the_version_evaluate
     replacing = db.run(lambda tr: semantic(tr).replace(ids["count"], operations.from_json(june), reason="June on"),
                        attribution=ann)
     [case] = _cases(ids)[:1]
-    now = ev.evaluate(db, [case], _answers(c1="3"))
+    now = ev.evaluate(db, [case], _answers(c1="3"), version=_now(db))
     then = ev.evaluate(db, [case], _answers(c1="3"), version=version)
     assert (now["cases"][0]["expected"], now["cases"][0]["verified_query"], now["cases"][0]["verdict"]) == \
         ("3", replacing, "correct")
@@ -165,9 +172,34 @@ def test_a_retracted_verified_query_is_no_ground_truth(db, loaded):
     ids = _verify_set(db, loaded)
     db.run(lambda tr: semantic(tr).retract(ids["count"], reason="wrong question"), attribution=ann)
     with pytest.raises(ev.EvaluationError, match="no verified query in force"):
-        ev.evaluate(db, _cases(ids)[:1], _answers())
+        ev.evaluate(db, _cases(ids)[:1], _answers(), version=_now(db))
     with pytest.raises(ev.EvaluationError, match="no verified query in force"):
-        ev.evaluate(db, [dict(_cases(ids)[0], ground_truth={"verified": "stmt#nothing"})], _answers())
+        ev.evaluate(db, [dict(_cases(ids)[0], ground_truth={"verified": "stmt#nothing"})], _answers(),
+                    version=_now(db))
+
+
+def test_the_chain_is_read_from_the_statements_of_the_version_evaluated(db, loaded):
+    """An old version's statements still list what was superseded or retracted later, each with ``supersedes``."""
+    ids = _verify_set(db, loaded)
+    proposal = operations.history(db, ids["count"])["statements"][0]["id"]
+    accepted_at = _now(db)
+    june = {"question": "How many orders?", "tree": {
+        "from": _orders(loaded), "where": [">=", ["attr", "date"], ["const", {"date": "2026-06-01"}]],
+        "aggregate": ["count"]}}
+    replacing = db.run(lambda tr: semantic(tr).replace(ids["count"], operations.from_json(june), reason="June on"),
+                       attribution=ann)
+    replaced_at = _now(db)
+    db.run(lambda tr: semantic(tr).retract(replacing, reason="wrong question"), attribution=ann)
+    old = operations.snapshot_of(db, replaced_at)
+    listed = {item["id"]: item for item in semantic(old).statements(kind="verified_query")}
+    assert listed[ids["count"]]["supersedes"] == proposal and listed[replacing]["supersedes"] == ids["count"]
+    case = dict(_cases(ids)[0], ground_truth={"verified": proposal})      # the chain's first id
+    assert ev.evaluate(db, [case], _answers(), version=accepted_at)["cases"][0]["verified_query"] == ids["count"]
+    at_replacement = ev.evaluate(db, [case], _answers(), version=replaced_at)["cases"][0]
+    assert (at_replacement["verified_query"], at_replacement["expected"]) == (replacing, "3")
+    # retracting the replacement restores the statement it replaced (the composition without the retracted one)
+    after = ev.evaluate(db, [case], _answers(), version=_now(db))["cases"][0]
+    assert (after["verified_query"], after["expected"]) == (ids["count"], "4")
 
 
 @pytest.mark.parametrize("bad", [
@@ -193,14 +225,17 @@ def test_answers_for_an_unknown_case_are_refused(tmp_path):
     path.write_text(json.dumps({"agent": "x", "answers": {"b": {"answer": "1"}}}))
     with pytest.raises(ev.EvaluationError, match="cases the set does not have"):
         ev.load_answers(str(path), cases)
+    path.write_text(json.dumps({"agent": "x", "answers": {"a": {"answer": "1", "exit_code": None}}}))
+    with pytest.raises(ev.EvaluationError, match="not null"):
+        ev.load_answers(str(path), cases)
 
 
 # -- the usage log and the agent's own trees --------------------------------------------------------------------------
 
-def _logged_run(db, log: str, calls: list) -> None:
+def _logged_run(db, log: str, calls: list, *, log_trees: bool = True) -> None:
     pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK)")
     from proto_db.agent.mcp_server import build_server
-    server = build_server(db, usage_log=log, checked=True)
+    server = build_server(db, usage_log=log, checked=True, log_trees=log_trees)
     for tool, arguments in calls:
         try:
             asyncio.run(server.call_tool(tool, arguments))
@@ -208,48 +243,87 @@ def _logged_run(db, log: str, calls: list) -> None:
             pass
 
 
-def test_the_usage_log_holds_each_query_tree_and_its_trust(db, loaded, tmp_path):
+def _logged(log: str, answer: str = "4") -> dict:
+    return {"agent": "logged", "answers": {"c1": {"answer": answer, "exit_code": 0, "timed_out": False,
+                                                  "usage_log": "usage.jsonl", "usage": ev.read_usage(log)}}}
+
+
+def test_the_usage_log_holds_each_query_tree_its_trust_and_version_only_when_asked(db, loaded, tmp_path):
     ids = _verify_set(db, loaded)
-    log = str(tmp_path / "usage.jsonl")
+    log, plain = str(tmp_path / "usage.jsonl"), str(tmp_path / "plain.jsonl")
     count = {"from": _orders(loaded), "aggregate": ["count"]}
-    _logged_run(db, log, [("describe", {"type_name": ORDER}), ("query", {"tree": count}),
-                          ("query", {"tree": {"verified": ids["count"]}}),
-                          ("query", {"tree": {"from": _orders(loaded), "aggregate": ["sum", ["attr", "nope"]]}})])
+    calls = [("describe", {"type_name": ORDER}), ("query", {"tree": count}),
+             ("query", {"tree": {"verified": ids["count"]}}),
+             ("query", {"tree": {"from": _orders(loaded), "aggregate": ["sum", ["attr", "nope"]]}})]
+    _logged_run(db, log, calls)
+    _logged_run(db, plain, calls, log_trees=False)
     lines = ev.read_usage(log)
     assert [line["tool"] for line in lines] == ["describe", "query", "query", "query"]
     assert set(lines[0]) == {"tool", "request_bytes", "response_bytes"}
     assert lines[1]["tree"] == count and lines[1]["trust"] == {"basis": "checked"}
+    assert lines[1]["version"] == {"number": _now(db), "ref": lines[1]["version"]["ref"]}
     assert lines[2]["tree"] == {"verified": ids["count"]} and lines[2]["trust"]["basis"] == "verified"
-    assert lines[3]["trust"] is None and "rows" not in json.dumps(lines)
+    assert lines[3]["trust"] is None and lines[3]["version"] is None and "rows" not in json.dumps(lines)
+    # by default the log keeps the sizes only: no tree (it may hold what a user typed), no trust, no version
+    assert all(set(line) == {"tool", "request_bytes", "response_bytes"} for line in ev.read_usage(plain))
+    [case] = ev.evaluate(db, _cases(ids)[:1], _logged(plain), version=_now(db))["cases"]
+    assert case["agent_trees"] == "not_logged" and case["trees"] == [] and case["tool_calls"] == 4
+    assert case["trust"]["not_logged"] == 3
+    with pytest.raises(ev.EvaluationError, match="must be named"):
+        ev.evaluate(db, _cases(ids)[:1], _logged(plain))
 
 
-def test_the_agents_trees_are_run_again_at_the_version_evaluated(db, loaded, tmp_path):
+def test_a_case_is_evaluated_at_the_version_its_run_read(db, loaded, tmp_path):
     ids = _verify_set(db, loaded)
     log = str(tmp_path / "usage.jsonl")
     orders = _orders(loaded)
     _logged_run(db, log, [("query", {"tree": {"from": orders, "select": ["number"]}}),        # four rows
                           ("query", {"tree": {"from": orders, "aggregate": ["count"]}}),      # its own, right
                           ("query", {"tree": {"from": orders, "aggregate": ["sum", ["attr", "nope"]]}})])
-    answers = {"agent": "logged", "answers": {"c1": {"answer": "4", "exit_code": 0, "timed_out": False,
-                                                     "usage_log": "usage.jsonl", "usage": ev.read_usage(log)}}}
-    [case] = ev.evaluate(db, _cases(ids)[:1], answers)["cases"]
-    assert [t["equivalent"] for t in case["trees"]] == [False, True, False]
+    run_version = _now(db)
+    [case] = ev.evaluate(db, _cases(ids)[:1], _logged(log))["cases"]
+    assert case["version"]["number"] == run_version and case["run_versions"] == [run_version]
+    assert not case["version_mismatch"]
+    assert [t["same_result_at_version"] for t in case["trees"]] == [False, True, False]
     assert case["trees"][0]["result"].startswith("no one answer") and case["trees"][1]["result"] == "4"
     assert case["trees"][2]["result"].startswith("refused")
-    assert case["tree_verdict"] == "equivalent" and case["tool_calls"] == 3 and case["context_bytes"] > 0
-    assert case["trust"] == {"verified": 0, "checked": 2, "unchecked": 0, "none": 1}
-    # the trees are run at the version evaluated: after a fifth order, the agent's tree gives 5, like the truth, and
-    # its recorded answer 4 is wrong there
-    pinned = ev.evaluate(db, _cases(ids)[:1], answers)["version"]
+    assert case["agent_trees"] == "some_tree_the_agent_ran_same_result_at_version"
+    assert case["tool_calls"] == 3 and case["server_bytes"] > 0
+    assert case["trust"] == {"verified": 0, "checked": 2, "unchecked": 0, "none": 1, "not_logged": 0}
+    # a fifth order after the run: by default the case is still evaluated at the version its run read, and is correct
     db.run(lambda tr: semantic(tr).create(ORDER, number=9, company=loaded["company"], customer=loaded["bob"]))
-    later = ev.evaluate(db, _cases(ids)[:1], answers)["cases"][0]
-    assert later["expected"] == "5" and later["trees"][1] == dict(case["trees"][1], result="5")
-    assert later["verdict"] == "wrong"
-    assert ev.evaluate(db, _cases(ids)[:1], answers, version=pinned["ref"])["cases"][0] == case
-    only_tried = dict(answers, answers={"c1": dict(answers["answers"]["c1"], usage=ev.read_usage(log)[:1])})
-    assert ev.evaluate(db, _cases(ids)[:1], only_tried)["cases"][0]["tree_verdict"] == "not equivalent"
-    none = dict(answers, answers={"c1": dict(answers["answers"]["c1"], usage=[])})
-    assert ev.evaluate(db, _cases(ids)[:1], none)["cases"][0]["tree_verdict"] == "no tree"
+    assert ev.evaluate(db, _cases(ids)[:1], _logged(log))["cases"][0] == case
+    # named, today's version scores the run against data it never saw: flagged, never silent
+    today = ev.evaluate(db, _cases(ids)[:1], _logged(log), version=_now(db))
+    [later] = today["cases"]
+    assert (later["expected"], later["verdict"], later["version_mismatch"]) == ("5", "wrong", True)
+    assert later["trees"][1]["result"] == "5" and today["summary"]["version_mismatches"] == 1
+    only_tried = dict(_logged(log), answers={"c1": dict(_logged(log)["answers"]["c1"],
+                                                        usage=ev.read_usage(log)[:1])})
+    assert ev.evaluate(db, _cases(ids)[:1], only_tried)["cases"][0]["agent_trees"] == \
+        "no_tree_the_agent_ran_same_result_at_version"
+    none = dict(_logged(log), answers={"c1": dict(_logged(log)["answers"]["c1"], usage=[])})
+    assert ev.evaluate(db, _cases(ids)[:1], none, version=run_version)["cases"][0]["agent_trees"] == "no_query_ran"
+
+
+def test_a_run_that_read_several_versions_needs_a_version_named(db, loaded, tmp_path):
+    ids = _verify_set(db, loaded)
+    log = str(tmp_path / "usage.jsonl")
+    count = {"from": _orders(loaded), "aggregate": ["count"]}
+    _logged_run(db, log, [("query", {"tree": count})])
+    first = _now(db)
+    db.run(lambda tr: semantic(tr).create(ORDER, number=9, company=loaded["company"], customer=loaded["bob"]))
+    _logged_run(db, log, [("query", {"tree": dict(count, as_of=ev.read_usage(log)[0]["version"]["ref"])}),
+                          ("query", {"tree": count})])
+    with pytest.raises(ev.EvaluationError, match=rf"the versions \[{first}, {_now(db)}\]"):
+        ev.evaluate(db, _cases(ids)[:1], _logged(log))
+    [case] = ev.evaluate(db, _cases(ids)[:1], _logged(log), version=first)["cases"]
+    assert case["version_mismatch"] and case["run_versions"] == [first, _now(db)] and case["verdict"] == "correct"
+    assert [t["agent_as_of_replaced"] for t in case["trees"]] == [False, True, False]
+    # a question the database cannot answer needs no version
+    [unanswerable] = ev.evaluate(db, _cases(ids)[5:], {"agent": None, "answers": {"c6": dict(
+        _logged(log)["answers"]["c1"], answer="NOT ANSWERABLE")}})["cases"]
+    assert unanswerable["version"] is None and unanswerable["verdict"] == "correct"
 
 
 def test_evaluation_is_no_agent_tool(db):
@@ -290,10 +364,10 @@ def test_a_report_verifies_against_its_inputs_and_notices_a_change(tmp_path):
         ids = _verify_set(db, loaded)
         cases, answers = _write_inputs(tmp_path, ids, loaded)
         out = str(tmp_path / "report.json")
-        report = ev.evaluate_files(db, cases, answers, out)
-        assert report["verified"] and ev.verify(db, out) == []
+        report = ev.evaluate_files(db, cases, answers, out, version=_now(db))
+        assert report["verified"] and ev.verify(db, out) == [] and report["version"]["number"] == _now(db)
         assert report["summary"]["correct"] == 3 and report["inputs"]["usage_logs"].keys() == {"logs/c1.jsonl"}
-        assert report["cases"][0]["tree_verdict"] == "equivalent"
+        assert report["cases"][0]["agent_trees"] == "some_tree_the_agent_ran_same_result_at_version"
         # a verdict edited by hand
         edited = json.loads(open(out).read())
         edited["cases"][1]["verdict"], edited["cases"][1]["correct"] = "correct", True
@@ -324,7 +398,7 @@ def test_the_command_line_writes_and_verifies_a_report(tmp_path, capsys):
               *[arg for name, target in MAPPING.items() for arg in ("--mapping", f"{name}={target}")]]
     assert ev.main([*common, "--cases", cases, "--answers", answers, "--out", out, "--version", str(number)]) == 0
     printed = capsys.readouterr().out
-    assert f"recorded: 3 of 6 correct at version {number}" in printed and "verified against its inputs" in printed
+    assert f"recorded: 3 of 6 correct at version(s) [{number}]" in printed and "verified against its inputs" in printed
     assert ev.main([*common, "--verify", out]) == 0 and "the report verifies" in capsys.readouterr().out
     with open(answers, "w", encoding="utf-8") as f:
         json.dump({"agent": "recorded", "answers": {"c1": {"answer": "5"}}}, f)
@@ -334,3 +408,19 @@ def test_the_command_line_writes_and_verifies_a_report(tmp_path, capsys):
     done = subprocess.run([sys.executable, "-m", "proto_db.agent.evaluate", "--help"], capture_output=True, text=True,
                           cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     assert done.returncode == 0 and "--cases" in done.stdout
+
+
+def test_the_server_logs_trees_only_on_request_and_the_experiment_asks(tmp_path):
+    from benchmarks.semantic import agent_experiment
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    done = subprocess.run([sys.executable, "-m", "proto_db.agent", "--help"], capture_output=True, text=True, cwd=root)
+    assert done.returncode == 0 and "--log-trees" in done.stdout
+    with open(agent_experiment.write_mcp_config(str(tmp_path), "/data/space", "catalog",
+                                                usage_log="/data/usage.jsonl"), encoding="utf-8") as f:
+        args = json.load(f)["mcpServers"]["proto_db"]["args"]
+    assert args[args.index("--usage-log") + 2] == "--log-trees"
+    with open(agent_experiment.write_mcp_config(str(tmp_path / "plain"), "/data/space", "catalog"),
+              encoding="utf-8") as f:
+        assert "--log-trees" not in json.load(f)["mcpServers"]["proto_db"]["args"]

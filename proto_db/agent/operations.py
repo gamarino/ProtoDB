@@ -163,7 +163,7 @@ from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
 __all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
-           "history", "to_json", "from_json"]
+           "history", "to_json", "from_json", "snapshot_of", "version_of"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -389,6 +389,22 @@ def _numbered(db, number: int):
 
 def _version(snapshot) -> dict:
     return {"number": snapshot.version, "ref": base64.b64encode(snapshot.ref).decode("ascii")}
+
+
+def snapshot_of(db, version=None):
+    """The read-only snapshot of a version of ``db``, as every operation resolves one: ``None`` the current version,
+    a ``str`` the ``ref`` an answer gave, an ``int`` a version number (``history``'s; found by walking back from the
+    current version).  ``ProtoValidationError`` for anything else, or a version that does not exist."""
+    if version is None or isinstance(version, (str, bytes)):
+        return _snapshot(db, version)
+    if isinstance(version, int) and not isinstance(version, bool):
+        return _numbered(db, version)
+    raise ProtoValidationError(f"A version is a number or the 'ref' of a version, not {type(version).__name__}")
+
+
+def version_of(snapshot) -> dict:
+    """``{"number", "ref"}`` of a snapshot, as answers name the version they read."""
+    return _version(snapshot)
 
 
 def _stored_model(snapshot):

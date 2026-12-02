@@ -304,7 +304,8 @@ def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str 
     ``proto_db``, which is ``python -m proto_db.agent`` over the schema's database (``--raw`` in raw mode, ``--checked`` in checked mode), with
     this repository first on its ``PYTHONPATH`` (and ``examples/tutorial`` for ``erp``, where its modules
     are).
-    ``usage_log`` is the file the server appends one line per tool call to (``None``: not measured).  The path names no mode (``<directory>/server-<n>/mcp.json``,
+    ``usage_log`` is the file the server appends one line per tool call to, with each query's tree, trust and
+    version (``--log-trees``; ``None``: not measured).  The path names no mode (``<directory>/server-<n>/mcp.json``,
     ``n`` the mode's position in :data:`MODES`): only the configuration's content says which arm it serves."""
     if mode not in MODES:
         raise ExperimentError(f"mode {mode!r} is not one of {MODES}")
@@ -316,7 +317,7 @@ def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str 
     if mode in ("raw", "checked"):
         args.append(f"--{mode}")
     if usage_log is not None:
-        args += ["--usage-log", usage_log]
+        args += ["--usage-log", usage_log, "--log-trees"]     # the trees the agent ran (synthetic kit data)
     paths = [REPO, *([TUTORIAL] if schema == "erp" else []), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep))]
     config = {"mcpServers": {SERVER: {"type": "stdio", "command": command, "args": args,
                                       "env": {"PYTHONPATH": os.pathsep.join(paths)}}}}

@@ -18,7 +18,7 @@ experiment's baseline knows nothing of it.  It reads the database and writes not
 - ``{"id", "question", "ground_truth": "not_answerable"}``: a question the database cannot answer.
 
 The truth itself is never in the file: it is the verified query, a statement a person accepted in the model, run at
-the version the evaluation names.  The statement id may be any id of the verified query's chain (its proposal,
+the version the case is evaluated at.  The statement id may be any id of the verified query's chain (its proposal,
 acceptance or a replacement): the statement of that chain in force in the version evaluated is run, so one case keeps
 measuring the same question after the query is replaced, and an evaluation pinned to an earlier version uses the tree
 in force then.  A chain retracted, or not yet written, in that version is no ground truth (:class:`EvaluationError`).
@@ -26,25 +26,34 @@ in force then.  A chain retracted, or not yet written, in that version is no gro
 **The answers** are a JSON file, ``{"agent": free text naming the agent and its model, "answers": {case id:
 {"answer": the text after "ANSWER:" or null, "usage_log"?: path of the server's usage log of that run, relative to
 the answers file, "exit_code"?: int (default 0), "timed_out"?: bool (default false)}}}``.  A case without an entry
-has no answer.  The usage log is the one ``python -m proto_db.agent --usage-log FILE`` writes, one server (one
-log) per case: each ``query`` line holds the tree the agent ran and the ``trust`` its answer stated.
+has no answer.  The usage log is the one ``python -m proto_db.agent --usage-log FILE --log-trees`` writes, one
+server (one log) per case: each ``query`` line holds the tree the agent ran, the ``trust`` its answer stated and the
+``version`` it read.  Without ``--log-trees`` (the default, since a tree may hold constants a user typed) the lines
+hold sizes only: the trees are reported ``not_logged``.
+
+**The version.**  A case is evaluated at the version its agent's answer was true of: the one version its query
+answers read, from its usage log.  When the run of a case read several versions, or its log names none, the version
+must be named (``--version``, a number or a ``ref``), and then every case is evaluated at it; a case whose run read
+another version is flagged ``version_mismatch`` in the report and on the command line, never scored silently.  The
+report names the version of every case.
 
 **Scoring** is the agent experiment's, defined once here (:func:`score`, :func:`answer_of`; the harness
 ``benchmarks.semantic.agent_experiment`` imports them): exact, never by similarity.  A number equals after
 ``Decimal`` parsing, a date is ``YYYY-MM-DD`` and equal, a cell name equal character for character; a question the
 database cannot answer is correct only when declared ``NOT ANSWERABLE``, and that declaration is wrong anywhere else.
-Each tree the agent ran (from its usage log) is run again, by this process, at the version evaluated, and is
-``equivalent`` when its one answer scores correct against the ground truth: whether the agent's own tree gives the
-owners' answer, whatever final text it printed.
+Each tree the agent ran (from its usage log) is run again, by this process, at the case's version, and has
+``same_result_at_version`` when its one answer scores correct against the ground truth; ``agent_trees`` says whether
+some tree the agent ran did.  The same result on that version's data does not prove the same definition: two trees
+that state different things may agree on the data one version holds.
 
-**The report** names the database, the version (number and ``ref``), the agent, the inputs with their SHA-256, per
-case the verdict, the trees, the trust of the answers the agent used, its tool calls and the bytes the server's
-answers added to its context, and a summary.  It is self-checking: before it is written, and again with
-``--verify`` (:func:`verify`), the inputs are re-read and their digests compared, every case is re-evaluated at the
-recorded version and the summary recounted; a report that does not match is written with ``"verified": false`` and
+**The report** names the database, the version named (or ``null``), the agent, the inputs with their SHA-256, per
+case its version, the verdict, the trees, the trust of the answers the agent used, its tool calls and the bytes the
+server answered (``server_bytes``: unlike the agent experiment's ``context_bytes``, no prompt), and a summary.  It
+is self-checking: before it is written, and again with ``--verify`` (:func:`verify`), the inputs are re-read and
+their digests compared, every case is re-evaluated at its recorded version and the summary recounted; a report that does not match is written with ``"verified": false`` and
 its ``"problems"``, and the command exits 1.
 
-What it measures is one agent, on one set of questions, over one version: no figure it gives is an accuracy of
+What it measures is one agent, on one set of questions, at the versions its runs read: no figure it gives is an accuracy of
 ``proto_db`` or of any model in general, and nothing here publishes one.
 
 This module is not imported by ``proto_db.agent``'s ``__init__`` (its name would shadow the module); import it as
@@ -65,18 +74,23 @@ from ..errors import ProtoValidationError
 from . import operations
 
 __all__ = ["ANSWER_KINDS", "NOT_ANSWERABLE", "DECLARATION", "EvaluationError", "score", "answer_of", "read_usage",
-           "load_cases", "load_answers", "evaluate", "evaluate_files", "verify", "main"]
+           "load_cases", "load_answers", "evaluate", "evaluate_files", "verify", "summarize", "main", "AGENT_TREES",
+           "TRUST_BASES"]
 
 ANSWER_KINDS = ("number", "date", "cell")
 #: The ground truth of a question the database cannot answer.
 NOT_ANSWERABLE = "not_answerable"
 #: What an agent answers when the database does not hold what a question needs (case does not matter).
 DECLARATION = "NOT ANSWERABLE"
-#: The verdicts of the trees an agent ran, per case.
-TREE_VERDICTS = ("equivalent", "not equivalent", "no tree", "not measured", "not applicable")
-#: The trust bases an answer may state (D96), and ``none``: an answer that stated none (a refusal, diagnostics
-#: instead of rows, the experiment's baseline).
-TRUST_BASES = ("verified", "checked", "unchecked", "none")
+#: What a case says of the trees its agent ran (``agent_trees``): whether some tree the agent ran gives the same
+#: result as the verified query on the data of the version evaluated (never whether it states the same definition),
+#: or why no tree was compared: the agent ran no query, the log was written without ``--log-trees``, there is no
+#: usage log, or the question cannot be answered.
+AGENT_TREES = ("some_tree_the_agent_ran_same_result_at_version", "no_tree_the_agent_ran_same_result_at_version",
+               "no_query_ran", "not_logged", "not_measured", "not_applicable")
+#: The trust bases an answer may state (D96); ``none``: an answer that stated none (a refusal, diagnostics instead of
+#: rows, the experiment's baseline); ``not_logged``: a log written without ``--log-trees``.
+TRUST_BASES = ("verified", "checked", "unchecked", "none", "not_logged")
 
 _NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -241,10 +255,11 @@ def load_answers(path: str, cases: list) -> dict:
         if not isinstance(entry, dict) or not set(entry) <= {"answer", "usage_log", "exit_code", "timed_out"} \
                 or not isinstance(entry.get("answer"), (str, type(None))) \
                 or not isinstance(entry.get("usage_log"), (str, type(None))) \
-                or not isinstance(entry.get("exit_code", 0), (int, type(None))) \
+                or type(entry.get("exit_code", 0)) is not int \
                 or not isinstance(entry.get("timed_out", False), bool):
             raise EvaluationError(f"{path}: the answer of {case_id} is {{\"answer\": text or null, \"usage_log\"?: "
-                                  f"path, \"exit_code\"?: int, \"timed_out\"?: bool}}")
+                                  f"path, \"exit_code\"?: int (not null: a run that timed out says "
+                                  f"\"timed_out\": true), \"timed_out\"?: bool}}")
         log = entry.get("usage_log")
         try:
             usage = None if log is None else read_usage(os.path.join(base, log))
@@ -257,21 +272,9 @@ def load_answers(path: str, cases: list) -> dict:
 
 # -- the evaluation -----------------------------------------------------------------------------------------------
 
-def _snapshot(db, version):
-    """The snapshot of ``version``: ``None`` the current one, an ``int`` a version number, a ``str`` a ``ref``."""
-    try:
-        if version is None or isinstance(version, str):
-            return operations._snapshot(db, version)
-        if isinstance(version, int) and not isinstance(version, bool):
-            return operations._numbered(db, version)
-    except ProtoValidationError as error:
-        raise EvaluationError(f"no version {version!r} to evaluate at: {error}") from None
-    raise EvaluationError(f"a version is a number or the 'ref' of a version, not {version!r}")
-
-
 def _in_force(snapshot, statement_id: str) -> str:
     """The id of the verified query in force in ``snapshot`` whose chain holds ``statement_id`` (following what
-    supersedes it); :class:`EvaluationError` when there is none."""
+    supersedes it, among the statements of that version); :class:`EvaluationError` when there is none."""
     from ..semantic import semantic
     session = semantic(snapshot)
     successor = {item["supersedes"]: item["id"] for item in session.statements() if item.get("supersedes")}
@@ -296,69 +299,116 @@ def _refusal(error: Exception) -> bool:
 
 
 def _tree_result(db, tree, ref: str, kind, expected) -> dict:
-    """Whether the agent's ``tree``, run at ``ref``, gives the ground truth ``expected`` of kind ``kind``."""
+    """Whether the agent's ``tree``, run at ``ref``, gives the ground truth ``expected`` of kind ``kind``: the same
+    result on that version's data, which says nothing of whether it states the same definition."""
     if not isinstance(tree, dict):
-        return {"equivalent": False, "result": "not a query tree"}
+        return {"same_result_at_version": False, "result": "not a query tree"}
+    out = {"agent_as_of_replaced": "as_of" in tree}
     try:
         answer = _run(db, tree, ref)
     except Exception as error:      # noqa: BLE001 -- a refusal is a result; anything else propagates
         if not _refusal(error):
             raise
-        return {"equivalent": False, "result": f"refused: {error}"}
+        return {**out, "same_result_at_version": False, "result": f"refused: {error}"}
     try:
         value = answer_of(kind, answer)
     except ValueError as error:
-        return {"equivalent": False, "result": f"no one answer: {error}"}
+        return {**out, "same_result_at_version": False, "result": f"no one answer: {error}"}
     correct, _ = score(kind, expected, value)
-    return {"equivalent": correct, "result": value}
+    return {**out, "same_result_at_version": correct, "result": value}
 
 
 def _trust_basis(line: dict) -> str:
-    trust = line.get("trust")
+    if "trust" not in line:
+        return "not_logged"
+    trust = line["trust"]
     return trust.get("basis", "none") if isinstance(trust, dict) else "none"
 
 
-def _case(db, case: dict, given: dict | None, snapshot, ref: str) -> dict:
+def _run_versions(usage) -> dict:
+    """``{ref: number}`` of the versions the case's ``query`` answers read, from its usage log (``--log-trees``)."""
+    found = {}
+    for line in usage or ():
+        version = line.get("version") if line.get("tool") == "query" else None
+        if isinstance(version, dict) and isinstance(version.get("ref"), str) and isinstance(version.get("number"), int):
+            found[version["ref"]] = version["number"]
+    return found
+
+
+def _evaluated_at(case: dict, run: dict, pinned: dict | None) -> tuple:
+    """``(the version a case is evaluated at or None, whether it differs from the versions its run read)``: the
+    version named (``pinned``), else the one version the run's answers read; an answerable case whose run read none,
+    or several, needs a version named."""
+    if pinned is not None:
+        return pinned, bool(run) and set(run) != {pinned["ref"]}
+    if len(run) == 1:
+        [(ref, number)] = run.items()
+        return {"number": number, "ref": ref}, False
+    if case["ground_truth"] == NOT_ANSWERABLE:
+        return None, False
+    read = sorted(run.values())
+    named = f"the versions {read}" if read else "no version"
+    raise EvaluationError(f"case {case['id']}: its usage log names {named} its answers read (a log written without "
+                          f"--log-trees names none), so the version to evaluate at must be named (--version)")
+
+
+_NO_ANSWER = {"answer": None, "exit_code": 0, "timed_out": False, "usage_log": None, "usage": None}
+
+
+def _case(db, case: dict, given: dict | None, pinned: dict | None, snapshots: dict) -> dict:
     truth = case["ground_truth"]
     kind = case.get("answer")
-    out = {"id": case["id"], "question": case["question"], "answer_kind": kind}
+    given = given or _NO_ANSWER
+    usage = given["usage"]
+    run = _run_versions(usage)
+    at, mismatch = _evaluated_at(case, run, pinned)
+    out = {"id": case["id"], "question": case["question"], "answer_kind": kind, "version": at,
+           "run_versions": sorted(run.values()), "version_mismatch": mismatch}
     if truth == NOT_ANSWERABLE:
         out.update(expected=NOT_ANSWERABLE, verified_query=None, parameters=None)
     else:
-        resolved = _in_force(snapshot, truth["verified"])
+        if at["ref"] not in snapshots:
+            snapshots[at["ref"]] = _snapshot(db, at["ref"])
+        resolved = _in_force(snapshots[at["ref"]], truth["verified"])
         reference = {"verified": resolved, **({"parameters": truth["parameters"]} if "parameters" in truth else {})}
         try:
-            expected = answer_of(kind, _run(db, reference, ref))
-        except (ValueError, ProtoValidationError) as error:
+            expected = answer_of(kind, _run(db, reference, at["ref"]))
+        except Exception as error:      # noqa: BLE001 -- a refusal or an evaluation failure is no ground truth
+            if not (isinstance(error, ValueError) or _refusal(error)):
+                raise
             raise EvaluationError(f"case {case['id']}: the verified query {resolved} gives no answer of kind "
-                                  f"{kind} in version {snapshot.version}: {error}") from None
+                                  f"{kind} in version {at['number']}: {error}") from None
         out.update(expected=expected, verified_query=resolved, parameters=truth.get("parameters"))
-    given = given or {"answer": None, "exit_code": 0, "timed_out": False, "usage_log": None, "usage": None}
     correct, verdict = score(kind, out["expected"], given["answer"], exit_code=given["exit_code"],
                              timed_out=given["timed_out"])
     out.update(answer=given["answer"], correct=correct, verdict=verdict, usage_log=given["usage_log"])
-    usage = given["usage"]
     queries = [line for line in usage or () if line.get("tool") == "query"]
     trees = []
     for line in queries:
-        entry = {"tree": line.get("tree"), "trust": _trust_basis(line)}
+        if "tree" not in line:
+            continue
+        entry = {"tree": line["tree"], "trust": _trust_basis(line)}
         if truth != NOT_ANSWERABLE:
-            entry.update(_tree_result(db, line.get("tree"), ref, kind, out["expected"]))
+            entry.update(_tree_result(db, line["tree"], at["ref"], kind, out["expected"]))
         trees.append(entry)
     if truth == NOT_ANSWERABLE:
-        tree_verdict = "not applicable"
+        agent_trees = "not_applicable"
     elif usage is None:
-        tree_verdict = "not measured"
+        agent_trees = "not_measured"
+    elif not queries:
+        agent_trees = "no_query_ran"
     elif not trees:
-        tree_verdict = "no tree"
+        agent_trees = "not_logged"
+    elif any(t["same_result_at_version"] for t in trees):
+        agent_trees = "some_tree_the_agent_ran_same_result_at_version"
     else:
-        tree_verdict = "equivalent" if any(t["equivalent"] for t in trees) else "not equivalent"
+        agent_trees = "no_tree_the_agent_ran_same_result_at_version"
     trust = {basis: 0 for basis in TRUST_BASES}
-    for entry in trees:
-        trust[entry["trust"]] += 1
-    out.update(tree_verdict=tree_verdict, trees=trees, trust=trust if usage is not None else None,
+    for line in queries:
+        trust[_trust_basis(line)] += 1
+    out.update(agent_trees=agent_trees, trees=trees, trust=trust if usage is not None else None,
                tool_calls=None if usage is None else len(usage),
-               context_bytes=None if usage is None else sum(line.get("response_bytes", 0) for line in usage))
+               server_bytes=None if usage is None else sum(line.get("response_bytes", 0) for line in usage))
     return out
 
 
@@ -369,38 +419,55 @@ def _mean(values: list):
 
 def summarize(cases: list) -> dict:
     """The summary of evaluated ``cases``: their count, the correct ones, the questions the database cannot answer and
-    how many were declared so, the cases per verdict and per tree verdict, the query calls per trust basis (over the
-    measured cases), and the mean tool calls and context bytes (``None``: not measured)."""
+    how many were declared so, the cases per verdict and per ``agent_trees`` verdict, the query calls per trust basis
+    (over the measured cases), the versions evaluated at, the cases evaluated at another version than their run read
+    (``version_mismatches``), and the mean tool calls and server bytes (``None``: not measured)."""
     verdicts: dict = {}
     trees: dict = {}
     trust = {basis: 0 for basis in TRUST_BASES}
     for case in cases:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
-        trees[case["tree_verdict"]] = trees.get(case["tree_verdict"], 0) + 1
+        trees[case["agent_trees"]] = trees.get(case["agent_trees"], 0) + 1
         for basis, count in (case["trust"] or {}).items():
             trust[basis] += count
     unanswerable = [case for case in cases if case["expected"] == NOT_ANSWERABLE]
     return {"cases": len(cases), "correct": sum(case["correct"] for case in cases),
             "not_answerable": len(unanswerable), "not_answerable_detected": sum(c["correct"] for c in unanswerable),
-            "verdicts": dict(sorted(verdicts.items())), "tree_verdicts": dict(sorted(trees.items())),
-            "trust": trust, "mean_tool_calls": _mean([c["tool_calls"] for c in cases]),
-            "mean_context_bytes": _mean([c["context_bytes"] for c in cases])}
+            "verdicts": dict(sorted(verdicts.items())), "agent_trees": dict(sorted(trees.items())),
+            "trust": trust, "versions": sorted({c["version"]["number"] for c in cases if c["version"]}),
+            "version_mismatches": sum(c["version_mismatch"] for c in cases),
+            "mean_tool_calls": _mean([c["tool_calls"] for c in cases]),
+            "mean_server_bytes": _mean([c["server_bytes"] for c in cases])}
+
+
+def _snapshot(db, version):
+    try:
+        return operations.snapshot_of(db, version)
+    except ProtoValidationError as error:
+        raise EvaluationError(f"no version {version!r} to evaluate at: {error}") from None
 
 
 def evaluate(db, cases: list, answers: dict, *, version=None) -> dict:
-    """Evaluate ``answers`` (:func:`load_answers`) against ``cases`` (:func:`load_cases`) on the database ``db`` at
-    ``version`` (``None``: the current version; a number; or a ``ref``): ``{"database", "version": {"number",
-    "ref"}, "agent", "cases": [...], "summary"}``.  Every ground truth and every tree the agent ran is run on that one
-    version.  Each case: ``id``, ``question``, ``answer_kind``, ``expected`` (the ground truth, or
-    ``"not_answerable"``), ``verified_query`` (the statement in force that gave it) and ``parameters``, ``answer``,
-    ``correct`` and ``verdict`` (:func:`score`), ``usage_log``, ``trees`` (per ``query`` call of the log: the tree,
-    the basis of the trust its answer stated, and for an answerable case ``equivalent`` and ``result``),
-    ``tree_verdict`` (one of :data:`TREE_VERDICTS`), ``trust`` (the query calls per basis), ``tool_calls`` and
-    ``context_bytes`` (the bytes of the server's answers; ``None`` without a usage log)."""
-    snapshot = _snapshot(db, version)
-    pinned = operations._version(snapshot)
-    evaluated = [_case(db, case, answers["answers"].get(case["id"]), snapshot, pinned["ref"])
-                 for case in cases]
+    """Evaluate ``answers`` (:func:`load_answers`) against ``cases`` (:func:`load_cases`) on the database ``db``:
+    ``{"database", "version", "agent", "cases": [...], "summary"}``.
+
+    Each case is evaluated at one version, its ground truth and every tree its agent ran alike: ``version`` when it is
+    named (a number or a ``ref``; ``"version"`` then names it, ``{"number", "ref"}``), else the one version the case's
+    query answers read, from its usage log (``--log-trees``; ``"version"`` is then ``None``).  An answerable case whose
+    log names no version, or several, needs ``version`` (:class:`EvaluationError`); a case evaluated at another version
+    than its run read is flagged ``version_mismatch``, never scored silently.
+
+    Each case: ``id``, ``question``, ``answer_kind``, ``version`` (the one it was evaluated at; ``None`` for a
+    question the database cannot answer whose run read no single version), ``run_versions``, ``version_mismatch``,
+    ``expected`` (the ground truth, or ``"not_answerable"``), ``verified_query`` (the statement in force that gave
+    it) and ``parameters``, ``answer``, ``correct`` and ``verdict`` (:func:`score`), ``usage_log``, ``trees`` (per
+    logged ``query`` call: the tree, the basis of the trust its answer stated, and for an answerable case
+    ``same_result_at_version``, ``result`` and ``agent_as_of_replaced``), ``agent_trees`` (one of
+    :data:`AGENT_TREES`), ``trust`` (the query calls per basis), ``tool_calls`` and ``server_bytes`` (the bytes of
+    the server's answers, without any prompt; ``None`` without a usage log)."""
+    pinned = None if version is None else operations.version_of(_snapshot(db, version))
+    snapshots: dict = {}
+    evaluated = [_case(db, case, answers["answers"].get(case["id"]), pinned, snapshots) for case in cases]
     return {"database": db.name, "version": pinned, "agent": answers.get("agent"), "cases": evaluated,
             "summary": summarize(evaluated)}
 
@@ -445,7 +512,8 @@ def _check(db, report: dict, base: str) -> list:
                     if inputs["usage_logs"].get(path) != logs.get(path)]
         problems.append(f"the inputs changed since the report (their SHA-256 differs): {changed}")
     try:
-        again = evaluate(db, cases, answers, version=report["version"]["ref"])
+        named = report["version"]
+        again = evaluate(db, cases, answers, version=None if named is None else named["ref"])
     except (KeyError, TypeError, EvaluationError) as error:
         return problems + [f"the evaluation cannot be repeated ({type(error).__name__}: {error})"]
     if again["version"] != report["version"] or again["database"] != report.get("database"):
@@ -460,9 +528,9 @@ def _check(db, report: dict, base: str) -> list:
             problems.append(f"case {case['id']} is missing from the report")
         elif said != case:
             fields = sorted(key for key in set(case) | set(said) if case.get(key) != said.get(key))
-            problems.append(f"case {case['id']}: re-evaluated as {case['verdict']!r} (trees: "
-                            f"{case['tree_verdict']!r}); the report says {said.get('verdict')!r} (trees: "
-                            f"{said.get('tree_verdict')!r}); the fields that differ: {fields}")
+            problems.append(f"case {case['id']}: re-evaluated as {case['verdict']!r} (agent trees: "
+                            f"{case['agent_trees']!r}); the report says {said.get('verdict')!r} (agent trees: "
+                            f"{said.get('agent_trees')!r}); the fields that differ: {fields}")
     for extra in sorted(set(recorded) - {case["id"] for case in again["cases"]}, key=str):
         problems.append(f"case {extra!r} is not a case of the evaluation set")
     if summarize(report.get("cases", [])) != report.get("summary"):
@@ -523,7 +591,8 @@ def main(argv=None) -> int:
     parser.add_argument("--cases", help="the evaluation set (JSON)")
     parser.add_argument("--answers", help="the agent's answers (JSON)")
     parser.add_argument("--out", help="the report (JSON)")
-    parser.add_argument("--version", help="the version evaluated: a number or a 'ref' (default: the current one)")
+    parser.add_argument("--version", help="the version every case is evaluated at: a number or a 'ref' (default: "
+                        "per case, the one version its run read, from its usage log)")
     parser.add_argument("--verify", metavar="REPORT", help="only verify a written report against its inputs")
     args = parser.parse_args(argv)
     if not args.verify and not (args.cases and args.answers and args.out):
@@ -549,10 +618,17 @@ def main(argv=None) -> int:
     finally:
         space.close()
     summary = report["summary"]
-    print(f"{report['agent']}: {summary['correct']} of {summary['cases']} correct at version "
-          f"{report['version']['number']}; not answerable detected {summary['not_answerable_detected']} of "
+    print(f"{report['agent']}: {summary['correct']} of {summary['cases']} correct at version(s) "
+          f"{summary['versions']}; not answerable detected {summary['not_answerable_detected']} of "
           f"{summary['not_answerable']}")
-    print(f"verdicts {summary['verdicts']}; trees {summary['tree_verdicts']}; trust {summary['trust']}")
+    print(f"verdicts {summary['verdicts']}")
+    print(f"trees the agent ran (same result on that version's data, not the same definition): "
+          f"{summary['agent_trees']}")
+    print(f"trust of the queries it ran {summary['trust']}")
+    for case in report["cases"]:
+        if case["version_mismatch"]:
+            print(f"[WARNING] case {case['id']}: its run read version(s) {case['run_versions']}; it was evaluated "
+                  f"at version {case['version']['number']}")
     print(f"verified against its inputs; report in {args.out}")
     return 0
 
