@@ -97,7 +97,8 @@ what it loses), but it is not the main goal, nor the only way to evaluate `proto
 detection per root by the **precondition concurrency model** (decision D73, `docs/source/concurrency-model.rst`), a
 behaviour-incompatible change listed in the CHANGELOG, and the spaces it writes cannot be opened by earlier releases
 (format 7). This tree is unreleased work after it: the **evolving semantic model** (see [An evolving semantic
-model](#an-evolving-semantic-model)), listed under "Unreleased" in the CHANGELOG. Its new records use format 8 and
+model](#an-evolving-semantic-model)), listed under "Unreleased" in the CHANGELOG; a checkout reports the version
+`2.0.0rc6.dev0`, so it never claims to be 2.0.0rc5. Its new records use format 8 and
 cluster protocol 17: a space whose commits use them (attribution, statements, reports, migrations, enumerations),
 and every database where this revision installs a semantic module that declares a stored field, cannot be opened by
 2.0.0rc5 or earlier, which refuse it with `ProtoNotSupportedError`; nodes of protocols 16 and 17 do not exchange
