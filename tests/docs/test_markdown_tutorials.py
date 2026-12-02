@@ -332,6 +332,67 @@ def test_relative_links_resolve(path):
     assert not missing, f"{os.path.relpath(path, REPO)} links files that do not exist: {missing}"
 
 
+SEMANTIC_MODEL = os.path.join("docs", "tutorial", "semantic-model")
+#: The heading of README.md's first section: the five-minute example, run and checked like a chapter.
+README_HOOK = "### Five minutes: one definition, every consumer"
+
+
+def _headings(lines: list) -> list:
+    """The indexes of the Markdown headings of ``lines``, outside fenced blocks."""
+    found, fenced = [], False
+    for i, line in enumerate(lines):
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.startswith("#"):
+            found.append(i)
+    return found
+
+
+def readme_hook() -> str:
+    """The README's five-minute section, from its heading to the next heading."""
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    assert README_HOOK in lines, f"README.md has no section {README_HOOK!r}"
+    start = lines.index(README_HOOK)
+    end = next((i for i in _headings(lines) if i > start), len(lines))
+    return "\n".join(lines[start:end]) + "\n"
+
+
+def test_the_readme_opens_with_the_five_minute_example():
+    """The README's first section after its title and description is the five-minute example."""
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    headings = [lines[i] for i in _headings(lines)]
+    assert headings[1] == README_HOOK, headings[:3]
+
+
+@pytest.mark.timeout(330)
+def test_the_readme_five_minute_example_runs(tmp_path):
+    """The five-minute example of README.md runs, in a fresh interpreter, and prints exactly its Output."""
+    hook = readme_hook()
+    blocks = parse_blocks(hook)
+    assert any(b[1] == "python" for b in blocks), "the five-minute example has no python block"
+    assert any(b[2] == "Output:" for b in blocks), "the five-minute example shows no Output to check"
+    page = tmp_path / "readme-hook.md"
+    page.write_text(hook, encoding="utf-8")
+    out = _child([os.path.abspath(__file__), "--run", str(page)], str(tmp_path))
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_the_readme_links_every_evolving_model_chapter():
+    """README.md links every page of the semantic model tutorial (chapters, lettered companions, the glossary) and
+    the evolving semantic model's design pages."""
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+        readme = f.read()
+    names = sorted(n for n in os.listdir(os.path.join(REPO, SEMANTIC_MODEL)) if CHAPTER.match(n) or n == "glossary.md")
+    assert {"01a-your-first-model.md", "14a-a-legacy-system-of-record.md", "glossary.md"} <= set(names), names
+    for name in names:
+        assert f"](docs/tutorial/semantic-model/{name}" in readme, f"README.md does not link {name}"
+    for page in ("docs/source/semantic-evolution.rst", "docs/kit/semantic/agent-experiment.md",
+                 "docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md"):
+        assert f"]({page}" in readme, f"README.md does not link {page}"
+
+
 def test_the_parser_reads_captions_and_bodies():
     text = "Intro.\n\n```python\nx = 1\nprint(x)\n```\n\nOutput:\n\n```text\n1\n```\n\nSample output (varies):\n\n```text\n2\n```\n"
     assert parse_blocks(text) == [(3, "python", None, "x = 1\nprint(x)"), (10, "text", "Output:", "1"),

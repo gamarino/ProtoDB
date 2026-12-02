@@ -3,27 +3,107 @@
 [![PyPI version](https://img.shields.io/pypi/v/proto_db.svg)](https://pypi.org/project/proto_db/)
 [![Python Version](https://img.shields.io/pypi/pyversions/proto_db.svg)](https://pypi.org/project/proto_db/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Project Status](https://img.shields.io/badge/status-2.0.0rc5_(unreleased)-orange.svg)](#status)
+[![Project Status](https://img.shields.io/badge/status-unreleased_(after_2.0.0rc5)-orange.svg)](#status)
 
 `proto_db` is an embedded, transactional, object-oriented database for Python. It stores immutable,
 persistent collections with secondary indexes, runs queries through an index-aware planner, and
 commits serializable transactions whose conflicts are as narrow as a dictionary key, a set element or a
 cell, all in-process, without a separate server.
 
+### Five minutes: one definition, every consumer
+
+`proto_db` is model-first: it aims to **derive the data from the ontology**. The semantic model is the schema of
+record, and the facts are stored as instances of it and checked by it at commit, not described by a layer over
+another schema. Keeping a separate ontology over a legacy system of record is possible and may be used
+([14a](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md) works it through), but it is not the main
+goal, nor the only way to evaluate `proto_db`.
+
+Here a business definition lives in the model, once: which deals are *booked*. A program's query, a report and an
+AI agent's checked query all name `booked`; none of them restates its condition. Then finance changes the
+definition, once, by an ordinary commit that carries its author and its reason, and every consumer follows. (The
+statements this uses are unreleased: run it from a checkout of this tree, `pip install -e .`, not from 2.0.0rc5.)
+
+```python
+import pathlib, sys
+from proto_db import MemoryStorage, ObjectSpace
+from proto_db.agent import operations
+from proto_db.semantic import semantic
+
+pathlib.Path("sales_model.py").write_text('''
+from decimal import Decimal
+from proto_db import DBObject
+from proto_db.registry import module
+from proto_db.semantic import Enum, Field
+module("sales_model")
+class Deal(DBObject):
+    __type_name__ = "sales.Deal"
+    __meaning__ = "A possible sale"
+    title = Field(str, required=True)
+    amount = Field(Decimal, required=True)
+    stage = Field(Enum("open", "won", "lost"), default="open")
+''')                             # the model module: in a project, a file beside your code
+sys.path.insert(0, ".")
+db = ObjectSpace(MemoryStorage()).new_database("sales")
+db.run(lambda tr: tr.install_module("sales_model"))
+
+def load(tr):                    # three deals, and ONE definition of "booked", stated in the model
+    s = semantic(tr)
+    for title, amount, stage in (("A", 100, "won"), ("B", 250, "open"), ("C", 40, "lost")):
+        s.create("sales.Deal", title=title, amount=amount, stage=stage)
+    booked = s.propose("defined_concept", "sales.Deal.booked", ["!=", ["attr", "stage"], ["const", "lost"]])
+    return s.accept(booked, reason="sales: a deal counts unless it is lost")
+definition = db.run(load, attribution={"agent": "carla"})
+
+BOOKED = {"from": ["extent", "sales.Deal"], "where": ["attr", "booked"]}
+LISTING = {**BOOKED, "select": ["title"], "order_by": [[["attr", "title"], "asc"]]}
+def consumers():                 # none restates the condition: each one names "booked"
+    tr = db.new_transaction()
+    total = semantic(tr).query({**BOOKED, "aggregate": ["sum", ["attr", "amount"]]})["rows"][0]["sum"]
+    report = [row["title"] for row in semantic(tr).query(LISTING)["rows"]]
+    tr.abort()
+    agent = operations.query(db, {**BOOKED, "aggregate": ["count"]}, checked=True)  # an AI agent's tool call
+    print(f"program: {total} | report: {report} | agent: {agent['rows']} ({agent['trust']['basis']})")
+
+consumers()
+db.run(lambda tr: semantic(tr).replace(definition, ["==", ["attr", "stage"], ["const", "won"]],
+                                       reason="finance: only a won deal counts"), attribution={"agent": "dana"})
+consumers()                      # one ordinary commit changed the definition; every consumer follows
+```
+
+Output:
+
+```text
+program: 350 | report: ['A', 'B'] | agent: [{'count': 2}] (checked)
+program: 100 | report: ['A'] | agent: [{'count': 1}] (checked)
+```
+
+No consumer was edited, redeployed or told. `operations.query` is what the agent interface's `query` tool runs,
+and its answer says it was `checked`: the model's diagnostics ran on the query before it answered. The change is a
+statement, not an edit: the previous definition, who replaced it and why stay in the database, and a report pinned
+to the earlier version still gives the earlier figure.
+[Chapter 0](docs/tutorial/semantic-model/00-why-a-model.md) of the semantic model tutorial states the problem this
+solves, and what the model is and is not authoritative for;
+[chapter 14](docs/tutorial/semantic-model/14-one-truth-many-consumers.md) runs the same experiment on a full ERP, with
+verified queries, audits, commit reports and the history of the change.
+
 ### Status
 
-`2.0.0rc4` is the published release candidate of the 2.0 rebuild (design:
-`docs/superpowers/specs/2026-11-01-protodb-v2-design.md`, decisions: `docs/decisions.md`). This tree is the
-next one, `2.0.0rc5` (unreleased): it replaces conflict detection per root by the **precondition concurrency
-model** (decision D73, `docs/source/concurrency-model.rst`), a behaviour-incompatible change listed in the
-CHANGELOG, and the spaces it writes cannot be opened by earlier releases (format 7). The 0.1 implementation
-has been removed; the API below is the 2.0 API. Everything this page lists is implemented and covered by the
-test suite, which runs on CPython 3.14t (free-threaded) and with the GIL. The cluster is new: it is
-documented, tested and measured in this repository and has no production history. Open defects are listed
-where they apply (see the cluster item under Features). The performance suite has run (results by workload in
-`docs/source/performance.rst`), at a commit before the precondition model: none of its figures measures
-2.0.0rc5's commit path, and they are to be re-measured before 2.0.0; the API may still change before 2.0.0 is
-released.
+`2.0.0rc5` is the published release candidate of the 2.0 rebuild (design:
+`docs/superpowers/specs/2026-11-01-protodb-v2-design.md`, decisions: `docs/decisions.md`). It replaced conflict
+detection per root by the **precondition concurrency model** (decision D73, `docs/source/concurrency-model.rst`), a
+behaviour-incompatible change listed in the CHANGELOG, and the spaces it writes cannot be opened by earlier releases
+(format 7). This tree is unreleased work after it: the **evolving semantic model** (see [An evolving semantic
+model](#an-evolving-semantic-model)), listed under "Unreleased" in the CHANGELOG. Its new records use format 8 and
+cluster protocol 17: a space whose commits use them (attribution, statements, reports, migrations, enumerations),
+and every database where this revision installs a semantic module that declares a stored field, cannot be opened by
+2.0.0rc5 or earlier, which refuse it with `ProtoNotSupportedError`; nodes of protocols 16 and 17 do not exchange
+messages. The 0.1 implementation has been removed; the API below is the 2.0 API. Everything this page lists is
+implemented and covered by the test suite, which runs on CPython 3.14t (free-threaded) and with the GIL. The cluster
+is new: it is documented, tested and measured in this repository and has no production history. Open defects are
+listed where they apply (see the cluster item under Features). The performance suite has run (results by workload in
+`docs/source/performance.rst`), at a commit before the precondition model: none of its figures measures the
+precondition model's commit path, and they are to be re-measured before 2.0.0; the API may still change before
+2.0.0 is released.
 
 ### A note on names
 
@@ -78,14 +158,29 @@ Two tutorials go deeper on the same ERP:
   [range, vector and custom indexes](docs/tutorial/queries/05-range-vector-and-custom-indexes.md),
   [queries under concurrency](docs/tutorial/queries/06-queries-under-concurrency.md) (what each plan declares to
   a concurrent commit) and [performance pitfalls](docs/tutorial/queries/07-performance-pitfalls.md), measured.
-- [The semantic model tutorial](docs/tutorial/semantic-model/README.md):
-  [declaring a model](docs/tutorial/semantic-model/01-declaring-a-model.md),
-  [entities and relations](docs/tutorial/semantic-model/02-entities-and-relations.md),
+- [The semantic model tutorial](docs/tutorial/semantic-model/README.md), which starts with
+  [why a model](docs/tutorial/semantic-model/00-why-a-model.md) (the truth in copies, and what the model is and is
+  not authoritative for). Building the model:
+  [declaring a model](docs/tutorial/semantic-model/01-declaring-a-model.md) and, hands-on,
+  [your first model](docs/tutorial/semantic-model/01a-your-first-model.md),
+  [entities and relations](docs/tutorial/semantic-model/02-entities-and-relations.md) with the
+  [query reference](docs/tutorial/semantic-model/02a-query-reference.md),
   [computed attributes and aggregates](docs/tutorial/semantic-model/03-computed-and-aggregates.md),
   [validation and intents](docs/tutorial/semantic-model/04-validation-and-intents.md),
   [modules and composition](docs/tutorial/semantic-model/05-modules-and-composition.md),
   [schema evolution](docs/tutorial/semantic-model/06-schema-evolution.md) and
-  [history](docs/tutorial/semantic-model/07-history.md), with the model of each version.
+  [history](docs/tutorial/semantic-model/07-history.md). Evolving it:
+  [one question, one tree](docs/tutorial/semantic-model/08-one-question-one-tree.md),
+  [statements and attribution](docs/tutorial/semantic-model/09-statements-and-attribution.md),
+  [rules and reports](docs/tutorial/semantic-model/10-rules-and-reports.md),
+  [migrations](docs/tutorial/semantic-model/11-migrations.md),
+  [data modules and notes](docs/tutorial/semantic-model/12-data-modules-and-notes.md) and
+  [richer models](docs/tutorial/semantic-model/13-richer-models.md). The capstone,
+  [one truth, many consumers](docs/tutorial/semantic-model/14-one-truth-many-consumers.md), with
+  [a model over a legacy system of record](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md);
+  then [an agent over the model](docs/tutorial/semantic-model/15-agent-over-the-model.md) and
+  [evaluating an agent](docs/tutorial/semantic-model/15a-evaluating-an-agent.md). The
+  [glossary](docs/tutorial/semantic-model/glossary.md) defines every term, with the chapter that teaches it.
 
 ## Design principles
 
@@ -151,10 +246,11 @@ If you read only one thing before the code, read
 - **Semantic model** (an MVP): a registry module declares entities, fields, relations navigable from both
   sides, relationships with roles, computed attributes, maintained aggregates, invariants and intents;
   installing it writes a catalog into the database that any program or agent can read (see the semantic model
-  tutorial). Field types and enumerations are catalogued, not yet enforced.
-  The aim is to derive the data from the model: the model governs the facts stored in `proto_db`. Using it as an
-  ontology over a legacy system of record is possible (by loading or syncing facts) but is not the main objective,
-  and data left in another system stays governed by that system.
+  tutorial). Declared value types are enforced on semantic writes, and a named enumeration declared `enforced`
+  refuses other values; a catalog stored before this revision stays described until promoted. The model governs
+  the facts stored in `proto_db` (model-first, see
+  [the five-minute example](#five-minutes-one-definition-every-consumer)); data left in another system stays
+  governed by that system.
 - **Extensible models**: a `DBObject` may have parents (other records, or registry names); `o.x` and
   `o["x"]` resolve own attributes, then the parents in C3 order, then the extension chains that the
   database's installed modules define. Methods and data defaults extend by the same rule, `_super()`
@@ -162,6 +258,36 @@ If you read only one thing before the code, read
 - **Free-threading**: tested on CPython 3.14t (GIL disabled) and with the GIL; `parallel_scan` and
   `parallel_filter` scale on free-threaded builds.
 - **Interop**: export to Apache Arrow and Parquet (`to_arrow`, `to_parquet`).
+
+## An evolving semantic model
+
+A model changes with the business, and this tree lets it change without a rewrite and without losing its past
+(unreleased; design:
+[the evolving semantic model specification](docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
+reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.rst)):
+
+- **Statements written by ordinary commits.** A change of meaning (a definition, a defined concept, an alternative
+  label, a verified query) is a statement, proposed and accepted (or replaced, retracted, withdrawn) in a normal
+  transaction; it is never edited or deleted, so the model of any earlier version can be read back
+  ([chapter 9](docs/tutorial/semantic-model/09-statements-and-attribution.md)).
+- **Attribution.** Every commit can declare who made it, on whose behalf and why; history reads it back. It is
+  declared by the writer, not authenticated.
+- **Structural versus operational rules.** A structural rule refuses a violating commit; an operational one
+  (`warned`, `audited`) stores the data and reports it, and query answers carry its caveats. A rule is promoted to
+  structural only after an audit finds no violator, and a change of a concept a structural rule reads is audited
+  the same way ([chapter 10](docs/tutorial/semantic-model/10-rules-and-reports.md)).
+- **Migrations converted on read.** Renames keep the old name as an alias, and a declared conversion, a pure
+  function, is applied when an old value is read, so stored data is not rewritten
+  ([chapter 11](docs/tutorial/semantic-model/11-migrations.md)).
+- **Agents that propose and check their queries.** An agent writes only proposals, under its own attribution, and
+  a person accepts them; it asks the model to diagnose a query before trusting its rows.
+
+The agent interface is an MCP server (`python -m proto_db.agent`) whose answers state a trust basis the server
+computes, not one the agent claims; `python -m proto_db.agent.evaluate` scores an agent's recorded answers against
+the model's verified queries ([15a](docs/tutorial/semantic-model/15a-evaluating-an-agent.md)). The
+[agent experiment kit](docs/kit/semantic/agent-experiment.md) compares an agent's answers with and without the
+catalog; it records one pilot run, and the experiment at the scale of its protocol (repeated runs, several models)
+has not been run, so this page quotes no figure from it.
 
 ## Installation
 
@@ -172,7 +298,7 @@ pip install --pre proto_db
 ```
 
 Until 2.0.0 is final, the published versions are release candidates, so `pip` needs `--pre` (or an
-explicit version such as `proto_db==2.0.0rc4`). Start with a single-node space: under heavy load the
+explicit version such as `proto_db==2.0.0rc5`). Start with a single-node space: under heavy load the
 cluster reports outcomes as unknown, or times out, more often than it should (see the CHANGELOG's known
 limitations). On Python 3.14, end the process after a Ctrl-C that interrupted `proto_db` code: the
 interrupt can leave one of its locks held (see the concurrency model).
