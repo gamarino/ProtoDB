@@ -152,12 +152,15 @@ def test_a_checked_query_answers_diagnostics_instead_of_rows(db, cells):
     assert [d["code"] for d in answer["diagnostics"]] == ["wrong_direction"]
 
 
-def test_catalog_mode_runs_only_the_check_every_query_runs(db, cells):
-    """Catalog mode probes nothing: of the diagnostics, it carries only the static check of every query (Task 22k)."""
+def test_catalog_mode_carries_the_check_every_query_runs_and_the_unit_findings(db, cells):
+    """Catalog mode carries the static check of every query (Task 22k) and, since Task 22m (D102), the unit findings
+    (``total`` is in ``currency:order``, and ``order`` is no path of an order, so its unit is not checked: a
+    warning), never a refusal."""
     answer = operations.query(db, {"from": ["via", ["cell", cells["company"]], "orders"],
                                    "where": ["==", ["attr", "state"], ["const", "closed"]],
                                    "aggregate": ["sum", ["attr", "total"]]})
-    assert [(d["code"], d["severity"]) for d in answer["diagnostics"]] == [("undeclared_value", "warning")]
+    assert [(d["code"], d["severity"]) for d in answer["diagnostics"]] == [("undeclared_value", "warning"),
+                                                                          ("mixed_units", "warning")]
 
 
 def test_a_clean_checked_query_answers_as_before(db, cells):
@@ -509,3 +512,50 @@ def test_a_parameter_is_not_judged_when_written(erp_db):
     value = {"question": "How many sales orders in a state?", "parameters": {"state": "str"},
              "tree": _erp_where(["==", _STATE, ["param", "state"]])}
     erp_db.run(lambda tr: semantic(tr).propose("verified_query", "erp.SalesOrder", value), attribution=ann)
+
+
+# -- a plain query carries the unit findings (Task 22m, D102) -----------------------------------------------
+
+def _payments(erp_cells, **extra):
+    return {"from": ["via", ["cell", erp_cells["company"]], "payments"], "aggregate": ["sum", ["attr", "amount"]],
+            **extra}
+
+
+def test_a_plain_program_query_carries_the_unit_findings_diagnose_gives(erp_db, erp_cells):
+    """A sum across currencies still answers (nothing that answered is refused), and the answer carries the very
+    finding diagnose gives, so the number is never silent; grouped by the currency it carries none."""
+    s = semantic(erp_db.new_transaction())
+    answer = s.query(_payments(erp_cells))
+    assert answer["rows"] and answer["diagnostics"] == diagnose(s, _payments(erp_cells))
+    assert [(d["code"], d["severity"]) for d in answer["diagnostics"]] == [("mixed_units", "error")]
+    assert "diagnostics" not in s.query(_payments(erp_cells, group_by=[["attr", "currency"]]))
+
+
+def test_a_unit_not_checked_is_carried_too(erp_db):
+    tree = {"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]}
+    [d] = semantic(erp_db.new_transaction()).query(tree)["diagnostics"]
+    assert (d["code"], d["severity"]) == ("mixed_units", "warning") and d["repair"].startswith("unit not checked: ")
+
+
+def test_a_query_without_a_unit_aggregate_runs_no_probe(erp_db, erp_cells, monkeypatch):
+    from proto_db.semantic import diagnostics
+    monkeypatch.setattr(diagnostics._Diagnosis, "_distinct_per_group", lambda *a: pytest.fail("probed"))
+    s = semantic(erp_db.new_transaction())
+    for tree in (_payments(erp_cells, aggregate=["count"]),
+                 {"from": ["via", ["cell", erp_cells["company"]], "payments"], "select": ["amount"]}):
+        assert "diagnostics" not in s.query(tree)
+
+
+def test_the_agent_plain_query_carries_them_as_check_query_gives_them(erp_db, erp_cells):
+    plain = operations.query(erp_db, _payments(erp_cells))
+    assert plain["rows"] and plain["trust"] == {"basis": "unchecked"}
+    assert plain["diagnostics"] == operations.check_query(erp_db, _payments(erp_cells))["diagnostics"]
+    assert operations.query(erp_db, _payments(erp_cells), checked=True)["ok"] is False
+
+
+def test_the_baseline_and_raw_answers_are_unchanged(erp_db, erp_cells):
+    """The experiment's baseline answers as the 2026-11-18 interface did; raw mode reads no catalog."""
+    baseline = operations.query(erp_db, _payments(erp_cells), baseline=True)
+    assert "diagnostics" not in baseline and "trust" not in baseline
+    raw = {"from": ["via", ["cell", erp_cells["company"]], "payments"], "aggregate": ["sum", ["attr", "amount"]]}
+    assert "diagnostics" not in operations.query(erp_db, raw, raw=True)

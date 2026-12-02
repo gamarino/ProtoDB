@@ -24,7 +24,8 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     in), and when the probing query fails.  An aggregate term that reads a computed attribute declaring no unit of
     its own is judged by the units of the attributes its expression reads (D88: the dependency walk of the caveats,
     :func:`~proto_db.semantic.rules.term_reads`); one read through many members of it is a ``unit not checked``
-    warning, since one probe cannot group its values.
+    warning, since one probe cannot group its values.  A query that is not checked carries these findings beside its
+    rows, never refused (:func:`unit_findings`; Task 22m, D102).
 ``undeclared_value`` (error when the filter can never match, else a warning)
     A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them (nil is never
     outside: it is how a field without a value reads).  When the list is enforced (the field names an enforced
@@ -77,7 +78,7 @@ from ..errors import ProtoDBError, ProtoValidationError
 from .compose import values_enforced
 from .entities import _single as single_end, many_step_refusal
 
-__all__ = ["DIAGNOSTIC_CODES", "diagnose", "before_reading", "refuse_before_reading"]
+__all__ = ["DIAGNOSTIC_CODES", "diagnose", "before_reading", "refuse_before_reading", "unit_findings"]
 
 DIAGNOSTIC_CODES = ("mixed_units", "undeclared_value", "wrong_direction", "many_step", "caveat", "wrong_kind")
 
@@ -432,6 +433,24 @@ def before_reading(session, tree: Mapping) -> list[dict]:
     diagnosis.wrong_kinds()
     found = [finding for finding in diagnosis.found if finding["code"] in _BEFORE_READING]
     return sorted(found, key=lambda finding: (finding["severity"] != "error", finding["code"] != "wrong_kind"))
+
+
+def unit_findings(session, tree: Mapping) -> list[dict]:
+    """The ``mixed_units`` findings of the query ``tree`` against the catalog of ``session``'s version, exactly as
+    :func:`diagnose` gives them (one computation: :meth:`_Diagnosis.mixed_units`, with its probing query on a
+    read-only snapshot): what a query that is not checked carries beside its rows, never a refusal, so a sum across
+    currencies is never a silent number (Task 22m, D102).  A query whose aggregate reads no unit (none, or ``count``)
+    costs nothing here.  The tree is assumed well formed."""
+    aggregate = tree.get("aggregate")
+    if not aggregate or aggregate[0] not in _AGGREGATES:
+        return []
+    diagnosis = _Diagnosis(session, {k: v for k, v in tree.items() if k != "as_of"})
+    if diagnosis.base is None:
+        return []
+    owners = diagnosis.walk_tree()
+    diagnosis.found = []          # the walk's own findings are the before-reading check's and diagnose's to report
+    diagnosis.mixed_units(owners)
+    return diagnosis.found
 
 
 #: How a refusal names the part of a query tree, as the engine's evaluation failures name it.

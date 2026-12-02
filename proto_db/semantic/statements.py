@@ -88,8 +88,19 @@ __all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
            "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL", "DATA_MODULE_PREFIX",
            "is_data_declared", "is_catalog_computed", "extension_item", "DataLayerRefusal", "query_parameters",
-           "without_parameters", "bind_parameters", "check_verified_reads", "resolve_subject"]
+           "without_parameters", "bind_parameters", "check_verified_reads", "resolve_subject", "QUALIFIED_CONCEPT_REFUSAL",
+           "qualified_concepts"]
 
+#: Why a ``defined_concept`` that states qualifiers is refused when it is proposed, accepted or replaced (D101): every
+#: query reads the model without qualifiers, so no query would ever compute it.  A stored one (written before the
+#: refusal) still reads, is described as not computed, and is retracted as any other statement.
+QUALIFIED_CONCEPT_REFUSAL = (
+    "a defined concept takes no qualifiers: queries read the model without qualifiers, so no query would ever compute "
+    "a definition scoped by them, while describe would show it as if it were in force. State the concept without "
+    "qualifiers; when the computation differs by case, state one concept per case, each under its own name (for "
+    "example amount_ar and amount_us); to scope what a concept means rather than how it is computed, write a "
+    "definition or a scope note about it, which take qualifiers. A qualified defined concept already stored is "
+    "retracted, then stated again without qualifiers")
 #: The statuses of a statement, in lifecycle order.
 STATUSES = STATEMENT_STATUSES
 #: The kinds this revision reads (spec section 4.2): a kind is added with its reader, never before (S2).
@@ -870,6 +881,8 @@ def check_statement(model: Mapping, item: Mapping, *, statements=None) -> None:
             _check_rule_level_checkable(model["entities"], item["subject"], item["value"])
         if kind == "data_extension":
             _check_data_statement(model, item, statements)
+        if kind == "defined_concept" and item.get("qualifiers"):
+            raise _invalid(QUALIFIED_CONCEPT_REFUSAL)                                               # D101
         if kind == "defined_concept" and item.get("value") is not None:
             from .kinds import check_expression
             type_name, _, name = item["subject"].rpartition(".")
@@ -939,6 +952,14 @@ def in_force(items: Iterable[Mapping]) -> list:
             closers.setdefault(item["supersedes"], []).append(item)
     return [dict(item) for item in ordered if item["status"] == "accepted" and not any(
         _retires(closer, closers) for closer in closers.get(item["id"], ()))]
+
+
+def qualified_concepts(items: Iterable[Mapping]) -> dict:
+    """The ``defined_concept`` statements of ``items`` in force that state qualifiers, ``{id: subject}``: none can be
+    written any more (:data:`QUALIFIED_CONCEPT_REFUSAL`, D101), but one stored before still composes in the views its
+    qualifiers select, and no query computes it, since queries read the model without qualifiers."""
+    return {item["id"]: item["subject"] for item in in_force(items)
+            if item["kind"] == "defined_concept" and item.get("qualifiers")}
 
 
 # -- qualified views (spec section 4.6) -----------------------------------------------------------------

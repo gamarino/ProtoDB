@@ -104,7 +104,10 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "latest write that found it violated since that audit.  A comparison with a value outside a field's enforced "
     "values that the filter requires ('==', or an 'in' listing only such values, as the 'where' or one of its "
     "'and' conjuncts) can never match and is refused before anything is read; any other comparison with a value "
-    "outside the field's values runs, and the answer carries an undeclared_value warning in 'diagnostics'.") + (
+    "outside the field's values runs, and the answer carries an undeclared_value warning in 'diagnostics'.  A "
+    "sum, min, max or avg over a field with a unit (\"currency:currency\") runs too, and carries in 'diagnostics' "
+    "the mixed_units finding check_query gives: values in more than one unit within a group, or a unit the catalog "
+    "cannot check; group by the unit, or filter to one, before reporting the number.") + (
     "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
     "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
     "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "

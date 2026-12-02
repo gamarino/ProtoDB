@@ -66,6 +66,11 @@ from . import verbalize as _verbalize
 
 __all__ = ["SemanticSession", "semantic"]
 
+#: What a qualified description says of an attribute a qualified defined concept composed (D101).
+_NOT_COMPUTED = ("stated under qualifiers, so no query computes this definition: queries read the model without "
+                 "qualifiers (describe without qualifiers shows what they compute); retract it and state it again "
+                 "without qualifiers")
+
 
 def semantic(source) -> "SemanticSession":
     """The semantic session of ``source``, a ``Transaction`` or a ``Snapshot``; anything else is
@@ -75,6 +80,22 @@ def semantic(source) -> "SemanticSession":
         raise ProtoUserError(f"A semantic session reads a read snapshot (a Transaction or a Snapshot), not a "
                              f"{type(source).__name__}")
     return SemanticSession(source)
+
+
+def _attribute_names(tree) -> set:
+    """The names the ``attr`` paths and the selected paths of the query ``tree`` read, at any depth."""
+    names, stack = set(), [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Mapping):
+            names.update(step for path in node.get("select") or () if isinstance(path, str)
+                         for step in path.split("."))
+            stack.extend(node.values())
+        elif isinstance(node, (list, tuple)):
+            if node and node[0] == "attr":
+                names.update(step for step in node[1:] if isinstance(step, str))
+            stack.extend(node)
+    return names
 
 
 class SemanticSession:
@@ -387,8 +408,9 @@ class SemanticSession:
         view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
         unqualified ones, most specific last.  Two statements in force of one subject and kind and equal specificity
         (unqualified ones included) that disagree are reported under ``conflicts`` and neither applies
-        (:func:`~proto_db.semantic.statements.applicable`).  A type the catalog does not describe is
-        ``ProtoValidationError``."""
+        (:func:`~proto_db.semantic.statements.applicable`).  In a qualified view, an attribute a qualified defined
+        concept composed (one stored before such statements were refused) carries ``not_computed``, the plain reason
+        no query computes it (D101).  A type the catalog does not describe is ``ProtoValidationError``."""
         model, found = self._view(qualifiers)
         described = _compose.describe(model, type_name, notes=found["notes"], conflicts=found["conflicts"])
         lin = _compose.linearization(model, type_name)
@@ -408,7 +430,19 @@ class SemanticSession:
                      if _rules.rule_name(type_name, constraint) in reports}
             if shown:
                 described[key] = shown
+        if qualifiers:
+            self._mark_not_computed(described)
         return described
+
+    def _mark_not_computed(self, described: dict) -> None:
+        """Mark, in the qualified description ``described``, each attribute a qualified defined concept composed
+        (one stored before such statements were refused, D101) with ``not_computed``, the plain reason no query
+        computes it: queries read the model without qualifiers."""
+        stored, own = self._statement_items()
+        qualified = _statements.qualified_concepts(stored + own)
+        for element in described.get("attributes", ()) if qualified else ():
+            if any(origin in qualified for origin in element.get("provenance", ())):
+                element["not_computed"] = _NOT_COMPUTED
 
     def describe_enumeration(self, name: str) -> dict:
         """The named enumeration ``name`` of the version (spec section 11, D84): ``{"name", "values", "enforced",
@@ -656,11 +690,19 @@ class SemanticSession:
         is a comparison with a value outside a field's enforced ``values``; one outside values that are only described
         runs, and the answer carries the ``undeclared_value`` warning in ``"diagnostics"`` (absent when there is none),
         so a 0 is never silent (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`, the one check of every
-        query: Task 22h, D93; Task 22k; D28's "false" stays where no kind is declared)."""
-        from .diagnostics import refuse_before_reading
+        query: Task 22h, D93; Task 22k; D28's "false" stays where no kind is declared).  A ``sum``, ``min``, ``max`` or
+        ``avg`` over an attribute with a ``<dimension>:<path>`` unit also carries in ``"diagnostics"`` the
+        ``mixed_units`` finding :func:`~proto_db.semantic.diagnostics.diagnose` gives (the same computation,
+        :func:`~proto_db.semantic.diagnostics.unit_findings`, probing a read-only snapshot): an ``error`` when a group
+        holds more than one unit, a ``warning`` when the unit cannot be checked.  Carried, never refused: the query
+        answered as before, and the answer says its number may add different units (Task 22m, D102).  A refusal that
+        names an attribute only a stored qualified defined concept defines says that no query computes it (D101)."""
+        from .diagnostics import refuse_before_reading, unit_findings
         _entities.check_query(tree)
-        warnings = refuse_before_reading(self, tree)
-        answer = self._operations().query(tree, with_members=members, selection=selection)
+        with self._explaining_qualified(tree):
+            warnings = refuse_before_reading(self, tree)
+            answer = self._operations().query(tree, with_members=members, selection=selection)
+        warnings += unit_findings(self, tree)
         if warnings:
             answer["diagnostics"] = warnings
         return answer
@@ -672,7 +714,29 @@ class SemanticSession:
         What the agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query``
         refuses."""
         _entities.check_query(tree)
-        self._operations().check_declared(tree)
+        with self._explaining_qualified(tree):
+            self._operations().check_declared(tree)
+
+    @contextlib.contextmanager
+    def _explaining_qualified(self, tree):
+        """Re-raise a refusal of the query ``tree`` that names an attribute the tree reads which only a qualified
+        defined concept defines (one stored before such statements were refused, D101) with the reason the query
+        does not see it: queries read the model without qualifiers.  Any other refusal propagates as it is."""
+        try:
+            yield
+        except ProtoValidationError as error:
+            stored, own = self._statement_items()
+            names = {subject.rpartition(".")[2] for subject in _statements.qualified_concepts(stored + own).values()}
+            read = names & _attribute_names(tree) if names else set()
+            named = sorted(name for name in read if repr(name) in str(error))
+            if not named:
+                raise
+            explained = ProtoValidationError(
+                f"{error}; {', '.join(repr(name) for name in named)} is defined only by a defined concept stated "
+                f"under qualifiers, which no query computes: queries read the model without qualifiers (retract it "
+                f"and state it again without qualifiers)")
+            explained.semantic_plain = getattr(error, "semantic_plain", False)
+            raise explained from None
 
     # -- statements (phase 3; :mod:`proto_db.semantic.statements`) -------------------------------------------
 

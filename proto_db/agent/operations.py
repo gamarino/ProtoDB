@@ -846,9 +846,9 @@ _BY_RULE = frozenset({"rule_exception"})
 
 #: The fields of the ER and UML additions (spec section 11, D84) that the 2026-11-18 interface did not have: the
 #: baseline description leaves them out (an entity's generalization, a field's enumeration name and lifecycle, and a
-#: relationship's key, Task 21).
+#: relationship's key, Task 21), nor the ``not_computed`` of a stored qualified defined concept (D101).
 _ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level")
-_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced", "values_enforced")
+_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced", "values_enforced", "not_computed")
 
 
 def _without_additions(answer: dict, model: Mapping | None = None, type_name: str | None = None) -> dict:
@@ -1631,7 +1631,9 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
     wins), so a later tightening of a sensitivity binds every version.  With ``checked`` (catalog mode only;
     :func:`check_query` says what it checks) a query whose diagnostics hold an error is not run: the answer is
     ``{"ok": False, "diagnostics", "version"}`` without ``rows``; the warnings of a query that runs come as
-    ``"diagnostics"`` beside its rows.
+    ``"diagnostics"`` beside its rows.  Without ``checked``, ``"diagnostics"`` (absent when empty) carries the warnings
+    of the check every query runs and the ``mixed_units`` findings of an aggregate over a unit, as
+    :func:`check_query` gives them (D102), never a refusal; the baseline and raw mode carry none.
 
     Every answer with rows says how it was produced, ``"trust"`` (Task 22i, D96), computed here and never taken from
     the caller (a tree has no such key): ``{"basis": "verified", "verified_query": id, "verified_by": attribution,
@@ -1665,15 +1667,21 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
         run["select"] = sorted({name for type_name in policy.candidates(types) for name in policy.allowed(type_name)})
     use = None if aggregate is not None or (default and raw) else selection
 
+    units: list = []
+
     def answered() -> dict:
         answer = query_stored(snapshot, run, with_members=True, selection=use) if raw else \
             session.query(run, members=True, selection=use)
+        units.extend(d for d in answer.get("diagnostics", ())
+                     if d["code"] == "mixed_units" and not policy.withheld(*_element_of(d)))
         return _answer(answer, tree, policy, raw)
     with checking_reached(policy.check_member), agent_rules():
         answer = scrubbed("the query", answered, log=_LOG)
+    warnings += units
     if found or (warnings and not baseline):
         # checked: every diagnostic (the warnings among them); else the warnings of the check every query runs, so a
-        # comparison with an undeclared value never answers a silent 0 (Task 22k).  The baseline answers as it did.
+        # comparison with an undeclared value never answers a silent 0 (Task 22k), and the unit findings the session's
+        # query carries, so a sum across currencies is never a silent number (D102).  The baseline answers as it did.
         answer["diagnostics"] = to_json(found or warnings)
     if not baseline:
         answer["trust"] = _trust(db, reference, checked and not raw)

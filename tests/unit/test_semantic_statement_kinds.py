@@ -394,3 +394,79 @@ def test_a_replaced_defined_concept_keeps_its_place_among_the_attributes(db):
            attribution={"agent": "ann"})
     names = [a["name"] for a in described(db, ORDER)["attributes"]]
     assert names.index("big") < names.index("small")
+
+
+# -- a defined concept takes no qualifiers (Task 22m, D101) -------------------------------------------------
+
+BIG_TREE = [">", ["attr", "total"], ["const", 50]]
+
+
+def test_a_qualified_defined_concept_is_refused_with_the_reason_and_the_alternative(db):
+    """Queries read the model without qualifiers, so no query would compute it: refused at write, the message in
+    plain words (why, and what to state instead), no decision code."""
+    with pytest.raises(ProtoValidationError) as refused:
+        proposing(db, "defined_concept", ORDER + ".big", BIG_TREE, qualifiers={"region": "AR"})
+    text = str(refused.value)
+    assert "queries read the model without qualifiers" in text and "no query would ever compute" in text
+    assert "one concept per case" in text and "definition or a scope note" in text
+    assert "D101" not in text
+    assert semantic(db.new_transaction()).statements(kind="defined_concept") == []
+
+
+def test_a_definition_of_a_defined_concept_still_takes_qualifiers(db):
+    """What a concept means may be scoped; how it is computed may not."""
+    accepted(db, "defined_concept", ORDER + ".big", BIG_TREE)
+    accepted(db, "definition", ORDER + ".big", {"en": "Big for the Argentine unit"}, qualifiers={"region": "AR"})
+    assert element(described(db, ORDER, qualifiers={"region": "AR"}), "big")["meaning"] == "Big for the Argentine unit"
+    assert "not_computed" not in element(described(db, ORDER, qualifiers={"region": "AR"}), "big")
+
+
+@pytest.fixture
+def stored_qualified(db, cells, monkeypatch):
+    """A qualified defined concept ``Order.big`` stored as a catalog written before the refusal holds it: the write
+    check is bypassed for its qualifiers only, then restored.  Return ``(proposal id, accepted id)``."""
+    original = statements.check_statement
+    with monkeypatch.context() as patch:
+        patch.setattr(statements, "check_statement", lambda model, item, **kw: original(
+            model, {k: v for k, v in item.items() if k != "qualifiers"}, **kw))
+        proposal = db.run(lambda tr: semantic(tr).propose("defined_concept", ORDER + ".big", BIG_TREE,
+                                                          qualifiers={"region": "AR"}), attribution={"agent": "ann"})
+        open_one = db.run(lambda tr: semantic(tr).propose("defined_concept", ORDER + ".huge", BIG_TREE,
+                                                          qualifiers={"region": "AR"}), attribution={"agent": "ann"})
+        sid = db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "ann"})
+    return open_one, sid
+
+
+def test_a_stored_qualified_defined_concept_keeps_reading_and_is_described_as_not_computed(db, cells, stored_qualified):
+    s = semantic(db.new_transaction())
+    assert [st["id"] for st in s.statements(kind="defined_concept", status="accepted")] == [stored_qualified[1]]
+    assert all(e["name"] != "big" for e in s.describe(ORDER)["attributes"])
+    shown = element(s.describe(ORDER, qualifiers={"region": "AR"}), "big")
+    assert shown["expression"]["ast"] == BIG_TREE and "no query computes this definition" in shown["not_computed"]
+    assert "not_computed" in element(operations.describe(db, ORDER, qualifiers={"region": "AR"}), "big")
+    baseline = operations.describe(db, ORDER, qualifiers={"region": "AR"}, baseline=True)
+    assert "not_computed" not in element(baseline, "big")              # the 2026-11-18 answer had no such field
+
+
+def test_a_query_of_a_stored_qualified_defined_concept_is_refused_saying_why(db, cells, stored_qualified):
+    tree = {"from": ["via", ["cell", cells["company"]], "orders"], "where": ["attr", "big"], "select": ["number"]}
+    for run in (lambda: semantic(db.new_transaction()).query(tree), lambda: operations.query(db, tree),
+                lambda: operations.check_query(db, tree)):
+        with pytest.raises(ProtoValidationError, match="declares no attribute or role 'big'") as refused:
+            run()
+        assert "defined only by a defined concept stated under qualifiers" in str(refused.value)
+        assert "queries read the model without qualifiers" in str(refused.value)
+
+
+def test_a_stored_qualified_defined_concept_is_retracted_but_never_accepted_or_replaced(db, stored_qualified):
+    open_one, sid = stored_qualified
+    with pytest.raises(ProtoValidationError, match="takes no qualifiers"):
+        db.run(lambda tr: semantic(tr).accept(open_one), attribution={"agent": "ann"})
+    with pytest.raises(ProtoValidationError, match="takes no qualifiers"):
+        db.run(lambda tr: semantic(tr).replace(sid, [">", ["attr", "total"], ["const", 40]], reason="lower"),
+               attribution={"agent": "ann"})
+    db.run(lambda tr: semantic(tr).withdraw(open_one, reason="cannot be computed"), attribution={"agent": "ann"})
+    db.run(lambda tr: semantic(tr).retract(sid, reason="cannot be computed"), attribution={"agent": "ann"})
+    assert all(e["name"] != "big" for e in described(db, ORDER, qualifiers={"region": "AR"})["attributes"])
+    accepted(db, "defined_concept", ORDER + ".big", BIG_TREE)
+    assert "not_computed" not in element(described(db, ORDER, qualifiers={"region": "AR"}), "big")
