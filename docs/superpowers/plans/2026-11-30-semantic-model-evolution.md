@@ -1698,3 +1698,122 @@ git commit -m "Evolving semantic model: final verification and the done-criteria
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
+
+## Review (Task 24, 2026-12-02)
+
+What was run, what passed, what is open, and what was not verified. Every command ran in the foreground, each
+call under 170 s, with `-p no:cacheprovider`; the full suite was therefore split into chunks.
+
+### Full suite, chunked
+
+Collected: 9828 tests (1459 outside `tests/unit`, 8369 in it). Result: **9806 passed, 0 failed, 10 skipped,
+12 xfailed** at `f30be8e`, with the two chunks that failed there (`u08`, `u16`) rerun green after their fixes
+(`6412314`, `a2df598`). After `d64e484` (decision log and CHANGELOG only), `tests/docs` (150 passed, 2 skipped),
+`tests/static` with `tests/contracts` (75 passed) and `tests/integration/test_examples.py` without its slow test
+(53 passed) were rerun green.
+
+- Outside `tests/unit`: `tests/conformance tests/contracts tests/crash tests/static` (819 passed, 3 skipped);
+  `tests/docs` (150 passed, 2 skipped); `tests/integration` without `test_tutorial_scripts_share_one_directory`
+  (76 passed) and that test alone (1 passed, 154 s); `tests/perf tests/property` (97 passed); `tests/concurrency`
+  in thirteen chunks by file (the semantic files, 38 passed; the non-cluster files in five chunks after two
+  165 s timeouts of larger chunks; `test_cluster_bounded_failures.py` in three chunks of 20 node ids after two
+  timeouts; `test_cluster_overlapped_append.py` in two; `test_cluster_pipelined_permits.py` 29 passed, 6 xfailed;
+  the other cluster files in three chunks). A chunk that timed out was not counted; its files were rerun in the
+  smaller chunks.
+- `tests/unit`: 24 chunks by file, about 300 tests each, every file in exactly one chunk; two tests ran alone
+  (`test_index_contract.py`, 1775 tests, 160 s; `test_a_partial_run_never_meets_the_protocol`, 114 s).
+- Failures found and fixed: `test_unique_index_retry_succeeds_once_the_duplicate_is_gone` (its `started` wrapper
+  refused the `attribution` keyword; `6412314`); `test_semantic_catalog_merge_runs_no_user_code` (it asserted that
+  nothing reads the stored modules' contributions outside the lock, which the install audit does by design;
+  `a2df598`). Both were test defects, not product defects.
+- Two commands (the first `tests/docs` run and a chained `u08`+`u09` call) exceeded the call limit and were moved
+  to the background by the harness; both completed green and are recorded with their results, but they did not
+  meet the foreground rule. No chunk was chained after that.
+
+Skips (10), each justified: `test_catalog_cross_language` (2: the protoBaseST checkout is not configured in this
+environment); `test_regeneration` (opt-in environment variable); `tests/docs/test_kit.py` (2: the exercise is
+built with `git archive` and the test requires `.git` to be a directory, while in a worktree it is a file; the
+exercise was therefore not verified here); `test_arrow.py` (not a free-threaded build);
+`test_lock_timeout_validation.py` (documents a default); `test_vector_index` (3: `hnswlib` not installed).
+Xfails (12), all strict planted mutations that must fail: `test_cluster_pipelined_permits` (6, P1v/V2'),
+`test_atom_residency` (5), `test_cluster_permit_incarnations` (1, ruling R79). `test_cluster_safety` emits a
+`UserWarning` reporting three final-commit retries (`ProtoTimeoutError`); the test passes.
+
+### Documentation and self-checks
+
+- Sphinx: `python -m sphinx -W -b html docs/source <fresh directory>` exited 0.
+- Every `examples/tutorial/semantic/*.py` (20 scripts) printed `<name>: OK`; `docs/kit/semantic/semantic_demo.py`
+  exited 0 ("every check passed (36 checks)").
+- The step 1 tests (`test_no_pending_samples_remain`, `test_every_concept_section_is_implemented`) are in
+  `tests/docs/test_markdown_tutorials.py` and pass; they scan for the pending marks, since the pending-block
+  mechanism was removed earlier in the branch.
+
+### Integration pass
+
+A scratch script (not committed), one fresh `FileStorage` space: install `erp_model`, `erp_sales` and the
+tutorial's `erp_rules` (the ERP modules alone declare no non-structural rule to level or exempt); load with
+attribution (read back from `history`); accept the ERP's qualified definitions, a `rule_level` (`audited`) and a
+`rule_exception` of `erp.Opportunity.amount_cap`; audit it (5 checked, 1 exempted, no violator); declare,
+dry-run (6 converted, no failure), accept and backfill (batch 2, state `complete`) a rename of
+`erp.Opportunity.title`; accept a data extension, write a note, declare and promote it (the value reads as the
+field); reclassify the plain company to `erp.KeyAccount`. A fresh interpreter with the code modules only then
+reopened the space. Before and after: the canonical form was equal byte for byte (59568 bytes), and all 17
+`ERP_QUESTIONS` trees ran through `operations.query(..., checked=True)` with `ok` true and equal answers
+(seven carry the expected `mixed_units` warning). No failure was found, so no regression test came from it.
+
+### Ledger items (addendum 1-10)
+
+1. Test pins current (format 8, protocol 17, 40 aliases, invalid vector names): verified, no change.
+2. Indexed ends after a migration: a real defect, fixed in `499b429` (the planner read records by the query's
+   name, missing atoms written before a rename and fields an index files under the old key); tests in
+   `test_semantic_migrations.py`. Cost: a condition on a renamed or retyped relationship field is never answered
+   from an index; an index declared later on an existing end is not built (the query scans, correctly).
+3. A target removed before an `attribute_to_role` backfill: documented (D78, chapter 11) with a test (`a7e3cfe`).
+4. A `promote_note` conformance vector: added (`f1b6d7b`); the format-spec digest updated.
+5. D84's two key-check limits: stated (`49c130a`); the claim that migration-converted atoms count as added and
+   fail safe was read from the code, **not verified by a test**.
+6. Design principles page: E1-E6 added (`b62b253`).
+7. M6 kept (it patches `store.check_expressions`; `mock.patch.object` fails loudly on a rename); M7 pinned
+   (`b4dc9ba`); 22d wording fixed (`f523ca0`); the extent's coarse cost and precondition documented only
+   (`646b64b`), not changed; install reading the family once was already in D84; 22k label fixed (`00e4cf2`);
+   22m periods (`5db08f9`).
+8. **Open (concern).** The baseline instructions, tool names, the other tool texts and the baseline
+   `describe`/`list_entities` output match master. The baseline `query` tool description does not: the branch
+   adds the phase 1 operators (`group_by`, `order_by`, `limit`, `min`/`max`/`avg`, `/`, `in`, `is_missing`), so
+   its hash (pinned `2c973e74…`) and the tool-list hash (pinned `97529e0d…`) differ from master's (`6972220f…`,
+   `f5aaeb14…`). Whether the experiment's baseline should advertise phase 1 operators is a design decision; it
+   was not changed.
+9. The migration suites ran in the full suite: green.
+10. README snippets: a shell block is shown, never run (`f30be8e`).
+
+### Consistency check
+
+- D74-D102 all present with Context, Decision, Alternatives, Consequences and Principles and a source in the
+  heading (spec section, ruling or review); D100-D102 had no entry labelled Consequences and now do (`d64e484`).
+  D70 carries the Q3 amendment (spec section 15).
+- CHANGELOG `[Unreleased]`: covers Tasks 3-22m; a duplicated `### Added` heading was merged, and this task's two
+  user-visible changes were added (`d64e484`).
+- Aliases 35-39 (`Attribution`, `Statement`, `ValidationReport`, `Migration`, `Enumeration`): equal in
+  `BUILTIN_TYPE_ALIASES[35:40]`, `format.SEMANTIC_EVOLUTION_TYPES` (not `CATALOG_TYPES`, which stops at 34, by
+  D75's design so that these records use the feature `semantic_evolution`), `format-spec.rst`, `manifest.json`
+  and the protoBaseST handoff note.
+- Vectors since `2fee4ed`: 63 files; added files except 30. The brief expected only
+  `statement-record-value.msgpack` to change (it is added since the base, so it shows as added). The others are
+  Task 8's documented consequences of protocol 16 to 17 and format 7 to 8: 28 frames and invalid messages differ
+  in one byte each (the protocol version), and `invalid/root-version-8.bin`, `invalid/segment-version-8.bin` were
+  renamed to `-9` by the generator (the first unread version). No hand edit.
+- Product name: no new "ProtoDB"/"ProtoBase" product-name use. The matches are the existing `ProtoDBError`
+  class and the README clone URL, which is the repository's real remote (`github.com/gamarino/ProtoDB`).
+
+### Spec section 16, done criteria
+
+| Phase | Criterion | Evidence or why open |
+|-------|-----------|----------------------|
+| 0 | results with the self-check; cost; gate decision | **Open.** The harness is built and validated by planted agents (`test_semantic_agent_experiment.py`, `test_every_question_is_one_tree`); the paid run and the maintainer's gate decision are the maintainer's call (plan, Scope). |
+| 1 | every kit question one tree; `POST` removed; D73 reads; chapter | `test_every_question_is_one_tree`, `test_a_limit_still_reads_every_member` (`test_semantic_query_keys.py`), chapter 02a. |
+| 2 | diagnostics per section 8.2 example; mode C measured | Diagnostics: `test_semantic_diagnostics.py`. **Mode C not measured** (needs the paid run). |
+| 3 | Python/protoST byte-equal; retraction; concurrent conflict; attribution | `test_retraction_restores_the_previous_composition`, `test_semantic_statements_concurrency.py` (8 tests), `test_attribution_is_readable_from_history`, vector `statements-canonical.msgpack`. **The protoST side is not verified here**: `test_catalog_cross_language` skips without the protoBaseST checkout. |
+| 4 | reports reproducible; promotion refused on violation; caveats | `test_a_report_is_reproducible_at_its_version`, `test_promotion_is_refused_while_a_violation_exists`, `test_query_caveats_name_the_rule_its_level_and_report`. |
+| 5 | conversion = backfill (property); resume converges; names never reused | `test_read_time_conversion_equals_backfill` (property), `test_an_interrupted_backfill_resumes_and_converges`, `test_a_renamed_name_is_never_reused`. |
+| 6 | extended by data, loads with code modules only; notes never by plain writes | `test_a_database_extended_by_data_loads_with_the_code_modules_only`, `test_a_plain_write_of_an_undeclared_name_is_still_refused`; the integration pass above. |
+| 7 | each section 11 addition in the ERP example and tested | `test_semantic_uml.py`, the ERP tutorial modules and chapter 13. Not re-audited addition by addition in this task. |
