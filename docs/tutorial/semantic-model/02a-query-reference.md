@@ -456,9 +456,10 @@ The `undeclared_value` finding is about the model's list of stages, which an unn
 enforce (chapter 1). So it is a warning: `stage == "closed"` is a probable mistake, not an impossible value, and
 every query that compares with it runs and carries the warning in its answer (`diagnostics`), so its `0` is never
 silent. Over an enforced list (a named enumeration declared enforced) no stored value lies outside it, so an `==`
-with such a constant, or an `in` that lists only such constants, can never hold: every query refuses it before
-reading. A comparison that still depends on the data (`!=`, an ordering, an `in` that also lists a declared value, a
-`not`) runs with the warning. The question an auditor means, "which deals hold a stage outside the
+with such a constant, or an `in` that lists only such constants, can never hold; when the filter requires it (the
+whole `where`, or one of its `and` conjuncts) the query can never match, and every query refuses it before reading.
+Anything else leaves the answer to the data (`!=`, an ordering, an `in` that also lists a declared value, a branch
+of an `or`, a `not`) and runs with the warning. The question an auditor means, "which deals hold a stage outside the
 list?", is asked with `not in`, which raises nothing:
 
 ```python
@@ -491,9 +492,9 @@ agent's boundary:
   is about. Personal and secret attributes are left out of `values`.
 * **The agent's boundary refuses silent empty answers**: naming a root or a cell that does not exist is refused,
   where a program's query answers empty. Comparing terms of two kinds the model declares (a date with a text) is
-  refused by every query, a program's and the agent's, before anything is read, whatever is stored. So is a comparison with a
-  value outside a field's enforced values that can never hold (an `==`, or an `in` listing only such values); any
-  other comparison with a value outside the field's values answers with an `undeclared_value` warning.
+  refused by every query, a program's and the agent's, before anything is read, whatever is stored. So is a filter that can
+  never match because it requires a value outside a field's enforced values (an `==`, or an `in` listing only such
+  values, as the `where` or one of its `and` conjuncts); any other comparison with a value outside the field's values answers with an `undeclared_value` warning.
 
 ```python
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],

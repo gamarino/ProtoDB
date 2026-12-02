@@ -1695,7 +1695,7 @@ def _trust(db, reference, checked: bool) -> dict:
 
 def _refuse_before_reading(session, tree: Mapping, policy: _Strictest) -> list:
     """Refuse, before anything is read, a query that applies an operator to declared kinds it cannot take or compares
-    a field with a value outside its enforced values where the term can never hold
+    a field with a value outside its enforced values where the filter can then never match
     (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`, the refusal of every query over the catalog), here
     outside the evaluation's scrub; return its warnings (a value outside the declared values that still depends on the
     data).  A finding about an element ``policy`` withholds is not used (the screen refused such

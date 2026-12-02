@@ -418,18 +418,22 @@ _STATE = ["attr", "state"]
     ["in", _STATE, ["const", ["A", "Z"]]],
     ["not", ["in", _STATE, ["const", ["Z"]]]],
     ["not", ["==", _STATE, ["const", "Z"]]],
-], ids=["!=", "<", "const >=", "in mixed", "not in", "not =="])
+    ["not", ["!=", _STATE, ["const", "Z"]]],
+    ["or", ["==", _STATE, ["const", "A"]], ["==", _STATE, ["const", "Z"]]],
+    ["or", ["in", _STATE, ["const", ["Z"]]], ["and", ["==", _STATE, ["const", "A"]], ["==", _STATE, ["const", "Y"]]]],
+], ids=["!=", "<", "const >=", "in mixed", "not in", "not ==", "not !=", "or", "and under or"])
 def test_an_enforced_list_answers_a_comparison_that_depends_on_the_data_with_a_warning(erp_db, where):
     """Over enforced values, a comparison with an undeclared constant that can still hold for a stored value runs:
     the answer is the data's, and the warning says the constant matches no stored value."""
     tree = _erp_where(where)
     answer = semantic(erp_db.new_transaction()).query(tree)
-    [d] = answer["diagnostics"]
-    assert (d["code"], d["severity"]) == ("undeclared_value", "warning")
-    assert "'Z'" in d["repair"] and "enforced" in d["repair"] and "never depends" not in d["repair"]
+    found = answer["diagnostics"]
+    assert {(d["code"], d["severity"]) for d in found} == {("undeclared_value", "warning")}
+    [d] = [d for d in found if "'Z'" in d["repair"]]
+    assert "enforced" in d["repair"] and "can never hold" not in d["repair"]
     assert "no stored value equals" in d["repair"]
     agent = operations.query(erp_db, tree)
-    assert agent["rows"] == answer["rows"] and [x["severity"] for x in agent["diagnostics"]] == ["warning"]
+    assert agent["rows"] == answer["rows"] and {x["severity"] for x in agent["diagnostics"]} == {"warning"}
     checked = operations.query(erp_db, tree, checked=True)
     assert checked["rows"] == answer["rows"] and checked["trust"] == {"basis": "checked"}
     assert operations.check_query(erp_db, tree)["ok"] is True
@@ -437,6 +441,9 @@ def test_an_enforced_list_answers_a_comparison_that_depends_on_the_data_with_a_w
 
 def test_the_answers_over_enforced_values_are_the_datas(erp_db):
     count = lambda where: semantic(erp_db.new_transaction()).query(_erp_where(where))["rows"][0]["count"]
+    # an impossible branch of an 'or' takes nothing away: the rows are the other branch's
+    assert count(["or", ["==", _STATE, ["const", "A"]], ["==", _STATE, ["const", "Z"]]]) == \
+        count(["==", _STATE, ["const", "A"]]) > 0
     assert count(["in", _STATE, ["const", ["A", "Z"]]]) == count(["==", _STATE, ["const", "A"]]) > 0
     assert count(["!=", _STATE, ["const", "Z"]]) == count(["!=", _STATE, ["const", None]]) > 0
 
@@ -445,9 +452,9 @@ def test_the_answers_over_enforced_values_are_the_datas(erp_db):
     ["==", _STATE, ["const", "Z"]],
     ["==", ["const", "Z"], _STATE],
     ["in", _STATE, ["const", ["Y", "Z"]]],
-    ["not", ["!=", _STATE, ["const", "Z"]]],
     ["and", ["==", _STATE, ["const", "A"]], ["in", _STATE, ["const", ["Z"]]]],
-], ids=["==", "const ==", "in all outside", "not !=", "and"])
+    ["and", ["!=", _STATE, ["const", "H"]], ["and", ["<", _STATE, ["const", "X"]], ["==", _STATE, ["const", "Z"]]]],
+], ids=["==", "const ==", "in all outside", "and", "nested and"])
 def test_an_enforced_list_refuses_a_comparison_that_can_never_hold(erp_db, where):
     tree = _erp_where(where)
     with pytest.raises(ProtoValidationError, match="erp.SalesOrder.state takes only") as refused:
@@ -488,6 +495,14 @@ def test_a_verified_query_that_depends_on_the_data_is_written(erp_db):
     proposal = erp_db.run(lambda tr: semantic(tr).propose(
         "verified_query", "erp.SalesOrder", _verified(["!=", _STATE, ["const", "Z"]])), attribution=ann)
     erp_db.run(lambda tr: semantic(tr).accept(proposal), attribution=ann)
+
+
+def test_a_comparison_outside_the_filter_is_never_refused(erp_db):
+    """Only a filter can fail to match; the same comparison as a grouped term is a warning."""
+    tree = {"from": ["extent", "erp.SalesOrder"], "aggregate": ["count"],
+            "group_by": [["==", _STATE, ["const", "Z"]]]}
+    [d] = semantic(erp_db.new_transaction()).query(tree)["diagnostics"]
+    assert (d["code"], d["severity"]) == ("undeclared_value", "warning")
 
 
 def test_a_parameter_is_not_judged_when_written(erp_db):

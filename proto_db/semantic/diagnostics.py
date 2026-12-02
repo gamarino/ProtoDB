@@ -25,15 +25,16 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     its own is judged by the units of the attributes its expression reads (D88: the dependency walk of the caveats,
     :func:`~proto_db.semantic.rules.term_reads`); one read through many members of it is a ``unit not checked``
     warning, since one probe cannot group its values.
-``undeclared_value`` (error when the term can never hold, else a warning)
+``undeclared_value`` (error when the filter can never match, else a warning)
     A comparison or ``in`` of an attribute that declares its ``values`` against a constant outside them (nil is never
     outside: it is how a field without a value reads).  When the list is enforced (the field names an enforced
     enumeration, :func:`~proto_db.semantic.compose.values_enforced`), no stored value lies outside it, so no stored
-    value equals the constant.  An ``==`` with it (or a ``!=`` under an odd number of ``not``), or an ``in`` (not
-    negated) whose every constant lies outside, can then never hold, whatever is stored: an error, and every query
-    over the catalog refuses the tree before anything is read (:func:`refuse_before_reading`).  Any other term still
-    depends on the data (``!=``, an ordering, an ``in`` that also lists a declared value, a negated ``==`` or
-    ``in``): a warning.  When the list is only described, a stored value may lie outside it: a warning.  A warning is
+    value equals the constant.  An ``==`` with it, or an ``in`` whose every constant lies outside, then never holds;
+    when the filter requires it (it is the ``where``, or one of its ``and`` conjuncts), the whole filter can never
+    match, whatever is stored: an error, and every query over the catalog refuses the tree before anything is read
+    (:func:`refuse_before_reading`).  Any other term still leaves the answer to the data (``!=``, an ordering, an
+    ``in`` that also lists a declared value, a term under ``or`` or ``not``, a term outside the ``where``): a
+    warning.  When the list is only described, a stored value may lie outside it: a warning.  A warning is
     carried in ``diagnostics`` beside the rows of every query answer, so a 0 is never silent (Task 22k, ruling 3;
     round 1).
 ``wrong_direction`` (error)
@@ -218,10 +219,11 @@ class _Diagnosis:
             type_name = element["target"]
         return last
 
-    def walk(self, path: str, node, owners: dict, negated: bool = False) -> None:
+    def walk(self, path: str, node, owners: dict, required: bool = False) -> None:
         """Walk the expression ``node`` found at ``path``: resolve its ``attr`` paths, check its comparisons and
         report its caveats.  ``owners`` collects ``path -> (owner, element, steps)`` of every attribute read;
-        ``negated`` is whether ``node`` lies under an odd number of ``not``."""
+        ``required`` is whether every member the query reads must satisfy ``node``: the ``where`` itself, or a term
+        reached from it through ``and`` alone (never through ``or``, ``not`` or another operator)."""
         if not _is_node(node) or node[0] == "const":
             return
         if node[0] == "attr":
@@ -235,17 +237,18 @@ class _Diagnosis:
                                 f"{element['caveats']}")
             return
         if node[0] in _COMPARISONS or node[0] == "in":
-            self._check_values(path, node, negated)
+            self._check_values(path, node, required)
         for index, child in enumerate(node[1:], start=1):
-            self.walk(f"{path}/{index}", child, owners, negated != (node[0] == "not"))
+            self.walk(f"{path}/{index}", child, owners, required and node[0] == "and")
 
-    def _check_values(self, path: str, node: list, negated: bool = False) -> None:
+    def _check_values(self, path: str, node: list, required: bool = False) -> None:
         """Report a comparison or ``in`` of an attribute with declared ``values`` against a constant outside them (nil
-        excepted).  An error only when the values are enforced and the term can never hold, whatever is stored: an
-        ``==`` (or a negated ``!=``) with a constant outside them, an ``in`` (not negated) whose every constant lies
-        outside them.  A warning otherwise: over described values (a stored value may lie outside them), and over
-        enforced ones when the term still depends on the data (``!=``, an ordering, an ``in`` that also lists a
-        declared value, a negated ``==`` or ``in``), where the constant only matches no stored value (Task 22k)."""
+        excepted).  An error only when the values are enforced and the whole filter can never match, whatever is
+        stored: the term is ``required`` (:meth:`walk`: the ``where`` or one of its ``and`` conjuncts) and is an ``==``
+        with a constant outside them, or an ``in`` whose every constant lies outside them.  A warning otherwise: over
+        described values (a stored value may lie outside them), and over enforced ones when the filter still depends
+        on the data (``!=``, an ordering, an ``in`` that also lists a declared value, a term under ``or`` or ``not``,
+        a term outside the ``where``), where the constant only matches no stored value (Task 22k)."""
         if len(node) != 3:
             return
         sides = [(node[1], node[2]), (node[2], node[1])] if node[0] in _COMPARISONS else [(node[1], node[2])]
@@ -267,12 +270,11 @@ class _Diagnosis:
                             f"{name} takes only {listed}; {written} is not one of them, but the values are "
                             f"described, not enforced, so a stored value may still be {written}: the query runs; "
                             f"check the spelling, or compare with one of them")
-            elif (node[0] == ("!=" if negated else "==")
-                  or (node[0] == "in" and not negated and len(outside) == len(constants))):
+            elif required and (node[0] == "==" or (node[0] == "in" and len(outside) == len(constants))):
                 self.report("undeclared_value", "error", path, owner, element,
                             f"{name} takes only {listed}, and the values are enforced (no stored value lies outside "
                             f"them); {written} is not one of them, so this comparison can never hold, whatever is "
-                            f"stored: compare with one of them")
+                            f"stored, and the filter requires it: compare with one of them")
             else:
                 self.report("undeclared_value", "warning", path, owner, element,
                             f"{name} takes only {listed}, and the values are enforced (no stored value lies outside "
@@ -391,7 +393,7 @@ class _Diagnosis:
         every attribute read."""
         tree, owners = self.tree, {}
         if tree.get("where") is not None:
-            self.walk("/where", tree["where"], owners)
+            self.walk("/where", tree["where"], owners, required=True)
         aggregate = tree.get("aggregate")
         if aggregate and len(aggregate) > 1:
             self.walk("/aggregate/1", aggregate[1], owners)
@@ -418,7 +420,7 @@ _BEFORE_READING = ("wrong_kind", "undeclared_value")
 
 def before_reading(session, tree: Mapping) -> list[dict]:
     """The static findings of the query ``tree`` against the catalog of ``session``'s version (see the module
-    docstring): ``wrong_kind`` (an error) and ``undeclared_value`` (an error when the term can never hold over enforced
+    docstring): ``wrong_kind`` (an error) and ``undeclared_value`` (an error when the filter can never match over enforced
     values, else a warning), errors first.  No probing query: nothing is read but the catalog, and the findings never depend
     on what is stored.  The one check every query over the catalog runs before reading (:func:`refuse_before_reading`;
     Task 22h, D93; Task 22k).  The tree is assumed well formed."""

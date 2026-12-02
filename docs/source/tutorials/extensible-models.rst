@@ -855,7 +855,7 @@ to the module list it finds:
 
    Dora Perez (Globex)
    dora perez
-   ProtoValidationError Database 'erp': registry built for modules ['base', 'tut_contacts', 'tut_notes', 'tut_crm', 'tut_pricing', 'tut_activity'] but the database lists ['base', 'tut_contacts', 'tut_notes', 'tut_crm', 'tut_pricing', 'tut_activity', 'tut_audit']; there is no automatic rebuild (spec Q2): call ObjectSpace.reload_registry('erp') to rebuild it
+   ProtoValidationError Database 'erp': registry built for modules ['base', 'tut_contacts', 'tut_notes', 'tut_crm', 'tut_pricing', 'tut_activity'] but the database lists ['base', 'tut_contacts', 'tut_notes', 'tut_crm', 'tut_pricing', 'tut_activity', 'tut_audit']; there is no automatic rebuild: call ObjectSpace.reload_registry('erp') to rebuild it
 
 The other space's registry was built for the list it bound; the database now lists one more module. The
 obvious reaction, rebuilding the registry automatically, would change the behaviour of a running process

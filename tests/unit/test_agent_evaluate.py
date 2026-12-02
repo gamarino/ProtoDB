@@ -460,3 +460,4 @@ def test_a_stored_verified_query_refused_at_run_time_is_refused_ground_truth_not
     with pytest.raises(ev.EvaluationError, match="refused ground truth") as refused:
         ev.evaluate(erp_db, [case], _answers(p1="0"), version=_now(erp_db))
     assert stored in str(refused.value) and "can never hold" in str(refused.value)
+    assert "replace it" in str(refused.value)

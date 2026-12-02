@@ -441,7 +441,7 @@ def _check_verified_query(model: Mapping, kind: str, value) -> None:
 def check_verified_reads(session, value: Mapping) -> None:
     """Refuse a ``verified_query`` statement's value whose tree every query over the catalog of ``session``'s version
     refuses before reading (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`: an operator over kinds it
-    cannot take, a comparison that can never hold over enforced values): the same rule, at the write, with the query's
+    cannot take, a filter that can never match over enforced values): the same rule, at the write, with the query's
     own message, so a verified query in force never states a question whose run is refused at that version.  A
     parameter is judged when it is bound, at the run (its placeholder is nil, never outside the values).  The value
     is assumed well formed (:func:`_check_verified_query`).  Task 22k (round 1)."""

@@ -408,11 +408,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   levels, why, and the `relax` migration that would hold it; every strength refusal names both acceptable statements;
   a level change between operational levels names the `rule_level` statement, no longer `promote`.
 - A comparison with a value outside a field's declared `values` is never a silent 0 (Task 22k, decision D100). Over
-  enforced values (a named enumeration declared enforced) a term that can never hold, whatever is stored (an `==`
-  with such a value, or an `in` that lists only such values), is refused by every query before reading, a program's
+  enforced values (a named enumeration declared enforced) a filter that can never match, whatever is stored (it
+  requires, as the `where` or one of its `and` conjuncts, an `==` with such a value or an `in` that lists only such
+  values), is refused by every query before reading, a program's
   `SemanticSession.query` and the agent's `query` (`ProtoValidationError`), and `check_query` reports an error.
-  Every other comparison with such a value (`!=`, an ordering, an `in` that also lists a declared value, `not in`, a
-  negated `==`) runs, and so does any comparison over values that are only described: the answer carries the
+  Every other comparison with such a value (`!=`, an ordering, an `in` that also lists a declared value, a branch
+  of an `or`, `not in`, a negated `==`) runs, and so does any comparison over values that are only described: the answer carries the
   `undeclared_value` warning in `diagnostics` (a program's answer gains that key when there is a warning), and
   `check_query`/a checked query report a warning (`ok` true) where, over described values, they reported an error.
   Nil is never an undeclared value. A `verified_query` statement is checked by the same rule when it is proposed or
