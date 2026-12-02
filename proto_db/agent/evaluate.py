@@ -25,7 +25,9 @@ in force then.  A chain retracted, or not yet written, in that version is no gro
 verified query that version refuses (one written before the rule that refuses it, or before the catalog changed: a
 verified query is refused when it is written by the rule every query is refused by, so none written since is): the
 :class:`EvaluationError` names it as refused ground truth, and no case is scored against it, so the refusal is
-never counted as the agent's error.
+never counted as the agent's error.  A case whose ``parameters`` do not bind to the verified query (a value of another
+kind, a parameter missing or not declared) is the case's error, and the :class:`EvaluationError` names the case's
+parameters, not the verified query.
 
 **The answers** are a JSON file, ``{"agent": free text naming the agent and its model, "answers": {case id:
 {"answer": the text after "ANSWER:" or null, "usage_log"?: path of the server's usage log of that run, relative to
@@ -318,6 +320,20 @@ def _run(db, tree, ref: str) -> dict:
     return operations.to_json(operations.query(db, operations.from_json({**tree, "as_of": ref})))
 
 
+def _binding_refusal(snapshot, resolved: str, reference: dict) -> str | None:
+    """Why the parameters of ``reference`` (a case's ground truth, in JSON form) do not bind to the verified query
+    ``resolved`` in force in ``snapshot``, or ``None`` when they do: the case's error, told apart from a verified query
+    that the version refuses (refused ground truth)."""
+    from ..semantic import semantic
+    from ..semantic.statements import bind_parameters
+    try:
+        bind_parameters(semantic(snapshot).verified_query(resolved),
+                        operations.from_json(reference).get("parameters"))
+    except ProtoValidationError as error:
+        return str(error)
+    return None
+
+
 def _refusal(error: Exception) -> bool:
     from ..semantic.entities import is_evaluation_failure
     return isinstance(error, ProtoValidationError) or is_evaluation_failure(error)
@@ -396,6 +412,10 @@ def _case(db, case: dict, given: dict | None, pinned: dict | None, snapshots: di
             snapshots[at["ref"]] = _snapshot(db, at["ref"])
         resolved = _in_force(snapshots[at["ref"]], truth["verified"])
         reference = {"verified": resolved, **({"parameters": truth["parameters"]} if "parameters" in truth else {})}
+        unbound = _binding_refusal(snapshots[at["ref"]], resolved, reference)
+        if unbound is not None:
+            raise EvaluationError(f"case {case['id']}: its parameters do not bind to the verified query {resolved} in "
+                                  f"version {at['number']} (fix the case's parameters): {unbound}")
         try:
             expected = answer_of(kind, _run(db, reference, at["ref"]))
         except Exception as error:      # noqa: BLE001 -- a refusal or an evaluation failure is no ground truth

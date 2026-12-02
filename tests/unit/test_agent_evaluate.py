@@ -461,3 +461,19 @@ def test_a_stored_verified_query_refused_at_run_time_is_refused_ground_truth_not
         ev.evaluate(erp_db, [case], _answers(p1="0"), version=_now(erp_db))
     assert stored in str(refused.value) and "can never hold" in str(refused.value)
     assert "replace it" in str(refused.value)
+
+
+# -- a case whose parameters do not bind is the case's error, not refused ground truth (Task 22k minor, Task 24) ----
+
+@pytest.mark.parametrize("parameters", [{"since": 5}, {}, {"since": {"date": "2026-06-15"}, "until": 3}])
+def test_parameters_that_do_not_bind_are_named_as_the_cases_error(db, loaded, parameters):
+    """The verified query is sound; the case gives it a parameter of another kind, none, or one it does not
+    declare.  The evaluation names the case's parameters, never the verified query, as what to fix."""
+    ids = _verify_set(db, loaded)
+    case = {"id": "c5", "question": "Orders since mid-June?", "answer": "number",
+            "ground_truth": {"verified": ids["since"], "parameters": parameters}}
+    with pytest.raises(ev.EvaluationError) as refused:
+        ev.evaluate(db, [case], _answers(c5="1"), version=_now(db))
+    message = str(refused.value)
+    assert "refused ground truth" not in message and "replace it" not in message
+    assert "c5" in message and "parameters" in message and ids["since"] in message
