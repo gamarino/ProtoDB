@@ -177,6 +177,8 @@ Persistence context (ruling R3)
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
 import copy
 import datetime
@@ -193,7 +195,9 @@ from _weakref import _remove_dead_weakref
 from collections.abc import Mapping
 from typing import Any, Callable, Iterator, Optional
 
-from .catalog.atoms import INTENT_LOG_ROOT, SEMANTIC_CATALOG_ROOT
+from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT,
+                            WRITE_REPORTS_ROOT, Attribution, ValidationReport, attribution_problem, entity_notes,
+                            notes_value, reports_value, write_reports_value)
 from .collections import diff as _diff
 from .collections.base import IntentionConflict, _Immutable
 from .collections.linking import (NOT_A_UNIT, Link, engine_reads, fine_grained, link_of, linked_copy, lookup_key,
@@ -521,12 +525,28 @@ class _ClusterStamp:
         self.timings = {"validation": 0.0, "replay": 0.0, "path_copy": 0.0, "replication": 0.0}
 
 
+def _ref_bytes(ref):
+    """``ref`` as bytes: a ``str`` is the base64 text form of a reference (the ``ref`` of
+    ``version()``), decoded strictly; ``ProtoReferenceError`` when it is not base64.  Any other
+    value is returned as it is, for :func:`~proto_db.query.pager.decode_ref` to judge."""
+    if not isinstance(ref, str):
+        return ref
+    try:
+        return base64.b64decode(ref, validate=True)
+    except (binascii.Error, ValueError):
+        raise ProtoReferenceError("Malformed snapshot reference: text that is not base64") from None
+
+
 class DatabaseRoot(_Immutable, Atom):
     """One version of a database: ``objects`` (root name -> value), ``mutables`` (mutable
     name -> value, D35), ``version``, ``committed_at``, the ``previous`` version
     (``None`` for version 0) and ``origin``: 16 random bytes drawn when the database is
     created and carried by every later version, the database's identity across processes
     (D56, R99 I2).  A database created before ``origin`` existed has none (``None``).
+    ``attribution`` is the :class:`~proto_db.catalog.Attribution` of the commit that made the
+    version, as its writer declared it (D75); a version committed without one, and every version
+    written before it existed, has none (``None``: unknown) and its record holds exactly the fields
+    above.
 
     ``previous`` (and ``SpaceRoot.cluster_previous``) is a history link (Task 8.3l, D53): held
     as a pointer and loaded on each read through the root's context, so a root never keeps
@@ -538,7 +558,7 @@ class DatabaseRoot(_Immutable, Atom):
 
     def __init__(self, *, objects: Dictionary, mutables: Dictionary, previous: Optional["DatabaseRoot"],
                  version: int, committed_at: datetime.datetime, origin: bytes | None = None,
-                 context: PersistenceContext | None = None):
+                 attribution: Attribution | None = None, context: PersistenceContext | None = None):
         """Create a database version."""
         super().__init__(context=context)
         osa = object.__setattr__
@@ -549,16 +569,42 @@ class DatabaseRoot(_Immutable, Atom):
         osa(self, "committed_at", committed_at)
         if origin is not None:
             osa(self, "origin", origin)
+        if attribution is not None:
+            osa(self, "attribution", attribution)
 
     def _absent_attribute(self, name: str):
-        if name == "origin":
+        if name in ("origin", "attribution"):
             return None
         if name == "mutables":
             # Written before the mutable table existed (D35); no migration is provided.
             raise ProtoCorruptionError(
                 f"DatabaseRoot at {self.atom_pointer} has no mutable table: the database was written "
-                f"by a proto_db build older than decision D35 and cannot be opened")
+                f"by a proto_db build too old to record a mutable table, and cannot be opened")
         return super()._absent_attribute(name)
+
+
+def _attribution_of(root: DatabaseRoot) -> Optional[dict]:
+    """The fields of the attribution of the version ``root`` (``None``: unknown, D75).  A value that is
+    not an :class:`~proto_db.catalog.Attribution`, or a malformed one, is ``ProtoCorruptionError``."""
+    record = root.attribution
+    if record is None:
+        return None
+    if not isinstance(record, Attribution):
+        raise ProtoCorruptionError(f"DatabaseRoot at {root.atom_pointer}: its attribution is a "
+                                   f"{type(record).__name__}, not a {Attribution.__type_name__}")
+    return record.as_dict()
+
+
+def _checked_attribution(attribution) -> Optional[dict]:
+    """A copy of the attribution a caller gives a transaction (``None``: none), checked: a mapping from
+    ``agent``, ``on_behalf_of``, ``activity`` and ``source`` to non-empty ``str``, with ``agent``
+    (``ProtoValidationError`` otherwise)."""
+    if attribution is None:
+        return None
+    problem = attribution_problem(attribution)
+    if problem is not None:
+        raise ProtoValidationError(f"Invalid attribution: {problem}")
+    return dict(attribution)
 
 
 class HistoryEntry:
@@ -595,6 +641,13 @@ class HistoryEntry:
     def iter_mutable_names(self, *, after: str | None = None) -> Iterator[str]:
         """The names of the mutable cells of this version, as :meth:`iter_root_names` gives the roots'."""
         return _names_after(self._root.mutables, after)
+
+    @property
+    def attribution(self) -> Optional[dict]:
+        """Who made this version, as its commit declared it (D75): the fields ``agent``,
+        ``on_behalf_of``, ``activity`` and ``source`` it holds, or ``None`` (unknown: committed
+        without one, or before attribution existed).  Declared by the writer, not authenticated."""
+        return _attribution_of(self._root)
 
     def get_mutable(self, name: str):
         """Value of the mutable cell ``name`` in this version (``None`` if absent).  A value read
@@ -700,6 +753,11 @@ class Snapshot:
     def committed_at(self) -> datetime.datetime:
         """When this version was committed (aware UTC)."""
         return self._root.committed_at
+
+    @property
+    def attribution(self) -> Optional[dict]:
+        """Who made this version, as :attr:`HistoryEntry.attribution` gives it (``None``: unknown)."""
+        return _attribution_of(self._root)
 
     @property
     def ref(self) -> bytes:
@@ -990,11 +1048,20 @@ def _listed_modules(objects: Dictionary) -> Optional[tuple]:
         return None
 
 
+def _listing(error: ProtoDBError, listed: tuple) -> ProtoDBError:
+    """``error`` marked with ``listed_modules``, the module list it is about: a mismatch with the list this space is
+    bound to, or a list this process cannot load.  ``ObjectSpace.reload_registry`` is what recovers from either, once
+    the code is importable; an application that holds no loaded object across its calls (the agent's MCP server)
+    may call it on such an error and retry (Task 22h)."""
+    error.listed_modules = tuple(listed)
+    return error
+
+
 def _mismatch(database: str, bound: tuple, listed: tuple) -> ProtoValidationError:
-    return ProtoValidationError(
+    return _listing(ProtoValidationError(
         f"Database {database!r}: registry built for modules {list(bound)} but the database lists "
-        f"{list(listed)}; there is no automatic rebuild (spec Q2): call "
-        f"ObjectSpace.reload_registry({database!r}) to rebuild it")
+        f"{list(listed)}; there is no automatic rebuild: call "
+        f"ObjectSpace.reload_registry({database!r}) to rebuild it"), listed)
 
 
 class _Binding:
@@ -1155,8 +1222,8 @@ class _SpaceRegistries:
         except ProtoNotSupportedError as e:
             retry = (f"; ObjectSpace.reload_registry({database!r}) retries it"
                      if getattr(e, "remembered", False) else "")
-            raise ProtoNotSupportedError(
-                f"Database {database!r} lists modules this process cannot load: {e}{retry}") from e
+            raise _listing(ProtoNotSupportedError(
+                f"Database {database!r} lists modules this process cannot load: {e}{retry}"), names) from e
 
     def _build_reloaded(self, database: str, names: tuple, own: dict):
         """:meth:`build` for a reloaded database: one fresh build per list, kept in ``own``; a
@@ -1165,9 +1232,9 @@ class _SpaceRegistries:
         with self._lock:
             found = own.get(names)
         if isinstance(found, str):
-            raise ProtoNotSupportedError(
+            raise _listing(ProtoNotSupportedError(
                 f"{found} (this failure is remembered for this module list; ObjectSpace.reload_registry"
-                f"({database!r}) retries it)")
+                f"({database!r}) retries it)"), names)
         if found is not None:
             return found
         _registry.check_builds_allowed(names)
@@ -1216,7 +1283,8 @@ class _SpaceRegistries:
         try:
             return _registry.Registry.build(names, mapping=self._mapping, allowed=self._allowed)
         except ProtoNotSupportedError as e:
-            raise ProtoNotSupportedError(f"Database {database!r} lists modules this process cannot load: {e}") from e
+            raise _listing(ProtoNotSupportedError(
+                f"Database {database!r} lists modules this process cannot load: {e}"), names) from e
 
     def _bind(self, database: str, names: tuple, registry, key: Optional[tuple],
               origin: Optional[tuple] = None) -> _Binding:
@@ -2253,7 +2321,7 @@ def _guard_error(label, current, committed_label, committed) -> ProtoCorruptionE
         f"{committed.epoch if committed else 0}); refusing to commit over it.  This follows the loss "
         f"of a majority of acceptor logs, which lost that commit.  Once an operator has established "
         f"that loss, call force_rejoin() on this node: it forgets the commit it cannot recover and "
-        f"continues from the highest root the cluster accepted (D46)")
+        f"continues from the highest root the cluster accepted")
 
 
 class _BaseUnreachable(ProtoConflictError):
@@ -2322,7 +2390,7 @@ def _cluster_tier(storage, node_id: str):
     if not getattr(storage, "root_lock_is_global", True):
         raise ProtoValidationError(
             "In cluster mode an object store is used through TieredStorage (local WAL tier plus "
-            "asynchronous replication), so that it stays off the commit path (D46)")
+            "asynchronous replication), so that it stays off the commit path")
     from .cluster.persister import PlainTier
     return PlainTier(storage, node_id)
 
@@ -2373,13 +2441,28 @@ class ObjectSpace:
             (:attr:`query_cache`, D56), shared by its transactions and threads and keyed by
             the pointers of what each query reads, so it is never stale.  ``0`` stores
             nothing (results are still computed).
+        accept_policy: who may change what the model states (spec section 4.8, decision D74):
+            ``accept_policy(statement, attribution) -> bool``, evaluated when a statement is
+            accepted, replaced or retracted (``SemanticSession.accept``, ``replace``,
+            ``retract``), in the transaction, outside every lock, with copies of the new
+            statement's fields and of the transaction's attribution (``None``: none).  Anything
+            but ``True`` refuses the call (``ProtoValidationError``).  ``None`` (default):
+            :func:`proto_db.semantic.statements.default_accept_policy`, which refuses a
+            transaction without attribution or attributed ``on_behalf_of`` someone.  A
+            proposal and a withdrawal are never evaluated.  Attribution is declared, not
+            authenticated: the policy guards against mistakes, not adversaries.
     """
 
     def __init__(self, storage, *, lock_timeout: Optional[float] = None, coordinator=None,
                  atom_cache_entries: int = ATOM_CACHE_ENTRIES, query_cache_bytes: int = QUERY_CACHE_BYTES,
-                 modules_mapping: Optional[Mapping] = None, modules_allowed=None):
+                 modules_mapping: Optional[Mapping] = None, modules_allowed=None,
+                 accept_policy: Optional[Callable[[Mapping, Optional[Mapping]], bool]] = None):
         if lock_timeout is not None:
             check_lock_timeout(lock_timeout)
+        if accept_policy is not None and not callable(accept_policy):
+            raise ProtoValidationError(f"accept_policy must be a callable (statement, attribution) -> bool, not "
+                                       f"{type(accept_policy).__name__}")
+        self._accept_policy = accept_policy
         if type(atom_cache_entries) is not int or atom_cache_entries < 0:
             raise ProtoValidationError("atom_cache_entries must be a non-negative int")
         self._modules_mapping = _modules_mapping(modules_mapping)
@@ -2447,6 +2530,14 @@ class ObjectSpace:
         """The runtime's mapping from registry module name to Python import path (read-only; a
         name it lacks is imported under its own name, spec section 7)."""
         return self._modules_mapping
+
+    @property
+    def accept_policy(self) -> Callable[[Mapping, Optional[Mapping]], bool]:
+        """The acceptance policy of the space's statements (see the ``accept_policy`` argument)."""
+        if self._accept_policy is not None:
+            return self._accept_policy
+        from .semantic.statements import default_accept_policy
+        return default_accept_policy
 
     @property
     def modules_allowed(self) -> Optional[frozenset]:
@@ -2684,22 +2775,37 @@ class Database:
             raise ProtoValidationError(f"Database {self._name!r} does not exist")
         return root
 
-    def new_transaction(self) -> "Transaction":
-        """Start a transaction on the current snapshot."""
+    def new_transaction(self, *, attribution: Optional[Mapping[str, str]] = None) -> "Transaction":
+        """Start a transaction on the current snapshot.
+
+        ``attribution`` (D75) declares who makes the commit: a mapping with ``agent`` (who does it)
+        and optionally ``on_behalf_of``, ``activity`` and ``source``, each a non-empty ``str``
+        (``ProtoValidationError`` otherwise, here).  The version the commit produces carries it
+        (:attr:`HistoryEntry.attribution`); it is declared, not authenticated.  Without it the
+        version's attribution is unknown and its root is written as it was before D75."""
         self._space._check_open()
-        return Transaction(self)
+        return Transaction(self, attribution=attribution)
 
     def history(self) -> list:
         """The committed versions of this database, newest first, as :class:`HistoryEntry` objects.
         Reads through them are outside every transaction's read set (spec R21)."""
         self._space._check_open()
         context = _SpaceContext(self._space.storage, self._space._registries)
-        root = self._root_in(context, self._space._read_storage_root())
-        entries = []
+        return list(self._versions_back(self._root_in(context, self._space._read_storage_root())))
+
+    def _versions_from(self, snapshot: "Snapshot") -> Iterator[HistoryEntry]:
+        """The version ``snapshot`` reads and those before it, newest first, as :meth:`history` lists them, but
+        lazily: a reader that stops early never loads an older version (Task 22i).  Reads outside every
+        transaction's read set (spec R21)."""
+        self._space._check_open()
+        self._check_owned(snapshot.database.name, snapshot._root)
+        return self._versions_back(snapshot._root)
+
+    def _versions_back(self, root) -> Iterator[HistoryEntry]:
+        """``root`` and the versions before it, newest first; each ``previous`` is loaded when the walk reaches it."""
         while root is not None:
-            entries.append(HistoryEntry(root, self._name))
+            yield HistoryEntry(root, self._name)
             root = root.previous
-        return entries
 
     def sync(self, timeout: Optional[float] = None) -> None:
         """Wait until the commits this node knows are persisted (see :meth:`ObjectSpace.sync`:
@@ -2731,7 +2837,8 @@ class Database:
 
         ``ref`` is a reference (bytes) from :attr:`Transaction.snapshot_ref` or
         :attr:`Snapshot.ref`, a pager token (:meth:`Pager.token`), a :class:`Snapshot` or a
-        :class:`HistoryEntry`.  Any process of the space may open it; the version is read
+        :class:`HistoryEntry`; or the text form of a reference, its base64, as the semantic
+        layer and the agent interface give a version's ``ref`` (``version()["ref"]``, Task 22f).  Any process of the space may open it; the version is read
         through the space's atom cache, or from the object store when no local copy is
         left.  ``ProtoReferenceError`` (a client error) for a malformed reference, one that
         names no database version, or one of another database: the version's own identity
@@ -2745,7 +2852,7 @@ class Database:
         elif isinstance(ref, HistoryEntry):
             name, root = ref._database, ref.root
         else:
-            return self._snapshot_of(decode_ref(ref, self._space._space_load))
+            return self._snapshot_of(decode_ref(_ref_bytes(ref), self._space._space_load))
         self._check_owned(name, root)
         return Snapshot(self, root)
 
@@ -2789,7 +2896,7 @@ class Database:
         return check_resumed(pager, fields)
 
     def run(self, fn: Callable[["Transaction"], Any], retries: int = 10,
-            backoff: tuple = (0.001, 0.2)) -> Any:
+            backoff: tuple = (0.001, 0.2), *, attribution: Optional[Mapping[str, str]] = None) -> Any:
         """Run ``fn(tr)`` in a fresh transaction, commit it and return ``fn``'s result.
 
         On ``ProtoConflictError`` (from the commit, from a merge, or raised by ``fn``)
@@ -2803,7 +2910,11 @@ class Database:
         transaction and propagates unchanged; notably ``ProtoOutcomeUnknownError`` is never
         retried, because the commit may have been applied.  If ``fn`` ends the transaction itself
         (commit or abort), ``run`` returns its result without committing.
+
+        ``attribution`` is given to every attempt's transaction (:meth:`new_transaction`); it is
+        checked before the first one.
         """
+        attribution = _checked_attribution(attribution)
         if isinstance(retries, bool) or not isinstance(retries, int) or retries < 0:
             raise ProtoValidationError("retries must be a non-negative int")
         try:
@@ -2820,7 +2931,7 @@ class Database:
         _RUN.kept_group = None
         try:
             for attempt in range(retries + 1):
-                tr = self.new_transaction()
+                tr = self.new_transaction(attribution=attribution)
                 _RUN.retry_left = attempt < retries
                 held = False
                 try:
@@ -2895,8 +3006,10 @@ class Transaction:
 
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database, *, attribution: Optional[Mapping[str, str]] = None):
         """Start a transaction on ``database``'s current snapshot (use :meth:`Database.new_transaction`)."""
+        # Checked and copied first: the commit builds the Attribution record from it, under the root lock.
+        self._attribution = _checked_attribution(attribution)
         self._database = database
         self.storage = database.space.storage
         atoms = database.space._atoms
@@ -2944,6 +3057,20 @@ class Transaction:
         # (proto_db.semantic.constraints).  Both under the lock.
         self._semantic_undo: Optional[_SemanticUndo] = None
         self._semantic_touched: dict = {}
+        # The statements this transaction writes (proto_db.semantic.statements), in order, without their
+        # commit order: the commit stores them under the root lock with transaction = the version it
+        # produces and sequence = their position here.  _statements_change: one of them changes the
+        # in-force set (an acceptance, a replacement, a retraction), so the commit recomposes the catalog.
+        self._statements_pending: list = []
+        self._statements_change = False
+        # The commit report (D77): the warned rules this transaction's semantic writes violate, computed by
+        # _check_semantic_commit outside the root lock, without the version, which the build adds.
+        self._commit_reports: list = []
+        # The audit reports this transaction writes (D77), rule -> report: the build stores them in __semanticReports.
+        self._audit_reports: dict = {}
+        # The notes this transaction writes (D82), cell name -> {note name: value, None to remove}: the build merges
+        # them into __semanticNotes, each entity's entry under its key.
+        self._notes_pending: dict = {}
         self._committed_version: Optional[int] = None    # the version the last build produced
         self._committed_key: Optional[tuple] = None      # its (label, version), for the rebind
         self._committed_origin: Optional[tuple] = None   # its root's (label, cluster epoch), cluster mode
@@ -3035,6 +3162,11 @@ class Transaction:
     def is_active(self) -> bool:
         """True until the transaction is committed or aborted."""
         return self._state == _ACTIVE
+
+    @property
+    def attribution(self) -> Optional[dict]:
+        """A copy of the attribution this transaction's commit declares (D75), or ``None``."""
+        return None if self._attribution is None else dict(self._attribution)
 
     @property
     def committed_version(self) -> Optional[int]:
@@ -3412,10 +3544,12 @@ class Transaction:
         (:func:`proto_db.semantic.constraints.check_commit`).  What it reads is recorded as
         preconditions, so the commit's validation keeps the check valid.  A violation aborts the transaction and raises
         ``ProtoConstraintError``; a refusal to commit (inside an operation, not active) keeps today's
-        behaviour."""
+        behaviour.  The warned and audited rules of those entities are evaluated here too (user-defined
+        expressions, never under the root lock, P-C); what they find is kept as the commit report, which the
+        build writes with the version it produces (:meth:`_applied_maps`, D77)."""
         self._check_can_end("commit")
         try:
-            _constraints().check_commit(self)
+            self._commit_reports = _constraints().check_commit(self)
         except BaseException:
             self._state = _ABORTED
             raise
@@ -3584,8 +3718,16 @@ class Transaction:
                     f"Module(s) {', '.join(map(repr, unfinished))} are still being imported by this thread: "
                     f"a module's import-time code cannot install itself or a module that needs it (review N-3)")
             # The semantic additions, composed outside every lock: a refused composition (a forbidden
-            # change, R282) raises here, so nothing of a refused install stays pending.
-            semantic = registry is not None and store.merged_model(stored, registry) is not None
+            # change, R282, or a disagreement with a data extension in force, D76) raises here, so nothing of
+            # a refused install stays pending.  The commit composes again over the statements current then.
+            merged = None if registry is None else store.merged_model(
+                stored, registry, self._snapshot_statements() if stored is not None else None)
+            semantic = merged is not None
+            if semantic and stored is not None:
+                # D84: a requirement added to a stored type is audited over its stored entities, here (outside
+                # every lock, engine code); the cells it read are preconditions of the commit.
+                from .semantic.migrations import audit_install
+                audit_install(self, stored, merged)
             with self._lock:
                 if self._state != _ACTIVE:
                     self._check_active()
@@ -3607,6 +3749,10 @@ class Transaction:
                     self._semantic_pending = True
                 return
 
+    def installs_pending(self) -> bool:
+        """Whether this transaction installs modules (its own pending installs), read without a precondition."""
+        return bool(self._installs)
+
     def installed_modules(self) -> tuple:
         """The installed module names, in installation order, as this transaction sees them (its
         own installs last).  Not recorded in the read set, so a concurrent install never makes
@@ -3623,6 +3769,13 @@ class Transaction:
 
     def _installed_names(self) -> tuple:
         return _registry.listed_modules(self._objects) + tuple(self._installs)
+
+    def _snapshot_statements(self) -> list:
+        """The statements of the snapshot's ``__semanticStatements`` as items, read from the version directly (never
+        through the read set): what an install's early composition folds over its stored catalog."""
+        from .catalog.atoms import statements_root
+        from .semantic.statements import statement_items
+        return statement_items(statements_root(self._objects))
 
     @property
     def registry(self) -> Optional[_registry.Registry]:
@@ -3769,7 +3922,141 @@ class Transaction:
             self._catalog_updates[registry_name] = (existing.atom_pointer, obj)
 
     def _registry_pending(self) -> bool:
-        return bool(self._installs or self._catalog_new or self._catalog_updates or self._semantic_pending)
+        """Whether the commit merges the reserved roots: module installs, catalog objects, the semantic
+        catalog or statements."""
+        return bool(self._installs or self._catalog_new or self._catalog_updates or self._semantic_pending
+                    or self._statements_pending)
+
+    def _add_statement(self, item: dict, *, changes: bool) -> None:
+        """Add the checked statement ``item`` (see :mod:`proto_db.semantic.statements`) to the commit; ``changes``
+        when it changes the in-force set.  The first statement records ``Unit(ROOT, "__semanticStatements")``,
+        the first that changes the in-force set ``Unit(ROOT, "__semanticCatalog")`` too
+        (:meth:`_record_statement_roots`).  A statement that supersedes one another pending statement of this
+        transaction already supersedes is ``ProtoValidationError`` (two threads closing the same statement)."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            target = item.get("supersedes")
+            if target is not None and any(p.get("supersedes") == target for p in self._statements_pending):
+                raise ProtoValidationError(f"The statement {target!r} is already superseded in this transaction")
+            self._record_statement_roots(changes)
+            self._statements_pending.append(dict(item))
+            if changes:
+                self._statements_change = True
+
+    def _add_audit_report(self, rule: str, report: dict) -> None:
+        """Add the audit ``report`` of ``rule`` (``Type.constraint``) to the commit, which stores it under ``rule`` in
+        ``__semanticReports`` (D77), replacing the rule's earlier one.  Records ``Unit(KEY, "__semanticReports",
+        rule)`` with the base value, so a concurrent audit of the same rule conflicts this commit; when the root does
+        not exist yet, ``Unit(ROOT)`` with the absent base (a first report conflicts with another first report).
+        Reports are about the version the audit read, never recomputed here."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            base = reports_value(self._objects.get_at(REPORTS_ROOT, None))
+            if base is None:
+                unit, expected = Unit(UnitKind.ROOT, REPORTS_ROOT), _token(_ABSENT)
+            else:
+                unit, expected = Unit(UnitKind.KEY, REPORTS_ROOT, key=unit_key(rule)), base._unit_token(UnitKind.KEY, rule)
+            if unit not in self._read_log:
+                self._read_log.record(unit, expected)
+            self._audit_reports[rule] = dict(report)
+
+    def _notes_unit(self, cell: str) -> None:
+        """Under the lock: record the unit a note read or write of the entity ``cell`` depends on: ``Unit(KEY,
+        "__semanticNotes", cell)`` with the base entry, so a concurrent note write of the same entity conflicts this
+        commit and one of another entity does not; ``Unit(ROOT)`` with the absent base while the root does not exist
+        (a first note conflicts with another first note)."""
+        base = notes_value(self._objects.get_at(NOTES_ROOT, None))
+        if base is None:
+            unit, expected = Unit(UnitKind.ROOT, NOTES_ROOT), _token(_ABSENT)
+        else:
+            unit, expected = Unit(UnitKind.KEY, NOTES_ROOT, key=unit_key(cell)), base._unit_token(UnitKind.KEY, cell)
+        if unit not in self._read_log:
+            self._read_log.record(unit, expected)
+
+    def _semantic_notes(self, cell: str) -> dict:
+        """The notes of the entity ``cell`` as this transaction sees them (the base's with its own pending notes),
+        ``{name: value}``; the read is recorded (:meth:`_notes_unit`): reading is declaring (P-E)."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            self._notes_unit(cell)
+            out = entity_notes(notes_value(self._objects.get_at(NOTES_ROOT, None)), cell)
+            for name, value in self._notes_pending.get(cell, {}).items():
+                if value is None:
+                    out.pop(name, None)
+                else:
+                    out[name] = value
+            return out
+
+    def _add_note(self, cell: str, name: str, value) -> None:
+        """Add to the commit the note ``name`` of the entity ``cell`` with the checked canonical ``value`` (``None``
+        removes it; :mod:`proto_db.semantic.notes`).  Records the entity's key in ``__semanticNotes``
+        (:meth:`_notes_unit`) and the catalog roots, whole (R37): the note was checked against this version's catalog,
+        so a concurrent declaration of its name conflicts the commit and its retry is refused."""
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            self._notes_unit(cell)
+            self._read_catalog_roots()
+            self._notes_pending.setdefault(cell, {})[name] = value
+
+    def _notes_table(self, current_objects: Dictionary) -> Optional[Dictionary]:
+        """Under the root lock: the ``__semanticNotes`` table of ``current_objects`` with this transaction's notes
+        merged into each entity's entry (an entry left empty is removed); ``None`` when the root is absent and the
+        merge leaves it empty (removing notes that do not exist creates no root).  The preconditions proved each entry
+        unchanged since the base.  Engine code only (P-C)."""
+        current = notes_value(current_objects.get_at(NOTES_ROOT, None))
+        table = current if current is not None else Dictionary(context=self)
+        for cell, changes in sorted(self._notes_pending.items()):
+            entry = table.get_at(cell, None)
+            if entry is None:
+                entry = Dictionary(context=self)
+            for name, value in sorted(changes.items()):
+                if value is not None:
+                    entry = entry.set_at(name, value)
+                elif entry.has(name):
+                    entry = entry.remove_at(name)
+            if any(True for _ in entry.items()):
+                table = table.set_at(cell, entry)
+            elif table.has(cell):
+                table = table.remove_at(cell)
+        if current is None and not any(True for _ in table.items()):
+            return None
+        return table
+
+    def _audit_table(self, current_objects: Dictionary) -> Dictionary:
+        """Under the root lock: the ``__semanticReports`` table of ``current_objects`` with this transaction's audit
+        reports set under their rules.  Engine code only (P-C): no rule is evaluated here."""
+        table = reports_value(current_objects.get_at(REPORTS_ROOT, None))
+        if table is None:
+            table = Dictionary(context=self)
+        for rule, report in sorted(self._audit_reports.items()):
+            table = table.set_at(rule, ValidationReport(
+                context=self, rule=rule, kind="audit", version=report["version"], checked=report["checked"],
+                conforming=report["conforming"], exempted=report["exempted"],
+                **({"violators": tuple(report["violators"])} if report["violators"] else {})))
+        return table
+
+    def _record_statement_roots(self, changes: bool) -> None:
+        """Under the lock: record the roots a statement write depends on, whole (spec section 4.5 as amended):
+        ``__semanticStatements`` always, ``__semanticCatalog`` when the statement changes the in-force set.  A
+        concurrent statement then conflicts this commit; a concurrent data write conflicts it only when it
+        changes the composition (the data write reads ``__semanticCatalog``, never ``__semanticStatements``)."""
+        from .catalog.atoms import STATEMENTS_ROOT
+        for name in (STATEMENTS_ROOT, SEMANTIC_CATALOG_ROOT) if changes else (STATEMENTS_ROOT,):
+            unit = Unit(UnitKind.ROOT, name)
+            if unit not in self._read_log:
+                self._read_log.record(unit, _token(self._objects.get_at(name, _ABSENT)))
 
     def _registry_view(self, name: str):
         """The registry root ``name`` as this transaction sees it: the snapshot's with this
@@ -3782,7 +4069,8 @@ class Transaction:
         merged = _registry.merged_catalog(catalog, self._catalog_new, (), self, self._catalog_updates)
         return merged if merged is not None else catalog
 
-    def _merged_registry(self, objects: Dictionary, current_objects: Dictionary) -> Optional[Dictionary]:
+    def _merged_registry(self, objects: Dictionary, current_objects: Dictionary,
+                         version: int) -> Optional[Dictionary]:
         """Under the root lock: ``objects`` with this transaction's installs merged add-if-absent
         into the registry roots of ``current_objects``, the roots current at commit (never the
         snapshot's, never through the read set), and its catalog updates applied when their
@@ -3792,7 +4080,8 @@ class Transaction:
         ``ProtoConflictError`` naming the concurrently installed modules (review N-4; retried,
         ``install_module`` states the real refusal).  That build never imports (review I-1).  ``None`` when it needs modules this process has not fully
         imported: they are named in ``_import_needed`` and the commit imports them outside the
-        lock, then runs its lock step again."""
+        lock, then runs its lock step again.  ``version`` is the version the commit produces (the
+        ``transaction`` of the statements it stores)."""
         listed = _registry.registry_root(current_objects, _registry.MODULES_ROOT, _registry.ModuleList)
         merged = _registry.merged_module_list(listed, self._installs, self)
         committed = merged if merged is not None else listed
@@ -3807,30 +4096,54 @@ class Transaction:
                                                   self._catalog_updates)
         if merged_catalog is not None:
             objects = objects.set_at(_registry.CATALOG_ROOT, merged_catalog)
-        if self._installs or self._semantic_pending:
-            objects = self._merged_semantic_catalog(objects, current_objects)
+        if self._installs or self._semantic_pending or self._statements_pending:
+            objects = self._merged_semantic_catalog(objects, current_objects, version)
         return objects
 
-    def _merged_semantic_catalog(self, objects: Dictionary, current_objects: Dictionary) -> Optional[Dictionary]:
+    def _merged_semantic_catalog(self, objects: Dictionary, current_objects: Dictionary,
+                                 version: int) -> Optional[Dictionary]:
         """Under the root lock, after the module list merged: ``objects`` with the semantic catalog of
         ``current_objects`` (the one current at commit, never through the read set) merged add-if-absent
-        for the committed list, the entities recomposed from the registry of that list
-        (:func:`proto_db.semantic.store.merged_semantic_catalog`); no import.  A database with no catalog
-        whose list contributes nothing gets none (its records stay format 4 or 5).  A union whose
-        composition fails is refused like a union that does not build (review N-4).  ``None`` when the
-        registry needs modules this process has not fully imported (see :meth:`_merged_registry`)."""
-        from .catalog.atoms import SEMANTIC_CATALOG_ROOT, semantic_catalog_root
+        for the committed list, the entities recomposed from the registry of that list and the statements
+        in force current at commit (:func:`proto_db.semantic.store.merged_semantic_catalog`); no import.
+        A database with no catalog whose list contributes nothing gets none (its records stay format 4 or
+        5).  A union whose composition fails is refused like a union that does not build (review N-4).
+        ``None`` when the registry needs modules this process has not fully imported (see
+        :meth:`_merged_registry`).
+
+        The transaction's statements are stored here as :class:`~proto_db.catalog.atoms.Statement` records
+        in ``__semanticStatements``, with ``transaction`` ``version``, ``sequence`` their position in
+        the transaction (D74) and ``attribution`` a copy of the transaction's (an empty map: none; D95).  The catalog is recomposed for them only when they change the in-force set:
+        a proposal or a withdrawal writes ``__semanticStatements`` alone (spec section 4.5 as amended).
+        Engine code only (P-C): the composition evaluates no expression and runs no user code."""
+        from .catalog.atoms import STATEMENTS_ROOT, semantic_catalog_root, statements_root
+        from .semantic import statements as _statements
+        store = _semantic_store()
         current = semantic_catalog_root(current_objects)
+        stored_statements = statements_root(current_objects)
+        items = _statements.statement_items(stored_statements)
+        if self._statements_pending:
+            root = stored_statements if stored_statements is not None else Dictionary(context=self)
+            for position, pending in enumerate(self._statements_pending):
+                item = dict(pending, transaction=version, sequence=position, attribution=self._attribution or {})
+                root = root.set_at(item["id"], _statements.statement_record(item, self))
+                items.append(item)
+            objects = objects.set_at(STATEMENTS_ROOT, root)
         if current is None and not self._semantic_pending:
             return objects
-        names = self._committed_modules
-        registry = self._commit_registry(names)
-        if registry is None:
-            return None
-        try:
-            merged = _semantic_store().merged_semantic_catalog(current, registry, self)
-        except ProtoValidationError as e:
-            raise self._union_conflict(names, e) from e
+        merged = None
+        if self._installs or self._semantic_pending:
+            names = self._committed_modules
+            registry = self._commit_registry(names)
+            if registry is None:
+                return None
+            try:
+                merged = store.merged_semantic_catalog(current, registry, self, items)
+            except ProtoValidationError as e:
+                raise self._union_conflict(names, e) from e
+        if merged is None and self._statements_change:
+            # The transaction's preconditions held: the catalog is the one its statements were checked against.
+            merged = store.recomposed_semantic_catalog(current, items, self)
         return objects if merged is None else objects.set_at(SEMANTIC_CATALOG_ROOT, merged)
 
     def _commit_registry(self, names: tuple) -> Optional[_registry.Registry]:
@@ -3948,7 +4261,7 @@ class Transaction:
         this thread.
         """
         with self._lock:
-            if self._semantic_touched:
+            if self._semantic_touched or self._statements_change:
                 self._check_semantic_commit()
             self._end("commit")
             committed = False
@@ -3964,7 +4277,8 @@ class Transaction:
         pre-pass (:meth:`_prepass`, without the space root), publication (:meth:`_build_root`
         under the space root: the candidate when the root did not change, else delta validation
         and reapplication), after (the links end with the transaction, R47)."""
-        if not self._writes and not self._mwrites and not self._registry_pending():
+        if not self._writes and not self._mwrites and not self._audit_reports and not self._notes_pending \
+                and not self._registry_pending():
             return
         self._prepare_commit()
         space = self._database.space
@@ -4087,7 +4401,7 @@ class Transaction:
         except ProtoUnexpectedError as e:
             if not self._prepass_unavailable(e):
                 raise
-            logger.info("The pre-pass of a commit to database %r could not read R0 (%s); validating under "
+            logger.info("The pre-pass of a commit to database %r could not read the last published root (%s); validating under "
                         "the write permission only", self._database.name, e)
             return None
         finally:
@@ -4325,10 +4639,13 @@ class Transaction:
             # commit's rebind binds to it (review I1).
             self._database.space._registries.committing(self._database.name, self._committed_modules)
             self._recorded.append(self._committed_modules)
+        # Engine code only under the lock (P-C): the record is built from the mapping checked when the
+        # transaction started; a commit without attribution builds none, and its root has master's fields.
+        attribution = None if self._attribution is None else Attribution(context=self, **self._attribution)
         new_root = DatabaseRoot(objects=objects, mutables=mutables, previous=db_root,
                                 version=self._committed_version,
                                 committed_at=max(_utc_now(), db_root.committed_at), origin=db_root.origin,
-                                context=self)
+                                attribution=attribution, context=self)
         new_space = _new_space_root(space.databases.set_at(self._database.name, new_root), self, stamp, space)
         ptr = self.save(new_space)
         if stamp is not None:
@@ -4370,7 +4687,7 @@ class Transaction:
             objects = objects.set_at(name, value)
         if self._registry_pending():
             merge_started = clock()
-            objects = self._merged_registry(objects, current_objects)
+            objects = self._merged_registry(objects, current_objects, db_root.version + 1)
             replay += clock() - merge_started
             if objects is None:
                 return None             # modules to import first, outside the lock (_commit)
@@ -4378,12 +4695,58 @@ class Transaction:
         if INTENT_LOG_ROOT not in self._writes and current_objects.has(INTENT_LOG_ROOT):
             # R55: a leftover __intentLog of an older release is dropped by this commit (a reserved-root write).
             objects = objects.remove_at(INTENT_LOG_ROOT)
+        if self._audit_reports:
+            objects = objects.set_at(REPORTS_ROOT, self._audit_table(current_objects))
+        notes = self._notes_table(current_objects) if self._notes_pending else None
+        if notes is not None:
+            objects = objects.set_at(NOTES_ROOT, notes)
+        commit_records = self._commit_report(db_root.version + 1)
+        written = self._write_reports_table(current_objects, commit_records) \
+            if self._audit_reports or commit_records else None
+        if written is not None:
+            objects = objects.set_at(WRITE_REPORTS_ROOT, written)
+        if commit_records:
+            objects = objects.set_at(COMMIT_REPORT_ROOT, List.from_iterable(commit_records, context=self))
+        elif COMMIT_REPORT_ROOT not in self._writes and current_objects.has(COMMIT_REPORT_ROOT):
+            # D77: the commit report describes the commit that wrote the version; a commit without one drops it.
+            objects = objects.remove_at(COMMIT_REPORT_ROOT)
         for name, value in self._mwrites.items():
             if value is not _REMOVED:
                 mutables = mutables.set_at(name, value)
             elif mutables.has(name):
                 mutables = mutables.remove_at(name)
         return objects, mutables, replay
+
+    def _commit_report(self, version: int) -> list:
+        """Under the root lock: the :class:`~proto_db.catalog.atoms.ValidationReport` records (kind ``commit``) of the
+        commit that produces ``version``, built from the reports :meth:`_check_semantic_commit` computed (empty when it
+        found no violation): the elements of ``__commitReport``, and each its rule's entry of
+        ``__semanticWriteReports`` (:meth:`_write_reports_table`).  Engine code only (P-C): no rule is evaluated here."""
+        return [ValidationReport(context=self, rule=report["rule"], kind="commit", version=version,
+                                 checked=report["checked"], conforming=report["conforming"],
+                                 exempted=report["exempted"],
+                                 **({"violators": tuple(report["violators"])} if report["violators"] else {}))
+                for report in self._commit_reports]
+
+    def _write_reports_table(self, current_objects: Dictionary, commit_records: list) -> Optional[Dictionary]:
+        """Under the root lock: the ``__semanticWriteReports`` table of ``current_objects`` after this commit (D99): the
+        entry of each rule this transaction audited removed (its audit checked every entity, at a version no earlier
+        than any write report the table holds), then each of ``commit_records`` (about the version this commit
+        produces, later than the one its audits read) set under its rule; ``None`` when nothing changes (the root is
+        then left as it is).  It records no precondition: the table is merged onto the current root, so two concurrent commits that
+        violate one rule never conflict over it, and the later version's report is the one kept.  An audit's commit
+        is never concurrent with a write report of its rule: that write changed an entity the audit read (a ``CELL``
+        or the ``CELL_NAMES`` precondition), so the audit conflicts and reruns.  Engine code only (P-C)."""
+        current = write_reports_value(current_objects.get_at(WRITE_REPORTS_ROOT, None))
+        table = current if current is not None else Dictionary(context=self)
+        removed = [rule for rule in sorted(self._audit_reports) if table.has(rule)]
+        if not removed and not commit_records:
+            return None
+        for rule in removed:
+            table = table.remove_at(rule)
+        for record in commit_records:
+            table = table.set_at(record._state()["rule"], record)
+        return table
 
     def _write_plan(self, current: Dictionary, snapshot_current: bool) -> dict:
         """How each written root is applied on the current root map ``current``: removed, set as

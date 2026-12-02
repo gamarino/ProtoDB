@@ -100,7 +100,10 @@ Versions and navigation
 
 The query engine (preflight F17, F18)
     :meth:`Operations.query` is the session's single query engine.  The tree is spec section 11's
-    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "as_of"?}``.  When ``from`` ends in a ``many``
+    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?}``.  A
+    ``from`` is a ``via`` from a cell or a root, a bare root, or a type's extent (``["extent", type name]``, every
+    current entity of the type and its subtypes in cell name order, :meth:`Operations._extent`; catalog mode only,
+    Task 22e).  When ``from`` ends in a ``many``
     end of one element (``["via", ["cell", name], ..., role]``), the conjuncts of ``where`` that the planner
     can answer exactly go to it over that end's stored collection, so its indexes answer them: over a
     maintained-key end, a conjunct on the key's path is rewritten to ``["attr", "key"]`` over the entries
@@ -127,6 +130,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import contextvars
 import copy
 import functools
 from collections.abc import Mapping
@@ -137,19 +141,24 @@ from ..collections.lists import List
 from ..collections.sets import Set
 from ..core.atom import Atom
 from ..core.dbobject import DBObject
-from ..errors import ProtoClosedError, ProtoCorruptionError, ProtoNotSupportedError, ProtoUserError, \
-    ProtoValidationError
+from ..errors import ProtoClosedError, ProtoConstraintError, ProtoCorruptionError, ProtoNotSupportedError, \
+    ProtoUserError, ProtoValidationError
 from ..indexing.keyspec import _step as _stored_step
 from ..indexing.range import RangeIndex
 from ..query.expressions import And
 from ..query.linq import from_collection
 from ..query.terms import Term
-from ..values import MISSING, MutableObject, canonical, is_atom, is_orderable, order_key, values_equal
+from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_atom, is_orderable, order_key, \
+    values_equal
 from . import compose as _compose
 from . import constraints as _constraints
+from . import rules as _rules
+from . import kinds as _kinds
 from .classes import IntentContext
+from .migrations import check_value_type
 from .descriptors import RegistryReader
-from .expressions import (Reader, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand,
+from .statements import is_catalog_computed
+from .expressions import (AGGREGATES, Reader, counting_skipped, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
@@ -158,7 +167,7 @@ __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", 
 #: The end cardinalities that hold one target; the others hold a collection.
 _SINGLE = frozenset({"one", "0..1"})
 #: The keys of a query tree (spec section 11).
-_QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "as_of"})
+_QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "group_by", "order_by", "limit", "as_of"})
 
 
 def _invalid(detail: str) -> ProtoValidationError:
@@ -173,6 +182,7 @@ _EVALUATION_FAILURES = (ProtoValidationError, ProtoNotSupportedError, ProtoUserE
 
 #: The parts of a query an evaluation failure is tagged with (a selected path names itself).
 _FROM, _WHERE, _AGGREGATE = "the query's 'from'", "the query's 'where'", "the query's aggregate"
+_GROUP, _ORDER = "the query's 'group_by'", "the query's 'order_by'"
 #: The operators whose operands a term's declared-attribute check follows (their ``attr`` reads the member);
 #: the others (``via``, ``root``, aggregates, constants) read other elements, or nothing.
 _CHECKED_OPERATORS = frozenset({"+", "-", "*", "==", "!=", "<", "<=", ">", ">=", "and", "or", "not"})
@@ -244,8 +254,18 @@ def _kind(element: Mapping) -> str:
     return "role" if "target" in element else element.get("kind", "field")
 
 
-def _single(element: Mapping) -> bool:
+def single_end(element: Mapping) -> bool:
+    """Whether the end ``element`` (a role, or a relation item) holds one target, not a collection."""
     return element["cardinality"] in _SINGLE
+
+
+def many_step_refusal(owner: str, step: str) -> str:
+    """The text that refuses an ``attr`` step, not the last, through the many end ``step`` of ``owner``: a path names
+    one value, and the members of a many end are reached by a ``via``.  One text for both places that judge it, the
+    query's catalog check (:meth:`Operations.check_declared`) and the ``many_step`` diagnostic
+    (:mod:`~proto_db.semantic.diagnostics`)."""
+    return (f"{owner}.{step} is a many end, so the path does not name one value: use a via over {step!r} "
+            f"(and read the attribute of its members)")
 
 
 def _unset(value) -> bool:
@@ -259,6 +279,12 @@ def _handle_of(value):
     if isinstance(value, dict) and isinstance(value.get("entity"), MutableObject):
         return value["entity"]
     return None
+
+
+def _same_value(stored, given) -> bool:
+    """Whether the field value ``stored`` (read from an atom) is the value ``given``: the same exact token, as the key
+    check compares values (``True`` is not ``1``, ``Decimal("1")`` is not ``1``); absent is none."""
+    return stored is not MISSING and _constraints._same(stored, given)
 
 
 def _atomic(method):
@@ -315,25 +341,25 @@ class _EndIndex:
         self.indexes, self.key, self.refusal = [], None, None
         where = f"The end {end!r} of {owner!r}"
         if element.get("binding", "identity") != "identity":
-            self.refusal = f"{where} is a many end bound by version; the MVP binds a one end only"
+            self.refusal = f"{where} is a many end bound by version; this release binds a one end only"
             return
         inverse = None if self.inverse is None else schema.element(self.member_type, self.inverse)
         paths = list(element.get("index_by", ()))
-        if inverse is not None and "target" in inverse and _single(inverse):
+        if inverse is not None and "target" in inverse and single_end(inverse):
             paths += [p for p in inverse.get("index_by", ()) if p not in paths]
         plain = []
         for path in paths:
             steps = path.split(".")
             name = "by_" + "_".join(steps)
             if len(steps) == 1:
-                plain.append((name, path))
+                plain.append((name, schema.key(self.member_type, path)))    # the stored key it files by (D78)
                 continue
-            role = schema.element(self.member_type, steps[0])
-            target = None if role is None or "target" not in role else schema.element(role["target"], steps[1])
-            if len(steps) != 2 or role is None or "target" not in role or not _single(role) \
+            role = schema.lookup(self.member_type, steps[0])
+            target = None if role is None or "target" not in role else schema.lookup(role["target"], steps[1])
+            if len(steps) != 2 or role is None or "target" not in role or not single_end(role) \
                     or role.get("binding", "identity") != "identity" or target is None or _kind(target) != "field":
                 self.refusal = (f"{where}: the index path {path!r} is neither a member attribute nor an identity "
-                                f"role followed by a stored field of its target (R262)")
+                                f"role followed by a stored field of its target")
                 return
             if self.key is not None:
                 self.refusal = (f"{where} declares two maintained keys ({self.key.path!r}, {path!r}); an entry has "
@@ -366,26 +392,130 @@ class _EndIndex:
 
 
 class Schema:
-    """The composed catalog of a session, indexed for its operations."""
+    """The composed catalog of a session, indexed for its operations.  A retired element or type (decision D78) is
+    not indexed: the operations refuse it like an undeclared name, and a read of it is refused naming the
+    migration.  An alias (a name a rename left) reads the element's current name; a write by an alias writes it
+    while the rename is not ``complete`` (``closed``: the ``(type, alias)`` pairs whose rename is complete), and is
+    refused after.  A record stores an element under its storage key (:meth:`key`), which a migration may have
+    moved off its name; :meth:`moved` maps a name (current or alias) to it."""
 
-    def __init__(self, model: Mapping):
+    def __init__(self, model: Mapping, closed: frozenset = frozenset(), retired_by: Mapping | None = None):
         self.model = model
-        self._elements = {name: {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", [])}
+        self._retired_by = {} if retired_by is None else retired_by    # (owner, name) -> the op that retired it
+        self._elements = {name: {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", [])
+                                 if not e.get("retired")}
                           for name, entity in model["entities"].items()}
+        self._aliases = {name: {alias: e["name"] for e in entity.get("attributes", []) + entity.get("roles", [])
+                                if not e.get("retired") for alias in e.get("aliases", ())}
+                         for name, entity in model["entities"].items()}
+        self._retired = {name: {n: e for e in entity.get("attributes", []) + entity.get("roles", []) if e.get("retired")
+                                for n in (e["name"], *e.get("aliases", ()))}
+                         for name, entity in model["entities"].items()}
+        self._moved = {}
+        for type_name, entity in model["entities"].items():
+            table = {}
+            for e in entity.get("attributes", []) + entity.get("roles", []):
+                if e.get("retired"):
+                    continue
+                key = e.get("storage", e["name"])
+                for n in (e["name"], *e.get("aliases", ())):
+                    if n != key:
+                        table[n] = (e["name"], key)
+            if table:
+                self._moved[type_name] = table
+        self._closed = closed
         self._intents = {name: {i["name"]: i for i in entity.get("intents", [])}
                          for name, entity in model["entities"].items()}
         self._subtypes: dict = {}
         self._ends: dict = {}
         self._keyed: dict = {}
+        self._computed_kinds: dict = {}
 
     def entity(self, type_name: str) -> dict:
         found = self.model["entities"].get(type_name) if isinstance(type_name, str) else None
         if found is None:
             raise _invalid(f"The semantic catalog describes no type {type_name!r}")
+        if found.get("retired"):
+            raise _invalid(f"The semantic catalog describes no current type {type_name!r}: it is retired")
         return found
 
     def has(self, type_name) -> bool:
-        return isinstance(type_name, str) and type_name in self.model["entities"]
+        return isinstance(type_name, str) and not self.model["entities"].get(type_name, {"retired": True}).get(
+            "retired", False)
+
+    @property
+    def migrated(self) -> bool:
+        """Whether a migration moved or retired any name of the catalog."""
+        return bool(self._moved) or any(self._retired.values())
+
+    def current_name(self, type_name, name: str) -> str:
+        """The current name of the element ``name`` of ``type_name`` (``name`` itself unless it is an alias)."""
+        return self._aliases.get(type_name, {}).get(name, name)
+
+    def lookup(self, type_name, name: str):
+        """The element ``name`` of ``type_name`` by its current name or an alias; ``None`` when there is none (a
+        retired element included)."""
+        return self.element(type_name, self.current_name(type_name, name))
+
+    def check_not_retired(self, type_name, name: str, where: str) -> None:
+        """Refuse ``name`` when it names a retired element of ``type_name`` (by its name or an alias), naming the
+        migration that retired it."""
+        element = self._retired.get(type_name, {}).get(name)
+        if element is not None:
+            owner = element.get("inherited_from", type_name)
+            op = self._retired_by.get((owner, element["name"]), "retire")
+            raise _invalid(f"{where}: {name!r} of {type_name!r} is retired (the {op!r} migration of "
+                           f"{owner}.{element['name']}); a current read or write refuses it, it is not an absent "
+                           f"attribute (a snapshot of an earlier version still reads it)")
+
+    def key(self, type_name, name: str) -> str:
+        """The storage key of the element ``name`` (by its current name or an alias) of ``type_name``."""
+        moved = self._moved.get(type_name)
+        found = None if moved is None else moved.get(name)
+        return name if found is None else found[1]
+
+    def keys(self, type_name, fields: Mapping) -> dict:
+        """``fields`` (current name -> value) keyed by storage key, as a record of ``type_name`` stores them."""
+        moved = self._moved.get(type_name)
+        if not moved:
+            return dict(fields)
+        return {self.key(type_name, name): value for name, value in fields.items()}
+
+    def moved(self, type_name, name: str):
+        """``(current name, storage key)`` when a record of ``type_name`` stores the element ``name`` (current name
+        or alias) under another key than ``name``; ``None`` otherwise.  A retired name is refused
+        (:meth:`check_not_retired`): it is not an absent attribute."""
+        if type_name in self._retired and name in self._retired[type_name]:
+            self.check_not_retired(type_name, name, "read")
+        moved = self._moved.get(type_name)
+        return None if moved is None else moved.get(name)
+
+    def python_read(self, record, name: str):
+        """What Python code inside a semantic operation reads as ``record.name`` when the record does not hold
+        ``name`` (the hook :func:`proto_db.resolution.reading_migrated` installs): the value under the element's
+        storage key, or the current name's value for an alias; :data:`~proto_db.resolution.UNMOVED` when the name
+        is not migrated or the record holds nothing under the key."""
+        type_name = getattr(type(record), "__type_name__", None)
+        found = self.moved(type_name, name)
+        if found is None:
+            return resolution.UNMOVED
+        current, key = found
+        value = _stored_step(record, key)
+        if value is not MISSING:
+            return value
+        return resolution.UNMOVED if current == name else getattr(record, current)
+
+    def written_name(self, type_name, name: str, where: str) -> str:
+        """The name a write by ``name`` writes on ``type_name``: the current name of an alias while its rename is not
+        complete; ``ProtoValidationError`` for a retired element and for an alias whose rename is complete."""
+        self.check_not_retired(type_name, name, where)
+        current = self._aliases.get(type_name, {}).get(name)
+        if current is None:
+            return name
+        if any((owner, name) in self._closed for owner in _compose.linearization(self.model, type_name)):
+            raise _invalid(f"{where}: {name!r} is an alias of {current!r} of {type_name!r}, and its rename is "
+                           f"complete: an alias is read, never written; write {current!r}")
+        return current
 
     def is_relationship(self, type_name: str) -> bool:
         return "roles" in self.model["entities"].get(type_name, {})
@@ -395,6 +525,21 @@ class Schema:
 
     def elements(self, type_name: str) -> dict:
         return self._elements.get(type_name, {})
+
+    def term_kind(self, type_name, node):
+        """The kind of the term ``node`` on an entity of ``type_name``, as the catalog declares it, or ``None``
+        (:func:`~proto_db.semantic.kinds.term_kind`)."""
+        return _kinds.term_kind(self.model["entities"], type_name, node)
+
+    def computed_kind(self, type_name: str, name: str):
+        """The kind of the value of the computed attribute (or aggregate, or defined concept) ``name`` of
+        ``type_name``: the kind of its expression, or ``None``.  Memoized: a schema's catalog never changes."""
+        key = (type_name, name)
+        if key not in self._computed_kinds:
+            element = self.element(type_name, name)
+            self._computed_kinds[key] = None if element is None or "expression" not in element else \
+                _kinds.term_kind(self.model["entities"], type_name, element["expression"]["ast"])
+        return self._computed_kinds[key]
 
     def intent(self, type_name: str, name: str):
         """The composed intent ``name`` of ``type_name``, or ``None``."""
@@ -420,7 +565,7 @@ class Schema:
 
     def single_ends(self, type_name: str) -> list:
         """The ``one`` ends of ``type_name`` that have an inverse: where its versions are members."""
-        return [e for e in self.elements(type_name).values() if "target" in e and _single(e) and e.get("inverse")]
+        return [e for e in self.elements(type_name).values() if "target" in e and single_end(e) and e.get("inverse")]
 
     def end_index(self, owner: str, end: str) -> _EndIndex:
         key = (owner, end)
@@ -438,7 +583,7 @@ class Schema:
             found = []
             for owner, elements in self._elements.items():
                 for element in elements.values():
-                    if "target" not in element or _single(element):
+                    if "target" not in element or single_end(element):
                         continue
                     info = self.end_index(owner, element["name"])
                     if info.refusal is not None or info.key is None:
@@ -452,11 +597,16 @@ class Schema:
 
     def plannable(self, type_name: str) -> frozenset:
         """The attribute names of ``type_name`` whose evaluation is their stored value in every subtype: fields
-        without a catalogued default, and maintained aggregates (preflight F16)."""
+        without a catalogued default, and maintained aggregates (preflight F16).  An element a migration renamed
+        or moved (it keeps an alias, or its storage key is not its name) is not plannable: the planner reads a
+        stored record by the name the query gives, and a record holds the element under its storage key, or under
+        the key it had before the migration while it is not converted (a relationship atom is never rewritten),
+        which only evaluation through the conversion reads (D78)."""
         names = None
         for sub in self.subtypes(type_name):
             here = {n for n, e in self.elements(sub).items()
-                    if e.get("kind") == "computed_stored" or _kind(e) == "field" and "default" not in e}
+                    if (e.get("kind") == "computed_stored" or _kind(e) == "field" and "default" not in e)
+                    and not e.get("aliases") and e.get("storage", n) == n}
             names = here if names is None else names & here
         return frozenset(names or ())
 
@@ -467,13 +617,17 @@ class Version:
     """A version of an entity or a relationship atom, as a semantic session gives it (see "Versions and
     navigation" in the module docstring).  Immutable."""
 
-    __slots__ = ("_session", "_record", "_entity", "_bound")
+    __slots__ = ("_session", "_record", "_entity", "_bound", "_stored")
 
-    def __init__(self, session, record, entity: MutableObject | None = None, bound: bool = False):
+    def __init__(self, session, record, entity: MutableObject | None = None, bound: bool = False, stored=None):
         object.__setattr__(self, "_session", session)
         object.__setattr__(self, "_record", record)
         object.__setattr__(self, "_entity", entity)
         object.__setattr__(self, "_bound", bound)       # the version a role binds, not the cell's
+        # The stored record this version reads (``record`` is its conversion when a migration applies, a new record):
+        # what identifies a relationship atom, which has no cell (Task 22c fix round 4).  Private: a public name
+        # would shadow a field of that name.
+        object.__setattr__(self, "_stored", record if stored is None else stored)
 
     @property
     def record(self):
@@ -494,6 +648,24 @@ class Version:
         if name.startswith("_"):
             raise AttributeError(name)
         return self._session._operations().attribute(self, name)
+
+    def note(self, name: str, value) -> None:
+        """Set the note ``name`` of this version's entity to ``value`` (``None`` removes it): what
+        :meth:`SemanticSession.note <proto_db.semantic.session.SemanticSession.note>` does (decision D82).  An
+        attribute named ``note`` reads as ``version["note"]``."""
+        self._session.note(self._identity("note"), name, value)
+
+    def notes(self) -> dict:
+        """The notes of this version's entity in the session's version: what :meth:`SemanticSession.notes
+        <proto_db.semantic.session.SemanticSession.notes>` gives.  An attribute named ``notes`` reads as
+        ``version["notes"]``."""
+        return self._session.notes(self._identity("notes"))
+
+    def _identity(self, where: str) -> MutableObject:
+        if self._entity is None:
+            raise ProtoValidationError(f"{where}: a relationship atom has no identity, so it carries no notes; name an "
+                                       f"entity")
+        return self._entity
 
     def __getitem__(self, name: str):
         """The attribute ``name``, also one named like ``entity`` or ``record``."""
@@ -578,6 +750,9 @@ class SessionContext(IntentContext):
     def relate(self, type_name: str, **roles_and_fields):
         return self._operations.relate(type_name, self._given(roles_and_fields))
 
+    def unrelate(self, atom, /, **roles_and_fields):
+        self._operations.unrelate(atom, self._given(roles_and_fields))
+
 
 class Members:
     """The members of a ``many`` end, as versions, in the stored collection's order (row 44: a
@@ -649,7 +824,101 @@ class _SessionReader(RegistryReader):
         return self._source.get_root_object(name)
 
 
-class _QueryReader(_SessionReader):
+#: The defined concepts being evaluated in this context, as ``(id(record), name)``: one that reads itself, directly or
+#: through another, is refused instead of recursing without end.
+_EVALUATING: contextvars.ContextVar = contextvars.ContextVar("proto_db_semantic_concepts", default=frozenset())
+
+
+def evaluate_concept(element: Mapping, record, name: str, reader):
+    """The value of the defined concept ``element`` (a computed attribute only the catalog declares, a defined concept
+    or a data-declared one: :func:`~proto_db.semantic.statements.is_catalog_computed`) named
+    ``name`` on ``record``: its expression evaluated with ``record`` as the current element, through ``reader``.
+    It is catalog-declared, so the language's total rules apply as for a computed attribute
+    (:func:`~proto_db.semantic.expressions.total_rules`).  A concept that reads itself is ``ProtoValidationError``."""
+    key = (id(record), name)
+    active = _EVALUATING.get()
+    if key in active:
+        raise _invalid(f"The defined concept {name!r} of {getattr(type(record), '__type_name__', None)!r} reads "
+                       f"itself")
+    token = _EVALUATING.set(active | {key})
+    try:
+        with total_rules():
+            return evaluate(element["expression"]["ast"], record, reader=reader)
+    finally:
+        _EVALUATING.reset(token)
+
+
+class _ConceptReader(_SessionReader):
+    """The session's reader over a catalog: a defined concept, which no code declares, is evaluated from its
+    expression (:func:`evaluate_concept`); every other default is the registry chain's."""
+
+    def __init__(self, source, schema: "Schema", convert=None):
+        super().__init__(source)
+        self._schema = schema
+        self._convert = convert         # the session's conversion of a stored record (D78), or None
+
+    def cell(self, name: str):
+        found = super().cell(name)
+        return found if found is None or self._convert is None else self._convert(found, MutableObject(name))
+
+    def follow(self, value):
+        found = super().follow(value)
+        if self._convert is not None and not isinstance(value, MutableObject) and isinstance(found, DBObject):
+            return self._convert(found)     # an atom or a bound version; a handle's cell is converted by cell()
+        return found
+
+    def _moved(self, element, name: str):
+        """``(value, name)``: the value ``element`` stores for ``name`` under its storage key (an alias or a moved key,
+        decision D78) and the element's current name, or ``(MISSING, current name)``; a retired name is refused."""
+        found = self._schema.moved(getattr(type(element), "__type_name__", None), name)
+        if found is None:
+            return MISSING, name
+        return _stored_step(element, found[1]), found[0]
+
+    def absent(self, element, name: str):
+        found, name = self._moved(element, name)
+        if found is not MISSING:
+            return found
+        return super().absent(element, name)
+
+    def default(self, element, name: str):
+        found, name = self._moved(element, name)
+        if found is not MISSING:
+            return found
+        type_name = getattr(type(element), "__type_name__", None)
+        declared = self._schema.element(type_name, name)
+        if declared is not None and is_catalog_computed(declared):
+            found = evaluate_concept(declared, element, name, self)
+        else:
+            found = super().default(element, name)
+        if declared is not None and "expression" in declared:
+            # A computed value answers in its expression's kind: a decimal sum over no member is the decimal 0 (D89).
+            found = _kinds.in_kind(found, self._schema.computed_kind(type_name, name))
+        return found
+
+
+class CompositionReader(_ConceptReader):
+    """The reader of the install audit of an invariant (:func:`proto_db.semantic.migrations.audit_install`): the
+    session's reader over ``source`` (a snapshot) and the composition the install would commit (``schema``), whose
+    defaults and catalog-expression computed attributes are those of the composition when the snapshot's registry,
+    which lacks the modules being installed, declares none.  An invariant over a field the same install adds then
+    reads the field's default, as it will after the commit."""
+
+    def default(self, element, name: str):
+        found = super().default(element, name)
+        if found is not MISSING:
+            return found
+        declared = self._schema.lookup(getattr(type(element), "__type_name__", None), name)
+        if declared is None:
+            return MISSING
+        if "default" in declared:
+            return declared["default"]
+        if declared.get("kind") == "computed" and "expression" in declared:
+            return evaluate_concept(declared, element, name, self)
+        return MISSING
+
+
+class _QueryReader(_ConceptReader):
     """The session's reader while a catalog-mode query evaluates its terms: a path step a row does not hold is
     never read as missing unless the row's type declares it.  A row of a catalogued type follows the catalog
     (an attribute its type or one of its subtypes declares is its default or MISSING when the row does not hold
@@ -659,30 +928,26 @@ class _QueryReader(_SessionReader):
     (:meth:`Operations._check_declared`) refuses what it can before anything is read; this covers rows whose
     type the ``from`` does not tell."""
 
-    def __init__(self, source, schema: "Schema"):
-        super().__init__(source)
-        self._schema = schema
-
     def _declared(self, element, name: str) -> bool:
         type_name = getattr(type(element), "__type_name__", None)
         if not self._schema.has(type_name):
             return False
-        if all(self._schema.element(t, name) is None for t in self._schema.subtypes(type_name)):
+        if all(self._schema.lookup(t, name) is None for t in self._schema.subtypes(type_name)):
             raise _plain(_invalid(f"The type {type_name!r} declares no attribute or role {name!r}"))
         return True             # declared by the type or one of its subtypes, as the planning check reads it
 
     def default(self, element, name: str):
         if self._declared(element, name):
             return super().default(element, name)
-        found = super().default(element, name)
+        found = _SessionReader.default(self, element, name)
         if found is MISSING:
             raise _not_stored(element, name)
         return found
 
     def absent(self, element, name: str):
         if self._declared(element, name):
-            return MISSING
-        if super().default(element, name) is not MISSING:
+            return super().absent(element, name)
+        if _SessionReader.default(self, element, name) is not MISSING:
             raise _plain(_invalid(f"The path step {name!r} of {describe_operand(element)} is inherited, not stored; "
                                   f"a query reads an inherited value only at the last step of a path"))
         raise _not_stored(element, name)
@@ -723,15 +988,30 @@ class Operations:
         self.session = session
         self.source = source
         self.schema = schema
-        self.reader = _SessionReader(source) if reader is None else reader
+        if reader is None:
+            reader = _SessionReader(source) if schema is None else _ConceptReader(source, schema, self._convert)
+        self.reader = reader
+
+    def _convert(self, record, entity: MutableObject | None = None, *, notes: bool = True):
+        """``record`` as the migrations of its type describe it (the session's conversion, decision D78); ``entity``
+        is its identity, when known.  ``notes`` false for a version a role binds: the notes of that version cannot be
+        resolved (its record carries no version, and may never have been a committed value of the cell), so a
+        ``promote_note`` does not apply to it, on this path as on the expression path (:meth:`_ConceptReader.follow`,
+        which converts a bound version without an identity; D82)."""
+        return record if self.session is None else \
+            self.session._converted(record, self.schema.model, entity, notes=notes)
 
     @contextlib.contextmanager
     def reading(self):
         """Resolution and evaluation read with the session's source as the reader (its registry)."""
         token = resolution.set_reader(self.source)
+        moved = None if self.schema is None or not self.schema.migrated else \
+            resolution.reading_migrated(self.schema.python_read)
         try:
             yield
         finally:
+            if moved is not None:
+                resolution.reset_migrated(moved)
             resolution.reset_reader(token)
 
     # -- cells ------------------------------------------------------------------------------------------
@@ -757,7 +1037,7 @@ class Operations:
         if not self.schema.has(type_name) or not is_atom(record):
             raise _invalid(f"{where}: the cell {handle.name!r} holds no entity of the semantic catalog "
                            f"({type(record).__name__})")
-        return record, type_name
+        return self._convert(record, handle), type_name
 
     @_consistent
     def version_of(self, raw):
@@ -769,11 +1049,12 @@ class Operations:
             return None
         if isinstance(raw, MutableObject):
             record = self.source.get_mutable(raw.name)
-            return None if record is None else Version(self.session, record, raw)
+            return None if record is None else Version(self.session, self._convert(record, raw), raw)
         if isinstance(raw, dict) and isinstance(raw.get("entity"), MutableObject):
-            return Version(self.session, raw["version"], raw["entity"], bound=True)
+            return Version(self.session, self._convert(raw["version"], raw["entity"], notes=False), raw["entity"],
+                           bound=True)
         if is_atom(raw):
-            return Version(self.session, raw, None)
+            return Version(self.session, self._convert(raw), None, stored=raw)
         raise _operand_error(f"A role holds records, identity handles or version-bound references, not "
                              f"{describe_operand(raw)}", raw)
 
@@ -785,8 +1066,9 @@ class Operations:
     def _same_fields(self, type_name: str, one, other) -> bool:
         """Whether the records ``one`` and ``other`` of ``type_name`` hold equal fields (roles, ends and
         maintained aggregates are not fields)."""
-        return all(values_equal(_stored_step(one, name), _stored_step(other, name))
-                   for name, element in self.schema.elements(type_name).items() if _kind(element) == "field")
+        keys = [self.schema.key(type_name, name) for name, element in self.schema.elements(type_name).items()
+                if _kind(element) == "field"]
+        return all(values_equal(_stored_step(one, key), _stored_step(other, key)) for key in keys)
 
     def _bound(self, handle: MutableObject, record, type_name: str) -> dict:
         """The value a version-bound role stores for ``handle``, whose record in the transaction's view is
@@ -796,8 +1078,8 @@ class Operations:
         fields equal it; otherwise ``record``, kept from now on."""
         tr = self.session._store()
         committed = tr.snapshot_mutable(handle.name)
-        if committed is not None and self._same_fields(type_name, committed, record):
-            return {"entity": handle, "version": committed}
+        if committed is not None and self._same_fields(type_name, self._convert(committed), record):
+            return {"entity": handle, "version": committed}     # bound as stored; converted when read
         while True:
             kept = tr.semantic_field_version(handle.name)
             if kept is not None and self._same_fields(type_name, kept, record):
@@ -818,6 +1100,8 @@ class Operations:
     def attribute(self, version: Version, name: str):
         record = version._record
         type_name = type(record).__type_name__
+        self.schema.check_not_retired(type_name, name, "read")
+        name = self.schema.current_name(type_name, name)
         if self.schema.intent(type_name, name) is not None:
             from .classes import IntentInvoker
             with self.reading():
@@ -829,8 +1113,14 @@ class Operations:
         element = self.schema.element(type_name, name)
         if element is not None and "target" in element:
             return self.navigate(version, name)
+        if element is not None and is_catalog_computed(element):
+            with self.reading():
+                found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema,
+                                                                               self._convert))
+            return None if found is MISSING else _kinds.in_kind(found, self.schema.computed_kind(type_name, name))
         with self.reading():
-            return record[name]
+            found = record[name]
+        return found if element is None or found is None else self._computed_in_kind(type_name, [name], found)
 
     @_consistent
     def navigate(self, source, role: str):
@@ -839,11 +1129,13 @@ class Operations:
         else:
             record, _ = self.record(self.handle(source, "navigate"), "navigate")
         type_name = type(record).__type_name__
+        self.schema.check_not_retired(type_name, role, "navigate")
+        role = self.schema.current_name(type_name, role)
         element = self.schema.element(type_name, role)
         if element is None or "target" not in element:
             raise _invalid(f"{type_name!r} has no role {role!r}")
         value = _stored_step(record, role)
-        if _single(element):
+        if single_end(element):
             return self.version_of(value)
         info = self.schema.end_index(type_name, role)
         return Members(self.session, None if _unset(value) else value, info.ordered, info.entries)
@@ -915,8 +1207,9 @@ class Operations:
         return collection
 
     def _key(self, info: _EndIndex, member):
-        """The maintained key of ``member`` (a record) in the end ``info``: ``role.attribute`` evaluated."""
-        return self._evaluate(["attr", info.key.role, info.key.attribute], member)
+        """The maintained key of ``member`` (a record) in the end ``info``: ``role.attribute`` evaluated; an
+        ``UNKNOWN`` or ``NO_VALUE`` one is no key (``MISSING``), as an index sees it (D83)."""
+        return _as_key(self._evaluate(["attr", info.key.role, info.key.attribute], member))
 
     def _entry(self, raw, key):
         return DBObject(member=raw) if key is MISSING else DBObject(member=raw, key=key)
@@ -1017,7 +1310,10 @@ class Operations:
         """Split ``given`` into ``(fields, roles)``; refuse what is never written and a missing required
         field."""
         fields, linked = {}, {}
-        for name, value in given.items():
+        for given_name, value in given.items():
+            name = self.schema.written_name(type_name, given_name, where)
+            if name != given_name and name in given:
+                raise _invalid(f"{where}: {given_name!r} is an alias of {name!r}; give one of them")
             element = self.schema.element(type_name, name)
             if element is None:
                 raise _invalid(f"{where}: {type_name!r} has no attribute or role {name!r}")
@@ -1025,16 +1321,18 @@ class Operations:
             if kind == "role":
                 linked[name] = (element, value)
             elif kind == "field":
+                _check_absence(element, value, type_name, where)
+                value = check_value_type(self.schema.model, type_name, element, value, where)
+                _check_enumeration(self.schema.model, element, value, type_name, where)
                 fields[name] = value
             elif kind == "computed_stored":
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is a maintained aggregate; it is never written")
             else:
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is computed; it is never written")
-        missing = [e["name"] for e in self.schema.elements(type_name).values()
-                   if _kind(e) == "field" and e.get("required") and "default" not in e and e["name"] not in fields]
+        missing = self._required_missing(type_name, lambda name, key: fields.get(name, MISSING))
         if missing:
-            raise _invalid(f"{where}: {type_name!r} has the required fields {missing} with no value; required fields "
-                           f"are given at creation")
+            raise _missing_required(type_name, missing, f"{where}: {type_name!r} has the required fields {missing} with "
+                                                        f"no value; required fields are given at creation")
         return fields, linked
 
     def _semantic_class(self, type_name: str):
@@ -1044,7 +1342,7 @@ class Operations:
             cls = None
         if cls is None or getattr(cls, "_implicit_parent", None) != type_name:
             raise ProtoNotSupportedError(f"{type_name!r} has no Python class in this process; a semantic session "
-                                         f"creates records of the semantic class registered for the type (D57)")
+                                         f"creates records of the semantic class registered for the type")
         return cls
 
     def _initial_aggregates(self, type_name: str, where: str) -> dict:
@@ -1053,10 +1351,10 @@ class Operations:
             if element.get("kind") != "computed_stored":
                 continue
             over = self.schema.element(type_name, element["expression"]["ast"][1])
-            if self.schema.is_relationship(type_name) or over is None or _single(over):
+            if self.schema.is_relationship(type_name) or over is None or single_end(over):
                 raise ProtoNotSupportedError(f"{where}: the maintained aggregate {element['name']!r} of {type_name!r} "
                                              f"is maintained over a many end of an entity only")
-            out[element["name"]] = 0
+            out[element["name"]] = 0       # the integer 0 of the format; a read gives it in its kind (D89)
         return out
 
     @_atomic
@@ -1066,12 +1364,13 @@ class Operations:
         entity = self.schema.entity(type_name)
         if "roles" in entity:
             raise _invalid(f"{where}: {type_name!r} is a relationship; its atoms are created with relate")
+        _check_instantiable(self.schema, type_name, entity, where)
         cls = self._semantic_class(type_name)
         fields, linked = self._fields(type_name, given, where)
         links = []
         for name, (element, value) in linked.items():
             element = self._role(type_name, name, where)
-            if not _single(element):
+            if not single_end(element):
                 raise _invalid(f"{where}: {name!r} is a many end; link its members after the creation")
             links.append((element, self._target(element, value, f"{where}, {name}")))
         for element, (handle, record, target_type) in links:
@@ -1080,7 +1379,7 @@ class Operations:
                 self._check_end(record, target_type, self.schema.element(target_type, inverse), None, add=True,
                                 where=f"{where}, {element['name']}")
         with self.reading():
-            record = cls(**fields, **self._initial_aggregates(type_name, where))
+            record = cls(**self.schema.keys(type_name, fields), **self._initial_aggregates(type_name, where))
         handle = tr.new_mutable(self.session._new_cell(type_name), record)
         for element, (target, _, _) in links:
             self._apply_link(handle, element, target)
@@ -1091,6 +1390,13 @@ class Operations:
         handle = self.handle(handle, "update")
         where = f"update({handle.name!r})"
         old, type_name = self.record(handle, where)
+        written = {}
+        for given_name, value in changes.items():
+            name = self.schema.written_name(type_name, given_name, where)
+            if name in written:
+                raise _invalid(f"{where}: {given_name!r} and {name!r} name one attribute; give one of them")
+            written[name] = value
+        changes = written
         for name in changes:
             element = self.schema.element(type_name, name)
             if element is None:
@@ -1101,16 +1407,27 @@ class Operations:
             if kind != "field":
                 what = "a maintained aggregate" if kind == "computed_stored" else "computed"
                 raise _invalid(f"{where}: {name!r} of {type_name!r} is {what}; it is never written")
+            _check_absence(element, changes[name], type_name, where)
+            changes[name] = check_value_type(self.schema.model, type_name, element, changes[name], where, handle.name)
+            _check_enumeration(self.schema.model, element, changes[name], type_name, where, cell=handle.name)
+            if element.get("transitions"):
+                _check_transition(element, self._evaluate(["attr", name], old), changes[name], type_name, where,
+                                  handle.name)
         if not changes:
             return
-        new = old.with_(**changes)
+        missing = self._required_missing(type_name, lambda name, key: changes[name], names=changes)
+        if missing:
+            raise _missing_required(type_name, missing, f"{where}: {missing} of {type_name!r} are required; a write "
+                                                        f"cannot leave them without a value", handle.name)
+        new = old.with_(**self.schema.keys(type_name, changes))
         rekeys = []
         for name in changes:
             for info in self.schema.keyed_ends(type_name, attribute=name):
                 back = self.schema.element(info.member_type, info.key.role)["inverse"]
                 members = _stored_step(old, back)
                 back_info = self.schema.end_index(type_name, back)
-                old_key, new_key = self._evaluate(["attr", name], old), self._evaluate(["attr", name], new)
+                old_key, new_key = _as_key(self._evaluate(["attr", name], old)), \
+                    _as_key(self._evaluate(["attr", name], new))
                 for element in ([] if _unset(members) else members.elements()):
                     raw = element.member if back_info.entries else element
                     member = raw if is_atom(raw) else self.record(raw, where)[0]
@@ -1126,7 +1443,7 @@ class Operations:
         """Refuse a link that would overwrite a ``one`` end, or that is already there; an unlink of what is
         not linked.  ``other`` ``None`` means the new entity being created (never linked yet)."""
         current = _stored_step(record, element["name"])
-        if _single(element):
+        if single_end(element):
             linked = _handle_of(current)
             if add and linked is not None:
                 raise _invalid(f"{where}: the end {element['name']!r} of {type_name!r} is linked to {linked.name!r}; "
@@ -1149,7 +1466,7 @@ class Operations:
         """Set (``add``) or clear one end ``element`` of ``handle`` to ``other``."""
         record, type_name = self.record(handle, "link")
         name = element["name"]
-        if not _single(element):
+        if not single_end(element):
             member, _ = self.record(other, "link")
             self._write(handle, record, self._with_member(record, type_name, name, other, member, add))
             return
@@ -1182,7 +1499,7 @@ class Operations:
         handle = self.handle(source, verb)
         where = f"{verb}({handle.name!r}, {role!r})"
         record, type_name = self.record(handle, where)
-        element = self._role(type_name, role, where)
+        element = self._role(type_name, self.schema.written_name(type_name, role, where), where)
         other, other_record, other_type = self._target(element, target, where)
         self._check_end(record, type_name, element, other, add, where)
         inverse = element.get("inverse")
@@ -1196,6 +1513,7 @@ class Operations:
         entity = self.schema.entity(type_name)
         if "roles" not in entity:
             raise _invalid(f"{where}: {type_name!r} is not a relationship; create it with create")
+        _check_instantiable(self.schema, type_name, entity, where)
         cls = self._semantic_class(type_name)
         fields, linked = self._fields(type_name, given, where)
         roles = [role["name"] for role in entity["roles"]]
@@ -1207,10 +1525,11 @@ class Operations:
             raise _invalid(f"{where}: {stray} are ends of {type_name!r}, not its roles; a relationship atom is "
                            f"created with its roles and fields")
         self._initial_aggregates(type_name, where)
-        values, owners = {}, []
+        values, owners, holders = {}, [], []
         for name in roles:
             element = self.schema.element(type_name, name)
             handle, record, target_type = self._target(element, linked[name][1], f"{where}, {name}")
+            holders.append(handle)
             values[name] = (self._bound(handle, record, target_type) if element.get("binding") == "version"
                             else handle)
             inverse = element.get("inverse")
@@ -1218,11 +1537,198 @@ class Operations:
                 self.schema.end_index(target_type, inverse).check()
                 owners.append((handle, inverse))
         with self.reading():
-            atom = cls(**fields, **values)
+            atom = cls(**self.schema.keys(type_name, fields), **values)
+            # A rule the model calls structural holds on every atom (Task 22c): an atom never changes, so its
+            # invariants are checked here, where it is created, and again at the commit that adds it.
+            # The error names the entity of the atom's first role (an atom has no identity of its own).
+            _constraints.check_atom(self.schema.model, type_name, atom, holders[0].name, self.reader)
         for handle, inverse in owners:
             record, target_type = self.record(handle, where)
             self._write(handle, record, self._with_member(record, target_type, inverse, atom, atom, True, fresh=True))
         return Version(self.session, atom, None)
+
+    @_atomic
+    def unrelate(self, atom, given: Mapping) -> None:
+        """Remove one relationship atom from every end that holds it (the inverse end of each of its roles), as an
+        ordinary semantic write: each owner is read through the source (a CELL precondition, as ``relate`` reads it)
+        and written with the atom removed and its aggregates moved.  ``atom`` is the version of the atom (``relate``
+        or a read gave it; ``given`` is then empty), or the relationship's type name with every role and, to tell
+        atoms apart, some of its fields in ``given``: exactly one atom must match.  The commit checks what any write
+        is checked against (a lower bound of an end, ``one`` or ``1..*``, and the rest of the catalog).  A stored atom
+        record (an intent's receiver reads its ends as records) is taken as its version."""
+        if is_atom(atom) and not isinstance(atom, Version):
+            atom = Version(self.session, atom, None)
+        if isinstance(atom, Version):
+            where = "unrelate"
+            if given:
+                raise _invalid(f"{where}: an atom given by its version takes nothing else")
+            if atom.entity is not None:
+                raise _invalid(f"{where}: {atom.entity.name!r} is an entity, not a relationship atom")
+            record = atom.record
+            type_name = getattr(type(record), "__type_name__", None)
+            entity = self.schema.entity(type_name) if self.schema.has(type_name) else None
+            if entity is None or "roles" not in entity:
+                raise _invalid(f"{where}: the version is not an atom of a relationship of the catalog")
+            ends = self._atom_ends(type_name, entity, {r["name"]: _handle_of(_stored_step(record, r["name"]))
+                                                       for r in entity["roles"]}, where)
+            wanted = _identity(atom._stored)     # the stored atom, not its conversion (a new record)
+        elif isinstance(atom, str):
+            type_name, where = atom, f"unrelate({atom!r})"
+            entity = self.schema.entity(type_name)
+            if "roles" not in entity:
+                raise _invalid(f"{where}: {type_name!r} is not a relationship; unlink an entity's end instead")
+            written = {self.schema.written_name(type_name, name, where): value for name, value in given.items()}
+            roles = [r["name"] for r in entity["roles"]]
+            missing = [name for name in roles if name not in written]
+            if missing:
+                raise _invalid(f"{where}: an atom is named by every role of its relationship; {missing} are missing")
+            targets = {name: self._target(self.schema.element(type_name, name), written[name], f"{where}, {name}")[0]
+                       for name in roles}
+            fields = {name: value for name, value in written.items() if name not in roles}
+            for name in fields:
+                if _kind(self.schema.element(type_name, name) or {"kind": None}) != "field":
+                    raise _invalid(f"{where}: {type_name!r} has no field {name!r}")
+            ends = self._atom_ends(type_name, entity, targets, where)
+            if not ends:
+                raise _invalid(f"{where}: no end holds the atoms of {type_name!r} (no role has an inverse)")
+            owner, owner_record, owner_type, end = ends[0]
+            matches = [a for a in _constraints._end_atoms(owner_record, self.schema.element(owner_type, end))
+                       if all(_handle_of(_stored_step(a, r)) == targets[r] for r in roles)
+                       and all(_same_value(self._evaluate(["attr", f], a), v) for f, v in fields.items())]
+            if len(matches) != 1:
+                raise _invalid(f"{where}: {len(matches)} atoms of {type_name!r} match the roles and fields given; "
+                               f"exactly one must (give more fields, or the atom's version)")
+            wanted = _identity(matches[0])
+        else:
+            raise _invalid(f"unrelate takes the version of a relationship atom or a relationship's type name, not "
+                           f"{type(atom).__name__}")
+        for owner, owner_record, owner_type, end in ends:
+            element = self.schema.element(owner_type, end)
+            found = next((a for a in _constraints._end_atoms(owner_record, element) if _identity(a) == wanted), None)
+            if found is None:
+                raise _invalid(f"{where}: the end {end!r} of {owner.name!r} does not hold the atom (it was unrelated, "
+                               f"or never related)")
+            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, found, found, False))
+
+    def _atom_ends(self, type_name: str, entity: Mapping, targets: Mapping, where: str) -> list:
+        """``(owner handle, owner record, owner type, end name)`` of each end that holds the atoms of ``type_name``:
+        the inverse end of each role, on that role's target in ``targets`` (role name -> handle), read through the
+        source."""
+        out = []
+        for role in entity["roles"]:
+            inverse = role.get("inverse")
+            if inverse is None:
+                continue
+            handle = targets.get(role["name"])
+            if handle is None:
+                raise _invalid(f"{where}: the atom's role {role['name']!r} holds no entity")
+            record, owner_type = self.record(handle, where)
+            out.append((handle, record, owner_type, inverse))
+        return out
+
+    @_atomic
+    def rewrite(self, handle: MutableObject) -> bool:
+        """Write the entity ``handle``'s record converted (a backfill, spec section 7.4): read through the source (a
+        CELL precondition), written when a migration converted it.  Whether it wrote."""
+        stored = self.source.get_mutable(handle.name)
+        record, _ = self.record(handle, "backfill")
+        if record is stored:
+            return False
+        self.session._store().set_mutable(handle.name, record)
+        return True
+
+    @_atomic
+    def reclassify(self, handle, type_name: str) -> None:
+        handle = self.handle(handle, "reclassify")
+        where = f"reclassify({handle.name!r}, {type_name!r})"
+        record, current = self.record(handle, where)
+        entity = self.schema.entity(type_name)
+        if "roles" in entity:
+            raise _invalid(f"{where}: {type_name!r} is a relationship; an entity is reclassified as an entity type")
+        cell_type = handle.name.rpartition("#")[0]
+        if not self.schema.is_a(type_name, cell_type):
+            raise _invalid(f"{where}: the cell is named for {cell_type!r}, and holds an entity of that type or one of "
+                           f"its subtypes; {type_name!r} is not one")
+        if type_name == current:
+            return
+        _check_instantiable(self.schema, type_name, entity, where)
+        _check_not_disjoint(self.schema.model, current, type_name, where)
+        cls = self._semantic_class(type_name)
+        elements = self.schema.elements(type_name)
+        declared = {self.schema.key(type_name, name) for name in elements}
+        state = record._state()
+        legacy = record._take_legacy(state)
+        stray = sorted(key for key in state if key not in declared)
+        if stray:
+            raise _invalid(f"{where}: the record holds {stray}, which {type_name!r} does not declare; a "
+                           f"reclassification keeps every stored value")
+        missing = sorted(self._required_missing(type_name, lambda name, key: _stored_step(record, key),
+                                                defaults=False))
+        if missing:
+            raise _missing_required(type_name, missing, f"{where}: {type_name!r} requires {missing}, which the record "
+                                                        f"does not hold", handle.name)
+        for name, element in self.schema.elements(current).items():
+            inverse = element.get("inverse") if "target" in element else None
+            back = None if inverse is None else self.schema.element(element["target"], inverse)
+            if back is not None and not self.schema.is_a(type_name, back["target"]):
+                raise _invalid(f"{where}: the end {name!r} is the inverse of {element['target']}.{inverse}, which "
+                               f"links a {back['target']!r}; {type_name!r} is not one")
+        if not self.schema.is_a(type_name, current):
+            self._check_inbound(handle, current, type_name, where)
+        new = cls._from_state(state, record.context)._carry(legacy)
+        parents = record._persisted_parents()
+        if parents:
+            object.__setattr__(new, "_parents", parents)
+        self.session._store().set_mutable(handle.name, new)
+
+    def _check_inbound(self, handle: MutableObject, current: str, type_name: str, where: str) -> None:
+        """Refuse a reclassification of ``handle`` from ``current`` to ``type_name`` (not a subtype of ``current``)
+        while a link without an inverse designates it through an end or a role whose declared target ``current``
+        satisfies and ``type_name`` does not (the links with an inverse are checked through the entity's own ends).
+        Only the cells that can hold such a link are read, each through the source (a CELL precondition), with the
+        cell names (CELL_NAMES): a link committed concurrently conflicts the reclassification (P5)."""
+        model = self.schema.model["entities"]
+        broken = []             # (holder type, end name, the role of the atoms it holds or None, declared target)
+        for owner, entity in model.items():
+            if entity.get("retired") or "roles" in entity:
+                continue
+            for element in self.schema.elements(owner).values():
+                if "target" not in element or element.get("inherited_from"):
+                    continue
+                target = element["target"]
+                if self.schema.is_relationship(target):
+                    for role in model[target].get("roles", ()):
+                        if role.get("inverse") or role["name"] == element.get("inverse"):
+                            continue
+                        if self._stops(current, type_name, role["target"]):
+                            broken.append((owner, element["name"], role["name"], role["target"]))
+                elif not element.get("inverse") and self._stops(current, type_name, target):
+                    broken.append((owner, element["name"], None, target))
+        if not broken:
+            return
+        tr = self.session._store()
+        names = tr.mutable_names()
+        for owner, end, role, target in broken:
+            holders = self.schema.subtypes(owner)
+            prefixes = set()
+            for kind in holders:
+                prefixes.update(_compose.linearization(self.schema.model, kind))
+            for name in names:
+                if name.rpartition("#")[0] not in prefixes:
+                    continue
+                stored = tr.get_mutable(name)
+                if getattr(type(stored), "__type_name__", None) not in holders:
+                    continue
+                record = self._convert(stored, MutableObject(name))
+                if any(found == handle for found in _linked(_stored_step(record, self.schema.key(owner, end)), role)):
+                    raise _invalid(f"{where}: {name!r} links it through {owner}.{end}"
+                                   f"{'.' + role if role else ''}, which designates a {target!r}, and "
+                                   f"{type_name!r} is not one; unlink it first")
+
+    def _stops(self, current: str, type_name: str, target: str) -> bool:
+        """Whether an entity of ``current`` satisfies the declared target ``target`` and one of ``type_name`` does
+        not."""
+        return self.schema.is_a(current, target) and not self.schema.is_a(type_name, target)
 
     # -- intents (spec sections 4 and 9; R278) -----------------------------------------------------------
 
@@ -1264,6 +1770,17 @@ class Operations:
                                               self.reader)
 
     # -- constraints (spec section 10) ------------------------------------------------------------------
+
+    def _required_missing(self, type_name: str, value_of, *, defaults: bool = True, names=None) -> list:
+        """The one check of ``required`` (Task 22h, D92): the names of the required fields of ``type_name`` (only
+        those in ``names``, when given: the fields a write sets) that a write leaves without a value,
+        ``value_of(name, storage key)`` giving each field's value (``MISSING`` when it is not given or not stored).
+        Nil never satisfies a required field; an absent one is satisfied by its default, which a read gives, unless
+        ``defaults`` is false (a reclassification keeps only what the record stores).  It judges what a write does,
+        never data the write does not touch: an entity stored without a required field stays writable (review C1)."""
+        return [name for name, element in self.schema.elements(type_name).items()
+                if (names is None or name in names) and _kind(element) == "field" and element.get("required")
+                and _without_value(element, value_of(name, self.schema.key(type_name, name)), defaults)]
 
     def check_constraints(self, touched: Mapping, before: Mapping | None, *, cardinality: bool = True,
                           invariants: bool = True) -> None:
@@ -1314,15 +1831,92 @@ class Operations:
         return row
 
     def _path(self, name: str, member):
-        return evaluate(["attr", *name.split(".")], member, reader=self.reader)
+        value = evaluate(["attr", *name.split(".")], member, reader=self.reader)
+        if self.schema is None or value is MISSING:
+            return value
+        return self._computed_in_kind(getattr(type(member), "__type_name__", None), name.split("."), value)
 
-    def _sum(self, members, node):
-        total = 0
+    def _computed_in_kind(self, type_name, steps, value):
+        """``value``, read through the path ``steps`` from an entity of ``type_name``, in the kind of its computed
+        attribute's expression when the path ends at one (D89): a maintained aggregate, created as the integer 0
+        (format spec), reads as the decimal 0 when it sums decimals.  Any other value as it is."""
+        for step in steps[:-1]:
+            element = self.schema.element(type_name, step)
+            if element is None or "target" not in element:
+                return value
+            type_name = element["target"]
+        element = self.schema.element(type_name, steps[-1])
+        if element is None or "expression" not in element:
+            return value
+        return _kinds.in_kind(value, self.schema.computed_kind(type_name, steps[-1]))
+
+    def _evaluated(self, part: str, term, member):
+        """``term`` evaluated on ``member``; a failure is tagged with the query ``part`` the term belongs to."""
+        try:
+            return evaluate(term, member, reader=self.reader)
+        except _EVALUATION_FAILURES as error:
+            _tag(error, part)
+            raise
+
+    def _in_term_kind(self, value, member_type, node):
+        """The aggregate ``value`` of the term ``node`` over members of ``member_type`` in the kind the catalog
+        declares for the term (D89): a sum of a decimal term over no member (or over ints an earlier writer stored)
+        is a decimal, as every other sum of that term."""
+        if self.schema is None or member_type is None or value is MISSING:
+            return value
+        return _kinds.in_kind(value, self.schema.term_kind(member_type, node))
+
+    def _aggregated(self, op: str, members, node):
+        """The aggregate ``op`` of the term ``node`` over ``members``; ``MISSING`` where ``min``, ``max`` or ``avg``
+        has no contributing term."""
+        return fold_terms(op, (evaluate(node, member, reader=self.reader) for _, member in members), node)
+
+    def _grouped(self, members, group_by, aggregate) -> list:
+        """The rows ``{"group": [values], op: value}`` of ``members`` grouped by the terms ``group_by``, in the
+        order the groups first appear.  Members whose group term is ``MISSING`` (or nil) form one group, whose value
+        :meth:`_query` gives as ``None`` once the rows are ordered and cut; a group none of whose terms contribute has
+        no ``op`` key."""
+        op, node = aggregate[0], aggregate[1] if len(aggregate) > 1 else None
+        groups: dict = {}
         for _, member in members:
-            value = _number("sum", evaluate(node, member, reader=self.reader))
-            if value is not MISSING:
-                total = _arithmetic("+", total, value)
-        return total
+            values = [self._evaluated(_GROUP, term, member) for term in group_by]
+            values = [MISSING if value is None else value for value in values]       # nil and absent group together
+            for value in values:
+                _tagged(_GROUP, _checked_order, "group_by", value)
+            key = tuple(order_key(value) for value in values)
+            terms = groups.setdefault(key, (values, []))[1]
+            terms.append(1 if node is None else self._evaluated(_AGGREGATE, node, member))
+        rows = []
+        for values, terms in groups.values():
+            row = {"group": values}
+            result = _tagged(_AGGREGATE, fold_terms, op, terms, node)
+            if result is not MISSING:
+                row[op] = result
+            rows.append(row)
+        return rows
+
+    @staticmethod
+    def _row_keys(row: dict, order_by, group_by) -> list:
+        """The values a grouped ``row`` is ordered by: its aggregate (``"aggregate"``) or one of its group values."""
+        return [next((v for k, v in row.items() if k != "group"), MISSING) if term == "aggregate"
+                else row["group"][group_by.index(term)] for term, _ in order_by]
+
+    def _ordered(self, items, keys_of, order_by, part):
+        """``items`` sorted by ``order_by`` (``[term, "asc" | "desc"]`` items): ``keys_of(item)`` gives the item's
+        values, one per item of ``order_by``.  Stable, so ties keep their scan order; a value no order ranks raises,
+        and under the agent rules two kinds of different ranks are refused as a comparison of them is.  A MISSING
+        value sorts last, ``asc`` or ``desc``, after the UNKNOWN and then the NO_VALUE ones (D83)."""
+        keyed = [(item, keys_of(item)) for item in items]
+        for index, (_, direction) in reversed(list(enumerate(order_by))):
+            for _, values in keyed:
+                _tagged(part, _checked_order, "order_by", values[index])
+            descending = direction == "desc"
+            # a MISSING value sorts last in both directions (as min and max skip it); ties keep their order
+            keyed.sort(key=lambda pair: _sort_key(pair[1][index], descending), reverse=descending)
+            present = [pair[1][index] for pair in keyed if not any(pair[1][index] is last for last in _LAST)]
+            for left, right in zip(present, present[1:]):
+                _tagged(part, check_kinds, "order_by", left, right)
+        return [item for item, _ in keyed]
 
     @_consistent
     def query(self, tree: Mapping, *, with_members: bool = False, selection=None) -> dict:
@@ -1333,55 +1927,105 @@ class Operations:
                                  "Database.snapshot_at(<ref>) and query it")
         origin, where, select, aggregate = tree["from"], tree.get("where"), tree.get("select"), tree.get("aggregate")
         of_type = tree.get("of_type")
-        if of_type is not None and self.schema is not None:
-            self.schema.entity(of_type)
+        if origin[0] == "extent" and self.schema is None:
+            raise _plain(_invalid("A query's 'from' extent needs the semantic catalog: the catalog says which types "
+                                  "are the subtypes of a type and where their entities are; over stored structure "
+                                  "alone, start at a cell or a root"))
         if self.schema is not None:
-            self._check_declared(origin, of_type, where, aggregate, select)
+            self.check_declared(tree)
         session_reader = self.reader
-        if self.schema is not None and type(session_reader) is _SessionReader:
-            self.reader = _QueryReader(self.source, self.schema)
+        if self.schema is not None and type(session_reader) is _ConceptReader:
+            self.reader = _QueryReader(self.source, self.schema, self._convert)
         try:
             return self._query(tree, version, origin, where, select, aggregate, of_type, with_members, selection)
         finally:
             self.reader = session_reader
 
     def _query(self, tree, version, origin, where, select, aggregate, of_type, with_members, selection) -> dict:
-        with self.reading():
+        with self.reading(), counting_skipped() as skipped:
             members, explain, member_type, used = self._members(origin, where)
             if of_type is not None:
                 allowed = self.schema.subtypes(of_type) if self.schema is not None else frozenset({of_type})
                 members = [(raw, m) for raw, m in members if getattr(type(m), "__type_name__", None) in allowed]
                 member_type = of_type
-            if aggregate is not None and aggregate[0] == "count":
-                rows = [{"count": len(members)}]
+            scanned = members                       # the scan read every member, whatever order and limit keep
+            group_by, order_by, limit = tree.get("group_by"), tree.get("order_by"), tree.get("limit")
+            if group_by is not None:
+                rows = self._grouped(members, group_by, aggregate)
+                if len(aggregate) > 1:
+                    rows = [{**row, aggregate[0]: self._in_term_kind(row[aggregate[0]], member_type, aggregate[1])}
+                            if aggregate[0] in row else row for row in rows]
+                if order_by is not None:
+                    rows = self._ordered(rows, lambda row: self._row_keys(row, order_by, group_by), order_by, _ORDER)
             elif aggregate is not None:
-                rows = [{"sum": _tagged(_AGGREGATE, self._sum, members, aggregate[1])}]
-            elif select is not None:
-                rows = [self._selected(member, select, selection) for _, member in members]
+                value = len(members) if aggregate[0] == "count" else \
+                    self._in_term_kind(_tagged(_AGGREGATE, self._aggregated, aggregate[0], members, aggregate[1]),
+                                       member_type, aggregate[1])
+                rows = [{} if value is MISSING else {aggregate[0]: value}]
             else:
-                rows = [self._row_version(raw, member) for raw, member in members]
-        reads = [t for t in (where, aggregate[1] if aggregate and aggregate[0] == "sum" else None) if t is not None]
+                if order_by is not None:
+                    members = self._ordered(members, lambda pair: [
+                        self._evaluated(_ORDER, term, pair[1]) for term, _ in order_by],
+                        order_by, _ORDER)
+                if limit is not None:
+                    members = members[:limit]
+                if select is not None:
+                    rows = [self._selected(member, select, selection) for _, member in members]
+                else:
+                    rows = [self._row_version(raw, member) for raw, member in members]
+            if group_by is not None:
+                if limit is not None:
+                    rows = rows[:limit]
+                rows = [{**row, "group": [None if value is MISSING else value for value in row["group"]]}
+                        for row in rows]
+        reads = [t for t in (where, aggregate[1] if aggregate and len(aggregate) > 1 else None) if t is not None]
+        reads += list(group_by or ()) + [term for term, _ in order_by or () if term != "aggregate"]
         reads += [["attr", *name.split(".")] for name in select or ()]
         types = [member_type] if member_type is not None else \
-            sorted({getattr(type(m), "__type_name__", type(m).__name__) for _, m in members})
+            sorted({getattr(type(m), "__type_name__", type(m).__name__) for _, m in scanned})
         terms = [] if self.schema is None else self._terms(used, types, reads)
         answer = {"rows": rows, "explain": explain, "version": version, "query": copy.deepcopy(dict(tree)),
                   "terms": terms}
+        caveats = [] if self.schema is None or self.session is None else \
+            _rules.query_caveats(self.schema.model, types, tree, self.session.reports, self.session.write_reports)
+        caveats += _skipped_caveats(tree, skipped)
+        if caveats:
+            answer["caveats"] = caveats
         if with_members and aggregate is None:
             answer["members"] = [self._row_version(raw, member) for raw, member in members]
         return answer
 
-    def _check_declared(self, origin, of_type, where, aggregate, select) -> None:
-        """Refuse, before anything is read, a term whose path names an attribute or a role that the members'
-        type does not declare (catalog mode): read as missing, it would make a sum answer 0.  The members' type
-        is ``of_type`` or the type the ``from`` reaches, subtypes included; when the ``from`` says nothing
-        about it (a root origin, or a cell the catalog does not type), nothing is refused here: each row is
-        checked as it is read (:class:`_QueryReader`).  A step after an attribute that is not a role, or one
-        starting with ``@``, is not checked."""
+    def check_declared(self, tree) -> None:
+        """Refuse (``ProtoValidationError``), before anything is read, a query ``tree`` (of a valid shape) that
+        names what the catalog does not declare: an ``of_type`` that is no type, a step of its ``from`` path, or a
+        term (:meth:`_check_declared`).  Catalog mode only; it reads the catalog alone."""
+        of_type = tree.get("of_type")
+        if of_type is not None:
+            self.schema.entity(of_type)
+        if tree["from"][0] == "extent":
+            self.schema.entity(tree["from"][1])
+        self._check_declared(tree["from"], of_type, tree)
+
+    def _check_declared(self, origin, of_type, tree) -> None:
+        """Refuse, before anything is read, a step of the ``from`` path or a term whose path names an attribute or
+        a role that the type it is read on does not declare (catalog mode): read as missing, a step would make a
+        count answer 0 and a term a sum, with confidence.  The ``from`` path of a ``via`` from a cell the catalog
+        types is checked from that type, subtypes included (a cell named for a supertype may hold an entity
+        reclassified into a subtype).  The members' type is ``of_type`` or the type the ``from`` reaches,
+        subtypes included; when the ``from`` says nothing about it (a root origin, or a cell the catalog does not
+        type), no term is refused here: each row is checked as it is read (:class:`_QueryReader`).  A step after an
+        attribute that is not a role, or one starting with ``@``, is not checked."""
+        if origin[0] == "via" and origin[1][0] == "cell":
+            start = origin[1][1].rsplit("#", 1)[0]
+            if self.schema.has(start):
+                self._check_path(_FROM, origin[2:], start)
+        where, aggregate, select = tree.get("where"), tree.get("aggregate"), tree.get("select")
         base = of_type if of_type is not None else self._static_types(origin)[1]
         if base is None:
             return
-        terms = [(_WHERE, where), (_AGGREGATE, aggregate[1] if aggregate and aggregate[0] == "sum" else None)]
+        terms = [(_WHERE, where), (_AGGREGATE, aggregate[1] if aggregate and len(aggregate) > 1 else None)]
+        terms += [(_GROUP, term) for term in tree.get("group_by") or ()]
+        terms += [(_ORDER, term) for term, _ in tree.get("order_by") or () if term != "aggregate"]
         terms += [(f"the selected path {name!r}", ["attr", *name.split(".")]) for name in select or ()]
         for part, term in terms:
             stack = [] if term is None else [term]
@@ -1395,16 +2039,25 @@ class Operations:
                     stack.extend(node[1:])
 
     def _check_path(self, part: str, steps, base: str) -> None:
-        """Check the steps of one ``attr`` from members of the catalogued type ``base``."""
-        for step in steps:
+        """Check the steps of one ``attr`` (or of the ``from`` path, ``part`` :data:`_FROM`) from members of the
+        catalogued type ``base``.  A step of an ``attr``, not its last, through a many end is refused
+        (:func:`many_step_refusal`): it names no single value, and read anyway it fails on the collection, or reads
+        as missing (an empty answer) where the end holds no member.  A ``via`` follows a many end."""
+        for index, step in enumerate(steps):
             if not isinstance(step, str) or step.startswith("@"):
                 return
-            found = [e for e in (self.schema.element(t, step) for t in self.schema.subtypes(base)) if e is not None]
+            found = [(t, e) for t in sorted(self.schema.subtypes(base))
+                     for e in (self.schema.lookup(t, step),) if e is not None]
             if not found:
-                raise _plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}"))
-            targets = {e["target"] for e in found if "target" in e}
+                error = _plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}"))
+                error.undeclared = (base, step)         # what is not declared, for the session to explain (D101)
+                raise error
+            targets = {e["target"] for _, e in found if "target" in e}
             if len(targets) != 1 or len(targets) != len(found):
                 return                      # an attribute (or roles to different types): not followed further
+            if part != _FROM and index < len(steps) - 1 and not all(single_end(e) for _, e in found):
+                owner = base if self.schema.lookup(base, step) is not None else found[0][0]
+                raise _plain(_invalid(f"{part}: {many_step_refusal(owner, step)}"))
             [base] = targets
 
     def _traverse(self, origin, roles) -> list:
@@ -1421,10 +2074,33 @@ class Operations:
         for role in roles:
             out, seen = [], {}
             for _, record in current:
-                self._reached((unwrap_entry(raw) for raw in self.reader.members(_stored_step(record, role))),
+                name = role if self.schema is None else \
+                    self.schema.current_name(getattr(type(record), "__type_name__", None), role)
+                self._reached((unwrap_entry(raw) for raw in self.reader.members(_stored_step(record, name))),
                               record, role, out, seen)
             current = out
         return current
+
+    def _extent(self, type_name: str) -> list:
+        """The members ``(handle, record)`` of the extent of ``type_name``: every current entity of the type or of
+        a subtype, in cell name order.  Its cells are found by the type family's cell prefixes
+        (:func:`~proto_db.semantic.migrations._family`, the family the audits read: a record lives in a cell named
+        for its own type or any supertype of it, under reclassification and multiple inheritance), and each is read
+        through the reader, which converts it (D78).  Through a transaction the reads are those of the audits of a
+        family (D73): the cell names (``CELL_NAMES``, so a concurrent creation or removal of a cell conflicts) and
+        every cell of the family (``CELL``, so a concurrent change conflicts)."""
+        from .migrations import _family, family_cells
+        prefixes, kinds = _family(self.schema.model, type_name)
+        names = self.source.mutable_names
+        names = names() if callable(names) else names
+        out = []
+        for name in family_cells(names, prefixes):
+            record = self.reader.cell(name)
+            if record is None or getattr(type(record), "__type_name__", None) not in kinds:
+                continue
+            reached(None, name, record)
+            out.append((MutableObject(name), record))
+        return out
 
     def _reached(self, raws, holder=None, step=None, out=None, seen=None) -> list:
         """Append to ``out`` each ``(stored value, member)`` of ``raws`` not yet ``seen``, followed; with a
@@ -1446,7 +2122,10 @@ class Operations:
 
     def _static_types(self, origin) -> tuple:
         """The roles a ``via`` from a cell crosses, ``[(owner type, role)]``, and its members' type, as the
-        catalog declares them (``None`` when not known: a root origin)."""
+        catalog declares them (``None`` when not known: a root origin); an extent crosses none and its members are
+        of its type (subtypes included)."""
+        if self.schema is not None and origin[0] == "extent":
+            return [], origin[1]
         if self.schema is None or origin[0] != "via" or origin[1][0] != "cell":
             return [], None
         type_name = origin[1][1].rsplit("#", 1)[0]
@@ -1476,12 +2155,14 @@ class Operations:
                 else:
                     owner_type = getattr(type(record), "__type_name__", None)
                     element = self.schema.element(owner_type, last) if self.schema.has(owner_type) else None
-                    if element is not None and "target" in element and not _single(element):
+                    if element is not None and "target" in element and not single_end(element):
                         info = self.schema.end_index(owner_type, last)
                         return (*self._indexed(None if _unset(collection) else collection, info, conjuncts,
                                                source, record, last),
                                 member_type or info.member_type, used)
             pairs = _tagged(_FROM, self._traverse, origin[1], origin[2:])
+        elif origin[0] == "extent":
+            pairs = _tagged(_FROM, self._extent, origin[1])
         else:
             pairs = _tagged(_FROM, self._traverse, origin, ())
         kept = _tagged(_WHERE, self._satisfying, [(raw, m) for raw, m in pairs if is_atom(m)], conjuncts)
@@ -1565,9 +2246,10 @@ class Operations:
         out, seen = [], set()
 
         def add(type_name, name):
-            element = self.schema.element(type_name, name)
-            if element is None or (type_name, name) in seen:
+            element = self.schema.lookup(type_name, name)       # an alias names the element by its current name
+            if element is None or (type_name, element["name"]) in seen:
                 return element
+            name = element["name"]
             seen.add((type_name, name))
             certification = element.get("certification", self.schema.entity(type_name).get("certification"))
             out.append({"type_name": type_name, "name": name, "kind": _kind(element), "certification": certification})
@@ -1635,6 +2317,25 @@ def _check_planned_kinds(elements, kinds) -> None:
                 check_kinds(op, stored, value) if attr_left else check_kinds(op, value, stored)
 
 
+def _linked(value, role: str | None) -> list:
+    """The handles a stored end value designates: the handle of a ``one`` end (bound or not), the members of a
+    collection (entries unwrapped); with ``role``, the value of that role of each relationship atom it holds."""
+    if _unset(value):
+        return []
+    if hasattr(value, "elements") and not isinstance(value, DBObject):
+        members = [unwrap_entry(element) for element in value.elements()]
+    else:
+        members = [value]
+    if role is not None:
+        members = [_stored_step(member, role) for member in members if isinstance(member, DBObject)]
+    return [handle for handle in (_handle_of(member) for member in members) if handle is not None]
+
+
+def _as_key(value):
+    """A maintained key as an entry stores it: ``UNKNOWN`` and ``NO_VALUE`` are no key (``MISSING``; D83)."""
+    return MISSING if value is UNKNOWN or value is NO_VALUE else value
+
+
 def _same_key(old, new) -> bool:
     if old is MISSING or new is MISSING:
         return old is new
@@ -1662,20 +2363,173 @@ class _AnyName:
 _ANY_NAME = _AnyName()
 
 
+#: The values an ``order_by`` puts after every present value, in either direction, in this order (D79, D83).
+_LAST = (UNKNOWN, NO_VALUE, MISSING)
+
+
+def _sort_key(value, descending: bool) -> tuple:
+    """The sort key of ``value`` for one pass of an ``order_by`` (the sort is reversed when ``descending``): an
+    UNKNOWN, a NO_VALUE and a MISSING value end up last in either direction, in that order (D83)."""
+    for index, last in enumerate(_LAST):
+        if value is last:
+            return (0, -index) if descending else (1, index)
+    return (1 if descending else 0, order_key(value))
+
+
+def _skipped_caveats(tree: Mapping, counts: dict) -> list:
+    """The caveats ``{"kind": "skipped_unknown", "skipped": n, "path"}`` of the query ``tree`` (D83): one per
+    aggregate term of the tree that skipped ``n > 0`` UNKNOWN values (``counts``, from
+    :func:`~proto_db.semantic.expressions.counting_skipped`), ``path`` being the slash path of the term (as the rule
+    caveats and the diagnostics name terms): ``/aggregate/1`` for the query's aggregate, ``<path of the
+    aggregate node>/2`` for an aggregate inside a ``where``, ``group_by`` or ``order_by`` term.  In the order of
+    the tree: ``where``, ``aggregate``, ``group_by``, ``order_by``, each depth first."""
+    if not counts:
+        return []
+    parts = [("/where", tree.get("where"))]
+    aggregate = tree.get("aggregate")
+    if aggregate and len(aggregate) > 1:
+        parts.append(("/aggregate/1", aggregate[1]))
+    parts += [(f"/group_by/{i}", term) for i, term in enumerate(tree.get("group_by") or ())]
+    parts += [(f"/order_by/{i}/0", term) for i, (term, _) in enumerate(tree.get("order_by") or ())
+              if term != "aggregate"]
+    remaining, found = dict(counts), []
+
+    def note(node, path: str) -> None:
+        skipped = remaining.pop(id(node), 0)
+        if skipped:
+            found.append({"kind": "skipped_unknown", "skipped": skipped, "path": path})
+    for path, term in parts:
+        if term is None:
+            continue
+        if path == "/aggregate/1":
+            note(term, path)
+        stack = [(term, path)]
+        while stack:
+            node, here = stack.pop()
+            if not isinstance(node, list) or not node or not isinstance(node[0], str) or node[0] == "const":
+                continue
+            if node[0] in AGGREGATES and node[0] != "count" and len(node) > 2:
+                note(node[2], f"{here}/2")
+            stack.extend(reversed([(child, f"{here}/{i}") for i, child in enumerate(node[1:], start=1)]))
+    return found
+
+
+def _check_instantiable(schema, type_name: str, entity: Mapping, where: str) -> None:
+    """Refuse an entity whose type is ``type_name`` itself when the type is abstract or complete (spec section 11,
+    D84): ``ProtoValidationError`` naming the subtypes an entity may be of instead."""
+    for field, why in (("abstract", "no entity is of the type itself"),
+                       ("complete", "every entity is of one of its subtypes")):
+        if entity.get(field):
+            below = sorted(name for name in schema.subtypes(type_name) if name != type_name)
+            raise _invalid(f"{where}: {type_name!r} is {field}: {why}; an entity is of one of its subtypes "
+                           f"{below}")
+
+
+def _check_not_disjoint(model: Mapping, current: str, type_name: str, where: str) -> None:
+    """Refuse a reclassification from ``current`` to ``type_name`` when a type of one's linearization is disjoint with a
+    type of the other's (spec section 11, D84): the entity would be, over its history, of two disjoint types."""
+    entities = model["entities"]
+    targets = set(_compose.linearization(model, type_name))
+    for node in _compose.linearization(model, current):
+        clash = sorted(set(entities[node].get("disjoint_with", ())) & targets)
+        if clash:
+            raise _invalid(f"{where}: {node!r} and {clash[0]!r} are disjoint: no entity of one becomes one of the "
+                           f"other")
+
+
+def _check_enumeration(model: Mapping, element: Mapping, value, type_name: str, where: str,
+                       cell: str | None = None) -> None:
+    """Refuse ``value`` as the value of the field ``element`` of ``type_name`` when the field names an enforced
+    enumeration (spec section 11, D84) that does not declare it: ``ProtoConstraintError`` named
+    ``<type>.<field>.enumeration``.  Nil clears the field; ``UNKNOWN`` and ``NO_VALUE`` are the opt-in of D83.  An
+    enumeration that is not enforced is an operational rule of level ``described``: never checked."""
+    name = element.get("enumeration")
+    if name is None or value is None or value is UNKNOWN or value is NO_VALUE:
+        return
+    found = model.get("enumerations", {}).get(name)
+    if found is None:       # composition makes it impossible; a catalog that says so is not trusted (fail closed)
+        raise ProtoCorruptionError(f"{where}: {type_name}.{element['name']} names the enumeration {name!r}, which the "
+                                   f"semantic catalog does not declare")
+    if not found.get("enforced"):
+        return
+    if type(value) is str and value in found["values"]:
+        return
+    rule = f"{type_name}.{element['name']}.enumeration"
+    raise ProtoConstraintError(f"{where}: {value!r} is not a value of the enforced enumeration {name!r} of "
+                               f"{type_name}.{element['name']}: {list(found['values'])}",
+                               constraint=rule, meaning=found.get("meaning") or f"A value of {name}", entity=cell,
+                               values={element["name"]: value})
+
+
+def _check_transition(element: Mapping, old, new, type_name: str, where: str, cell: str) -> None:
+    """Refuse the update of the field ``element`` of ``type_name`` from ``old`` (its current value, the default when it
+    holds none) to ``new`` when ``old`` is a state of its lifecycle (a declared value; Task 21, D84) and ``new`` is
+    not one of the states ``old`` moves to: ``ProtoConstraintError`` named ``<type>.<field>.transitions``.  A state that
+    is not a key of the lifecycle is final.  Writing the current value again is no transition; a field without a state
+    (nil, unset without a default, ``UNKNOWN``, ``NO_VALUE``) may take any value, as at creation."""
+    if type(old) is not str or old not in element.get("values", ()) or (type(new) is str and new == old):
+        return
+    allowed = element["transitions"].get(old, ())
+    if type(new) is str and new in allowed:
+        return
+    name = element["name"]
+    shown = "nil" if new is None else new if type(new) is str else describe_operand(new)
+    successors = ", ".join(allowed) if allowed else f"none, {old} is a final state"
+    raise ProtoConstraintError(f"{where}: {old} -> {shown} is not a transition of the lifecycle of {type_name}.{name} "
+                               f"(from {old}: {successors})",
+                               constraint=f"{type_name}.{name}.transitions",
+                               meaning=f"The lifecycle of {type_name}.{name}", entity=cell, values={name: new})
+
+
+def _without_value(element: Mapping, value, defaults: bool) -> bool:
+    """Whether a field holding ``value`` has no value: nil, or absent without a default (when ``defaults``)."""
+    return value is None or (value is MISSING and not (defaults and "default" in element))
+
+
+def _missing_required(type_name: str, missing: list, message: str, cell: str | None = None) -> ProtoConstraintError:
+    """The refusal of a write that leaves the required fields ``missing`` of ``type_name`` without a value: like every
+    structural rule refused at write (a cardinality, an enforced value type or enumeration), a
+    ``ProtoConstraintError``, named after the first missing field's rule ``<type>.<field>.required`` (the one a
+    ``tighten`` migration audits), with every missing field ``MISSING`` in its ``values`` (Task 22h)."""
+    first = missing[0]
+    return ProtoConstraintError(message, constraint=f"{type_name}.{first}.required",
+                                meaning=f"Every {type_name} has a {first}", entity=cell,
+                                values={name: MISSING for name in missing})
+
+
+def _check_absence(element: Mapping, value, type_name: str, where: str) -> None:
+    """Refuse ``UNKNOWN`` or ``NO_VALUE`` as the value of a field that does not declare ``unknown_allowed`` (D83):
+    the distinction is opt-in per attribute, so every other field keeps reading ``None`` for absent (E5)."""
+    if (value is UNKNOWN or value is NO_VALUE) and not element.get("unknown_allowed"):
+        raise _invalid(f"{where}: {element['name']!r} of {type_name!r} does not declare unknown_allowed, so it "
+                       f"cannot hold {value!r}")
+
+
+def _checked_order(clause: str, value) -> None:
+    """Refuse a ``group_by`` or ``order_by`` value that no order ranks (a list, a map, NaN); MISSING is ranked."""
+    if value is not MISSING and not is_orderable(value):
+        raise _operand_error(f"The query's {clause!r} needs values that have an order, not {describe_operand(value)}",
+                             value)
+
+
 def check_query(tree) -> None:
     """Check the shape of a query tree (spec section 11), before anything is read: its keys, a ``from`` that
-    is a ``via`` from a root or a cell or a bare root, a ``where`` and an ``aggregate`` term that are
-    expressions of the language, an ``aggregate`` that is ``["sum", term]`` or ``["count"]``, a ``select``
+    is a ``via`` from a root or a cell, a bare root or a type's extent (``["extent", type name]``), a ``where`` and an ``aggregate`` term that are
+    expressions of the language, an ``aggregate`` that is ``["count"]`` or ``[op, term]``, ``group_by``, ``order_by`` and ``limit``, a ``select``
     that is a list of attribute paths.  ``ProtoValidationError`` names what is wrong."""
     if not isinstance(tree, Mapping):
-        raise _invalid(f"A query is a mapping (spec section 11), not {type(tree).__name__}")
+        raise _invalid(f"A query is a mapping, not {type(tree).__name__}")
     unknown = sorted(set(tree) - _QUERY_KEYS)
     if unknown:
         raise _invalid(f"A query has the keys {sorted(_QUERY_KEYS)}; unknown keys {unknown}")
     origin = tree.get("from")
-    if not isinstance(origin, list) or not origin or origin[0] not in ("via", "root"):
-        raise _invalid(f"A query's 'from' is a via expression or a bare root, not {origin!r}")
-    check_ast(origin, in_query=True)
+    if not isinstance(origin, list) or not origin or origin[0] not in ("via", "root", "extent"):
+        raise _invalid(f"A query's 'from' is a via expression, a bare root or a type's extent, not {origin!r}")
+    if origin[0] == "extent":
+        if len(origin) != 2 or not isinstance(origin[1], str) or not origin[1]:
+            raise _invalid(f"A query's 'from' extent is [\"extent\", <type name>], not {origin!r}")
+    else:
+        check_ast(origin, in_query=True)
     if origin[0] == "via" and origin[1][0] == "self":
         raise _invalid("A query has no current element: its 'from' starts at a root or a cell")
     if tree.get("where") is not None:
@@ -1686,11 +2540,37 @@ def check_query(tree) -> None:
         raise _invalid(f"A query's 'select' is a list of attribute paths, not {select!r}")
     aggregate = tree.get("aggregate")
     if aggregate is not None:
-        if not isinstance(aggregate, list) or not aggregate or aggregate[0] not in ("sum", "count") \
-                or len(aggregate) != (2 if aggregate[0] == "sum" else 1):
-            raise _invalid(f"A query's 'aggregate' is ['sum', term] or ['count'], not {aggregate!r}")
-        if aggregate[0] == "sum":
+        if not isinstance(aggregate, list) or not aggregate or aggregate[0] not in AGGREGATES \
+                or len(aggregate) != (1 if aggregate[0] == "count" else 2):
+            raise _invalid(f"A query's 'aggregate' is ['count'] or [op, term] with op one of sum, min, max, avg, "
+                           f"not {aggregate!r}")
+        if aggregate[0] != "count":
             check_ast(aggregate[1], in_query=True)
+    group_by, order_by, limit = tree.get("group_by"), tree.get("order_by"), tree.get("limit")
+    if group_by is not None:
+        if aggregate is None:
+            raise _invalid("A query's 'group_by' needs an 'aggregate': it gives one row per group")
+        if not isinstance(group_by, list) or not group_by:
+            raise _invalid(f"A query's 'group_by' is a non-empty list of terms, not {group_by!r}")
+        for term in group_by:
+            check_ast(term, in_query=True)
+    if order_by is not None:
+        if not isinstance(order_by, list) or not order_by or not all(
+                isinstance(item, list) and len(item) == 2 and item[1] in ("asc", "desc") for item in order_by):
+            raise _invalid(f"A query's 'order_by' is a non-empty list of [term, 'asc' | 'desc'] items, not "
+                           f"{order_by!r}")
+        for term, _ in order_by:
+            if term == "aggregate":
+                if group_by is None:
+                    raise _invalid("An 'order_by' term 'aggregate' needs a 'group_by'")
+                continue
+            check_ast(term, in_query=True)
+            if group_by is not None and term not in group_by:
+                raise _invalid(f"A grouped query's 'order_by' terms are its group terms or 'aggregate', not {term!r}")
+        if aggregate is not None and group_by is None:
+            raise _invalid("An 'order_by' with an 'aggregate' needs a 'group_by': an aggregate alone is one row")
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise _invalid(f"A query's 'limit' is an int of at least 1, not {limit!r}")
     of_type = tree.get("of_type")
     if of_type is not None and (not isinstance(of_type, str) or not of_type):
         raise _invalid(f"A query's 'of_type' is a type name, not {of_type!r}")

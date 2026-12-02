@@ -22,6 +22,16 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/registry/` | A space using the format-5 feature `registry`: a format-4 segment, then the format-5 segment opened by an install of the module `conformance.sales` and its dependency `conformance.base`, after the module `base` that every first install adds (`installed`): the catalog objects of `catalog_names` (records whose only parent is their registry name), the `proto_db.registry.ModuleList` of `__currentModules` and the `proto_db.registry.Catalog` of `__catalog` |
 | `vectors/catalog/space/` | A space using the format-6 feature `catalog`: a format-4 segment, then the format-6 segment opened by the first record of the semantic catalog (`catalog_model.json` stored as `__semanticCatalog`), which also holds a later commit's `__intentLog` |
 | `vectors/catalog/canonical.msgpack` | The canonical form of that catalog (ruling R258): what two implementations compare |
+| `vectors/catalog/statements-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the statements of `statements_model.json` in commit order (D74, D76): what two implementations compare after composing statements |
+| `vectors/catalog/statement-record-value.msgpack` | The atom envelope of a `proto_db.catalog.Statement` (alias 36) whose `value` is a ref to a `proto_db.catalog.Extension` record (`VALUE_OR_RECORD`) |
+| `statements_model.json` | The statements of the statements vector over `catalog_model.json` (`catalog`): a definition of `conformance.sales.Customer` accepted and then replaced, a definition of `conformance.sales.Order.total` accepted, replaced, and restored by the retraction of its replacement, a definition of `conformance.sales.RushOrder.total` committed before it (the subtype's own statement wins), and a definition of `conformance.sales.Product` accepted and then retracted; their ids do not sort in commit order |
+| `vectors/catalog/migrations-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the migration statements of `migrations_model.json` (D78): a rename, a change of type and a retirement composed into the catalog |
+| `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
+| `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
+| `vectors/catalog/promote-note-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the `promote_note` statements of `promote_note_model.json` (D82): a promotion leaves its field as it is, its statement joining the field's provenance |
+| `promote_note_model.json` | The `promote_note` statements of the promote_note vector over `catalog_model.json` (`catalog`): the promotion of the note `name` of `conformance.sales.Product` and of the note `number` of `conformance.sales.Order` (inherited by `RushOrder`) with a conversion; and `conversions`, stored record states with their entity's notes and the state they convert to |
+| `vectors/catalog/data-extensions-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the statements of `data_extensions_model.json` (D76): data extensions folded as layer 2, before every other statement |
+| `data_extensions_model.json` | The statements of the data extensions vector over `catalog_model.json` (`catalog`): a data extension of `conformance.sales.Customer` (module `data:crm`: a field, a computed attribute, an optional role with its inverse, an operational rule, the type's meaning), a definition of the new field committed after it, a data extension of `conformance.sales.Order` (module `data:sales`: a field its subtype inherits, a new label of a code field) and a later `data:crm` extension restating the field's meaning; their ids do not sort in commit order |
 | `catalog_model.json` | The neutral model of the catalog vector (`proto_db.catalog.model`): types `conformance.sales.Customer`, `Order`, `OrderLine` and the subtype `RushOrder`, modules `base`, `conformance.catalog_base` and `conformance.catalog_sales` |
 | `vectors.sha256` | The SHA-256 of every vector file and of `manifest.json`, sorted by path; `format-spec.rst` states this file's own digest |
 | `vectors/cluster/<uuid>.seg` | The segment of one cluster commit: a `SpaceRoot` with its lease term, epoch and predecessor |
@@ -46,14 +56,15 @@ Every description is a JSON object with one key.
 `["fixed", offset_us, name]`, `["instant", key]` (the fields are the UTC instant, fold 0) or
 `["zone", key]` (a time's zone; in a datetime only the format-3 wall-clock form), `{"timedelta": [days, seconds, us]}`, `{"uuid": "<32 hex>"}`,
 `{"list": [...]}`, `{"tuple": [...]}`, `{"map": [[key, value], ...]}` (in order),
-`{"missing": true}`, `{"mutable": "name"}`,
+`{"missing": true}`, `{"unknown": true}` (`UNKNOWN`, format 8), `{"no_value": true}` (`NO_VALUE`, format 8; the agent interface spells both the same way),
+`{"mutable": "name"}`,
 `{"ref": {"segment": "<32 hex>", "offset": n, "type": "type name"}}`.
 
 **Stored objects** (database contents): `{"object": type, "attrs": [[name, ...], ...]}` (a
 record, attributes sorted by name), `{"opaque": type, "attrs": [...]}` (a record of a type the
 reader has no class for), `{"registry": type, "attrs": [...]}` (a record of one of the runtime
 registry's types: `proto_db.registry.ModuleList`, `proto_db.registry.Catalog`), `{"catalog": type, "attrs": [...]}` (a
-record of one of the semantic catalog's types, `proto_db.catalog.SemanticCatalog` to `proto_db.catalog.IntentRecord`,
+record of one of the semantic catalog's types, `proto_db.catalog.SemanticCatalog` to `proto_db.catalog.Statement`,
 attributes sorted by name), `{"collection": type, "elements": [...]}` (List, Set) or
 `{"collection": type, "items": [[key or element, value or count], ...]}` (the dictionaries,
 CountedSet), in the collection's iteration order. A record with parents also has `"parents": [...]`, its parents in
@@ -168,6 +179,116 @@ A reader passes when, for every entry of `manifest.json`:
     with its exponent; a `via` gives a `tuple` of the members reached, in first-reached order), or the
     refusal `{"error": "validation"}` (ProtoValidationError) or `{"error": "not_supported"}`
     (ProtoNotSupportedError, a reserved operator), whether the check or the evaluation raises it.
+
+15. `attribution_database`: as `registry_database`, for its `segments` (format 4, then format 8). Its
+    first commit declares no attribution: that version's DatabaseRoot has no `attribution` key (unknown).
+    Its second commit is attributed: the record of `proto_db.catalog.Attribution` (alias 35, the feature
+    `semantic_evolution`) opens the format-8 segment, whose first record it is, with no parents; the
+    DatabaseRoot of that version (`attribution.version`) carries `attribution`, a ref to it, whose fields
+    are `attribution.fields`. The root record is version 8: a reader of format 7 refuses it.
+
+16. `statements`: the statements of the evolving semantic model (format spec, "Statements"). `model`
+    (`statements_model.json`) lists statements as items: their fields by name, with `transaction` and
+    `sequence`, the commit order. Compose the catalog of `catalog` (`catalog_model.json`) with the
+    statements in force in `(transaction, sequence)` order, never in id order (the ids do not sort in it).
+    A statement is in force when its status is `accepted` and no statement that retires it supersedes it:
+    a retraction or a withdrawal retires its target, a replacement retires its target only while the
+    replacement is itself in force (retracting `stmt#5…` restores `stmt#b…`). A definition of an element
+    reaches the copies its subtypes inherit unless a more specific type redefines that element's meaning,
+    in the code or by a definition in force, whatever the commit order (`stmt#6…` on
+    `conformance.sales.RushOrder.total` keeps its text although `stmt#b…` folds after it). Its canonical
+    form must be the bytes of
+    `canonical`, a map of `code_entities` (the catalog's own entities), `entities`, `module_set` and
+    `modules`. `record_value` is a file holding the atom envelope of a `proto_db.catalog.Statement`
+    (alias 36, the feature `semantic_evolution`, no parents) whose `value` is a ref to a
+    `proto_db.catalog.Extension` record: decoding it gives `state`, and encoding that state gives its bytes.
+
+17. `rules_database`: as `attribution_database`, for its `segments` (format 4, then format 8). The format-8
+    segment is opened by the first of the two `proto_db.catalog.ValidationReport` records (alias 37, the feature
+    `semantic_evolution`, no parents) of the commit report of version `commit_report.version`: the root
+    `__commitReport` of that version is a List of them, whose fields are `commit_report.reports` (a report's
+    `violators` is a tuple of cell names; read as a list here). The version `commit_report.dropped_at`, written by a
+    commit without a report, has no `__commitReport`. Each of those records is also the entry of its rule in the root
+    `__semanticWriteReports` (a Dictionary from a rule name to the report of the latest commit that violated it since
+    its latest audit), whose fields are `write_reports.reports`, at the version `write_reports.version` and, unchanged,
+    at `write_reports.kept_at` (decision D99). The root record is version 8. `constraint_level` is a file
+    holding the atom envelope of a `proto_db.catalog.Constraint` (alias 32) that carries `level`: its features are
+    `features` (`catalog` and `semantic_evolution`, decided from the key `level` in its state), so its record is
+    version `version` (8); decoding it gives `state`, and encoding that state gives its bytes.
+
+18. `reports_database`: as `rules_database`, for its `segments` (format 4, then format 8), whose format-8 segment
+    is opened by the first of the `proto_db.catalog.ValidationReport` records (kind `audit`) the root
+    `__semanticReports` of version `audit_reports.version` holds: a Dictionary from a rule name to its latest audit
+    report, whose fields are `audit_reports.reports` (a report's `violators` is a tuple of cell names, absent when
+    none; read as a list here). The version `audit_reports.replaced_at` holds `audit_reports.replaced`: the next audit
+    of one rule replaced its report and the other stayed. `constraint_examples` is a file holding the atom envelope
+    of a `proto_db.catalog.Constraint` (alias 32) that carries `examples_conforming` and `examples_violating`
+    (each a tuple of maps from an attribute name to a value): its features are `features` (`catalog` and
+    `semantic_evolution`, decided from the presence of any of the keys `level`, `examples_conforming` and
+    `examples_violating` in its state), so its record is version `version` (8); decoding it gives `state`, and
+    encoding that state gives its bytes.
+
+19. `unknown_database`: as `attribution_database`, for its `segments` (format 4, then format 8). The value kinds
+    `@unknown` (`UNKNOWN`: the value exists and is not known) and `@novalue` (`NO_VALUE`: it is known not to
+    exist), body the integer 0, are valid only as the direct value of a record attribute (D83). The first
+    commit's records hold neither and are format 4, byte for byte; the second commit's record `held` holds both
+    (`tax_id` UNKNOWN, `score` NO_VALUE), so its features are `semantic_evolution` (decided from the top-level
+    values of its state) and it opens the format-8 segment. The root record is version 8: a reader of format 7
+    refuses it (ProtoNotSupportedError), never reading either value as nil or as absent. The `values` vectors
+    `unknown` and `novalue` give the two wire forms; the `invalid` vectors `value-unknown-*` and `value-novalue-*`
+    a body other than 0 and each form inside a list, a tuple or a map key (`corruption`).
+
+20. `migrations`: declared migrations (format spec, "Migrations"; D78). `model` (`migrations_model.json`) lists
+    statements of kind `migration` as items, as in step 16; a migration statement's `value` is the item of a
+    `proto_db.catalog.Migration` (`op`, `from` and `to`, the element before and after, `conversion`, `state`).
+    Compose them over `catalog` as in step 16, a migration at the place of its first acceptance (the replacement
+    `stmt#1…` that moves the rename to `complete` keeps the rename's place): a `rename` renames the element and
+    every copy its subtypes inherit and appends the old name to their `aliases`, a `change_type` sets
+    `value_type`, a `retire` sets `retired`, and each element takes the `storage` its `to` states (when it states
+    one). Its canonical form must be the bytes of `canonical`. Then convert each record of `conversions`: the
+    migrations of its `type` and its supertypes, in that order, each applied when the record holds the migration's
+    `from` storage key and the `to` key differs (an element's storage key is its `storage`, else its `name`; a
+    `change_type` moves the value to a fresh key `name~k`, a `retire` to `name~retired`), the value moved to the `to`
+    key, through the conversion for a `change_type` (evaluated with the stored record as the current element, the
+    converted attribute read under its `from` key); a result not of the new kind (nor nil) is refused. The result
+    must be `converted`; `null` means no migration applies and the record converts to itself. `record` is a file holding the atom envelope of a `proto_db.catalog.Migration` (alias 38, the feature
+    `semantic_evolution`, no parents) whose `from`, `to` and `conversion` are refs: decoding it gives `state`, and
+    encoding that state gives its bytes. A reader of format 7 refuses it.
+
+21. `data_extensions`: data modules (format spec, "Statements", "Data extensions"; D76). `model`
+    (`data_extensions_model.json`) lists statements as items, as in step 16; a `data_extension` statement's `value`
+    is the item of an Extension (`module` `data:<module>`, `extends`, `entity`, `elements`). Compose as in step 16,
+    with layer 2 first: fold `catalog`'s Module items plus one Module item per `data_extension` in force, named by
+    its statement id, depending on every catalog module and on the previous data extension in commit order, with the
+    normative module fold; put each data extension's `module` before its statement id in every element's and
+    entity's `provenance`; then compose the other statements in commit order. Its canonical form must be the bytes
+    of `canonical`, whatever order the statements are listed in.
+22. `uml`: the ER and UML additions (format spec, "Generalization and enumerations"; D84). `model`
+    (`uml_model.json`) holds Module items; compose them in `module_set` order with the normative module fold, plus
+    the additions: `abstract` and `complete` are a type's own, `disjoint_with` is stated at both types in code-point
+    order, a bounded end (`2..5`) and its inverse keep their spellings, and an `Enumeration` composes by name with the
+    declaring modules in `provenance`. Its canonical form must be the bytes of `canonical`. `record` is an
+    `Enumeration` atom (alias 39, feature `semantic_evolution`): decode it to the listed `state` and re-encode it
+    byte for byte; a reader of format 7 refuses its version.
+23. `keys_lifecycles`: the relationship keys and lifecycles (format spec, "Generalization and enumerations",
+    "Constraints"; D84, Task 21). `model` (`keys_lifecycles_model.json`) holds Module items; compose them as in step
+    22: the relationship's `key`, added by the later module, and the field's `transitions`, restated identically,
+    are structural; the module that states the key carries `keys_enforced`, so the composed relationship states
+    `key_enforced` true (a key no such module states is described only, and the relationship omits it);
+    `transitions` is a map sorted by state in the canonical form. Its canonical form must be the
+    bytes of `canonical`. `record` is an `Attribute` atom (alias 29) that carries `transitions`, so it uses
+    `semantic_evolution` beside `catalog`: decode it to the listed `state` and re-encode it byte for byte; a reader of
+    format 7 refuses its version.
+24. `promote_note`: the promotion of a note to a stored field (format spec, "Migrations"; D82). `model`
+    (`promote_note_model.json`) lists two `promote_note` migration statements as items, as in step 20, over
+    `catalog`; composed as in step 20, a `promote_note` leaves its field as it is (its statement id joins the field's
+    `provenance`), and the canonical form must be the
+    bytes of `canonical`. Then convert each record of `conversions`, given `notes`, the notes its entity carries at
+    the record's version (`null`: the record is read with no identity, so no note is read): a `promote_note`
+    applies when the record does not hold the field's storage key and `notes` holds the field's name; the field then
+    holds the note's value, through the conversion when the migration states one (evaluated with the record, the
+    note's value in the field, as the current element). The result must be `converted` (`null`: the record converts
+    to itself).
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

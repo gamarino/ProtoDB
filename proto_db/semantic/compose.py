@@ -16,11 +16,14 @@ The fold (normative)
     the fields a module may freely redefine (``label``, ``help``, ``group``, ``order``, ``meaning``,
     ``synonyms``, ``caveats``, ``examples``, ``default``, ``sensitivity``, ``deprecated``,
     ``certification``, ``ext``, the expression of a ``computed`` attribute with its ``languages``, the
-    ``enforced`` and the ``meaning`` and ``message`` of a constraint, the ``meaning`` of an intent)
+    ``level``, ``meaning`` and ``message`` of a constraint, the ``meaning`` of an intent)
     take the newer value; every other field it states is structural and must equal the composed one,
-    else ``ProtoValidationError`` naming the module, the type, the element and the field.  A field it
-    omits is unchanged; a redefined intent's parameter whose type it does not declare keeps the
-    composed type.  ``provenance`` lists the module that defined the element (on a subtype, the module
+    else ``ProtoValidationError`` naming the module, the type, the element and the field.  A constraint's
+    ``enforced`` is structural (spec section 6.1 as amended, D77, amending MVP spec section 5) and always
+    stated: an ``Invariant`` declares its enforcement, so a redefinition that omits it states the default,
+    ``true``, and one that differs from the composed value is refused like any structural change; it changes
+    only through a ``tighten`` or ``relax`` migration.  A field it omits is unchanged; a redefined intent's
+    parameter whose type it does not declare keeps the composed type.  ``provenance`` lists the module that defined the element (on a subtype, the module
     whose contribution introduced it on the type chain, which ``inherited_from`` names), then each
     module that modified it, once, in load order (ties by module name), whatever the fold order.  Entity-level
     fields fold alike (``kind``, ``key`` and ``supertypes`` are structural).
@@ -41,10 +44,52 @@ Subtypes (R280-R282)
     naming R282.  Of the entity-level fields only ``key`` is inherited, and a subtype may not redefine
     it; its ``meaning``, ``label``, ``help``, ``synonyms`` and ``certification`` are its own.
 
+Relationship keys and lifecycles (spec section 11, D84, Task 21)
+    A relationship's ``key`` names its roles and stored fields, each once, the first a role with an inverse: the key
+    is unique among the atoms of the type that the end of that role (on its target) holds, enforced at commit when
+    the relationship is ``key_enforced``.  A Module item that states a relationship's key and carries
+    ``keys_enforced`` (the install of this revision writes it, :func:`mark_enforcing`) enforces the key; a Module item
+    a catalog stored before keys were enforced does not carry it, so its key stays described (an upgrade never makes
+    stored data stricter) until a ``tighten`` promotion or a later module's install, each audited over the stored
+    atoms, enforces it.  ``key_enforced`` composes as information added (any enforcing module enforces the key), is
+    inherited with the key, and is refused on a type without a relationship key.  ``keys_enforced`` is the install's,
+    never the code's: :func:`module_contributions` never states it, and the loading rule compares a stored item
+    without it.  An entity's key is rendered in messages and enforced by nothing (R279, F27).  A field's
+    ``transitions`` (its lifecycle) is structural, like its ``values``: a later module that restates the field states
+    the same one, or adds it where the field had none (a rule on changes, never on stored states).
+
+Declared value types (Task 22e)
+    A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
+    stored field, :func:`mark_enforcing`) enforces the value type of every stored field whose ``provenance`` names it,
+    one it declares or one it restates (with or without the value type): a composed field is enforced when any module
+    of its ``provenance`` carries the marker (information added, inherited with the field; :func:`value_type_enforced`),
+    so the install writes one marker per Module record and none per field; making a stored field enforced this way is
+    audited by the install (``migrations.audit_install``).  A data extension that an acceptance of this revision
+    marked does the same for the fields it states (``statements._data_layer``).  A
+    Module item a catalog stored before value types were enforced does not carry it, so its fields stay described (any
+    value is stored) until a ``tighten`` promotion (``{"value_type_enforced": True}``, the one per-field marker, so a
+    field is promoted on its own) or a later module's install that states the field, each audited over the stored
+    entities, enforces it.  Like ``keys_enforced`` it is the install's, never the code's.  :func:`describe` states ``value_type_enforced`` (true or false) on every stored field,
+    and ``values_enforced`` (true or false) on every field with ``values`` (:func:`values_enforced`, Task 22h).
+
 Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
     only neutral declarations (fields, roles, computed attributes with an expression, other maintained
     aggregates): a Python-only computed there is ``ProtoValidationError``.
+
+Generalization and enumerations (spec section 11, D84)
+    ``abstract``, ``complete`` and ``disjoint_with`` are entity-level fields of a type's own (never inherited) and
+    structural.  ``disjoint_with`` is symmetric after composition: the composed list of a type is, in code-point
+    order, every type it names and every type that names it.  A type is never disjoint with itself, a supertype or
+    a subtype (no entity could be of the subtype), and no type has two disjoint types in its linearization (its
+    entities would be of both): ``ProtoValidationError``.  Every entity has one type, so disjointness is a property
+    of the catalog alone, checked here, and of a reclassification (it never moves an entity between disjoint types).
+
+    A module's ``enumerations`` (the named ``Enum`` of its fields, in name order) compose by name, in load order: the
+    first module defines one, a later one restates it with the same ``values`` and ``enforced`` (structural; its
+    ``meaning`` is free) and joins its ``provenance``.  An enumeration is named like a type and never like one of the
+    model's types (one namespace of perennial names, E3); a field that names it holds its ``values``; a default of a
+    field of an enforced enumeration is one of its values.
 """
 from __future__ import annotations
 
@@ -59,12 +104,13 @@ from ..catalog.atoms import FIELD_DEFAULTS
 from ..catalog.model import check_model
 from ..errors import ProtoValidationError
 from ..registry import DESCRIPTOR, METHOD, Registry, _is_intent, _load_order
+from ..resolution import c3_merge
 from ..values import MISSING, FrozenDict, FrozenList
 from .constraints import check_enforceable, unenforced_reason
 from .descriptors import Aggregate, Computed, Field, IntentSpec, Invariant, Relation, RelationTo, Role, _Descriptor
 
 __all__ = ["module_contributions", "compose", "compose_modules", "describe", "subtypes", "is_a", "index_paths",
-           "linearization"]
+           "linearization", "describe_enumeration"]
 
 #: The ``Module.version`` the MVP writes (R263).
 MODULE_VERSION = "1"
@@ -72,13 +118,16 @@ MODULE_VERSION = "1"
 #: Fields any module may redefine (spec section 5); every other stated field is structural.
 _FREE = frozenset({"label", "help", "group", "order", "meaning", "synonyms", "caveats", "examples", "default",
                    "sensitivity", "deprecated", "certification", "ext"})
-#: Constraint fields that are not structural.
-_FREE_CONSTRAINT = frozenset({"enforced", "meaning", "message", "ext"})
+#: Constraint fields that are not structural; ``enforced`` is structural (spec section 6.1 as amended, D77).
+_FREE_CONSTRAINT = frozenset({"level", "meaning", "message", "examples_conforming", "examples_violating", "ext"})
 #: Entity-level fields any module may redefine.
 _FREE_ENTITY = frozenset({"meaning", "label", "help", "synonyms", "certification"})
 #: The Extension.entity keys and the Entity fields they give, in the order of the catalog.
 _DUNDER_FIELDS = (("__meaning__", "meaning"), ("__label__", "label"), ("__help__", "help"),
-                  ("__synonyms__", "synonyms"), ("__key__", "key"), ("__certification__", "certification"))
+                  ("__synonyms__", "synonyms"), ("__key__", "key"), ("__certification__", "certification"),
+                  ("__abstract__", "abstract"), ("__disjoint_with__", "disjoint_with"), ("__complete__", "complete"))
+#: The entity-level fields stated only when true or non-empty: their default is "absent" (D84).
+_GENERALIZATION = ("abstract", "disjoint_with", "complete")
 #: The fields omitted at their default (format spec, "Omission"): absent means this value.
 _DEFAULTS = FIELD_DEFAULTS
 #: A field an element does not state and that has no default.
@@ -245,7 +294,8 @@ def _slotted_copy(value, engine, slots: tuple, where: str):
 
 
 _INTENT_SLOTS = ("meaning", "requires", "commutes_with", "parameters")
-_INVARIANT_SLOTS = ("tree", "meaning", "enforced", "message", "name")
+_INVARIANT_SLOTS = ("tree", "meaning", "enforced", "message", "name", "level", "examples_conforming",
+                    "examples_violating")
 
 
 def _intent_element(fn, name: str) -> dict:
@@ -265,6 +315,8 @@ def _extension_item(registry: Registry, extension, relationships: frozenset) -> 
     for dunder, field in _DUNDER_FIELDS:
         if dunder in semantic:
             value = _plain_copy(f"{extension.registry_name!r}.{dunder}", semantic[dunder])
+            if field in _GENERALIZATION and not value:
+                continue                    # false or empty: the default, never stated (format spec, "Omission")
             entity[field] = list(value) if type(value) is tuple else value
     if semantic.get("supertypes"):
         entity["supertypes"] = list(_plain(f"{extension.registry_name!r} supertypes", semantic["supertypes"]))
@@ -291,28 +343,121 @@ def _extension_item(registry: Registry, extension, relationships: frozenset) -> 
     return item
 
 
+def _module_enumerations(module_name: str, extensions) -> list:
+    """The Enumeration items the registry extensions ``extensions`` of ``module_name`` declare (the named ``Enum`` of
+    their fields), in code-point order of their names; one declared twice in the module must agree.  Engine code:
+    each field's state is read through the engine class's instance dictionary and copied as plain data (P-C)."""
+    found: dict = {}
+    for extension in extensions:
+        for name, (kind, value) in extension.definitions.items():
+            if kind != DESCRIPTOR or _engine_class(value, (Field,)) is None:
+                continue
+            item = _INSTANCE_DICT.__get__(value).get("enumeration")
+            if item is None:
+                continue
+            item = _plain_copy(f"the field {name!r}", item)
+            known = found.setdefault(item["name"], item)
+            if known != item:
+                raise _invalid(f"module {module_name!r} declares the enumeration {item['name']!r} twice, as {known!r} "
+                               f"and as {item!r}")
+    return [found[name] for name in sorted(found)]
+
+
 def module_contributions(registry: Registry, module_name: str) -> dict:
     """The contributions of the registry module ``module_name`` of ``registry``: its Module item
-    (``name``, ``version``, ``depends``, ``extensions``), the extensions being its semantic ones, in
-    declaration order.  A module ``registry`` does not contain is ``ProtoValidationError``."""
+    (``name``, ``version``, ``depends``, ``extensions``, ``enumerations``), the extensions being its semantic ones, in
+    declaration order, and the enumerations the named ``Enum`` of their fields declare (D84), in name order.  A
+    module ``registry`` does not contain is ``ProtoValidationError``."""
     if module_name not in registry.key:
         raise _invalid(f"the registry {list(registry.key)} does not contain the module {module_name!r}")
     relationships = _relationship_names(registry)
-    extensions = [_extension_item(registry, e, relationships) for e in registry.extensions
-                  if e.module == module_name and _semantic_extension(e)]
+    own = [e for e in registry.extensions if e.module == module_name and _semantic_extension(e)]
+    extensions = [_extension_item(registry, e, relationships) for e in own]
+    enumerations = _module_enumerations(module_name, own)
     item = {"name": module_name, "version": MODULE_VERSION}
     depends = list(registry.depends_of(module_name))
     if depends:
         item["depends"] = depends
     if extensions:
         item["extensions"] = extensions
+    if enumerations:
+        item["enumerations"] = enumerations
+    return item
+
+
+def states_relationship_key(item: Mapping) -> bool:
+    """Whether the Module item ``item`` states the key of a relationship (an Extension whose ``entity`` states ``key``
+    with ``kind`` ``relationship``)."""
+    return any(extension.get("entity", {}).get("kind") == "relationship" and extension.get("entity", {}).get("key")
+               for extension in item.get("extensions", ()))
+
+
+def states_relationship_invariant(item: Mapping, relationships=frozenset()) -> bool:
+    """Whether the Module item ``item`` states a structural (enforced) invariant of a relationship: an Extension of a
+    relationship (its ``entity`` states ``kind`` ``relationship``, or it extends one of ``relationships``) that declares
+    a constraint not declared ``enforced`` false."""
+    return any((extension.get("entity", {}).get("kind") == "relationship" or extension["extends"] in relationships)
+               and any(_element_type(element) == "constraint" and element.get("enforced", True) is not False
+                       for element in extension.get("elements", ()))
+               for extension in item.get("extensions", ()))
+
+
+def _typed_field(element: Mapping) -> bool:
+    """Whether the element item ``element`` states a stored field with a value type (Task 22e)."""
+    return _element_type(element) == "attribute" and element.get("kind", "field") == "field" \
+        and "value_type" in element
+
+
+def value_type_enforced(model: Mapping, element: Mapping) -> bool:
+    """Whether the value type of the composed stored field ``element`` of ``model`` is enforced (Task 22e): a module
+    that states it carries ``value_types_enforced`` (any of its ``provenance``: information added, inherited with the
+    field), or a ``tighten`` promotion marked the field itself (``value_type_enforced``, a field of a catalog stored
+    before value types were enforced).  The install's marker is one per Module record, never one per field."""
+    if not _typed_field(element):
+        return False
+    if element.get("value_type_enforced"):
+        return True
+    modules = model.get("modules", {})
+    return any(modules.get(name, {}).get("value_types_enforced") for name in element.get("provenance", ()))
+
+
+def values_enforced(model: Mapping, element: Mapping) -> bool:
+    """Whether the ``values`` of the composed field ``element`` of ``model`` are enforced (Task 22h): the field names an
+    enumeration that is enforced (D84; a write of another value is refused).  The values of an unnamed ``Enum``, and
+    of a named enumeration that is not enforced, are described: published, never checked."""
+    name = element.get("enumeration")
+    return name is not None and model.get("enumerations", {}).get(name, {}).get("enforced", False) is True
+
+
+def states_typed_field(item: Mapping) -> bool:
+    """Whether the Module item ``item`` states a stored field with a value type (Task 22e)."""
+    return any(_typed_field(element) for extension in item.get("extensions", ())
+               for element in extension.get("elements", ()))
+
+
+def mark_enforcing(item: dict, relationships=frozenset()) -> dict:
+    """The Module item ``item`` as the install of this revision stores it: with ``keys_enforced`` true when it states a
+    relationship key, so the keys it states are enforced (Task 21, D84), with ``invariants_enforced`` true when it
+    states a structural invariant of a relationship (one of ``relationships``, the relationship types the install
+    knows, or one it declares), so the invariants it states are enforced on the atoms (Task 22c), and with
+    ``value_types_enforced`` true when it states a stored field, so the value type of every stored field whose
+    provenance names the module is enforced (Task 22e); unchanged otherwise (byte for byte).  A Module item a catalog stored before then carries none
+    of them: what it states stays described until an audited promotion (an upgrade never makes stored data
+    stricter)."""
+    if states_relationship_key(item):
+        item["keys_enforced"] = True
+    if states_relationship_invariant(item, relationships):
+        item["invariants_enforced"] = True
+    if states_typed_field(item):
+        item["value_types_enforced"] = True
     return item
 
 
 def compose(registry: Registry) -> dict:
     """The catalog model of ``registry`` (the neutral model of :mod:`proto_db.catalog.model`): every
     module's contributions and the entities composed from them.  The writer's composition: an enforced
-    invariant this revision cannot enforce is refused (:func:`~proto_db.semantic.constraints.check_enforceable`)."""
+    invariant this revision cannot enforce is refused (:func:`~proto_db.semantic.constraints.check_enforceable`).
+    It composes the code's Module items as declared: an install also marks them (:func:`mark_enforcing`)."""
     model = compose_modules({name: module_contributions(registry, name) for name in registry.key})
     check_enforceable(model["entities"])
     return model
@@ -361,6 +506,8 @@ def _merge(existing: dict, new: dict, *, module: str, type_name: str, subtype: b
         raise _refusal(module, type_name, name, "kind", f"it is a {kind} and is redefined as a {_element_type(new)}",
                        subtype)
     free = _FREE_CONSTRAINT if kind == "constraint" else _FREE
+    if kind == "constraint" and "enforced" not in new:
+        new = {**new, "enforced": _DEFAULTS["enforced"]}     # an Invariant always declares its enforcement
     if kind == "intent":
         free = free | {"languages"}
     computed = kind == "attribute" and existing.get("kind") == "computed"
@@ -405,10 +552,10 @@ def _merged_parameters(existing: list, new: list, module, type_name, name, subty
 def _refusal(module, type_name, element, field, detail, subtype) -> ProtoValidationError:
     if subtype:
         return _invalid(f"{_where(module, type_name, element, field)}: a subtype may not change an inherited "
-                        f"element's structure (R282: a role, query, aggregate or invariant typed by the supertype "
+                        f"element's structure (a role, query, aggregate or invariant typed by the supertype "
                         f"reads and writes the subtype's instances through the supertype's declaration); {detail}")
     return _invalid(f"{_where(module, type_name, element, field)}: a structural field is refused without a "
-                    f"declared migration (spec section 5); {detail}")
+                    f"declared migration; {detail}")
 
 
 def _fold_entity_fields(own: _Own, entity: Mapping, module: str) -> None:
@@ -435,14 +582,20 @@ def _own_folds(modules: Mapping, order: tuple) -> dict:
                 position += 1
             if module not in own.provenance:
                 own.provenance.append(module)
-            _fold_entity_fields(own, extension.get("entity", {}), module)
+            entity = extension.get("entity", {})
+            _fold_entity_fields(own, entity, module)
+            if modules[module].get("keys_enforced") and entity.get("kind") == "relationship" and entity.get("key"):
+                own.entity["key_enforced"] = True   # information added: any enforcing module enforces the key
+            on_atoms = modules[module].get("invariants_enforced") and own.entity.get("kind") == "relationship"
             for item in extension.get("elements", ()):
                 target = own.constraints if _element_type(item) == "constraint" else own.elements
                 found = target.get(item["name"])
                 if found is None:
-                    target[item["name"]] = {**copy.deepcopy(item), "provenance": [module]}
+                    found = target[item["name"]] = {**copy.deepcopy(item), "provenance": [module]}
                 else:
                     _merge(found, item, module=module, type_name=type_name, subtype=False)
+                if on_atoms and target is own.constraints and found.get("enforced", True) is not False:
+                    found["atoms_enforced"] = True  # enforced on the atoms: its module's install marked it (Task 22c)
     for own in owns.values():
         kind = own.entity.get("kind", "entity")
         for name, element in own.elements.items():
@@ -464,21 +617,8 @@ def _c3(type_name: str, owns: Mapping, cache: dict, path: tuple = ()) -> list:
         raise _invalid(f"{path[-1]!r} declares the supertype {type_name!r}, which no module declares")
     supertypes = list(own.entity.get("supertypes", ()))
     sequences = [list(_c3(s, owns, cache, path + (type_name,))) for s in supertypes] + [supertypes]
-    out = [type_name]
-    while True:
-        sequences = [s for s in sequences if s]
-        if not sequences:
-            break
-        for sequence in sequences:
-            head = sequence[0]
-            if not any(head in other[1:] for other in sequences):
-                break
-        else:
-            raise _invalid(f"the supertypes of {type_name!r} have no C3 linearization")
-        out.append(head)
-        for sequence in sequences:
-            if sequence[0] == head:
-                del sequence[0]
+    out = [type_name] + c3_merge(sequences, lambda heads: _invalid(
+        f"the supertypes of {type_name!r} have no C3 linearization"))
     cache[type_name] = out
     return out
 
@@ -513,7 +653,7 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
     the fold order (format spec, "Composition and the canonical form")."""
     elements: dict = {}
     constraints: dict = {}
-    key, key_from = None, None
+    key, key_from, key_enforced = None, None, False
     lin = lins[type_name]
     own = owns[type_name]
     kind = own.entity.get("kind", "entity")
@@ -525,8 +665,9 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         if "key" in node_own.entity:
             if key is not None and node_own.entity["key"] != key:
                 raise _invalid(f"type {node!r}, field 'key': a subtype inherits the key {key!r} of {key_from!r} and "
-                               f"may not redefine it (R282)")
+                               f"may not redefine it")
             key, key_from = node_own.entity["key"], node
+        key_enforced = key_enforced or bool(node_own.entity.get("key_enforced"))
         for target, source in ((elements, node_own.elements), (constraints, node_own.constraints)):
             for name, item in source.items():
                 found = target.get(name)
@@ -550,6 +691,11 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
             entity[field] = copy.deepcopy(own.entity[field])
     if key:
         entity["key"] = list(key)
+    if key_enforced:
+        entity["key_enforced"] = True       # inherited with the key; refused without a relationship key
+    for field in ("abstract", "complete"):
+        if own.entity.get(field):
+            entity[field] = True            # the type's own: a subtype of an abstract type is concrete
     attributes, roles, intents = [], [], []
     for element in elements.values():
         kind_of = _element_type(element)
@@ -571,6 +717,72 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         entity["certification"] = own.entity["certification"]
     entity["provenance"] = list(own.provenance)
     return entity
+
+
+def _compose_disjointness(entities: dict, owns: Mapping, lins: Mapping) -> None:
+    """Set each type's ``disjoint_with``, symmetric (see "Generalization and enumerations"), and refuse a type
+    disjoint with itself, a supertype or a subtype, and a type with two disjoint types in its linearization."""
+    pairs: dict = {}
+    for own in owns.values():
+        for other in own.entity.get("disjoint_with", ()):
+            where = f"type {own.type_name!r}, disjoint_with {other!r}"
+            if other not in owns:
+                raise _invalid(f"{where}: no module declares the type {other!r}")
+            if other == own.type_name or other in lins[own.type_name] or own.type_name in lins[other]:
+                raise _invalid(f"{where}: a type is disjoint with neither itself nor a supertype or a subtype (every "
+                               f"entity of the subtype is one of the supertype)")
+            pairs.setdefault(own.type_name, set()).add(other)
+            pairs.setdefault(other, set()).add(own.type_name)
+    for name, others in pairs.items():
+        entities[name]["disjoint_with"] = sorted(others)
+    for name, lin in lins.items():
+        for node in lin:
+            clash = sorted(pairs.get(node, set()) & set(lin))
+            if clash:
+                raise _invalid(f"type {name!r} is a {node!r} and a {clash[0]!r}, which are disjoint: no entity is of "
+                               f"two disjoint types")
+
+
+def _compose_enumerations(modules: Mapping, order: tuple, entities: Mapping) -> dict:
+    """The enumerations of the Module items ``modules`` folded in the load order ``order`` (see "Generalization and
+    enumerations"), checked against the composed ``entities``."""
+    out: dict = {}
+    for module in order:
+        for item in modules[module].get("enumerations", ()):
+            name = item["name"]
+            where = f"module {module!r}, enumeration {name!r}"
+            if name in entities:
+                raise _invalid(f"{where}: the name is a type's; an enumeration is named in the namespace of the types, "
+                               f"and a name in the model is never reused")
+            found = out.get(name)
+            if found is None:
+                out[name] = {**copy.deepcopy(item), "provenance": [module]}
+                continue
+            for field in ("values", "enforced"):
+                if found.get(field, False) != item.get(field, False):
+                    raise _invalid(f"{where}, field {field!r}: a structural field is refused without a declared "
+                                   f"migration; the composed value is {found.get(field, False)!r} and "
+                                   f"the module states {item.get(field, False)!r}")
+            if "meaning" in item:
+                found["meaning"] = item["meaning"]
+            if module not in found["provenance"]:
+                found["provenance"].append(module)
+    for type_name, entity in entities.items():
+        for element in entity.get("attributes", ()):
+            name = element.get("enumeration")
+            if name is None:
+                continue
+            where = f"type {type_name!r}, field {element['name']!r}"
+            found = out.get(name)
+            if found is None:
+                raise _invalid(f"{where}: it names the enumeration {name!r}, which no module declares")
+            if element.get("values") != found["values"]:
+                raise _invalid(f"{where}: its values {element.get('values')!r} are not those of the enumeration "
+                               f"{name!r} {found['values']!r}")
+            if found.get("enforced") and "default" in element and element["default"] not in found["values"]:
+                raise _invalid(f"{where}: its default {element['default']!r} is not a value of the enforced "
+                               f"enumeration {name!r}")
+    return out
 
 
 def _clean(item: dict) -> dict:
@@ -624,12 +836,40 @@ def _check_aggregates(entities: Mapping) -> None:
                 raise _invalid(f"{where}: {tree[1]!r} is not a role of {type_name!r}")
             found = _python_only_read(entities, type_name, tree, set())
             if found is not None:
-                raise _invalid(f"{where}: its terms are neutral all the way down (R276), and it reads, through "
+                raise _invalid(f"{where}: its terms are neutral all the way down, and it reads, through "
                                f"{' -> '.join(found[:-1])}, {found[-1]}, a Python-only computed attribute")
 
 
 def _declared(entity: Mapping, name: str):
     return next((e for e in entity.get("attributes", []) + entity.get("roles", []) if e["name"] == name), None)
+
+
+def _check_relationship_keys(entities: Mapping) -> None:
+    """A relationship's key (see "Relationship keys and lifecycles") names its roles and stored fields, each once, the
+    first a role with an inverse: the end that holds the atoms among which the key is unique."""
+    for type_name, entity in entities.items():
+        key = entity.get("key")
+        if entity.get("key_enforced") and ("roles" not in entity or not key):
+            raise _invalid(f"type {type_name!r}: it states 'key_enforced' without a relationship key")
+        if "roles" not in entity or not key:
+            continue
+        where = f"type {type_name!r}, key {list(key)!r}"
+        for name in key:
+            if list(key).count(name) > 1:
+                raise _invalid(f"{where}: it names {name!r} twice in its key")
+            element = _declared(entity, name)
+            if element is None:
+                raise _invalid(f"{where}: {name!r} is not a role or a field of the relationship")
+            if _element_type(element) != "role" and element.get("kind") != "field":
+                raise _invalid(f"{where}: {name!r} is computed; a key names the roles and stored fields an atom "
+                               f"holds")
+        first = _declared(entity, key[0])
+        if _element_type(first) != "role" or not first.get("participant"):
+            raise _invalid(f"{where}: its first name {key[0]!r} is not a role of the relationship; the key is unique "
+                           f"among the atoms the end of its first role holds")
+        if not first.get("inverse"):
+            raise _invalid(f"{where}: its first role {key[0]!r} names no inverse, so no end holds the atoms the key "
+                           f"is unique among")
 
 
 def _python_only_read(entities: Mapping, type_name: str, tree, seen: set):
@@ -711,8 +951,13 @@ def compose_modules(modules: Mapping) -> dict:
     entities = {name: _compose_type(name, owns, lins, rank) for name in sorted(owns, key=lambda n: owns[n].first)}
     _check_agreement(entities, owns)
     _check_aggregates(entities)
+    _check_relationship_keys(entities)
+    _compose_disjointness(entities, owns, lins)
+    enumerations = _compose_enumerations(modules, order, entities)
     model = {"module_set": list(names), "modules": {name: copy.deepcopy(dict(modules[name])) for name in names},
              "entities": entities}
+    if enumerations:
+        model["enumerations"] = enumerations
     check_model(model)
     return model
 
@@ -735,20 +980,97 @@ def _neutral(value):
     return value
 
 
-def describe(model: Mapping, type_name: str) -> dict:
+def describe(model: Mapping, type_name: str, *, notes: Mapping | None = None,
+             conflicts: list | None = None) -> dict:
     """The composed entity ``type_name`` of ``model`` as neutral data (dicts, lists, strings and canonical
     values): its fields, attributes, roles, intents, constraints, provenance and certification, plus
     ``kind`` (``entity`` or ``relationship``).  An invariant declared enforced that this revision does not
     enforce (a stored catalog written by another writer may hold one) carries ``not_enforced``, the reason
-    (:func:`~proto_db.semantic.constraints.unenforced_reason`)."""
+    (:func:`~proto_db.semantic.constraints.unenforced_reason`).  An operational rule at a level a commit checks
+    that no commit can check (it reads another entity; only a stored catalog of another writer holds one, D77)
+    carries ``not_checked``, the reason (:func:`~proto_db.semantic.rules.unchecked_reason`), and its effective
+    level is ``described``.  Every rule states its ``level`` (``structural``, ``audited``, ``warned`` or
+    ``described``), the one level source of the verbalization and the reports
+    (:func:`~proto_db.semantic.rules.reported_level`).  Each current required field adds its rule, ``<field>.required``
+    (``kind`` ``required``, structural; :func:`~proto_db.semantic.rules.required_constraint`), after the declared
+    ones: a rule like the others, which ``audit`` audits (D92).
+
+    With ``notes`` (``{subject: {kind: value}}``, the statements in force that do not compose, spec section 4.2),
+    the entity gains ``notes``, when there are any (absent means none, so a type without notes is described as
+    before them): those about the type itself, and about an element of it or of one of its supertypes (an
+    element's value, ``Type.attr=value``, included; an element a conflict keeps out of the composition, such as
+    a defined concept, too).  With ``conflicts``
+    (``[{"subject", "kind", "statements"}]``, spec section 4.6), it gains ``conflicts``, the ones about the same
+    subjects, when there are any.  A retired type is ``ProtoValidationError`` and a retired element is left out
+    (decision D78): a current read refuses them like an undeclared name."""
+    from .rules import reported_level, required_constraint, unchecked_reason
     composed = _entity(model, type_name)
+    if composed.get("retired"):
+        raise ProtoValidationError(f"The semantic catalog describes no current type {type_name!r}: it is retired "
+                                   f"(a migration retired it; a snapshot of an earlier version still describes it)")
     entity = _neutral(composed)
     entity["kind"] = "relationship" if "roles" in entity else "entity"
+    for field in ("attributes", "roles"):
+        if field in entity:
+            entity[field] = [element for element in entity[field] if not element.get("retired")]
+    for described, element in zip(entity.get("attributes", ()), [e for e in composed.get("attributes", ())
+                                                                  if not e.get("retired")]):
+        if _typed_field(element):           # every stored field says whether its value type is enforced (Task 22e)
+            described["value_type_enforced"] = value_type_enforced(model, element)
+        if "values" in element:             # and a field with values whether they are (Task 22h)
+            described["values_enforced"] = values_enforced(model, element)
     for described, constraint in zip(entity.get("constraints", ()), composed.get("constraints", ())):
+        described.pop("atoms_enforced", None)   # an enforcement marker (Task 22c): the level says what it means
         reason = unenforced_reason(composed, constraint)
         if reason is not None:
             described["not_enforced"] = reason
+        unchecked = unchecked_reason(composed, constraint)
+        if unchecked is not None:
+            described["not_checked"] = unchecked
+        described["level"] = reported_level(composed, constraint)     # every rule's, structural included (Task 22d)
+    required = [required_constraint(type_name, element) for element in composed.get("attributes", ())
+                if element.get("kind", "field") == "field" and element.get("required") and not element.get("retired")]
+    if required:                            # a required field is a rule like the others, auditable (D92)
+        entity["constraints"] = [*entity.get("constraints", ()), *(_neutral(rule) for rule in required)]
+    if notes is None and not conflicts:
+        return entity
+    lin = linearization(model, type_name)
+
+    def about(subject: str) -> bool:
+        path = subject.partition("=")[0]
+        if path == type_name:
+            return True
+        owner, dot, _ = path.rpartition(".")
+        return bool(dot) and owner in lin and path not in model["entities"]
+    found_notes = {subject: _neutral(kinds) for subject, kinds in (notes or {}).items() if about(subject)}
+    if found_notes:
+        entity["notes"] = found_notes
+    found = [_neutral(conflict) for conflict in conflicts or () if about(conflict["subject"])]
+    if found:
+        entity["conflicts"] = found
     return entity
+
+
+def describe_enumeration(model: Mapping, name: str) -> dict:
+    """The named enumeration ``name`` of ``model`` as neutral data (spec section 11, D84): ``name``, ``values``,
+    ``enforced``, ``meaning`` when it has one, ``level`` (``structural`` when enforced: a write of another value is
+    refused; else ``described``: an operational rule published, never checked) and ``fields``, the current fields
+    that name it (``Type.field`` where each is declared, in code-point order).  ``ProtoValidationError`` when the
+    model has no enumeration of that name."""
+    found = model.get("enumerations", {}).get(name)
+    if found is None:
+        raise ProtoValidationError(f"The semantic catalog has no enumeration {name!r}; it has "
+                                   f"{sorted(model.get('enumerations', {}))}")
+    enforced = found.get("enforced", False) is True
+    out = {"name": name, "values": list(found["values"]), "enforced": enforced}
+    if "meaning" in found:
+        out["meaning"] = found["meaning"]
+    out["level"] = "structural" if enforced else "described"
+    out["fields"] = sorted(f"{type_name}.{element['name']}" for type_name, entity in model["entities"].items()
+                           if not entity.get("retired") for element in entity.get("attributes", ())
+                           if element.get("enumeration") == name and "inherited_from" not in element
+                           and not element.get("retired"))
+    return out
 
 
 def linearization(model: Mapping, type_name: str) -> list:

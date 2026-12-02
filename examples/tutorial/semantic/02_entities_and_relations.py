@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 02-entities-and-relations.md, line 10 ----------------------------------------
+# -- 02-entities-and-relations.md, line 22 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
@@ -83,7 +83,38 @@ Version 1 ERP licences lead 0.1
 owner: ann | contact: Pat Doe Globex
 """)
 
-# -- 02-entities-and-relations.md, line 56 ----------------------------------------
+# -- 02-entities-and-relations.md, line 78 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+print(ann.name.split("#")[0], "| the field:", s.get(ann).name, "| the same entity:", s.get(ann).entity == ann)
+tr.abort()
+_expect("""
+erp.User | the field: Ann Lee | the same entity: True
+""")
+
+# -- 02-entities-and-relations.md, line 109 ----------------------------------------
+def read(session, version, name):
+    """The value of name on version, or a refusal when the model declares no such attribute."""
+    type_name = type(version.record).__type_name__
+    if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
+tr = db.new_transaction()
+s = semantic(tr)
+deal = s.get(licences)
+print("amount:", deal.amount, "| amout (a typo):", deal.amout)
+try:
+    read(s, deal, "amout")
+except ProtoValidationError as error:
+    print("refused:", error)
+tr.abort()
+_expect("""
+amount: 12000 | amout (a typo): None
+refused: erp.Opportunity declares no attribute 'amout'
+""")
+
+# -- 02-entities-and-relations.md, line 142 ----------------------------------------
 def change(tr):
     s = semantic(tr)
     s.update(licences, title="ERP licences, 40 seats", probability=Decimal("0.4"))
@@ -97,7 +128,7 @@ _expect("""
 update(owner=...): 'owner' is a role of 'erp.Opportunity'; change it with link and unlink
 """)
 
-# -- 02-entities-and-relations.md, line 80 ----------------------------------------
+# -- 02-entities-and-relations.md, line 178 ----------------------------------------
 def reassign(tr):
     s = semantic(tr)
     s.unlink(licences, "owner", ann)
@@ -117,7 +148,7 @@ ann's: [] | bob's: [1]
 navigate: bob Members
 """)
 
-# -- 02-entities-and-relations.md, line 107 ----------------------------------------
+# -- 02-entities-and-relations.md, line 205 ----------------------------------------
 import re
 
 def wrong(tr, action):
@@ -137,7 +168,7 @@ a second owner     the end 'owner' of 'erp.Opportunity' is linked to 'erp.User#.
 a person as owner  the target 'erp.Person#...' is a 'erp.Person', not a 'erp.User' (or one of its subtypes)
 """)
 
-# -- 02-entities-and-relations.md, line 149 ----------------------------------------
+# -- 02-entities-and-relations.md, line 247 ----------------------------------------
 def groups(tr):
     s = semantic(tr)
     sales = s.create("erp.Group", name="sales")
@@ -156,7 +187,7 @@ sales: [('ann', 'manager'), ('bob', 'member')]
 ann: [('sales', 'manager')]
 """)
 
-# -- 02-entities-and-relations.md, line 183 ----------------------------------------
+# -- 02-entities-and-relations.md, line 281 ----------------------------------------
 db.run(lambda tr: semantic(tr).relate("erp.Quote", opportunity=licences, recipient=pat, amount=Decimal("12000")))
 db.run(lambda tr: semantic(tr).update(pat, company="Initech"))       # the contact moves
 db.run(lambda tr: semantic(tr).relate("erp.Quote", opportunity=licences, recipient=pat, amount=Decimal("11500")))
@@ -173,7 +204,7 @@ _expect("""
 the contact now: Initech
 """)
 
-# -- 02-entities-and-relations.md, line 210 ----------------------------------------
+# -- 02-entities-and-relations.md, line 308 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 answer = s.query({"from": ["via", ["cell", sales.name], "memberships"],
@@ -186,11 +217,105 @@ total = s.query({"from": ["via", ["cell", sales.name], "memberships", "user", "o
                  "aggregate": ["sum", ["attr", "amount"]]})
 print(total["rows"], [term["name"] for term in total["terms"]])
 tr.abort()
-space.close()
 _expect("""
 [{'user.login': 'bob', 'role': 'member'}] | version 8 | plan CollectionScan
 [{'amount': Decimal('12000'), 'recipient.company': 'Globex'}, {'amount': Decimal('11500'), 'recipient.company': 'Initech'}]
 [{'sum': Decimal('12000')}] ['memberships', 'user', 'opportunities', 'amount']
+""")
+
+# -- 02-entities-and-relations.md, line 337 ----------------------------------------
+tr = db.new_transaction()
+print(semantic(tr).query({"from": ["extent", "erp.Opportunity"], "aggregate": ["count"]})["rows"])
+tr.abort()
+_expect("""
+[{'count': 1}]
+""")
+
+# -- 02-entities-and-relations.md, line 360 ----------------------------------------
+from proto_db.agent import operations
+
+tr = db.new_transaction()
+s = semantic(tr)
+for tree in ({"from": ["via", ["cell", ann.name], "opportunities"], "aggregate": ["sum", ["attr", "revenue"]]},
+             {"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]}):
+    try:
+        s.query(tree)
+    except ProtoValidationError as error:
+        print("query refused:      ", error)
+tr.abort()
+try:
+    operations.check_query(db, {"from": ["via", ["cell", ann.name], "deals"], "aggregate": ["count"]})
+except ProtoValidationError as error:
+    print("check_query refused:", error)
+_expect("""
+query refused:       the query's aggregate: the type 'erp.Opportunity' declares no attribute or role 'revenue'
+query refused:       the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
+check_query refused: the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
+""")
+
+# -- 02-entities-and-relations.md, line 400 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+for sentence in s.verbalization("erp.Quote"):
+    print(sentence)
+for role in s.describe("erp.Quote")["roles"]:
+    print(f"  {role['name']:11} -> {role['target']:15} {role['cardinality']:4} binding: {role.get('binding', 'identity')}")
+tr.abort()
+_expect("""
+Each Quote has exactly one opportunity: an Opportunity.
+Each Quote has exactly one recipient: a Person.
+Rule amount.required (structural): Every erp.Quote has a value for amount.
+  opportunity -> erp.Opportunity one  binding: identity
+  recipient   -> erp.Person      one  binding: version
+""")
+
+# -- 02-entities-and-relations.md, line 430 ----------------------------------------
+def keep_a_copy(tr):
+    semantic(tr).update(ann, deal_numbers=[1])
+
+try:
+    db.run(keep_a_copy)
+except ProtoValidationError as error:
+    print("refused:", str(error).split(": ", 1)[1])
+_expect("""
+refused: 'erp.User' has no attribute or role 'deal_numbers'
+""")
+
+# -- 02-entities-and-relations.md, line 461 ----------------------------------------
+tr = db.new_transaction()
+answer = semantic(tr).query({"from": ["via", ["cell", sales.name], "memberships", "user", "opportunities"],
+                             "select": ["number", "contact.company"]})
+print(answer["rows"])
+tr.abort()
+_expect("""
+[{'number': 1, 'contact.company': 'Initech'}]
+""")
+
+# -- 02-entities-and-relations.md, line 486 ----------------------------------------
+def give_back(tr):
+    s = semantic(tr)
+    s.unlink(licences, "owner", bob)
+    s.link(licences, "owner", ann)
+
+db.run(give_back)
+tr = db.new_transaction()
+s = semantic(tr)
+print("owner:", s.get(licences).owner.login, "| ann's:", [o.number for o in s.get(ann).opportunities],
+      "| bob's:", [o.number for o in s.get(bob).opportunities])
+tr.abort()
+_expect("""
+owner: ann | ann's: [1] | bob's: []
+""")
+
+# -- 02-entities-and-relations.md, line 517 ----------------------------------------
+db.run(lambda tr: semantic(tr).update(pat, company="Umbrella"))
+tr = db.new_transaction()
+s = semantic(tr)
+print([quote.recipient.company for quote in s.get(licences).quotes], "| contact now:", s.get(licences).contact.company)
+tr.abort()
+space.close()
+_expect("""
+['Globex', 'Initech'] | contact now: Umbrella
 """)
 
 print("02_entities_and_relations: OK")

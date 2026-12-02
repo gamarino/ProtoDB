@@ -17,6 +17,23 @@ that differs from it ``ProtoValidationError`` naming the module and the element 
 A session over a snapshot is read-only: every write operation goes through :meth:`SemanticSession._transaction`,
 which raises ``ProtoUserError`` for it (preflight F24).
 
+Statements (spec section 4; decisions D74, D76; :mod:`proto_db.semantic.statements`): ``propose``, ``accept``,
+``replace``, ``retract`` and ``withdraw`` write statements in the transaction, which its commit stores in
+``__semanticStatements`` with their commit order; ``statements`` lists them.  The catalog a transaction's session
+sees includes its own pending status changes.  The stored statements are read from the version directly, never
+through the read set; the transaction's first statement records the root ``__semanticStatements`` as a
+precondition, and its first status change ``__semanticCatalog`` too (spec section 4.5 as amended).
+
+Migrations (phase 5; decision D78; :mod:`proto_db.semantic.migrations`): ``declare_migration`` proposes a
+statement of kind ``migration``; accepted, it composes into the catalog.  Every entity read converts the stored
+record by the migrations of its type that apply to its shape (:meth:`SemanticSession._converted`), outside every
+lock that guards the space root, and every write writes the converted shape.  ``describe`` lists the migrations of
+a type under ``migrations``.
+
+Notes (phase 6; decision D82; :mod:`proto_db.semantic.notes`): ``note`` writes a value under a name the entity's type
+does not declare, in the root ``__semanticNotes``, never in the record; ``notes`` reads them and ``notes_usage``
+counts them by type and name.  A ``promote_note`` migration turns a note into a field.
+
 Every operation writes the transaction's cells through ``get_mutable``, ``set_mutable``, ``new_mutable`` and
 ``remove_mutable``: the unit is the cell (R3).  While an intent runs, its effects go through
 ``intent_context()`` (R278): the session's write operations raise ``ProtoUserError`` then, and an intent
@@ -28,15 +45,31 @@ import base64
 import contextlib
 import copy
 import uuid
+from collections.abc import Mapping, Sequence
 
-from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, semantic_catalog_value
-from ..errors import ProtoUserError
+from ..catalog.atoms import (COMMIT_REPORT_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT,
+                             WRITE_REPORTS_ROOT, audit_reports, commit_report_root, commit_report_value,
+                             commit_reports, entity_notes, notes_root, notes_value, reports_value,
+                             semantic_catalog_value, statements_root, statements_value, write_reports,
+                             write_reports_value)
+from ..errors import ProtoUserError, ProtoValidationError
+from ..values import canonical
 from . import compose as _compose
+from . import migrations as _migrations
+from . import notes as _notes
+from . import rules as _rules
+from . import statements as _statements
 from .classes import _RUNNING
 from . import entities as _entities
 from . import store as _store
+from . import verbalize as _verbalize
 
 __all__ = ["SemanticSession", "semantic"]
+
+#: What a qualified description says of an attribute a qualified defined concept composed (D101).
+_NOT_COMPUTED = ("stated under qualifiers, so no query computes this definition: queries read the model without "
+                 "qualifiers (describe without qualifiers shows what they compute); retract it and state it again "
+                 "without qualifiers.")
 
 
 def semantic(source) -> "SemanticSession":
@@ -53,13 +86,15 @@ class SemanticSession:
     """The semantic catalog of one database version (see the module docstring).  Open it with
     :func:`semantic`.  Its answers are neutral data (dicts, lists, strings and canonical values)."""
 
-    __slots__ = ("_source", "_model", "_schema")
+    __slots__ = ("_source", "_model", "_schema", "_migrated", "_conversions")
 
     def __init__(self, source):
         """Bind the session to ``source`` (use :func:`semantic`)."""
         self._source = source
         self._model = None          # (stamp, verified model): see _stamp
         self._schema = None         # (verified model, its Schema)
+        self._migrated = None       # (verified model, [(type, migration item)] in composition order, per-type memo)
+        self._conversions = {}      # (atom pointer, migration ids) -> converted record: one object per version
 
     # -- the source -------------------------------------------------------------------------------------
 
@@ -91,29 +126,37 @@ class SemanticSession:
     def _writing(self) -> None:
         """Refuse a write while an intent runs in this context: its effects go through ``intent_context()``."""
         if _RUNNING.get() is not None:
-            raise ProtoUserError("A running intent changes entities through intent_context() (R278), not through "
+            raise ProtoUserError("A running intent changes entities through intent_context(), not through "
                                  "the semantic session")
         self._store()
 
     def _read(self) -> tuple:
-        """``(stored model or the model to commit, registry, installed names, memo key)`` of the source's
-        version, read without entering a read set."""
+        """``(stored model or the model to commit, registry, installed names, memo key, statement items)`` of
+        the source's version, read without entering a read set."""
         from ..transactions import Snapshot
         source = self._source
         if isinstance(source, Snapshot):
             listed = source._reader_names()
-            stored, key = _store.read_catalog(semantic_catalog_value(source.get_root_object(SEMANTIC_CATALOG_ROOT)))
-            return stored, source.registry if listed else None, listed, key
+            stored, catalog_key = _store.read_catalog(
+                semantic_catalog_value(source.get_root_object(SEMANTIC_CATALOG_ROOT)))
+            items, statements_key = _store.read_statements(statements_root_value(source))
+            return stored, source.registry if listed else None, listed, (catalog_key, statements_key), items
         with source._lock:
             source._check_active()
             objects, listed, pending = source._objects, source._installed_names(), source._registry_pending()
+            own, changes = list(source._statements_pending), source._statements_change
         registry = source.registry if listed else None
-        stored, key = _store.read_stored(objects)
+        stored, catalog_key = _store.read_stored(objects)
+        items, statements_key = _store.read_statements(statements_root(objects))
+        everything = items + _pending_items(own)
         if pending and registry is not None:
-            merged = _store.merged_model(stored, registry)
+            merged = _store.merged_model(stored, registry, everything)
             if merged is not None:
-                return merged, registry, listed, None           # this transaction's own, not memoized
-        return stored, registry, listed, key
+                return merged, registry, listed, None, everything      # this transaction's own, not memoized
+        if changes and stored is not None:
+            merged = _statements.compose_statements(_store.code_model(stored), everything)
+            return merged, registry, listed, None, everything
+        return stored, registry, listed, (catalog_key, statements_key), items
 
     def _stamp(self):
         """What the catalog a session sees depends on besides its version: for a transaction, its own
@@ -124,14 +167,16 @@ class SemanticSession:
             return None
         with source._lock:
             source._check_active()
-            return source._installed_names(), source._semantic_pending
+            return source._installed_names(), source._semantic_pending, len(source._statements_pending)
 
     def _verified(self) -> dict:
         stamp = self._stamp()
         memo = self._model
         if memo is None or memo[0] != stamp:
-            stored, registry, listed, key = self._read()
-            memo = self._model = (stamp, _store.verified_model(stored, registry, listed, key=key))
+            stored, registry, listed, key, items = self._read()
+            if key is not None and key[0] is None:
+                key = None                  # no stored catalog record: nothing to memoize
+            memo = self._model = (stamp, _store.verified_model(stored, registry, listed, key=key, statements=items))
         return memo[1]
 
     def _operations(self) -> "_entities.Operations":
@@ -139,8 +184,195 @@ class SemanticSession:
         model = self._verified()
         memo = self._schema
         if memo is None or memo[0] is not model:
-            memo = self._schema = (model, _entities.Schema(model))
+            memo = self._schema = (model, _entities.Schema(model, self._closed_aliases(), self._retirements()))
         return _entities.Operations(self, self._source, memo[1])
+
+    # -- migrations (phase 5; :mod:`proto_db.semantic.migrations`) ---------------------------------------------
+
+    def _migration_items(self) -> list:
+        """The migration statements in force, in composition order (the place of their first acceptance).  Without
+        statements of this transaction's own, the stored root's view, computed once per root (D104)."""
+        root, own = self._statements_source()
+        if not own:
+            return _statements.stored_migrations(root)
+        stored = _statements.statement_items(root)
+        return [item for item in _statements.applicable(stored + own)[0] if item["kind"] == "migration"]
+
+    def _migrations(self, type_name: str, model: Mapping | None = None) -> list:
+        """The migrations (Migration items) that convert a stored record of ``type_name``: those about the type or
+        one of its supertypes, or about an element of one, in composition order.  ``[]`` when there are none, the
+        common case, so a read without migrations converts nothing.  ``model`` is the verified catalog when the
+        caller holds it (the entity operations do), so a read does not verify it again."""
+        model = self._verified() if model is None else model
+        memo = self._migrated
+        if memo is None or memo[0] is not model:
+            entities = model["entities"]
+            ordered = [(_migrations.subject_type(entities, item["subject"]), item["value"])
+                       for item in self._migration_items()]
+            memo = self._migrated = (model, ordered, {})
+        if not memo[1] or type_name not in model["entities"]:
+            return []
+        out = memo[2].get(type_name)
+        if out is None:
+            lin = set(_compose.linearization(model, type_name))
+            out = memo[2][type_name] = [value for owner, value in memo[1] if owner in lin]
+        return out
+
+    def _closed_aliases(self) -> frozenset:
+        """The ``(type, alias)`` pairs whose rename is ``complete``: an alias written no more (D78)."""
+        entities = self._verified()["entities"]
+        return frozenset((_migrations.subject_type(entities, item["subject"]), item["value"]["from"]["name"])
+                         for item in self._migration_items()
+                         if item["value"]["op"] == "rename" and item["value"]["state"] == "complete")
+
+    def _retirements(self) -> dict:
+        """``(type, name) -> op`` of every element a migration retired (a ``retire``, or the field an
+        ``attribute_to_role`` replaced), by the element's name where it was declared: what a refused read names."""
+        entities = self._verified()["entities"]
+        return {(_migrations.subject_type(entities, item["subject"]), item["value"]["from"]["name"]): item["value"]["op"]
+                for item in self._migration_items()
+                if item["value"]["op"] in ("retire", "attribute_to_role") and "name" in item["value"]["from"]}
+
+    def _conversion_reader(self, entity=None, model: Mapping | None = None, *,
+                           notes: bool = True) -> "_migrations.ConversionReader":
+        """What a conversion reads beyond the stored record (:class:`~proto_db.semantic.migrations.ConversionReader`):
+        nothing but the record's identity ``entity`` (its cell's handle, when known), the catalog (the subtypes of
+        a role's target), whether a cell a converted role names exists in the source's version (through a
+        transaction, a CELL precondition) and the entity's notes in the source's version, read by a ``promote_note``
+        only (through a transaction, the entity's key in ``__semanticNotes``; D82).  With ``notes`` false (a version a
+        role binds: its record carries no version, so the notes of that version cannot be resolved) no note is read,
+        and a ``promote_note`` does not apply."""
+        source = self._source
+        reads = None if entity is None or not notes else (lambda: self._notes_of(entity.name))
+        return _migrations.ConversionReader(entity=entity, model=self._verified() if model is None else model,
+                                            exists=lambda name: source.get_mutable(name) is not None, notes=reads)
+
+    def _converted(self, record, model: Mapping | None = None, entity=None, *, notes: bool = True):
+        """The stored record ``record`` as the migrations of its type describe it
+        (:func:`~proto_db.semantic.migrations.convert`); ``record`` itself when none applies.  A saved record converts
+        to the same object on every read of the session (its identity and oid are stable); refused with the space
+        root held (P-C).  ``entity`` is the record's identity (its cell's handle) when the caller knows it: a
+        ``relation_to_relationship`` gives it to the holder role of the atoms it reads.  ``notes`` false converts
+        without the entity's notes (a bound version, D82)."""
+        type_name = getattr(type(record), "__type_name__", None)
+        if type_name is None:
+            return record
+        found = self._migrations(type_name, model)
+        if not found:
+            return record
+        pointer = getattr(record, "atom_pointer", None)
+        key = None if pointer is None else (pointer, id(found), None if entity is None else entity.name, notes)
+        if key is not None:
+            memo = self._conversions.get(key)
+            if memo is not None and memo[0] is found:
+                return memo[1]
+        converted = _migrations.convert(record, found, self._conversion_reader(entity, model, notes=notes))
+        if key is not None:
+            self._conversions[key] = (found, converted)
+        return converted
+
+    def declare_migration(self, op: str, subject: str, *, to: Mapping | None = None, conversion=None,
+                          reason: str | None = None) -> str:
+        """Propose a statement of kind ``migration`` (spec section 7; decision D78) that declares ``op`` on
+        ``subject`` (``Type.name`` by its current name, or ``Type`` for a ``retire`` of the type), and return its
+        id; :meth:`accept` makes it compose.  ``to`` states the change: ``{"name": new name}`` for a ``rename``,
+        ``{"value_type": kind}`` for a ``change_type``, nothing for a ``retire``, ``{"enforced": True}`` or
+        ``{"required": True}`` for a ``tighten`` (whose acceptance runs the promotion audit; :meth:`promote` proposes
+        and accepts in one transaction).  ``conversion`` (an expression
+        tree, or its text) states how an old value becomes a new one: required by a ``change_type``; it reads the
+        stored record only.  Declaring rewrites nothing.  ``ProtoValidationError`` for what a migration may not
+        change (:func:`~proto_db.semantic.migrations.check_declarable`: a name read by the catalog, a name that is
+        taken or perennial, E3); ``ProtoNotSupportedError`` for an operation a later phase builds."""
+        self._writing()
+        value = _migrations.declared(self._verified(), op, subject, to=to, conversion=conversion)
+        return self._propose_migration(subject, value, reason=reason)
+
+    def extend(self, type_name: str, *, elements: Sequence[Mapping], entity: Mapping | None = None,
+               module: str = "data") -> str:
+        """Propose a data extension of ``type_name`` (spec section 10.1; decision D76): a statement of kind
+        ``data_extension`` whose value is an Extension record of the data module ``data:<module>`` declaring
+        ``elements`` (items of the neutral model: fields and computed attributes, roles, operational rules; an
+        ``expression`` may be given as text) and the free entity-level fields ``entity``; return its id.
+        :meth:`accept` makes it compose, after the code modules and before every other statement (spec section
+        4.3).  A data module declares no behaviour and changes no structural field without a migration
+        (``ProtoValidationError``, :func:`~proto_db.semantic.statements.check_statement`), and reuses no name a
+        migration made perennial (E3).  A database extended by data opens with the code modules alone: only the code
+        layer is verified against the code (spec section 4.4)."""
+        self._writing()
+        value = _statements.extension_item(type_name, elements, entity=entity, module=module)
+        item = {"id": _statements.new_statement_id(), "kind": "data_extension", "subject": type_name, "value": value,
+                "status": "proposed"}
+        return self._write_statement(item, changes=False)
+
+    def _propose_migration(self, subject: str, value: dict, *, reason: str | None) -> str:
+        """Write the ``migration`` statement ``proposed`` about ``subject`` whose value is ``value`` (a declared
+        Migration item, :func:`~proto_db.semantic.migrations.declared`); return its id."""
+        item = {"id": _statements.new_statement_id(), "kind": "migration", "subject": subject, "value": value,
+                "status": "proposed"}
+        if reason is not None:
+            item["reason"] = reason
+        return self._write_statement(item, changes=False)
+
+    # -- notes (phase 6; :mod:`proto_db.semantic.notes`; decision D82) ---------------------------------------------
+
+    def _notes_of(self, cell: str) -> dict:
+        """The notes of the entity whose cell is ``cell`` in the source's view, ``{name: value}``: a snapshot's, or the
+        transaction's with its own pending notes (the read recorded: the entity's key in ``__semanticNotes``)."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return entity_notes(notes_value(source.get_root_object(NOTES_ROOT)), cell)
+        return source._semantic_notes(cell)
+
+    def note(self, handle, name: str, value) -> None:
+        """Set the note ``name`` of the entity ``handle`` (a handle, or a version of an entity from the session) to
+        ``value``, a canonical value; ``None`` removes it (spec section 10.2; decision D82).  A note is stored in the
+        root ``__semanticNotes``, never in the entity's record: reading ``version.name`` still returns ``None``, and a
+        plain :meth:`update` of the name is still refused.  A name the type declares is ``ProtoValidationError``
+        ("write the field"), and so is a name a subtype declares or a migration made perennial (E3), a name that is not
+        an identifier, and a link to an entity (:mod:`proto_db.semantic.notes`).  The unit of the write is the
+        entity's key in ``__semanticNotes``; the catalog is a precondition of it too."""
+        self._writing()
+        operations = self._operations()
+        with self._guard():
+            handle = operations.handle(handle, "note")
+            _, type_name = operations.record(handle, f"note({handle.name!r})")
+            _notes.check_name(operations.schema.model, type_name, name)
+            self._transaction()._add_note(handle.name, name, _notes.checked_value(value))
+
+    def notes(self, handle) -> dict:
+        """The notes of the entity ``handle`` (a handle, or a version of an entity from the session) in the session's
+        version, ``{name: value}`` (``{}`` when it has none); a transaction's session sees its own notes, and records
+        the read.  A copy: changing it changes nothing stored."""
+        operations = self._operations()
+        with self._guard():
+            handle = operations.handle(handle, "notes")
+            operations.record(handle, f"notes({handle.name!r})")
+            return copy.deepcopy(self._notes_of(handle.name))
+
+    def notes_usage(self, type_name: str | None = None) -> dict:
+        """How the notes of the session's version are used: ``{type: {note name: number of entities that carry
+        it}}``, each entity under the type of its record; with ``type_name``, the entities of that type and its
+        subtypes only (``ProtoValidationError`` for a type the catalog does not describe).  The evidence a
+        ``promote_note`` migration acts on; a promoted note is kept (notes are history), so its name keeps being
+        counted, and the notes of a cell that no longer exists are not.  A transaction's session reads the version it
+        started from, without entering a read set (a report, as :meth:`reports`)."""
+        from ..transactions import Snapshot
+        model = self._verified()
+        source = self._source
+        if isinstance(source, Snapshot):
+            table, read = notes_value(source.get_root_object(NOTES_ROOT)), source.get_mutable
+        else:
+            with source._lock:
+                source._check_active()
+                objects = source._objects
+            table, read = notes_root(objects), source.snapshot_mutable
+        items = [] if table is None else [(cell, entity_notes(table, cell)) for cell, _ in table.items()]
+
+        def type_of(cell: str):
+            record = read(cell)
+            return None if record is None else getattr(type(record), "__type_name__", None)
+        return _notes.usage(model, items, type_of, type_name)
 
     # -- reading ----------------------------------------------------------------------------------------
 
@@ -150,11 +382,178 @@ class SemanticSession:
         it changes nothing stored."""
         return copy.deepcopy(self._verified())
 
-    def describe(self, type_name: str) -> dict:
+    def describe(self, type_name: str, *, qualifiers: Mapping | None = None) -> dict:
         """The composed entity ``type_name`` of the version: its fields, attributes, roles, intents,
-        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``).  A type
-        the catalog does not describe is ``ProtoValidationError``."""
-        return _compose.describe(self._verified(), type_name)
+        constraints, provenance and certification, plus ``kind`` (``entity`` or ``relationship``), ``migrations``
+        when there are any (``[{"id", "op", "state", "from", "to"}]``, the migrations in force about the type, a
+        supertype or an element of one, in composition order; decision D78; a retired element or type is not
+        described), ``key_level`` for a relationship with a key (``structural`` when it is enforced, ``key_enforced``;
+        ``not_enforced`` for a key a catalog stored before keys were enforced, until a promotion audits it; Task 21),
+        ``reports`` and ``write_reports`` when there are any (constraint name -> the rule's latest audit report,
+        :meth:`reports`, and the report of the latest write that violated it since, :meth:`write_reports`; D77, D99)
+        and, when there are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
+        whose kinds do not compose, spec section 4.2; absent means none; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
+        view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
+        unqualified ones, most specific last.  Two statements in force of one subject and kind and equal specificity
+        (unqualified ones included) that disagree are reported under ``conflicts`` and neither applies
+        (:func:`~proto_db.semantic.statements.applicable`).  In a qualified view, an attribute a qualified defined
+        concept composed (one stored before such statements were refused) carries ``not_computed``, the plain reason
+        no query computes it (D101).  A type the catalog does not describe is ``ProtoValidationError``."""
+        model, found = self._view(qualifiers)
+        described = _compose.describe(model, type_name, notes=found["notes"], conflicts=found["conflicts"])
+        lin = _compose.linearization(model, type_name)
+        migrations = [{"id": item["id"], "op": item["value"]["op"], "state": item["value"]["state"],
+                       "from": copy.deepcopy(item["value"].get("from")), "to": copy.deepcopy(item["value"].get("to"))}
+                      for item in self._migration_items()
+                      if _migrations.subject_type(model["entities"], item["subject"]) in lin]
+        if migrations:
+            described["migrations"] = migrations
+        if "roles" in described and described.get("key"):
+            # Task 21, D84: an enforced key refuses at commit; one a catalog stored before keys were enforced is
+            # described until a promotion audits it.
+            described["key_level"] = "structural" if described.get("key_enforced") else "not_enforced"
+        for key, reports in (("reports", self.reports()), ("write_reports", self.write_reports())):
+            shown = {constraint["name"]: reports[_rules.rule_name(type_name, constraint)]
+                     for constraint in described.get("constraints", ())
+                     if _rules.rule_name(type_name, constraint) in reports}
+            if shown:
+                described[key] = shown
+        if qualifiers:
+            self._mark_not_computed(described)
+        return described
+
+    def _mark_not_computed(self, described: dict) -> None:
+        """Mark, in the qualified description ``described``, each attribute a qualified defined concept composed
+        (one stored before such statements were refused, D101) with ``not_computed``, the plain reason no query
+        computes it: queries read the model without qualifiers."""
+        stored, own = self._statement_items()
+        qualified = _statements.qualified_concepts(stored + own)
+        for element in described.get("attributes", ()) if qualified else ():
+            if any(origin in qualified for origin in element.get("provenance", ())):
+                element["not_computed"] = _NOT_COMPUTED
+
+    def describe_enumeration(self, name: str) -> dict:
+        """The named enumeration ``name`` of the version (spec section 11, D84): ``{"name", "values", "enforced",
+        "meaning"?, "level", "fields"}``, ``level`` ``structural`` for an enforced enumeration (a write of another value
+        is refused) and ``described`` otherwise (published, never checked), ``fields`` the fields that name it
+        (:func:`~proto_db.semantic.compose.describe_enumeration`).  What each value means is a ``value_meaning``
+        statement about a field's value (``Type.field=value``), described with the field's type.  An unknown name is
+        ``ProtoValidationError``."""
+        return _compose.describe_enumeration(self._verified(), name)
+
+    def coverage(self, type_name: str) -> dict:
+        """How much of ``type_name``'s data has values in the session's version, and the source of each entity's
+        current version (:func:`~proto_db.semantic.statements.coverage`, a history walk: a report, never a hot
+        path).  The pending writes of a transaction are not counted: the report reads the version it started
+        from."""
+        from ..transactions import Snapshot
+        source = self._source
+        at = source if isinstance(source, Snapshot) else source.snapshot_ref
+        return _statements.coverage(source._database, type_name, at=at)
+
+    def statement_view(self, qualifiers: Mapping | None = None) -> dict:
+        """What the statements in force say in the view ``qualifiers`` (``None``: unqualified), beyond the composed
+        catalog: ``{"notes", "conflicts", "hidden_labels"}`` (:func:`~proto_db.semantic.statements.view`), every
+        subject included.  ``hidden_labels`` holds texts never shown to an agent: the agent interface uses it to
+        match terms only."""
+        return self._view(qualifiers)[1]
+
+    def _view(self, qualifiers: Mapping | None = None) -> tuple:
+        """``(model, view)``: the catalog model of the view ``qualifiers`` (the verified catalog when there are
+        none) and what the statements say in it (:func:`~proto_db.semantic.statements.view`)."""
+        model = self._verified()
+        stored, own = self._statement_items()
+        if qualifiers is None or (isinstance(qualifiers, Mapping) and not qualifiers):
+            return model, _statements.view(stored + own)
+        if not isinstance(qualifiers, Mapping) or any(type(key) is not str or not key for key in qualifiers):
+            raise ProtoValidationError(f"qualifiers is a map from a non-empty str to a value, not {qualifiers!r}")
+        given = {key: canonical(value) for key, value in qualifiers.items()}
+        found = _statements.view(stored + own, given, code_model=_store.code_model(model))
+        return found.pop("model"), found
+
+    def verbalization(self, type_name: str, *, qualifiers: Mapping | None = None, language: str = "en") -> list:
+        """The sentences that say what the roles and rules of ``type_name`` state in the view ``qualifiers``
+        (:func:`~proto_db.semantic.verbalize.verbalize`): derived from the composed catalog on every call, never
+        stored (spec section 8.4)."""
+        return _verbalize.verbalize(self._view(qualifiers)[0], type_name, language=language)
+
+    def verified_queries(self, type_name: str) -> list:
+        """The ``verified_query`` statements in force about ``type_name``, in commit order:
+        ``[{"id", "question", "tree", "parameters"?}]``, the tree as a plain query tree (spec section 8.3), and
+        ``parameters`` (``{name: value kind}``) when it declares any: its tree reads each as ``["param", name]``,
+        which :func:`~proto_db.semantic.statements.bind_parameters` binds (Task 22f).  A type the catalog does
+        not describe is ``ProtoValidationError``."""
+        if type_name not in self._verified()["entities"]:
+            raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}")
+        return [_verified_form(item) for item in self._verified_items() if item["subject"] == type_name]
+
+    def verified_query(self, statement_id: str) -> dict | None:
+        """The ``verified_query`` statement ``statement_id`` when it is in force, as :meth:`verified_queries` gives
+        it plus its ``subject``; ``None`` when there is none (not a statement, not of that kind, or not in force)."""
+        return next((dict(_verified_form(item), subject=item["subject"]) for item in self._verified_items()
+                     if item["id"] == statement_id), None)
+
+    def commit_report(self) -> list:
+        """The commit report of the session's version (decision D77): the reports of the ``warned`` and ``audited``
+        rules that the commit which wrote this version violated with its semantic writes, each ``{"rule", "kind":
+        "commit", "version", "checked", "conforming", "exempted", "violators"}`` (``violators`` a list of at most
+        :data:`~proto_db.semantic.rules.REPORT_SAMPLE` cell names), in rule order; ``[]`` when it violated none.  A
+        transaction's session reads the version it started from (its own commit's report is the next version's),
+        without entering a read set."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return commit_reports(commit_report_value(source.get_root_object(COMMIT_REPORT_ROOT)))
+        with source._lock:
+            source._check_active()
+            objects = source._objects
+        return commit_reports(commit_report_root(objects))
+
+    def reports(self) -> dict:
+        """The latest audit report of each rule in the session's version (decision D77): ``{rule: {"rule", "kind":
+        "audit", "version", "checked", "conforming", "exempted", "violators"}}``, ``version`` being the version the
+        audit read (a report is about one version and never becomes stale).  A transaction's session reads the version
+        it started from, without entering a read set (its own pending audit is the next version's)."""
+        return audit_reports(reports_value(self._version_root(REPORTS_ROOT)))
+
+    def write_reports(self) -> dict:
+        """What the writes found since each rule's latest audit, in the session's version (decision D99): ``{rule:
+        {"rule", "kind": "commit", "version", "checked", "conforming", "exempted", "violators"}}``, the report of the
+        latest commit that found a violation of the rule after its latest audit (:meth:`reports`), ``version`` the
+        version that commit produced, ``checked`` the entities of the rule's type it wrote.  It outlives the commit
+        report (:meth:`commit_report`, which the next commit replaces): a rule a write found violated is never read as
+        unreported.  An audit of the rule removes its entry; a rule absent from it has had no violation found by a
+        write since its latest audit (or ever, when it has none).  A transaction's session reads the version it started
+        from, without entering a read set."""
+        return write_reports(write_reports_value(self._version_root(WRITE_REPORTS_ROOT)))
+
+    def _version_root(self, name: str):
+        """The value of the root ``name`` in the session's version (``None``: absent), unchecked: a snapshot's, or the
+        version a transaction started from, read without entering its read set (the report roots' one reader)."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return source.get_root_object(name)
+        with source._lock:
+            source._check_active()
+            objects = source._objects
+        return objects.get_at(name, None)
+
+    def audit(self, rule: str) -> dict:
+        """Audit the operational rule ``rule`` (``Type.constraint``) over every stored entity of its type, in the
+        session's transaction, and return its report (:func:`~proto_db.semantic.rules.audit`); the commit stores
+        it.  A session over a snapshot is read-only (``ProtoUserError``)."""
+        return _rules.audit(self, rule)
+
+    def verify_model(self) -> list:
+        """The examples of the catalog's rules that do not behave as the rule states, ``[{"rule", "example",
+        "expected": "conforming" | "violating", "got": bool}]`` (:func:`~proto_db.semantic.rules.verify_model`);
+        empty when every example does."""
+        return _rules.verify_model(self._verified())
+
+    def _verified_items(self) -> list:
+        stored, own = self._statement_items()
+        return [item for item in _statements.in_force(stored + own) if item["kind"] == "verified_query"]
 
     def list_entities(self, filter: str | None = None) -> list:
         """The types the catalog describes, by type name: ``{"type_name", "label", "meaning"}`` each
@@ -165,6 +564,8 @@ class SemanticSession:
         needle = None if filter is None else filter.casefold()
         out = []
         for type_name, entity in sorted(self._verified()["entities"].items()):
+            if _migrations.is_retired(entity):
+                continue                # a retired type is not current (D78)
             if needle is not None:
                 texts = [type_name, entity.get("meaning", ""), *entity.get("label", {}).values(),
                          *entity.get("synonyms", ())]
@@ -210,6 +611,16 @@ class SemanticSession:
         self._writing()
         self._operations().update(handle, changes)
 
+    def reclassify(self, handle, type_name: str) -> None:
+        """Change the type of the entity ``handle`` to ``type_name`` (spec section 7.6; D78): its record is written as
+        a record of ``type_name`` with the same fields, in the same cell, so its identity, its history and every link
+        to it are kept (in the prototype model, a change of parent).  ``type_name`` is the type the cell is named for
+        or one of its subtypes (R260; ``ProtoValidationError`` naming R260 otherwise); a stored value ``type_name``
+        does not declare, or a required field it lacks, is ``ProtoValidationError``, and so is an inverse end whose
+        other side does not accept ``type_name``.  The invariants of the new type are checked as for any write."""
+        self._writing()
+        self._operations().reclassify(handle, type_name)
+
     def link(self, source, role: str, target) -> None:
         """Link ``target`` to the role ``role`` of ``source``: both ends and every maintained aggregate along
         the inverses are updated.  A ``one`` end already linked is refused (unlink it first)."""
@@ -227,6 +638,16 @@ class SemanticSession:
         stores ``{"entity": handle, "version": version}``."""
         self._writing()
         return self._operations().relate(type_name, roles_and_fields)
+
+    def unrelate(self, atom, /, **roles_and_fields) -> None:
+        """Undo :meth:`relate`: remove one atom from every end that holds it, and move the aggregates along them.
+        ``atom`` is the atom's version (as :meth:`relate` or a read gave it), or the relationship's type name with
+        every role and, when needed to tell atoms apart, some of its fields: exactly one atom must match.  An ordinary
+        semantic write (the owners it reads are preconditions of the commit, which checks the lower bounds of their
+        ends: removing the last line of an order whose ``lines`` are ``1..*`` is refused).  It is the way to remove an
+        atom without a raw write, a duplicate under a relationship key or a violator of a rule included."""
+        self._writing()
+        self._operations().unrelate(atom, roles_and_fields)
 
     def invoke(self, target, intent: str, /, **arguments):
         """Invoke the intent ``intent`` on the entity ``target`` (a handle, or a version from the session) with
@@ -252,5 +673,338 @@ class SemanticSession:
         aggregate also answers ``"members"``, the :class:`~proto_db.semantic.entities.Version` each row reads.
         With ``selection`` (a callable from a member's type name to the paths to select), each row evaluates
         only the paths it gives for that member's type.  An evaluation failure propagates tagged with the part
-        of the query it arose in (see :func:`~proto_db.semantic.entities.scrubbed`)."""
-        return self._operations().query(tree, with_members=members, selection=selection)
+        of the query it arose in (see :func:`~proto_db.semantic.entities.scrubbed`).  A comparison or a computation
+        across the kinds the catalog declares (a date compared with a text) is refused before anything is read, and so
+        is a comparison with a value outside a field's enforced ``values``; one outside values that are only described
+        runs, and the answer carries the ``undeclared_value`` warning in ``"diagnostics"`` (absent when there is none),
+        so a 0 is never silent (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`, the one check of every
+        query: Task 22h, D93; Task 22k; D28's "false" stays where no kind is declared).  A ``sum``, ``min``, ``max`` or
+        ``avg`` over an attribute with a ``<dimension>:<path>`` unit also carries in ``"diagnostics"`` the
+        ``mixed_units`` finding :func:`~proto_db.semantic.diagnostics.diagnose` gives (the same computation,
+        :func:`~proto_db.semantic.diagnostics.unit_findings`), its probe read through this session, so the finding
+        judges the data the rows read (a transaction's own writes included; the probe's reads enter its read set as
+        the query's do): an ``error`` when a group holds more than one unit, a ``warning`` when the unit cannot be
+        checked.  Carried, never refused: the query answered as before, and the answer says its number may add
+        different units (Task 22m, D102).  A refusal of an attribute that only a stored qualified defined concept of
+        the type defines says that no query computes it (D101)."""
+        return self._query(tree, members=members, selection=selection)
+
+    def _query(self, tree, *, members: bool = False, selection=None, units: bool = True) -> dict:
+        """:meth:`query`; ``units=False`` leaves the unit findings out, for a caller that has them already or drops
+        them (the agent's checked mode and the experiment's baseline), so their probe is never paid twice."""
+        from .diagnostics import refuse_before_reading, unit_findings
+        _entities.check_query(tree)
+        with self._explaining_qualified():
+            warnings = refuse_before_reading(self, tree)
+            answer = self._operations().query(tree, with_members=members, selection=selection)
+        if units:
+            warnings += unit_findings(self, tree)
+        if warnings:
+            answer["diagnostics"] = warnings
+        return answer
+
+    def check_declared(self, tree) -> None:
+        """Refuse (``ProtoValidationError``) the query ``tree`` as :meth:`query` refuses it before reading anything:
+        a tree that is not a query, or one that names what the catalog does not declare (an ``of_type``, a step of
+        its ``from`` path, an attribute or a role a term reads); nothing is read but the catalog, nothing is run.
+        What the agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query``
+        refuses."""
+        _entities.check_query(tree)
+        with self._explaining_qualified():
+            self._operations().check_declared(tree)
+
+    @contextlib.contextmanager
+    def _explaining_qualified(self):
+        """Re-raise a refusal of an undeclared attribute (marked ``undeclared``, ``(type, name)``, by the query
+        engine) that a stored qualified defined concept of that type, a supertype or a subtype defines (one stored
+        before such statements were refused, D101) with the reason the query does not see it: queries read the
+        model without qualifiers.  The match is on the type and the name the refused term resolves to, never on the
+        message; any other refusal propagates as it is."""
+        try:
+            yield
+        except ProtoValidationError as error:
+            subject = self._qualified_subject(getattr(error, "undeclared", None))
+            if subject is None:
+                raise
+            explained = ProtoValidationError(
+                f"{error}; it is defined only by the defined concept {subject!r} stated under qualifiers, which no "
+                f"query computes: queries read the model without qualifiers (retract it and state it again without "
+                f"qualifiers).")
+            explained.__dict__.update(error.__dict__)        # its marks (semantic_plain, the part it arose in) kept
+            explained.qualified_concept = subject
+            raise explained from None
+
+    def _qualified_subject(self, undeclared):
+        """The subject ``Type.name`` of a qualified defined concept in force that defines the name of ``undeclared``
+        (``(type, name)``) on that type, one of its supertypes or one of its subtypes, or ``None``."""
+        if undeclared is None:
+            return None
+        base, name = undeclared
+        stored, own = self._statement_items()
+        model = self._verified()
+        related = _compose.subtypes(model, base)
+        for subject in sorted(_statements.qualified_concepts(stored + own).values()):
+            owner, _, concept = subject.rpartition(".")
+            if concept == name and owner in model["entities"] and (
+                    owner in related or base in _compose.subtypes(model, owner)):
+                return subject
+        return None
+
+    # -- statements (phase 3; :mod:`proto_db.semantic.statements`) -------------------------------------------
+
+    def _statement_items(self) -> tuple:
+        """``(stored items, this transaction's pending items)`` of the source's version, read without entering a
+        read set; a snapshot has no pending ones."""
+        root, own = self._statements_source()
+        return _statements.statement_items(root), own
+
+    def _statements_source(self) -> tuple:
+        """``(the __semanticStatements value or None, this transaction's pending items)`` of the source's version,
+        read without entering a read set; a snapshot has no pending ones."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return statements_root_value(source), []
+        with source._lock:
+            source._check_active()
+            objects, own = source._objects, list(source._statements_pending)
+        return statements_root(objects), _pending_items(own)
+
+    def _target(self, statement_id: str, wanted: str) -> dict:
+        """The statement ``statement_id`` (stored or pending), which must be an open proposal (``wanted``
+        ``"proposed"``) or in force (``"in force"``); ``ProtoValidationError`` otherwise."""
+        if not _statements.is_statement_id(statement_id):
+            raise ProtoValidationError(f"{statement_id!r} is not a statement id ('stmt#' and 32 hexadecimal digits)")
+        stored, own = self._statement_items()
+        everything = stored + own
+        found = next((item for item in everything if item["id"] == statement_id), None)
+        if found is None:
+            raise ProtoValidationError(f"There is no statement {statement_id!r}")
+        if wanted == "proposed" and (found["status"] != "proposed"
+                                     or any(item.get("supersedes") == statement_id for item in everything)):
+            state = "closed" if found["status"] == "proposed" else found["status"]
+            raise ProtoValidationError(f"The statement {statement_id!r} is not an open proposal (it is {state}); "
+                                       f"only a statement still proposed is accepted or withdrawn")
+        if wanted == "in force" and statement_id not in {item["id"] for item in _statements.in_force(everything)}:
+            raise ProtoValidationError(f"The statement {statement_id!r} is not in force; only an accepted statement "
+                                       f"that nothing supersedes is replaced or retracted")
+        return found
+
+    def _write_statement(self, item: dict, *, changes: bool) -> str:
+        """Check ``item`` against the catalog the transaction sees, evaluate the acceptance policy when it changes
+        the in-force set (outside every lock), and add it to the transaction; return its id.  What the change makes
+        stricter over the stored data is audited once, by the commit, over the transaction's final composition
+        (:func:`~proto_db.semantic.migrations.audit_transaction`)."""
+        tr = self._transaction()
+        everything = None
+        if item["kind"] == "data_extension":
+            stored, own = self._statement_items()
+            everything = stored + own
+        _statements.check_statement(self._verified(), item, statements=everything)
+        if item["kind"] == "verified_query" and item["status"] in ("proposed", "accepted"):
+            _statements.check_verified_reads(self, item["value"])
+        if changes:
+            _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
+        tr._add_statement(item, changes=changes)
+        return item["id"]
+
+    @staticmethod
+    def _reason(reason, what: str) -> str:
+        if type(reason) is not str or not reason:
+            raise ProtoValidationError(f"{what} states its reason, a non-empty str")
+        return reason
+
+    def propose(self, kind: str, subject: str, value, *, qualifiers: Mapping | None = None,
+                evidence: Sequence[str] = (), reason: str | None = None) -> str:
+        """Write a statement ``proposed`` about ``subject`` (an element path: ``Type``, ``Type.name``,
+        ``Type.attr=value`` for a ``value_meaning``, ``module:name`` for a ``verified_query``) of the kind ``kind``
+        stating ``value`` (a canonical value of the kind's shape, decision D74's kinds table: a ``definition``
+        states a map from language tag to text), scoped by ``qualifiers`` (spec section 4.6), supported by ``evidence``
+        (references, each a ``str``), with an optional ``reason``; return its id.  A proposal changes nothing
+        anyone reads, so the acceptance policy never sees it and its commit writes only
+        ``__semanticStatements``.  ``ProtoValidationError`` for an unknown kind, a subject not in the model or a
+        value of the wrong shape (:func:`~proto_db.semantic.statements.check_statement`)."""
+        self._writing()
+        if isinstance(evidence, (str, bytes)) or not isinstance(evidence, Sequence):
+            raise ProtoValidationError("evidence is a sequence of references, each a str")
+        item = {"id": _statements.new_statement_id(), "kind": kind, "subject": subject, "value": canonical(value),
+                "status": "proposed"}
+        if qualifiers:
+            if not isinstance(qualifiers, Mapping):
+                raise ProtoValidationError(f"qualifiers is a map, not a {type(qualifiers).__name__}")
+            item["qualifiers"] = {key: canonical(v) for key, v in qualifiers.items()}
+        if evidence:
+            item["evidence"] = list(evidence)
+        if reason is not None:
+            item["reason"] = reason
+        return self._write_statement(item, changes=False)
+
+    def accept(self, statement_id: str, *, reason: str | None = None) -> str:
+        """Accept the open proposal ``statement_id``: write a statement ``accepted`` with its content that
+        supersedes it, and return its id.  It changes the in-force set, so the space's acceptance policy is
+        evaluated now (``ProtoValidationError`` "the acceptance policy refuses this statement" when it refuses;
+        the default refuses a transaction without attribution or attributed ``on_behalf_of`` someone).  The
+        acceptance of a ``tighten`` is a promotion: the commit audits it over the stored data with every other change
+        of the transaction (:func:`~proto_db.semantic.migrations.audit_transaction`, spec section 6.4).  The acceptance
+        of a ``data_extension`` enforces the value types of the stored fields it states
+        (:func:`~proto_db.semantic.statements.mark_data_extension`), audited the same way (Task 22e)."""
+        self._writing()
+        target = self._target(statement_id, "proposed")
+        item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
+        if item["kind"] == "data_extension":
+            item["value"] = _statements.mark_data_extension(item["value"])     # its value types enforced (Task 22e)
+        item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
+        if reason is not None:
+            item["reason"] = reason
+        return self._write_statement(item, changes=True)
+
+    def promote(self, rule: str, *, reason: str, to: Mapping | None = None) -> str:
+        """Promote ``rule`` to structural in this transaction (spec section 6.4; decisions D77, D78): an operational
+        rule (``Type.constraint``) becomes enforced, a field (``Type.attr``) required.  A ``tighten`` migration is
+        proposed and accepted in this transaction, the acceptance subject to the acceptance policy; its commit runs
+        the promotion audit over the stored data of the version the transaction read, through the composition the
+        commit installs (so with every other statement change of the transaction, in any order), and is refused
+        (``ProtoValidationError`` naming the number of violators and of exceptions in force) unless it finds neither;
+        a rule's audit report is stored with the commit (:func:`~proto_db.semantic.migrations.audit_transaction`).
+        Return the id of the accepting statement (:func:`~proto_db.semantic.migrations.promote`).  A violating write
+        committed meanwhile conflicts the commit, whose retry audits again; a write committed after it conflicts on
+        the catalog and its retry meets the structural rule; the transaction's own writes are checked by its commit.  With ``to``, the
+        stricter declaration of spec section 11 (D84): a type ``{"abstract": True}`` or ``{"complete": True}``, an end
+        ``{"cardinality": "n..m"}`` narrower than its bound, each audited the same way."""
+        return _migrations.promote(self, rule, reason=reason, to=to)
+
+    def replace(self, statement_id: str, value, *, reason: str) -> str:
+        """Replace the statement in force ``statement_id`` with one ``accepted`` stating ``value`` that supersedes
+        it, for ``reason`` (required); return its id.  The acceptance policy is evaluated as for :meth:`accept`.  A
+        migration is replaced only to move it to a later state (``backfilling``, ``complete``): ``value`` is the
+        migration with its ``state`` changed, nothing else (:func:`_state_change`); to ``complete`` only when no record
+        of the transaction's view still holds its ``from`` shape (:func:`~proto_db.semantic.migrations.check_nothing_left`,
+        which reads every cell of the type family as a precondition; ``migrations.backfill`` gets there)."""
+        self._writing()
+        reason = self._reason(reason, "A replacement")
+        target = self._target(statement_id, "in force")
+        if target["kind"] == "data_extension":
+            raise ProtoValidationError(f"The data extension {statement_id!r} is never replaced: what it declared stays "
+                                       f"declared; extend the type again, or declare a migration")
+        item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
+        value = _state_change(target, value) if target["kind"] == "migration" else canonical(value)
+        if target["kind"] == "migration" and value["state"] == "complete":
+            _migrations.check_nothing_left(self, target)
+        item.update({"id": _statements.new_statement_id(), "value": value, "status": "accepted",
+                     "supersedes": statement_id, "reason": reason})
+        return self._write_statement(item, changes=True)
+
+    def retract(self, statement_id: str, *, reason: str) -> str:
+        """Retract the statement in force ``statement_id``: write a statement ``retracted`` that supersedes it,
+        for ``reason`` (required); return its id.  The composition is then what it was without the retracted
+        statement (spec section 4.7).  The acceptance policy is evaluated as for :meth:`accept`.  A migration is
+        never retracted (``ProtoValidationError``; E3)."""
+        self._writing()
+        reason = self._reason(reason, "A retraction")
+        target = self._target(statement_id, "in force")
+        if target["kind"] == "migration":
+            raise ProtoValidationError(f"The migration {statement_id!r} is never retracted: the names it made "
+                                       f"perennial stay so, and records already written in its new shape stay "
+                                       f"so; declare another migration instead")
+        if target["kind"] == "data_extension":
+            raise ProtoValidationError(f"The data extension {statement_id!r} is never retracted: the names it "
+                                       f"declared are perennial; retire an element with a migration")
+        item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
+        item.update({"id": _statements.new_statement_id(), "status": "retracted", "supersedes": statement_id,
+                     "reason": reason})
+        if target["kind"] == "defined_concept":
+            self._check_undescribed(item)
+        return self._write_statement(item, changes=True)
+
+    def _check_undescribed(self, retraction: Mapping) -> None:
+        """Refuse (``ProtoValidationError``) the retraction ``retraction`` of a defined concept when it removes the
+        element (no defined concept of its subject stays in force: retracting a replacement restores the statement it
+        replaced, and the element stays) while a statement in force in the transaction's view describes that element
+        (its subject is the element, or a value of it): such a statement is about the element, which would be gone.
+        Retracting them first, in this transaction or before, retracts the concept cleanly.  Refused too while a rule
+        of the type or a subtype reads the element, directly or through a computed attribute: a rule never reads a
+        name that does not exist, so the rule is changed or retracted first."""
+        stored, own = self._statement_items()
+        path = retraction["subject"]
+        after = _statements.in_force(stored + own + [dict(retraction, transaction=None, sequence=len(own))])
+        if any(item["kind"] == "defined_concept" and item["subject"] == path for item in after):
+            return
+        describing = [item["id"] for item in after
+                      if item["subject"] == path or item["subject"].startswith(path + "=")]
+        if describing:
+            raise ProtoValidationError(f"The defined concept {path!r} is retracted only with the statements in force "
+                                       f"that describe it: {', '.join(describing)}; retract them first, in this "
+                                       f"transaction or before")
+        model = self._verified()
+        type_name, _, name = path.rpartition(".")
+        readers = [_rules.rule_name(owner, constraint)
+                   for owner in sorted(_compose.subtypes(model, type_name) | {type_name})
+                   for constraint in model["entities"][owner].get("constraints", ())
+                   if "inherited_from" not in constraint
+                   and name in _migrations._read_shape(model["entities"][owner], constraint["expression"]["ast"])]
+        if readers:
+            raise ProtoValidationError(f"The defined concept {path!r} is read by the rule{'s' if len(readers) > 1 else ''} "
+                                       f"{', '.join(readers)}: a rule never reads a name that does not exist, so change "
+                                       f"or retract the rule first")
+
+    def withdraw(self, statement_id: str, *, reason: str) -> str:
+        """Close the open proposal ``statement_id`` without accepting it: write a statement ``superseded`` that
+        supersedes it, for ``reason`` (required); return its id.  Only a statement still ``proposed`` is
+        withdrawn (``ProtoValidationError`` otherwise).  It accepts nothing, so the acceptance policy is not
+        evaluated, and its commit writes only ``__semanticStatements``."""
+        self._writing()
+        reason = self._reason(reason, "A withdrawal")
+        target = self._target(statement_id, "proposed")
+        item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
+        item.update({"id": _statements.new_statement_id(), "status": "superseded", "supersedes": statement_id,
+                     "reason": reason})
+        return self._write_statement(item, changes=False)
+
+    def statements(self, *, subject: str | None = None, kind: str | None = None,
+                   status: str | None = None) -> list:
+        """The statements of the session's version, in commit order, then this transaction's pending ones (with
+        ``transaction`` ``None`` and ``sequence`` their position in it): each a dict of every field of the record
+        but ``ext`` (an absent field is ``None``, ``qualifiers`` an empty dict, ``evidence`` an empty list).
+        ``subject``, ``kind`` and ``status`` keep only the statements with those values."""
+        stored, own = self._statement_items()
+        out = []
+        for item in sorted(stored, key=_statements._order) + own:
+            if ((subject is None or item["subject"] == subject) and (kind is None or item["kind"] == kind)
+                    and (status is None or item["status"] == status)):
+                out.append(_statements.statement_view(item))
+        return out
+
+
+def _state_change(target: Mapping, value) -> dict:
+    """The value of a replacement of the migration ``target``: ``value`` must be the migration with a later
+    ``state`` and every other field unchanged (``ProtoValidationError`` otherwise)."""
+    from ..catalog.atoms import MIGRATION_STATES
+    old = target["value"]
+    if not isinstance(value, Mapping) or value.get("state") not in MIGRATION_STATES:
+        raise ProtoValidationError(f"A migration is replaced by itself in a later state, one of "
+                                   f"{list(MIGRATION_STATES)}, not {value!r}")
+    if {key: v for key, v in value.items() if key != "state"} != {key: v for key, v in old.items() if key != "state"}:
+        raise ProtoValidationError("A replacement of a migration changes its state only; its operation, 'from', 'to' "
+                                   "and conversion stay as declared (declare another migration instead)")
+    if MIGRATION_STATES.index(value["state"]) <= MIGRATION_STATES.index(old["state"]):
+        raise ProtoValidationError(f"A migration's state only advances ({' -> '.join(MIGRATION_STATES)}); it is "
+                                   f"{old['state']!r}, so it cannot become {value['state']!r}")
+    return {**copy.deepcopy(dict(old)), "state": value["state"]}
+
+
+def _verified_form(item: dict) -> dict:
+    value = _statements.plain(item["value"])
+    out = {"id": item["id"], "question": value["question"], "tree": value["tree"]}
+    if value.get("parameters"):
+        out["parameters"] = dict(value["parameters"])
+    return out
+
+
+def statements_root_value(snapshot):
+    """The checked ``__semanticStatements`` value of ``snapshot`` (``None``: absent)."""
+    return statements_value(snapshot.get_root_object(STATEMENTS_ROOT))
+
+
+def _pending_items(own: list) -> list:
+    """The items of a transaction's pending statements: ``transaction`` ``None``, ``sequence`` their position."""
+    return [dict(item, transaction=None, sequence=position) for position, item in enumerate(own)]

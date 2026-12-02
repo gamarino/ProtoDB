@@ -963,8 +963,8 @@ class TieredStorage(SharedStorage):
                     raise ProtoCorruptionError(
                         f"Own segment {segment.hex} at {path} does not start with its segment header but holds "
                         f"other data (a power loss before the segment's first sync can cause this, and then "
-                        f"nothing in it was acknowledged; no entry offset applies: see D46 for the operator "
-                        f"procedure, wipe and rejoin)")
+                        f"nothing in it was acknowledged; no entry offset applies: the operator procedure "
+                        f"is to wipe the node and rejoin)")
                 pos, later, ambiguous = 0, None, False
             if later is not None:
                 raise ProtoCorruptionError(
@@ -972,7 +972,7 @@ class TieredStorage(SharedStorage):
                     f"but a valid record follows at offset {later} (not a torn tail; nothing was truncated)"
                     + ("; the invalid record's header is damaged, so its extent is unknown and the valid "
                        "record may be the content of a torn record (for example a blob holding segment "
-                       "data) rather than a later record: ambiguous (see D46 for the operator procedure)"
+                       "data) rather than a later record: ambiguous (the operator procedure is to wipe the node and rejoin)"
                        if ambiguous else ""))
             logger.warning("Own segment %s ends in a torn tail of %d bytes (an interrupted write); truncated "
                            "to its last valid record at offset %d", path, size - pos, pos)

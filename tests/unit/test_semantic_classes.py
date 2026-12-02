@@ -431,14 +431,14 @@ def test_semantic_elements_need_a_declared_type_name():
 
 
 def test_validity_is_not_supported():
-    with pytest.raises(ProtoNotSupportedError, match="D72"):
+    with pytest.raises(ProtoNotSupportedError, match="valid time.*designed and deferred"):
         _declare("tests_semantic_validity", _HEADER + "m = module('sem_validity')\n"
                  "class Priced(DBObject):\n    __type_name__ = 'acme.refused.Priced'\n    __validity__ = 'x'\n")
-    with pytest.raises(ProtoNotSupportedError, match="D72"):
+    with pytest.raises(ProtoNotSupportedError, match="valid time.*designed and deferred"):
         _declare("tests_semantic_validity_ext", _HEADER + "m = module('sem_validity_ext')\n"
                  "class P(Extension):\n    __extends__ = 'acme.refused.Priced'\n    __validity__ = 'x'\n")
     # The decorator spelling refuses it alike (review M1).
-    with pytest.raises(ProtoNotSupportedError, match="D72"):
+    with pytest.raises(ProtoNotSupportedError, match="valid time.*designed and deferred"):
         _declare("tests_semantic_validity_dec", _HEADER + "m = module('sem_validity_dec')\n"
                  "@m.extends('acme.refused.Priced')\nclass P:\n    __validity__ = 'x'\n")
 

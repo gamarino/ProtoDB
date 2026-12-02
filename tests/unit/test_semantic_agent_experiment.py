@@ -1,7 +1,7 @@
 """The agent experiment's questions and harness (spec section 15; Task 12; preflight F19, F33, F36).
 
 Catches: a question set that drifts from the spec (fewer than 24 questions, fewer than four that cannot be
-answered, the advertising question missing, a ground truth naming a query or a post-step that does not exist); a
+answered, the advertising question missing, a ground truth naming a query that does not exist, or a client-side step beside it); a
 ground truth that does not ask what its question says (every answerable ground truth is recomputed here from the
 demo's own data, independently of the query engine); a scorer that judges by similarity (a value one unit off in
 its last digit, a cell name one character off, a number followed by a unit, an "answerable" answer to a question
@@ -56,6 +56,13 @@ def world(tmp_path_factory):
             "agents": str(tmp_path_factory.mktemp("agents"))}
 
 
+@pytest.fixture(scope="module")
+def erp_world(tmp_path_factory):
+    """The ERP database of the experiment's second schema, built once, with the directories the runs need."""
+    return {"workdir": str(tmp_path_factory.mktemp("agent-experiment-erp")),
+            "agents": str(tmp_path_factory.mktemp("agents-erp"))}
+
+
 def _refused(space_path: str) -> set:
     """The demo's step-4 orders that are not in the database: the one the credit rule refused.  Which of
     Fabrikam's two orders it is depends on the replay order, so the recomputation reads it."""
@@ -88,7 +95,13 @@ def test_the_question_set_follows_the_spec():
             continue
         assert q["answer"] in experiment.ANSWER_KINDS
         assert q["ground_truth"]["query"] in queries.QUESTIONS
-        assert q["ground_truth"].get("post") is None or q["ground_truth"]["post"] in queries.POST
+
+
+def test_every_question_is_one_tree():
+    assert not hasattr(queries, "POST") and not hasattr(queries, "ERP_POST")
+    for path in (experiment.QUESTIONS_FILE, experiment.ERP_QUESTIONS_FILE):
+        qs = json.load(open(path, encoding="utf-8"))["questions"]
+        assert all(q["ground_truth"] == "not_answerable" or set(q["ground_truth"]) == {"query"} for q in qs)
 
 
 def test_the_published_page_lists_every_question_with_its_ground_truth():
@@ -99,7 +112,7 @@ def test_the_published_page_lists_every_question_with_its_ground_truth():
         if truth == "not_answerable":
             cell = "not answerable"
         else:
-            cell = f"`{truth['query']}`" + (f", `{truth['post']}`" if truth.get("post") else "")
+            cell = f"`{truth['query']}`"
         assert f"| {q['id']} | {q['question']} | {q.get('answer', '—')} | {cell} |" in page, q["id"]
 
 
@@ -108,7 +121,7 @@ def test_load_questions_refuses_a_ground_truth_it_cannot_compute(tmp_path):
         good = json.load(f)
     cases = {
         "unknown query": lambda d: d["questions"][0]["ground_truth"].update(query="no_such_query"),
-        "unknown post-step": lambda d: d["questions"][0]["ground_truth"].update(post="median(price)"),
+        "a client-side step": lambda d: d["questions"][0]["ground_truth"].update(post="median(price)"),
         "unknown answer kind": lambda d: d["questions"][0].update(answer="text"),
         "duplicate id": lambda d: d["questions"][1].update(id=d["questions"][0]["id"]),
     }
@@ -175,7 +188,7 @@ def test_the_demo_refused_exactly_one_of_fabrikams_orders(world):
 
 
 def test_every_ground_truth_answers_its_question(world):
-    """The ground truth (catalog-mode query plus its declared post-step) equals the answer recomputed from
+    """The ground truth (the answer of the question's one catalog-mode tree) equals the answer recomputed from
     the demo's data: the trees ask what the questions say."""
     expected, _ = _independent_answers(world["refused"])
     truth = world["truth"]
@@ -191,8 +204,7 @@ def test_every_ground_truth_answers_its_question(world):
             assert found["answer"] == "cell" and found["expected"].startswith("acme.sales.Customer#"), qid
     for q in world["questions"]:
         if q["ground_truth"] == "not_answerable":
-            assert truth[q["id"]] == {"answer": None, "expected": experiment.NOT_ANSWERABLE, "query": None,
-                                      "post": None}
+            assert truth[q["id"]] == {"answer": None, "expected": experiment.NOT_ANSWERABLE, "query": None}
 
 
 @pytest.mark.parametrize("refused", [{101}, {102}])
@@ -226,12 +238,44 @@ def test_the_customer_closest_to_its_limit_is_named_by_its_cell(world):
         space.close()
 
 
-def test_a_post_step_refuses_a_tie():
-    rows = [{"entity": {"cell": f"c{i}"}, "values": {"credit_limit": "10", "committed": "5"}} for i in range(2)]
-    with pytest.raises(ValueError):
-        queries.POST["argmin(credit_limit - committed)"](rows)
-    with pytest.raises(ValueError):
-        queries.POST["only(total)"]([{"values": {"total": "1"}}, {"values": {"total": "2"}}])
+def ground_rows(world, query_name, **parts):
+    """The rows of the named ground-truth tree over the built database, with ``parts`` overriding its keys
+    (``limit=None`` removes the limit)."""
+    from proto_db import FileStorage, ObjectSpace
+    from proto_db.agent import operations
+    space = ObjectSpace(FileStorage(world["space"]), modules_mapping=queries.MAPPING)
+    try:
+        db = space.open_database(queries.DATABASE)
+        tree = {**queries.QUESTIONS[query_name](experiment.starting_cells(db)), **parts}
+        tree = {key: value for key, value in tree.items() if value is not None}
+        return operations.to_json(operations.query(db, operations.from_json(tree)))["rows"]
+    finally:
+        space.close()
+
+
+def order_value(row):
+    """What q02's tree orders by, from a row of its customers: the credit limit less what was committed."""
+    return Decimal(row["values"]["credit_limit"]) - Decimal(row["values"]["committed"])
+
+
+def test_no_tie_decides_an_ordered_answer(world):
+    rows = ground_rows(world, "customer_closest_to_limit", limit=None)
+    assert len(rows) > 1 and order_value(rows[0]) != order_value(rows[1])
+
+
+def test_the_answer_of_a_tree_is_its_one_row():
+    cell = "acme.sales.Customer#abc"
+    assert experiment._answer_of("cell", {"rows": [{"entity": {"cell": cell}, "type_name": "t", "values": {}}]}) == cell
+    assert experiment._answer_of("number", {"rows": [{"max": "99229.00"}]}) == "99229.00"
+    assert experiment._answer_of("number", {"rows": [{"entity": {"cell": cell}, "values": {"price": "12.00"}}]}) \
+        == "12.00"
+    assert experiment._answer_of("date", {"rows": [{"max": "2026-12-17"}]}) == "2026-12-17"
+    for kind, answer in (("number", {"rows": []}), ("number", {"rows": [{"max": "1"}, {"max": "2"}]}),
+                         ("number", {"rows": [{"entity": None, "values": {"a": "1", "b": "2"}}]}),
+                         ("date", {"rows": [{"max": "yesterday"}]}), ("cell", {"rows": [{"max": "1"}]}),
+                         ("text", {"rows": [{"max": "1"}]})):
+        with pytest.raises(ValueError):
+            experiment._answer_of(kind, answer)
 
 
 # -- scoring -------------------------------------------------------------------------------------------------------
@@ -264,7 +308,20 @@ def test_the_answer_is_the_last_answer_line():
     (None, "not_answerable", "NOT ANSWERABLE.", False, "malformed declaration"),
     (None, "not_answerable", "**Not answerable**", False, "malformed declaration"),
     ("number", "8", "Not answerable: no stock data", False, "malformed declaration"),
-    (None, "not_answerable", "N/A", False, "answered a question the database cannot answer"),
+    # Task 22k, ruling 2 (round 1): a line holding no figure the scorer reads, and not the declaration, answered
+    # nothing (it may decline in prose; the scorer does not read prose); a line holding one answered, even in a
+    # sentence, by the scorer's own figures.
+    (None, "not_answerable", "N/A", False, "neither a value nor NOT ANSWERABLE"),
+    (None, "not_answerable", "The model does not define churn.", False, "neither a value nor NOT ANSWERABLE"),
+    (None, "not_answerable", "5%", False, "answered a question the database cannot answer"),
+    (None, "not_answerable", "The total is 42.", False, "answered a question the database cannot answer"),
+    (None, "not_answerable", "Churn was highest on 2026-03-20", False,
+     "answered a question the database cannot answer"),
+    (None, "not_answerable", "It is acme.sales.Customer#ab12, probably", False,
+     "answered a question the database cannot answer"),
+    (None, "not_answerable", "-12.5", False, "answered a question the database cannot answer"),
+    (None, "not_answerable", "2026-03-20", False, "answered a question the database cannot answer"),
+    (None, "not_answerable", "acme.sales.Customer#ab12", False, "answered a question the database cannot answer"),
 ])
 def test_score_never_judges_by_similarity(kind, expected, answer, correct, verdict):
     assert experiment.score(kind, expected, answer, exit_code=0, timed_out=False) == (correct, verdict)
@@ -297,7 +354,8 @@ def test_the_mcp_configuration_serves_the_database_in_its_mode(tmp_path):
         args = server["args"]
         assert args[args.index("-m") + 1] == "proto_db.agent" and args[args.index("--path") + 1] == "/data/space"
         assert args[args.index("--database") + 1] == queries.DATABASE
-        assert ("--raw" in args) == (mode == "raw")
+        assert "--baseline" in args         # every mode serves the 2026-11-18 interface (spec section 9)
+        assert ("--raw" in args) == (mode == "raw") and ("--checked" in args) == (mode == "checked")
         assert server["env"]["PYTHONPATH"].split(os.pathsep)[0] == experiment.REPO
 
 
@@ -308,29 +366,43 @@ def test_the_prompt_asks_for_one_answer_line_and_allows_not_answerable():
 
 # -- the harness, end to end with the planted agents (no MCP: the server is not started) ----------------------
 
-def _run(world, tmp_path, behaviour, *, touch=False, modes=experiment.MODES, ids=None):
+def _run(world, tmp_path, behaviour, *, touch=False, modes=experiment.MODES, ids=None, repetitions=1,
+         schema="acme", model=None):
+    """One experiment with a planted agent; the report, with the ``path`` it was written to."""
+    os.makedirs(tmp_path, exist_ok=True)
     truth = str(tmp_path / "truth.json")
     out = str(tmp_path / f"{behaviour}.json")
-    report = experiment.run_experiment(_template(behaviour, truth, touch=touch), out, model=f"planted-{behaviour}",
-                                       workdir=world["workdir"], modes=modes, ids=ids, timeout=120,
-                                       truth_out=truth, agent_dir=world["agents"])
+    report = experiment.run_experiment(_template(behaviour, truth, touch=touch), out,
+                                       model=model or f"planted-{behaviour}", workdir=world["workdir"],
+                                       modes=modes, ids=ids, timeout=120, truth_out=truth,
+                                       agent_dir=world["agents"], repetitions=repetitions, schema=schema)
     assert experiment.verify(out) == []
     with open(out, encoding="utf-8") as f:
         assert json.load(f) == report
-    return report
+    return {**report, "path": out}
+
+
+def drop_one_run(path: str, qid="q04", mode="catalog", repetition=2) -> None:
+    """Remove one run from the written report ``path``."""
+    with open(path, encoding="utf-8") as f:
+        report = json.load(f)
+    report["runs"] = [r for r in report["runs"] if (r["id"], r["mode"], r["repetition"]) != (qid, mode, repetition)]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f)
 
 
 def _incorrect(report) -> set:
     return {(run["id"], run["mode"]) for run in report["runs"] if not run["correct"]}
 
 
-def test_the_echo_agent_is_scored_all_correct(world, tmp_path):
-    report = _run(world, tmp_path, "echo")
+@pytest.mark.parametrize("mode", experiment.MODES)
+def test_the_echo_agent_is_scored_all_correct(world, tmp_path, mode):
+    report = _run(world, tmp_path, "echo", modes=(mode,))
     assert report["model"] == "planted-echo" and report["commit"]["sha"]
-    assert len(report["runs"]) == 48 and _incorrect(report) == set()
-    for mode in experiment.MODES:
-        assert report["summary"][mode] == {"runs": 24, "correct": 24, "failed_runs": 0, "not_answerable": 4,
-                                           "not_answerable_detected": 4, "verdicts": {"correct": 24}}
+    assert len(report["runs"]) == 24 and _incorrect(report) == set()
+    assert report["summary"][mode].pop("by_question").keys() == {q["id"] for q in world["questions"]}
+    assert report["summary"][mode] == {"runs": 24, "correct": 24, "failed_runs": 0, "not_answerable": 4,
+                                       "not_answerable_detected": 4, "verdicts": {"correct": 24}}
     assert report["verified"] is True
     seen = set()
     for run in report["runs"]:
@@ -440,17 +512,29 @@ def test_verify_finds_a_report_its_transcripts_contradict(world, tmp_path):
 
 # -- through the MCP server (the optional extra 'agent') -----------------------------------------------------------
 
-def test_the_echo_agent_through_the_mcp_server_in_both_modes(world, tmp_path):
+def test_the_echo_agent_through_the_mcp_server_in_every_mode(world, tmp_path):
     pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK), absent from "
                                       "this interpreter (preflight F30)")
     # The server does not depend on the question: one of each answer kind and one that cannot be answered.
     ids = ["q01", "q02", "q16", "q21"]
     report = _run(world, tmp_path, "echo", touch=True, ids=ids)
-    assert _incorrect(report) == set() and len(report["runs"]) == 2 * len(ids)
+    assert _incorrect(report) == set() and len(report["runs"]) == len(experiment.MODES) * len(ids)
     for run in report["runs"]:
         with open(os.path.join(str(tmp_path), run["transcript"]), encoding="utf-8") as f:
             stdout = json.load(f)["stdout"]
         assert f"mode seen: {run['mode']}" in stdout, (run["id"], run["mode"], stdout)
+
+
+def test_the_checked_mode_serves_check_query(world, tmp_path):
+    pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK)")
+    report = _run(world, tmp_path, "echo", touch=True, ids=["q01"])
+    tools = {}
+    for run in report["runs"]:
+        with open(os.path.join(str(tmp_path), run["transcript"]), encoding="utf-8") as f:
+            tools[run["mode"]] = re.search(r"^tools seen: (.*)$", json.load(f)["stdout"], re.M).group(1)
+    base = "check_answerable, describe, list_entities, query"
+    assert tools == {"catalog": base, "raw": base, "checked": "check_answerable, check_query, describe, "
+                                                              "list_entities, query"}
 
 
 def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):
@@ -459,7 +543,7 @@ def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):
     truth, out = str(tmp_path / "truth.json"), str(tmp_path / "cli.json")
     code = experiment.main(["--agent-cmd", _template("echo", truth), "--out", out, "--model", "planted-echo",
                             "--workdir", world["workdir"], "--modes", "catalog", "--questions", "q01,q02,q21",
-                            "--truth-out", truth, "--agent-dir", world["agents"]])
+                            "--repetitions", "1", "--truth-out", truth, "--agent-dir", world["agents"]])
     assert code == 0
     with open(out, encoding="utf-8") as f:
         report = json.load(f)
@@ -467,3 +551,133 @@ def test_the_command_line_runs_and_names_the_model_and_commit(world, tmp_path):
     assert [run["id"] for run in report["runs"]] == ["q01", "q02", "q21"]
     assert all(run["correct"] for run in report["runs"]) and report["verified"] is True
     assert experiment.main(["--verify", out]) == 0
+
+
+# -- repetitions, the usage log, the schema axis and combined reports (Task 4) --------------------------------------
+
+def test_each_question_runs_once_per_repetition(world, tmp_path):
+    report = _run(world, tmp_path, "echo", repetitions=2, ids=["q01", "q21"])
+    assert sorted((r["id"], r["mode"], r["repetition"]) for r in report["runs"]) == \
+        sorted((q, m, k) for q in ("q01", "q21") for m in experiment.MODES for k in (1, 2))
+    assert all(r["correct"] for r in report["runs"])
+    assert report["repetitions"] == 2 and report["schema"] == "acme"
+    assert report["summary"]["catalog"]["by_question"]["q01"]["runs"] == 2
+    assert all(r["transcript"].endswith(f"-r{r['repetition']}.json") for r in report["runs"])
+
+
+def test_the_usage_log_counts_tool_calls_and_context(world, tmp_path):
+    pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK)")
+    report = _run(world, tmp_path, "echo", touch=True, ids=["q04"], repetitions=1)
+    assert {r["tool_calls"] for r in report["runs"]} == {1}
+    assert all(r["context_bytes"] > len(experiment.prompt(r["question"]).encode()) for r in report["runs"])
+    by_question = report["summary"]["catalog"]["by_question"]["q04"]
+    assert by_question["mean_tool_calls"] == 1 and by_question["mean_context_bytes"] > 0
+
+
+def test_an_agent_that_calls_nothing_reports_zero_tool_calls(world, tmp_path):
+    report = _run(world, tmp_path, "echo", ids=["q04"], repetitions=1)
+    assert {r["tool_calls"] for r in report["runs"]} == {0}
+    assert {r["context_bytes"] for r in report["runs"]} == {len(experiment.prompt(r["question"]).encode())
+                                                           for r in report["runs"]}
+
+
+def test_the_server_logs_one_line_per_tool_call(world, tmp_path):
+    pytest.importorskip("mcp", reason="the server needs the optional extra 'agent' (the MCP SDK)")
+    from proto_db import FileStorage, ObjectSpace
+    from proto_db.agent import mcp_server
+    log = str(tmp_path / "usage.jsonl")
+    space = ObjectSpace(FileStorage(world["space"]), modules_mapping=queries.MAPPING)
+    try:
+        server = mcp_server.build_server(space.open_database(queries.DATABASE), usage_log=log)
+        import asyncio
+        asyncio.run(server.call_tool("list_entities", {"limit": 1}))
+        with pytest.raises(Exception):
+            asyncio.run(server.call_tool("describe", {"type_name": "no.such.Type"}))
+    finally:
+        space.close()
+    with open(log, encoding="utf-8") as f:
+        lines = [json.loads(line) for line in f]
+    assert [line["tool"] for line in lines] == ["list_entities", "describe"]
+    # the arguments as the server validated them (the optional ones the agent left out are filled in)
+    assert lines[0]["request_bytes"] >= len(json.dumps({"limit": 1}).encode()) and lines[0]["response_bytes"] > 0
+    assert all(set(line) == {"tool", "request_bytes", "response_bytes"} for line in lines)
+
+
+def test_the_mcp_configuration_carries_the_schema_and_the_usage_log(tmp_path):
+    plain = experiment.write_mcp_config(str(tmp_path / "a"), "/data/space", "catalog")
+    with open(plain, encoding="utf-8") as f:
+        assert "--usage-log" not in json.load(f)["mcpServers"]["proto_db"]["args"]
+    path = experiment.write_mcp_config(str(tmp_path / "b"), "/data/space", "raw", schema="erp",
+                                       usage_log="/data/usage.jsonl")
+    with open(path, encoding="utf-8") as f:
+        server = json.load(f)["mcpServers"]["proto_db"]
+    args = server["args"]
+    assert args[args.index("--usage-log") + 1] == "/data/usage.jsonl" and args[args.index("--database") + 1] == "erp"
+    paths = server["env"]["PYTHONPATH"].split(os.pathsep)
+    assert paths[0] == experiment.REPO and os.path.join(experiment.REPO, "examples", "tutorial") in paths
+
+
+def test_combine_reports_the_models_and_the_protocol(world, tmp_path):
+    a = _run(world, tmp_path / "a", "echo", ids=["q04"], repetitions=5, model="model-a")
+    b = _run(world, tmp_path / "b", "echo", ids=["q04"], repetitions=5, model="model-b")
+    combined = experiment.combine([a["path"], b["path"]], str(tmp_path / "c.json"))
+    # two models and five repetitions, but of one question: not the protocol (the full case is the next test's)
+    assert combined["meets_protocol"] is False and combined["models"] == ["model-a", "model-b"]
+    assert combined["repetitions"] == 5 and combined["protocol_gaps"] and set(combined["summary"]) == {"model-a", "model-b"}
+    assert combined["summary"]["model-a"]["catalog"]["correct"] == 5
+    assert experiment.combine([a["path"]], str(tmp_path / "d.json"))["meets_protocol"] is False
+    short = _run(world, tmp_path / "s", "echo", ids=["q04"], repetitions=4, model="model-c")
+    assert experiment.combine([a["path"], short["path"]], str(tmp_path / "e.json"))["meets_protocol"] is False
+    assert experiment.main(["--combine", str(tmp_path / "f.json"), a["path"], b["path"]]) == 0
+    with open(tmp_path / "f.json", encoding="utf-8") as f:
+        assert json.load(f)["models"] == ["model-a", "model-b"]
+
+
+def test_a_partial_run_never_meets_the_protocol(world, erp_world, tmp_path):
+    """Spec section 9: five runs of every question in every mode by two models, on one schema."""
+    full = {m: _run(world, tmp_path / m, "echo", repetitions=5, model=m) for m in ("model-a", "model-b")}
+    paths = [r["path"] for r in full.values()]
+    assert experiment.combine(paths, str(tmp_path / "ok.json"))["meets_protocol"] is True
+
+    few = _run(world, tmp_path / "few", "echo", ids=["q04"], repetitions=5, model="model-c")
+    one_mode = _run(world, tmp_path / "mode", "echo", modes=("catalog",), repetitions=5, model="model-d")
+    erp = _run(erp_world, tmp_path / "erp", "echo", schema="erp", repetitions=5, model="model-e")
+    for name, other, reason in (("questions", few, "fewer than 5 runs"), ("modes", one_mode, "(raw)"),
+                                ("schemas", erp, "different schemas")):
+        combined = experiment.combine([paths[0], other["path"]], str(tmp_path / f"{name}.json"))
+        assert combined["meets_protocol"] is False, name
+        assert any(reason in gap for gap in combined["protocol_gaps"]), (name, combined["protocol_gaps"])
+
+
+def test_combine_refuses_a_report_that_does_not_verify(world, tmp_path):
+    a = _run(world, tmp_path / "a", "echo", ids=["q04"], repetitions=2)
+    drop_one_run(a["path"])
+    with pytest.raises(experiment.ExperimentError):
+        experiment.combine([a["path"]], str(tmp_path / "c.json"))
+
+
+def test_verify_refuses_a_missing_repetition(world, tmp_path):
+    report = _run(world, tmp_path, "echo", ids=["q04"], repetitions=2)
+    drop_one_run(report["path"])
+    assert "run q04 (catalog) repetition 2 is missing" in experiment.verify(report["path"])
+
+
+def test_verify_finds_a_usage_count_the_transcript_contradicts(world, tmp_path):
+    report = _run(world, tmp_path, "echo", ids=["q04"], modes=("catalog",))
+    report["runs"][0]["tool_calls"] = 7
+    with open(report["path"], "w", encoding="utf-8") as f:
+        json.dump({k: v for k, v in report.items() if k != "path"}, f)
+    assert any("tool_calls" in p for p in experiment.verify(report["path"]))
+
+
+def test_the_repetitions_must_be_at_least_one(tmp_path):
+    with pytest.raises(SystemExit):
+        experiment.main(["--agent-cmd", "x {mcp_config} {question}", "--out", str(tmp_path / "o.json"),
+                         "--model", "m", "--repetitions", "0"])
+
+
+def test_the_erp_schema_runs_with_the_echo_agent(erp_world, tmp_path):
+    report = _run(erp_world, tmp_path, "echo", schema="erp", repetitions=1)
+    assert report["schema"] == "erp"
+    assert report["summary"]["catalog"]["correct"] == report["summary"]["catalog"]["runs"]
+    assert report["summary"]["raw"]["correct"] == report["summary"]["raw"]["runs"] > 0

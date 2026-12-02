@@ -553,7 +553,9 @@ Neutral operations over the catalog and the planner (`proto_db.agent`), served b
 | `query` | a query tree, optional `as_of` (a version) | rows, `explain()`, the version read, the query, the catalog terms used with their certification |
 
 The query tree is `{"from": <via expression>, "of_type": <type name>? (subtypes included), "where": <predicate>?, "select": [names]?, "aggregate": ["sum",
-term] | ["count"]?, "as_of": version?}`.
+term] | ["count"]?, "as_of": version?}`. *(amended 2026-12-01, Task 22e: the `from` may also be a type's extent,
+`["extent", <type name>]`, every current entity of the type and its subtypes; see the evolving semantic model design,
+section 8.1, and D79.)*
 
 Rules:
 - Every answer carries provenance.

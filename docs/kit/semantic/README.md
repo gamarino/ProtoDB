@@ -106,5 +106,6 @@ another repository; the demo says so and points at `docs/kit/semantic/protoBaseS
   unlinked (quadratic when a load links many members one by one). These costs are listed, not yet measured, in
   `docs/source/performance.rst`.
 - A later module may add attributes and constraints to types that already have entities. A maintained aggregate
-  it adds is computed for existing entities until their first write stores it; a `required` field or an enforced
-  invariant it adds is not checked against existing entities (format spec, "Constraints").
+  it adds is computed for existing entities until their first write stores it; a `required` field, a `one` or
+  lower-bounded end or an enforced invariant it adds is checked against the existing entities at install, and the
+  install is refused while one violates it (format spec, "Constraints"; decision D84).

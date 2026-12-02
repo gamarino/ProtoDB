@@ -216,7 +216,7 @@ def test_a_writer_that_reads_a_newer_version_still_writes_the_lowest_sufficient_
     # writer without the precondition model must not write the space (Task 14).
     import struct
     from proto_db.storage import format as fmt
-    assert fmt.FORMAT_VERSION == 7 and {5, 6, 7} <= fmt.READABLE_FORMAT_VERSIONS
+    assert fmt.FORMAT_VERSION == 8 and {5, 6, 7, 8} <= fmt.READABLE_FORMAT_VERSIONS
     path = tmp_path / "db"
     space = ObjectSpace(FileStorage(str(path)))
     with space.new_database("d").new_transaction() as tr:
@@ -227,4 +227,4 @@ def test_a_writer_that_reads_a_newer_version_still_writes_the_lowest_sufficient_
     for segment in path.glob("*.seg"):
         assert struct.unpack_from("<8sH", segment.read_bytes())[1] == 4
     assert fmt.WRITE_FORMAT_VERSION == 4 and fmt.FEATURE_VERSIONS == {"parents": 5, "registry": 5, "catalog": 6,
-                                                                       "preconditions": 7}
+                                                                       "preconditions": 7, "semantic_evolution": 8}

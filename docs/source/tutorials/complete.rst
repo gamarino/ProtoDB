@@ -9,13 +9,13 @@ queries and one on the semantic model.
 
 The three tutorials are Markdown, kept in the repository next to the code they run:
 
-========================================  ==================================================================
-Tutorial                                  Where
-========================================  ==================================================================
-The complete tutorial (11 chapters)       ``docs/tutorial/README.md``
-The queries tutorial (7 chapters)         ``docs/tutorial/queries/README.md``
-The semantic model tutorial (7 chapters)  ``docs/tutorial/semantic-model/README.md``
-========================================  ==================================================================
+==============================================  ==================================================================
+Tutorial                                        Where
+==============================================  ==================================================================
+The complete tutorial (11 chapters)             ``docs/tutorial/README.md``
+The queries tutorial (7 chapters)               ``docs/tutorial/queries/README.md``
+The semantic model tutorial (chapters 0 to 15)  ``docs/tutorial/semantic-model/README.md``
+==============================================  ==================================================================
 
 They are also browsable online, in the repository at
 `github.com/gamarino/ProtoDB/tree/master/docs/tutorial <https://github.com/gamarino/ProtoDB/tree/master/docs/tutorial>`_.

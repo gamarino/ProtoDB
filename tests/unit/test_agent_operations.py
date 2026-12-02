@@ -49,8 +49,9 @@ def db(space):
     return database
 
 
-def _load(db, *, rush: bool = False) -> dict:
-    """A company, two customers, two products and four orders (two in June), every ``one`` role set."""
+def _load(db, *, rush: bool = False, attribution=None) -> dict:
+    """A company, two customers, two products and four orders (two in June), every ``one`` role set, in one commit
+    attributed with ``attribution`` (D75; ``None``: unknown)."""
     def build(tr):
         s = semantic(tr)
         company = s.create("acme.core.Company", name="ACME")
@@ -74,7 +75,7 @@ def _load(db, *, rush: bool = False) -> dict:
                               customer=bob, priority=1)
         return {"company": company, "bob": bob, "ann": ann, "widget": widget, "gadget": gadget, "orders": orders,
                 "rush": rushed}
-    return db.run(build)
+    return db.run(build, attribution=attribution)
 
 
 def _index_names(explain) -> set:
@@ -208,7 +209,7 @@ def test_product_sales_in_june(db):
             "select": ["quantity", "price"]}
     answer = query(db, tree)
     _json_ready(answer)
-    assert set(answer) == {"rows", "explain", "version", "query", "terms"}
+    assert set(answer) == {"rows", "explain", "version", "query", "terms", "trust"}
     assert sorted(row["values"]["quantity"] for row in answer["rows"]) == ["2", "5"]
     assert "by_order_date" in _index_names(answer["explain"])
     tr = db.new_transaction()
@@ -225,11 +226,9 @@ def test_product_sales_in_june(db):
 def test_closest_to_limit(db):
     world = _load(db)
     answer = query(db, {"from": ["via", ["cell", world["company"].name], "customers"],
-                        "select": ["name", "committed", "credit_limit"]})
-    rows = answer["rows"]
-    assert len(rows) == 2
-    # the declared post-step (preflight F19): argmin(credit_limit - committed), computed by the client
-    closest = min(rows, key=lambda r: Decimal(r["values"]["credit_limit"]) - Decimal(r["values"]["committed"]))
+                        "select": ["name", "committed", "credit_limit"],
+                        "order_by": [[["-", ["attr", "credit_limit"], ["attr", "committed"]], "asc"]], "limit": 1})
+    [closest] = answer["rows"]                      # one tree: the engine orders and cuts
     assert closest["entity"] == {"cell": world["ann"].name}
     assert closest["values"] == {"committed": "70", "credit_limit": "100"}       # name is personal: omitted
 
@@ -398,11 +397,21 @@ def test_to_json():
 SECRET, PUBLIC = "Ann Secret", "Public Org Name"
 
 
+def _leaky_installed(database):
+    """Install ``acme_leaky`` as a revision before Task 22g did: its computed attributes add 1 to a text, which an
+    install now refuses (D90), and a catalog an earlier revision stored still holds them; a read of one must fail
+    without leaking a value."""
+    from unittest import mock
+    from proto_db.semantic import store
+    with mock.patch.object(store, "check_expressions", lambda *args: None):
+        database.run(lambda tr: tr.install_module("acme_leaky"))
+
+
 @pytest.fixture
 def leaky(space):
     from tests.unit.semantic_modules import acme_leaky
     database = space.new_database("leaky")
-    database.run(lambda tr: tr.install_module("acme_leaky"))
+    _leaky_installed(database)
 
     def build(tr):
         s = semantic(tr)
@@ -601,7 +610,7 @@ def sentinel_db(space):
     of a root dictionary, and the fields of an uncatalogued record cell."""
     from proto_db.core.dbobject import DBObject
     database = space.new_database("sentinel")
-    database.run(lambda tr: tr.install_module("acme_leaky"))
+    _leaky_installed(database)
     s = _sentinels()
 
     def build(tr):
@@ -734,11 +743,13 @@ def test_a_scrubbed_failure_names_the_part_the_kind_and_the_operand_type(sentine
              ({"from": ["via", ["cell", "holder"], "note"]}, "the query's 'from'", "a str")]
     if not raw:
         # The holder's items are uncatalogued records, read as stored (their ``x`` is present); a declared
-        # attribute of a catalogued type holding a str fails the evaluation the same way.
+        # attribute of a catalogued type holding a str fails the evaluation the same way.  Arithmetic and a sum over
+        # its declared kind are refused before evaluation, from the catalog (Task 22h, D93), naming the kind.
         orgs = ["via", ["cell", person], "org"]
         cases += [({"from": orgs, "where": ["==", ["+", ["attr", "name"], ["const", 1]], ["const", 1]]},
-                   "the query's 'where'", "a str"),
-                  ({"from": orgs, "aggregate": ["sum", ["attr", "name"]]}, "the query's aggregate", "a str"),
+                   "the query's 'where'", "'name' is a text"),
+                  ({"from": orgs, "aggregate": ["sum", ["attr", "name"]]}, "the query's aggregate",
+                   "'name' is a text"),
                   ({"from": orgs, "where": ["attr", "name"]}, "the query's 'where'", "a str")]
     for tree, part, operand in cases:
         with pytest.raises(ProtoValidationError) as refused:
@@ -805,7 +816,7 @@ def _corrupt_store(monkeypatch, marker: str):
     storage = MemoryStorage()
     first = ObjectSpace(storage, modules_mapping=MAPPING)
     database = first.new_database("d")
-    database.run(lambda tr: tr.install_module("acme_leaky"))
+    _leaky_installed(database)
     database.run(lambda tr: tr.new_mutable("holder", DBObject(t=(marker,), n=1)))
     original = MemoryStorage.get_atom
 
@@ -1250,7 +1261,7 @@ def test_serve_restores_the_operator_log_after_it_returns(tmp_path, monkeypatch,
     class Server:
         def run(self, transport):
             seen.append((logger.propagate, len(logger.handlers)))
-    monkeypatch.setattr(mcp_server, "build_server", lambda db, raw=False: Server())
+    monkeypatch.setattr(mcp_server, "build_server", lambda db, **kwargs: Server())
     mcp_server.serve(path, "acme", log=str(tmp_path / "operator.log") if log else None)
     assert seen == [(False, len(before[2]) + 1)]
     assert (logger.propagate, logger.level, list(logger.handlers)) == before
@@ -1635,12 +1646,16 @@ def test_a_missing_or_nil_operand_keeps_its_meaning_in_an_agent_query(db):
         nil = query(db, {"from": customers, "where": ["==", ["attr", "credit_limit"], ["const", None]],
                          "aggregate": ["count"]}, raw=raw)
         assert nil["rows"] == [{"count": 1}]
-        bob = query(db, {"from": ["via", ["cell", world["bob"].name], "orders"], "aggregate": ["count"],
-                         "where": ["<", ["attr", "customer", "credit_limit"], ["const", "text"]]}, raw=raw)
-        assert bob["rows"] == [{"count": 0}]                     # nil against a text: false, as before
+    bob = {"from": ["via", ["cell", world["bob"].name], "orders"], "aggregate": ["count"],
+           "where": ["<", ["attr", "customer", "credit_limit"], ["const", "text"]]}
+    assert query(db, bob, raw=True)["rows"] == [{"count": 0}]     # raw: nil against a text, false as before
+    _refused(db, bob, False, "number", "text")      # the catalog declares a decimal: refused whatever is stored (D93)
 
 
-def test_a_missing_attribute_compared_across_kinds_is_false_not_refused(db):
+def test_a_missing_attribute_compared_across_kinds(db):
+    """The gizmo's MISSING price once made the comparison with a text false, and the answer "no rows" depended on
+    which products were stored.  The catalog declares the price a decimal, so the comparison is refused before
+    reading, whatever is stored (D93)."""
     world = _load(db)
 
     def unset(tr):
@@ -1648,19 +1663,20 @@ def test_a_missing_attribute_compared_across_kinds_is_false_not_refused(db):
     db.run(unset)
     products = ["via", ["cell", world["company"].name], "products"]
     priced = ["and", ["==", ["attr", "name"], ["const", "gizmo"]], ["==", ["attr", "list_price"], ["const", "free"]]]
-    assert query(db, {"from": products, "where": priced, "aggregate": ["count"]})["rows"] == [{"count": 0}]
+    _refused(db, {"from": products, "where": priced, "aggregate": ["count"]}, False, "number", "text")
 
 
 def test_outside_agent_queries_a_comparison_across_kinds_stays_false(db):
-    """The expression language is unchanged for constraints, derived fields and the session's own query
-    (D28; shared with protoBaseST through the conformance vectors)."""
+    """The expression language is unchanged for constraints and derived fields (D28; shared with protoBaseST through
+    the conformance vectors).  The session's own query refuses a comparison across declared kinds, as the agent's
+    does (Task 22h fix round, D93: one behaviour for every consumer)."""
     from proto_db.semantic.expressions import evaluate
     world = _load(db)
     assert evaluate([">=", ["const", date(2026, 6, 1)], ["const", "2026-01-01"]], None) is False
     snapshot = semantic(db.snapshot_at(_current_ref(db)))
-    answer = snapshot.query({"from": _orders_of(world), "where": [">=", ["attr", "date"], ["const", "2026-01-01"]],
-                             "aggregate": ["count"]})
-    assert answer["rows"] == [{"count": 0}]
+    with pytest.raises(ProtoValidationError, match="'date', a date, with a constant, a text"):
+        snapshot.query({"from": _orders_of(world), "where": [">=", ["attr", "date"], ["const", "2026-01-01"]],
+                        "aggregate": ["count"]})
     absent = snapshot.query({"from": ["root", "ordrs"], "aggregate": ["count"]})
     assert absent["rows"] == [{"count": 0}]                       # R265: an absent root has no members
 

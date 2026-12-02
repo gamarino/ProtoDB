@@ -21,7 +21,7 @@ from proto_db.catalog.atoms import semantic_catalog_root
 from proto_db.catalog.model import canonical_form, from_atoms
 from proto_db.registry import Registry
 from proto_db.semantic import semantic
-from proto_db.semantic.compose import compose
+from tests.support.semantic_statements import installed_composition
 from proto_db.storage.file import FileStorage
 from tests.concurrency.harness import report, run_threads
 from tests.unit.semantic_modules import MAPPING
@@ -96,7 +96,7 @@ def _round(directory, modules: tuple) -> None:
             assert sorted(installed) == sorted(("base", "acme_sales") + modules)
             assert all(tr.get_root_object(f"thread{i}") == i for i in range(len(modules)))
             stored = from_atoms(semantic_catalog_root(tr._objects))
-            union = compose(Registry.build(installed, mapping=MAPPING))
+            union = installed_composition(Registry.build(installed, mapping=MAPPING))
             assert canonical_form(stored) == canonical_form(union)
             assert canonical_form(semantic(tr).catalog()) == canonical_form(union)
             for module in modules:

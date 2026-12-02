@@ -21,8 +21,8 @@ from proto_db.core.dbobject import DBObject
 from proto_db.errors import ProtoNotSupportedError, ProtoUserError, ProtoValidationError
 from proto_db.query.expressions import And, Not, Or
 from proto_db.query.terms import Term
-from proto_db.semantic.expressions import MAX_EXPRESSION_DEPTH, Reader, check_ast, dependencies, evaluate, parse, \
-    to_planner
+from proto_db.semantic.expressions import MAX_EXPRESSION_DEPTH, RESERVED, Reader, agent_rules, check_ast, \
+    dependencies, evaluate, parse, to_planner
 from proto_db.values import MISSING, MutableObject
 
 
@@ -103,12 +103,12 @@ def test_missing_propagates_and_comparisons_are_false():
     assert evaluate(["or", attr("flag"), attr("i")], ELEMENT) is True
 
 
-def test_float_and_division_are_refused():
+def test_float_is_refused_and_unknown_division_like_operators_are_invalid():
     for ast in (["+", attr("f"), const(1)], ["*", const(2), const(0.5)], ["-", attr("d"), attr("f")],
                 ["+", attr("flag"), const(1)], ["+", attr("s"), const("x")], ["+", attr("nil"), const(1)]):
         with pytest.raises(ProtoValidationError, match=r"'[-+*]'"):
             evaluate(ast, ELEMENT)
-    for bad in (["/", attr("i"), const(2)], ["//", attr("i"), const(2)], ["%", attr("i"), const(2)]):
+    for bad in (["//", attr("i"), const(2)], ["%", attr("i"), const(2)]):
         with pytest.raises(ProtoValidationError, match=repr(bad[0])):
             check_ast(bad)
         with pytest.raises(ProtoValidationError, match=repr(bad[0])):
@@ -125,7 +125,7 @@ def test_root_and_cell_only_in_queries():
 
 
 def test_reserved_operators_are_not_supported_and_unknown_ones_invalid():
-    for op in ("in", "is_missing", "min", "max", "exists", "all", "reach", "valid_at"):
+    for op in ("exists", "all", "reach", "valid_at"):
         with pytest.raises(ProtoNotSupportedError, match=repr(op)):
             check_ast([op, attr("x")])
         with pytest.raises(ProtoNotSupportedError, match=repr(op)):
@@ -271,7 +271,7 @@ def test_parse_the_briefs_texts():
 
 
 def test_parse_refuses_in_and_calls():
-    cases = {"state in ('open','confirmed')": 7, "sum(lines)": 4, "a / b": 3, "a < b < c": 7, "1.5e3": 1,
+    cases = {"state in ('open','confirmed')": 7, "sum(lines)": 4, "a // b": 3, "a < b < c": 7, "1.5e3": 1,
              "a ** 2": 3, "x == None": 6, "a is b": 3, "a == ": 6, "'open": 1, "a.": 2, "1_000": 1, "a b": 3,
              "lambda: 1": 1, "a[0]": 2, "": 1, ".5": 1, "-a": 1}
     for text, column in cases.items():
@@ -414,3 +414,184 @@ def test_parse_depth_limit():
     for text in ("(" * (n + 1) + "a" + ")" * (n + 1), "not " * n + "a", " + ".join(["i"] * (n + 2))):
         with pytest.raises(ProtoValidationError, match="deeper"):
             parse(text)
+
+
+# -- division, in, is_missing, min, max, avg (phase 1, D79) ------------------------------------------
+
+def _lines(*prices):
+    return DBObject(lines=List.from_iterable([DBObject(price=price) for price in prices]))
+
+
+@pytest.fixture
+def order_with_lines():
+    return _lines(Decimal("10"), Decimal("9"), Decimal("10"))
+
+
+@pytest.fixture
+def empty_order():
+    return _lines()
+
+
+@pytest.fixture
+def mixed_order():
+    return _lines(Decimal("10"), "nine")
+
+
+def test_division_is_exact_decimal_at_28_digits():
+    assert evaluate(["/", const(29), const(3)], {}) == Decimal("9.666666666666666666666666667")
+    assert evaluate(["/", const(6), const(3)], {}) == Decimal("2")
+    assert isinstance(evaluate(["/", const(6), const(3)], {}), Decimal)
+    assert evaluate(["/", const(Decimal("1")), const(Decimal("8"))], {}) == Decimal("0.125")
+    assert evaluate(["/", const(5), const(2)], {}) == Decimal("2.5")
+
+
+def test_division_rounds_half_even():
+    assert evaluate(["/", const(Decimal("1")), const(Decimal("3"))], {}) == Decimal("0." + "3" * 28)
+    assert evaluate(["/", const(2), const(3)], {}) == Decimal("0." + "6" * 27 + "7")
+    assert evaluate(["/", const(Decimal("1.00000000000000000000000000005")), const(1)], {}) \
+        == Decimal("1.000000000000000000000000000")
+
+
+def test_division_by_zero_is_an_error_never_infinity():
+    for zero in (0, Decimal("0"), Decimal("0.00"), Decimal("-0")):
+        with pytest.raises(ProtoValidationError, match="division by zero in '/'") as raised:
+            evaluate(["/", const(Decimal("1234.5")), const(zero)], {})
+        assert "1234" not in str(raised.value)
+    with pytest.raises(ProtoValidationError, match="division by zero"):
+        evaluate(["/", const(0), const(0)], {})
+
+
+def test_a_quotient_outside_the_range_of_decimals_is_an_error_both_ways():
+    """Task 5 review minor 1: an underflowing quotient is refused like an overflowing one, never a silent 0."""
+    for left, right in ((Decimal("1E-999999999999999999"), Decimal("1E+999999999999999999")),
+                        (Decimal("1E+999999999999999999"), Decimal("1E-999999999999999999"))):
+        with pytest.raises(ProtoValidationError, match="outside the range of decimals"):
+            evaluate(["/", const(left), const(right)], {})
+
+
+def test_division_checks_operands_and_propagates_missing():
+    assert evaluate(["/", attr("absent"), const(2)], ELEMENT) is MISSING
+    assert evaluate(["/", const(2), attr("absent")], ELEMENT) is MISSING
+    for ast in (["/", attr("f"), const(1)], ["/", attr("absent"), attr("s")], ["/", attr("flag"), const(1)]):
+        with pytest.raises(ProtoValidationError, match="'/'"):
+            evaluate(ast, ELEMENT)
+    with pytest.raises(ProtoValidationError, match="'/'"):
+        check_ast(["/", const(1)])
+
+
+def test_in_matches_by_values_equal():
+    assert evaluate(["in", const(1), const([Decimal("1.0"), 2])], {}) is True
+    assert evaluate(["in", const(3), const([Decimal("1.0"), 2])], {}) is False
+    assert evaluate(["in", attr("absent"), const([1])], {}) is False
+    assert evaluate(["in", const(1), const((1, 2))], {}) is True
+    with pytest.raises(ProtoValidationError, match="'in'"):
+        evaluate(["in", const(1), const(1)], {})
+    with pytest.raises(ProtoValidationError, match="'in'"):
+        evaluate(["in", const(1), attr("absent")], {})
+    with pytest.raises(ProtoValidationError, match="'in'"):
+        check_ast(["in", const(1)])
+
+
+def test_is_missing_tells_absent_from_nil():
+    record = DBObject(nil=None)
+    assert evaluate(["is_missing", attr("absent")], record) is True
+    assert evaluate(["is_missing", attr("nil")], record) is False
+    with pytest.raises(ProtoValidationError, match="'is_missing'"):
+        check_ast(["is_missing"])
+
+
+def test_min_max_avg_over_members(order_with_lines):
+    assert evaluate(["max", "lines", attr("price")], order_with_lines) == Decimal("10")
+    assert evaluate(["min", "lines", attr("price")], order_with_lines) == Decimal("9")
+    assert evaluate(["avg", "lines", attr("price")], order_with_lines) == Decimal("9.666666666666666666666666667")
+    where = ["<", attr("price"), const(10)]
+    assert evaluate(["max", "lines", attr("price"), where], order_with_lines) == Decimal("9")
+    assert evaluate(["avg", "lines", attr("price"), where], order_with_lines) == Decimal("9")
+
+
+def test_min_max_avg_skip_a_missing_term():
+    order = DBObject(lines=List.from_iterable([DBObject(price=4), DBObject(), DBObject(price=8)]))
+    assert evaluate(["min", "lines", attr("price")], order) == 4
+    assert evaluate(["max", "lines", attr("price")], order) == 8
+    assert evaluate(["avg", "lines", attr("price")], order) == Decimal("6")
+
+
+def test_an_aggregate_over_no_members_is_missing(empty_order):
+    for op in ("min", "max", "avg"):
+        assert evaluate([op, "lines", attr("price")], empty_order) is MISSING
+    absent_terms = DBObject(lines=List.from_iterable([DBObject(), DBObject()]))
+    assert evaluate(["avg", "lines", attr("price")], absent_terms) is MISSING
+    assert evaluate(["min", "lines", attr("price"), const(False)], _lines(1)) is MISSING
+
+
+def test_min_across_ranks_is_total_outside_agent_rules_and_refused_inside(mixed_order):
+    assert evaluate(["min", "lines", attr("price")], mixed_order) == Decimal("10")      # number rank before text
+    with agent_rules(), pytest.raises(ProtoValidationError, match="different kinds"):
+        evaluate(["min", "lines", attr("price")], mixed_order)
+    with agent_rules(), pytest.raises(ProtoValidationError, match="different kinds"):
+        evaluate(["max", "lines", attr("price")], mixed_order)
+
+
+def test_avg_refuses_a_non_number_term(mixed_order):
+    with pytest.raises(ProtoValidationError, match="'avg'"):
+        evaluate(["avg", "lines", attr("price")], mixed_order)
+
+
+def test_min_max_avg_arity_and_dependencies():
+    for op in ("min", "max", "avg"):
+        check_ast([op, "lines", attr("price")])
+        check_ast([op, "lines", attr("price"), const(True)])
+        for bad in ([op, "lines"], [op, "lines", attr("price"), const(True), const(True)]):
+            with pytest.raises(ProtoValidationError, match=repr(op)):
+                check_ast(bad)
+        assert dependencies([op, "lines", attr("price")]) == frozenset({"lines"})
+    assert dependencies(["in", attr("a"), attr("b")]) == frozenset({"a", "b"})
+    assert dependencies(["is_missing", attr("a")]) == frozenset({"a"})
+    assert dependencies(["/", attr("a"), attr("b")]) == frozenset({"a", "b"})
+
+
+def test_parse_divides_with_the_precedence_of_times():
+    assert parse("a / b") == ["/", ["attr", "a"], ["attr", "b"]]
+    assert parse("a + b / c * d") == ["+", ["attr", "a"], ["*", ["/", ["attr", "b"], ["attr", "c"]], ["attr", "d"]]]
+    assert parse("a - b / c") == ["-", ["attr", "a"], ["/", ["attr", "b"], ["attr", "c"]]]
+    for text in ("a in b", "is_missing(a)"):
+        with pytest.raises(ProtoValidationError):
+            parse(text)
+
+
+def test_the_reserved_operators_are_four():
+    assert RESERVED == frozenset({"exists", "all", "reach", "valid_at"})
+
+
+def test_min_max_refuse_a_term_without_an_order_whatever_the_member_count():
+    for term in ([1, 2], Decimal("NaN")):
+        for members in ([term], [term, 1], [1, term]):
+            order = DBObject(lines=List.from_iterable([DBObject(price=m) for m in members]))
+            for op in ("min", "max"):
+                with pytest.raises(ProtoValidationError, match=repr(op)):
+                    evaluate([op, "lines", attr("price")], order)
+
+
+# -- UNKNOWN and NO_VALUE (phase 4, D83) -----------------------------------------------------------------------
+
+def test_is_unknown_and_has_no_value_take_one_operand_and_read_its_names():
+    for op in ("is_unknown", "has_no_value"):
+        with pytest.raises(ProtoValidationError, match=repr(op)):
+            check_ast([op])
+        with pytest.raises(ProtoValidationError, match=repr(op)):
+            check_ast([op, attr("a"), attr("b")])
+        assert dependencies([op, attr("a")]) == frozenset({"a"})
+
+
+def test_a_comparison_with_an_unknown_constant_is_never_given_to_the_planner():
+    from proto_db.values import NO_VALUE, UNKNOWN
+    for value in (UNKNOWN, NO_VALUE):
+        assert to_planner(["==", attr("score"), const(value)]) is None
+        with pytest.raises(ProtoValidationError):
+            Term("score", "==", value)
+
+
+def test_under_the_agent_rules_an_unknown_operand_is_not_a_kind_mismatch():
+    from proto_db.values import UNKNOWN
+    with agent_rules():
+        assert evaluate(["<", const(UNKNOWN), const("a")], {}) is False

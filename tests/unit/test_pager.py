@@ -160,6 +160,28 @@ def test_snapshot_at_reads_a_past_version_and_refuses_writes():
     assert p.rows == 50 and db.resume_pager(p.token()).page(2) == p.page(2)
 
 
+def test_snapshot_at_takes_the_text_form_of_a_reference():
+    """The semantic layer and the agent interface give a version's ``ref`` as base64 text
+    (``version()["ref"]``); ``snapshot_at`` takes that text as it takes the bytes (Task 22f), and refuses text
+    that is not base64 of a reference as it refuses malformed bytes."""
+    import base64
+    from proto_db.errors import ProtoReferenceError
+    from proto_db.semantic import semantic
+    space, db = _db()
+    _seed(db, 5)
+    with db.new_transaction() as tx:
+        ref = tx.snapshot_ref
+    db.run(lambda t: t.set_root_object("items", t.get_root_object("items").append_last({"k": 9, "v": 9})))
+    text = base64.b64encode(ref).decode("ascii")
+    assert db.snapshot_at(text).version == db.snapshot_at(ref).version
+    assert db.snapshot_at(text).get_root_object("items").count == 5
+    current = semantic(db.snapshot_at(db.history()[0])).version()
+    assert db.snapshot_at(current["ref"]).version == current["number"]
+    for bad in ("not base64!", base64.b64encode(b"garbage").decode("ascii"), ""):
+        with pytest.raises(ProtoReferenceError):
+            db.snapshot_at(bad)
+
+
 def test_snapshot_references_are_validated():
     space, db = _db()
     _seed(db, 5)

@@ -1,0 +1,151 @@
+{
+ "catalog": "catalog_model.json",
+ "statements": [
+  {
+   "id": "stmt#ffffffffffffffffffffffffffffffff",
+   "kind": "definition",
+   "subject": "conformance.sales.Customer",
+   "value": {
+    "en": "A company or a person that has placed an order"
+   },
+   "status": "proposed",
+   "evidence": [
+    "conformance:glossary/customer"
+   ],
+   "transaction": 4,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "kind": "definition",
+   "subject": "conformance.sales.Order.total",
+   "value": {
+    "en": "The sum of the line amounts",
+    "und": "The sum of the amounts of the order's lines"
+   },
+   "status": "proposed",
+   "transaction": 4,
+   "sequence": 1
+  },
+  {
+   "id": "stmt#dddddddddddddddddddddddddddddddd",
+   "kind": "definition",
+   "subject": "conformance.sales.Product",
+   "value": {
+    "en": "Anything the company sells or rents"
+   },
+   "status": "proposed",
+   "transaction": 4,
+   "sequence": 2
+  },
+  {
+   "id": "stmt#77777777777777777777777777777777",
+   "kind": "definition",
+   "subject": "conformance.sales.RushOrder.total",
+   "value": {
+    "en": "The sum of the line amounts, rush surcharge included"
+   },
+   "status": "proposed",
+   "transaction": 4,
+   "sequence": 3
+  },
+  {
+   "id": "stmt#66666666666666666666666666666666",
+   "kind": "definition",
+   "subject": "conformance.sales.RushOrder.total",
+   "value": {
+    "en": "The sum of the line amounts, rush surcharge included"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#77777777777777777777777777777777",
+   "transaction": 5,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#cccccccccccccccccccccccccccccccc",
+   "kind": "definition",
+   "subject": "conformance.sales.Customer",
+   "value": {
+    "en": "A company or a person that has placed an order"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#ffffffffffffffffffffffffffffffff",
+   "evidence": [
+    "conformance:glossary/customer"
+   ],
+   "transaction": 5,
+   "sequence": 1
+  },
+  {
+   "id": "stmt#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "kind": "definition",
+   "subject": "conformance.sales.Order.total",
+   "value": {
+    "en": "The sum of the line amounts",
+    "und": "The sum of the amounts of the order's lines"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "transaction": 5,
+   "sequence": 2
+  },
+  {
+   "id": "stmt#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "definition",
+   "subject": "conformance.sales.Product",
+   "value": {
+    "en": "Anything the company sells or rents"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#dddddddddddddddddddddddddddddddd",
+   "transaction": 5,
+   "sequence": 3
+  },
+  {
+   "id": "stmt#99999999999999999999999999999999",
+   "kind": "definition",
+   "subject": "conformance.sales.Customer",
+   "value": {
+    "en": "A company or a person that has placed at least one order"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#cccccccccccccccccccccccccccccccc",
+   "reason": "a customer has ordered at least once",
+   "transaction": 6,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#88888888888888888888888888888888",
+   "kind": "definition",
+   "subject": "conformance.sales.Product",
+   "status": "retracted",
+   "supersedes": "stmt#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "reason": "rentals are out of scope",
+   "transaction": 6,
+   "sequence": 1
+  },
+  {
+   "id": "stmt#55555555555555555555555555555555",
+   "kind": "definition",
+   "subject": "conformance.sales.Order.total",
+   "value": {
+    "en": "The amount invoiced for the order"
+   },
+   "status": "accepted",
+   "supersedes": "stmt#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "reason": "invoices are the reference",
+   "transaction": 7,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#44444444444444444444444444444444",
+   "kind": "definition",
+   "subject": "conformance.sales.Order.total",
+   "status": "retracted",
+   "supersedes": "stmt#55555555555555555555555555555555",
+   "reason": "an order is not always invoiced",
+   "transaction": 8,
+   "sequence": 0
+  }
+ ]
+}

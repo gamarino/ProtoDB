@@ -45,7 +45,7 @@ from proto_db.storage import cloud, format as fmt, logfile, tiered
 from proto_db.storage.file import FileStorage
 from proto_db.transactions import ObjectSpace, SpaceRoot, _ClusterStamp
 from proto_db.errors import ProtoValidationError
-from proto_db.values import MAX_VALUE_DEPTH, MISSING, FrozenDict, FrozenList, MutableObject, is_atom
+from proto_db.values import MAX_VALUE_DEPTH, MISSING, NO_VALUE, UNKNOWN, FrozenDict, FrozenList, MutableObject, is_atom
 from tests.conformance import typed
 from tests.conformance.model import Invoice
 from tests.support.persistence import DirectContext
@@ -186,6 +186,10 @@ VALUES = [
                             [_V("nil"), _V("bool", False)]]), "@map with non-str keys"),
     ("map-empty", _V("map", []), "@map"),
     ("missing", _V("missing", True), "@missing"),
+    ("unknown", _V("unknown", True),
+     "@unknown (format 8, D83): UNKNOWN, the direct value of an attribute only; a record holding it is version 8"),
+    ("novalue", _V("no_value", True),
+     "@novalue (format 8, D83): NO_VALUE, the direct value of an attribute only; a record holding it is version 8"),
     ("mutable", _V("mutable", "counter"), "@mut: a MutableObject handle"),
     ("ref-builtin", _V("ref", {"segment": PTR_SEGMENT.hex, "offset": 26, "type": "proto_db.collections.Dictionary"}),
      "@ref to a built-in type: tag 6"),
@@ -382,6 +386,14 @@ def gen_invalid(manifest):
         ("value-ref-short-segment", "value", _pack({"@ref": [seg[:15], 0, 6]}), "@ref segment of 15 bytes"),
         ("value-ref-bad-alias", "value", _pack({"@ref": [seg, 0, 99]}), "@ref alias outside the table"),
         ("value-missing-not-zero", "value", _pack({"@missing": 1}), "@missing body must be 0"),
+        ("value-unknown-not-zero", "value", _pack({"@unknown": 1}), "@unknown body must be 0 (D83)"),
+        ("value-novalue-not-zero", "value", _pack({"@novalue": False}), "@novalue body must be the integer 0 (D83)"),
+        ("value-unknown-in-a-list", "value", _pack([1, {"@unknown": 0}]),
+         "@unknown is valid only as the direct value of an attribute, never inside a container (D83)"),
+        ("value-novalue-in-a-tuple", "value", _pack({"@tup": [{"@novalue": 0}]}),
+         "@novalue is valid only as the direct value of an attribute, never inside a container (D83)"),
+        ("value-unknown-as-a-map-key", "value", _pack({"@map": [[{"@unknown": 0}, 1]]}),
+         "@unknown is never a map key or a map value (D83)"),
         ("value-mut-empty", "value", _pack({"@mut": ""}), "@mut needs a non-empty name"),
         ("value-symbol", "value", _pack({"@sym": "person"}),
          "@sym is reserved (runtime decision of 2026-11-08) and not implemented by this revision"),
@@ -686,7 +698,8 @@ def gen_database(manifest):
 
 def _write_space(directory: str, fills: list, segments_expected: int = 1, **space_kw) -> dict:
     """A file-storage space under ``vectors/<directory>`` holding the database ``db`` written by
-    ``fills`` (one transaction each), and its manifest entry.  A space of one segment is listed
+    ``fills`` (one transaction each; a ``(fill, attribution)`` pair commits with that attribution, D75),
+    and its manifest entry.  A space of one segment is listed
     by ``segment``, ``format`` and ``records``; a space of several by ``segments``, a list of
     those three, in the order they were written (by format version, then name)."""
     target = VECTORS / directory
@@ -694,7 +707,8 @@ def _write_space(directory: str, fills: list, segments_expected: int = 1, **spac
     space = ObjectSpace(FileStorage(str(target)), **space_kw)
     db = space.new_database("db")
     for fill in fills:
-        db.run(fill)
+        fill, attribution = fill if isinstance(fill, tuple) else (fill, None)
+        db.run(fill, attribution=attribution)
     space.close()
     for name in os.listdir(target):
         if not (name == "space.root" or name.endswith(".seg")):
@@ -1004,6 +1018,380 @@ def gen_catalog_database(manifest):
     manifest["catalog_database"] = entry
 
 
+#: The attribution of the attribution vector's second commit (D75): every field of an Attribution record.
+ATTRIBUTION = {"agent": "conformance-bot", "on_behalf_of": "ann", "activity": "load",
+               "source": "conformance:lead/4411"}
+
+
+def _fill_attribution_first(tx):
+    tx.set_root_object("plain", DBObject(n=1))
+
+
+def _fill_attribution_second(tx):
+    tx.set_root_object("plain", DBObject(n=2))
+
+
+def gen_attribution_database(manifest):
+    """A space using the format-8 feature ``semantic_evolution`` (D75): a first commit without attribution
+    (a format-4 segment, a DatabaseRoot with no ``attribution`` key), then a commit attributed with
+    :data:`ATTRIBUTION`, whose Attribution record (alias 35) opens a format-8 segment; the root is version 8."""
+    with _Deterministic(0x8000):
+        entry = _write_space("attribution/space",
+                             [_fill_attribution_first, (_fill_attribution_second, ATTRIBUTION)],
+                             segments_expected=2)
+    entry["attribution"] = {"version": 2, "fields": ATTRIBUTION}
+    manifest["attribution_database"] = entry
+
+
+def _fill_unknown_first(tx):
+    tx.set_root_object("plain", DBObject(n=1, nothing=None))
+
+
+def _fill_unknown_second(tx):
+    tx.set_root_object("plain", DBObject(n=2, nothing=None))
+    tx.set_root_object("held", DBObject(n=3, tax_id=UNKNOWN, score=NO_VALUE))
+
+
+def gen_unknown_database(manifest):
+    """A space using the value kinds ``@unknown`` and ``@novalue`` (format 8, feature ``semantic_evolution``;
+    D83): a first commit of records without them (a format-4 segment, byte for byte as master writes it), then a
+    commit whose record holding ``UNKNOWN`` and ``NO_VALUE`` opens a format-8 segment; the root is version 8, so
+    a reader of format 7 refuses the space instead of reading either value as anything else."""
+    with _Deterministic(0x8300):
+        entry = _write_space("unknown/space", [_fill_unknown_first, _fill_unknown_second], segments_expected=2)
+    manifest["unknown_database"] = entry
+
+
+#: The statements vector (D74, D76): a list of statements over the catalog vector's model, three in force,
+#: one replaced, one restored by the retraction of its replacement, one on a subtype's copy committed before
+#: its parent's, and one retracted, whose ids do not sort in commit order.
+STATEMENTS_MODEL = HERE / "statements_model.json"
+#: The statement of the ``VALUE_OR_RECORD`` vector: its value is a ref to an Extension record at this
+#: offset of :data:`PTR_SEGMENT` (the encoding a ``data_extension`` statement uses, spec section 4.1).
+STATEMENT_RECORD_OID = bytes.fromhex("5eed0000000040008000000000009001")
+STATEMENT_RECORD_EXTENSION_OFFSET = 26
+
+
+def gen_statements(manifest):
+    """``vectors/catalog/statements-canonical.msgpack``: the canonical form of the catalog vector's model
+    composed with the statements of :data:`STATEMENTS_MODEL` in commit order (``(transaction, sequence)``,
+    never the id order).  ``vectors/catalog/statement-record-value.msgpack``: the atom envelope of a
+    ``proto_db.catalog.Statement`` (alias 36) whose ``value`` is a ref to a ``proto_db.catalog.Extension``
+    record and which holds its commit's ``attribution`` (D95), written here directly (the kind ``data_extension`` that states one is not implemented yet)."""
+    from proto_db.catalog.atoms import Statement
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.atom import AtomPointer, type_tag
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(STATEMENTS_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    entry = {"model": STATEMENTS_MODEL.name, "catalog": data["catalog"],
+             "canonical": _write("catalog/statements-canonical.msgpack",
+                                 canonical_form(compose_statements(catalog, data["statements"])))}
+    extension = stub(AtomPointer(PTR_SEGMENT, STATEMENT_RECORD_EXTENSION_OFFSET), "proto_db.catalog.Extension")
+    record = Statement(id="stmt#" + "7" * 32, kind="data_extension", subject="conformance.sales.Customer",
+                       value=extension, status="proposed", reason="a loyalty tier without a code release",
+                       transaction=7, sequence=0, attribution={"agent": "ann", "activity": "review"})
+    payload = _pack({"t": type_tag(Statement.__type_name__), "oid": STATEMENT_RECORD_OID,
+                     "s": codec.encode_state(record._state(), saved_pointer)})
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["record_value"] = {"file": _write("catalog/statement-record-value.msgpack", payload),
+                             "tag": type_tag(Statement.__type_name__), "type": Statement.__type_name__,
+                             "oid": STATEMENT_RECORD_OID.hex(),
+                             "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["statements"] = entry
+
+
+#: The migrations vector (D78): migration statements over the catalog vector's model (a rename accepted and later
+#: moved to ``complete``, a change of type of a subtype's field with its conversion, a retirement), and conversion
+#: cases: stored record states, each with the state the migrations of its type convert it to (``null``: none applies,
+#: the record converts to itself).
+MIGRATIONS_MODEL = HERE / "migrations_model.json"
+#: The Migration record vector: its ``from`` and ``to`` are refs to Attribute records and its ``conversion`` a ref to
+#: an Expression record, at these offsets of :data:`PTR_SEGMENT`.
+MIGRATION_RECORD_OID = bytes.fromhex("5eed0000000040008000000000009002")
+MIGRATION_RECORD_OFFSETS = {"from": 40, "to": 41, "conversion": 42}
+
+
+def gen_migrations(manifest):
+    """``vectors/catalog/migrations-canonical.msgpack``: the canonical form of the catalog vector's model composed with
+    the migration statements of :data:`MIGRATIONS_MODEL` (D78; a rename renames and leaves an alias on the type and
+    the subtype's copy, a change of type sets ``value_type``, a retirement sets ``retired``).
+    ``vectors/catalog/migration-record.msgpack``: the atom envelope of a ``proto_db.catalog.Migration`` (alias 38,
+    feature ``semantic_evolution``) whose ``from``, ``to`` and ``conversion`` are refs (field kind ``RECORD``)."""
+    from proto_db.catalog.atoms import Migration
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.atom import AtomPointer, type_tag
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(MIGRATIONS_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    entry = {"model": MIGRATIONS_MODEL.name, "catalog": data["catalog"],
+             "canonical": _write("catalog/migrations-canonical.msgpack",
+                                 canonical_form(compose_statements(catalog, data["statements"])))}
+    refs = {name: stub(AtomPointer(PTR_SEGMENT, offset),
+                       "proto_db.catalog.Expression" if name == "conversion" else "proto_db.catalog.Attribute")
+            for name, offset in MIGRATION_RECORD_OFFSETS.items()}
+    record = Migration(op="change_type", state="backfilling", **refs)
+    payload = _pack({"t": type_tag(Migration.__type_name__), "oid": MIGRATION_RECORD_OID,
+                     "s": codec.encode_state(record._state(), saved_pointer)})
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["record"] = {"file": _write("catalog/migration-record.msgpack", payload),
+                       "tag": type_tag(Migration.__type_name__), "type": Migration.__type_name__,
+                       "oid": MIGRATION_RECORD_OID.hex(), "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["migrations"] = entry
+
+
+#: The ``promote_note`` vector (D82, Task 19; added by Task 24): two ``promote_note`` migrations over the catalog vector's
+#: model, one with a conversion, and conversion cases: stored record states, each with the entity's stored notes at the
+#: record's version (``null``: the record is read with no identity, so no note is read) and the state the migrations
+#: convert it to (``null``: none applies).
+PROMOTE_NOTE_MODEL = HERE / "promote_note_model.json"
+
+
+def gen_promote_note(manifest):
+    """``vectors/catalog/promote-note-canonical.msgpack``: the canonical form of the catalog vector's model composed
+    with the ``promote_note`` statements of :data:`PROMOTE_NOTE_MODEL` (format spec, "Migrations"; D82)."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(PROMOTE_NOTE_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    manifest["promote_note"] = {
+        "model": PROMOTE_NOTE_MODEL.name, "catalog": data["catalog"],
+        "canonical": _write("catalog/promote-note-canonical.msgpack",
+                            canonical_form(compose_statements(catalog, data["statements"])))}
+
+
+#: The data extensions vector (D76, Task 18): ``data_extension`` statements over the catalog vector's model, with a
+#: definition committed between two of them (layer 2 composes before it whatever the commit order); their ids do not
+#: sort in commit order.
+DATA_EXTENSIONS_MODEL = HERE / "data_extensions_model.json"
+
+
+def gen_data_extensions(manifest):
+    """``vectors/catalog/data-extensions-canonical.msgpack``: the canonical form of the catalog vector's model composed
+    with the statements of :data:`DATA_EXTENSIONS_MODEL` (layer 2 of spec section 4.3: the data extensions folded by
+    the module fold after the code modules, in commit order, before the other statements; format spec "Statements",
+    "Data extensions")."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements
+    data = json.loads(DATA_EXTENSIONS_MODEL.read_text())
+    catalog = json.loads((HERE / data["catalog"]).read_text())
+    manifest["data_extensions"] = {
+        "model": DATA_EXTENSIONS_MODEL.name, "catalog": data["catalog"],
+        "canonical": _write("catalog/data-extensions-canonical.msgpack",
+                            canonical_form(compose_statements(catalog, data["statements"])))}
+
+
+#: The ER and UML additions vector (D84, Task 20): Module items whose composition carries an abstract and complete
+#: type, a disjointness stated at both types, a bounded end and a named enforced enumeration restated by a later module.
+UML_MODEL = HERE / "uml_model.json"
+#: The oid of the Enumeration record vector.
+ENUMERATION_RECORD_OID = bytes.fromhex("5eed000000004000800000000000d084")
+
+
+def gen_uml(manifest):
+    """``vectors/catalog/uml-canonical.msgpack``: the canonical form of the composition of the Module items of
+    :data:`UML_MODEL` (spec section 11; format spec "Generalization and enumerations").
+    ``vectors/catalog/enumeration-record.msgpack``: the atom envelope of a ``proto_db.catalog.Enumeration`` (alias 39,
+    feature ``semantic_evolution``)."""
+    from proto_db.catalog.atoms import Enumeration
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.atom import type_tag
+    from proto_db.semantic.compose import compose_modules
+    data = json.loads(UML_MODEL.read_text())
+    entry = {"model": UML_MODEL.name,
+             "canonical": _write("catalog/uml-canonical.msgpack", canonical_form(compose_modules(data["modules"])))}
+    record = Enumeration(name="conformance.uml.Priority", values=("low", "high"), enforced=True,
+                         meaning="How soon a ticket is handled", provenance=("conformance.uml",))
+    payload = _pack({"t": type_tag(Enumeration.__type_name__), "oid": ENUMERATION_RECORD_OID,
+                     "s": codec.encode_state(record._state(), saved_pointer)})
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["record"] = {"file": _write("catalog/enumeration-record.msgpack", payload),
+                       "tag": type_tag(Enumeration.__type_name__), "type": Enumeration.__type_name__,
+                       "oid": ENUMERATION_RECORD_OID.hex(), "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["uml"] = entry
+
+
+#: The relationship keys and lifecycles vector (D84, Task 21): Module items whose composition carries a keyed
+#: relationship (its key added by a later module) and a field with a lifecycle restated identically by a later module.
+KEYS_LIFECYCLES_MODEL = HERE / "keys_lifecycles_model.json"
+#: The oid of the lifecycle Attribute record vector.
+LIFECYCLE_RECORD_OID = bytes.fromhex("5eed000000004000800000000000d021")
+
+
+def gen_keys_lifecycles(manifest):
+    """``vectors/catalog/keys-lifecycles-canonical.msgpack``: the canonical form of the composition of the Module items
+    of :data:`KEYS_LIFECYCLES_MODEL` (spec section 11; format spec "Generalization and enumerations").
+    ``vectors/catalog/lifecycle-attribute-record.msgpack``: the atom envelope of a ``proto_db.catalog.Attribute`` that
+    carries ``transitions`` (feature ``semantic_evolution`` beside ``catalog``)."""
+    from proto_db.catalog.atoms import Attribute
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.atom import type_tag
+    from proto_db.semantic.compose import compose_modules
+    data = json.loads(KEYS_LIFECYCLES_MODEL.read_text())
+    entry = {"model": KEYS_LIFECYCLES_MODEL.name,
+             "canonical": _write("catalog/keys-lifecycles-canonical.msgpack",
+                                 canonical_form(compose_modules(data["modules"])))}
+    record = Attribute(name="state", kind="field", value_type="str", values=("free", "booked", "closed"),
+                       transitions={"booked": ("free",), "free": ("booked", "closed")}, default="free")
+    payload = _pack({"t": type_tag(Attribute.__type_name__), "oid": LIFECYCLE_RECORD_OID,
+                     "s": codec.encode_state(record._state(), saved_pointer)})
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["record"] = {"file": _write("catalog/lifecycle-attribute-record.msgpack", payload),
+                       "tag": type_tag(Attribute.__type_name__), "type": Attribute.__type_name__,
+                       "oid": LIFECYCLE_RECORD_OID.hex(), "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["keys_lifecycles"] = entry
+
+
+#: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
+#: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
+RULES_REPORTS = [
+    {"rule": "conformance.sales.Customer.limit_cap", "kind": "commit", "version": 2, "checked": 3, "conforming": 1,
+     "exempted": 1, "violators": ["conformance.sales.Customer#" + "1" * 32, "conformance.sales.Customer#" + "2" * 32]},
+    {"rule": "conformance.sales.Product.positive_price", "kind": "commit", "version": 2, "checked": 1,
+     "conforming": 0, "exempted": 0, "violators": ["conformance.sales.Product#" + "3" * 32]},
+]
+#: The levelled Constraint of the rules vector: its ``expression`` is a ref to an Expression record at this offset
+#: of :data:`PTR_SEGMENT`; it carries ``level``, so it uses ``semantic_evolution`` beside ``catalog`` (D77).
+CONSTRAINT_LEVEL_OID = bytes.fromhex("5eed000000004000800000000000a001")
+CONSTRAINT_LEVEL_EXPRESSION_OFFSET = 26
+
+
+def _fill_rules_first(tx):
+    tx.set_root_object("plain", DBObject(n=1))
+
+
+def _fill_rules_second(tx):
+    """The commit report of :data:`RULES_REPORTS`, written through the transaction's internal write set (the engine
+    writes it from the rules it evaluates; applications cannot write a ``__`` root)."""
+    from proto_db.catalog.atoms import COMMIT_REPORT_ROOT, WRITE_REPORTS_ROOT, ValidationReport
+    tx.set_root_object("plain", DBObject(n=2))
+    records = [ValidationReport(context=tx, **dict(report, violators=tuple(report["violators"])))
+               for report in RULES_REPORTS]
+    tx._writes[COMMIT_REPORT_ROOT] = List.from_iterable(records)
+    # D99: the engine also keeps each under its rule in __semanticWriteReports, which the next commit does not drop.
+    table = Dictionary(context=tx)
+    for report, record in zip(RULES_REPORTS, records):
+        table = table.set_at(report["rule"], record)
+    tx._writes[WRITE_REPORTS_ROOT] = table
+
+
+def _fill_rules_third(tx):
+    """A commit without a commit report: it removes ``__commitReport`` from the version it produces and keeps
+    ``__semanticWriteReports`` (D99)."""
+    tx.set_root_object("plain", DBObject(n=3))
+
+
+def gen_rules_database(manifest):
+    """A space using the format-8 feature ``semantic_evolution`` for the rules of the evolving model (D77): a
+    format-4 segment, then the format-8 segment the first ``ValidationReport`` record (alias 37) opened, holding the
+    commit report of version 2 (``__commitReport``, a List of two reports, each also the entry of its rule in
+    ``__semanticWriteReports``, D99); version 3, a commit without a report, has no ``__commitReport`` and the same
+    ``__semanticWriteReports``.  ``vectors/catalog/constraint-level.msgpack`` is the atom envelope of a
+    ``proto_db.catalog.Constraint`` that carries ``level``: its features are ``catalog`` and
+    ``semantic_evolution``, so its record is version 8."""
+    from proto_db.catalog.atoms import Constraint
+    from proto_db.core.atom import AtomPointer, type_tag
+    with _Deterministic(0xA000):
+        entry = _write_space("rules/space", [_fill_rules_first, _fill_rules_second, _fill_rules_third],
+                             segments_expected=2)
+    entry["commit_report"] = {"version": 2, "reports": RULES_REPORTS, "dropped_at": 3}
+    entry["write_reports"] = {"version": 2, "reports": {report["rule"]: report for report in RULES_REPORTS},
+                              "kept_at": 3}
+    expression = stub(AtomPointer(PTR_SEGMENT, CONSTRAINT_LEVEL_EXPRESSION_OFFSET), "proto_db.catalog.Expression")
+    record = Constraint(name="limit_cap", scope="entity", expression=expression, enforced=False, level="warned",
+                        meaning="A credit limit above 5000 needs a second approval")
+    payload_map = {"t": type_tag(Constraint.__type_name__), "oid": CONSTRAINT_LEVEL_OID,
+                   "s": codec.encode_state(record._state(), saved_pointer)}
+    payload = _pack(payload_map)
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["constraint_level"] = {"file": _write("catalog/constraint-level.msgpack", payload),
+                                 "tag": type_tag(Constraint.__type_name__), "type": Constraint.__type_name__,
+                                 "oid": CONSTRAINT_LEVEL_OID.hex(),
+                                 "features": sorted(fmt.payload_features(payload_map)),
+                                 "version": fmt.atom_version(payload_map, fmt.payload_features(payload_map)),
+                                 "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["rules_database"] = entry
+
+
+#: The audit reports of the reports vector (D77): what ``__semanticReports`` holds at version 2 (a Dictionary from
+#: the rule to its latest report), each a ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``audit``, and the
+#: report that version 3 stores in place of the first one (the next audit of that rule).
+REPORTS_AUDITS = {
+    "conformance.sales.Customer.limit_cap": {
+        "rule": "conformance.sales.Customer.limit_cap", "kind": "audit", "version": 1, "checked": 3, "conforming": 2,
+        "exempted": 0, "violators": ["conformance.sales.Customer#" + "1" * 32]},
+    "conformance.sales.Product.positive_price": {
+        "rule": "conformance.sales.Product.positive_price", "kind": "audit", "version": 1, "checked": 2,
+        "conforming": 2, "exempted": 0, "violators": []},
+}
+REPORTS_REPLACED = {"conformance.sales.Customer.limit_cap": {
+    "rule": "conformance.sales.Customer.limit_cap", "kind": "audit", "version": 2, "checked": 4, "conforming": 4,
+    "exempted": 1, "violators": []}}
+#: The Constraint of the examples vector: it states ``examples_conforming`` and ``examples_violating`` (maps from an
+#: attribute name to a value), so it uses ``semantic_evolution`` beside ``catalog`` (D77).
+CONSTRAINT_EXAMPLES_OID = bytes.fromhex("5eed000000004000800000000000a102")
+
+
+def _reports_table(tx, reports: dict):
+    from proto_db.catalog.atoms import ValidationReport
+    table = Dictionary(context=tx)
+    for rule, report in sorted(reports.items()):
+        table = table.set_at(rule, ValidationReport(context=tx, **{**report, "violators": tuple(report["violators"])}
+                                                    if report["violators"] else
+                                                    {k: v for k, v in report.items() if k != "violators"}))
+    return table
+
+
+def _fill_reports_first(tx):
+    tx.set_root_object("plain", DBObject(n=1))
+
+
+def _fill_reports_second(tx):
+    """The audit reports of :data:`REPORTS_AUDITS`, written through the transaction's internal write set (the engine
+    writes them from an audit; applications cannot write a ``__`` root)."""
+    from proto_db.catalog.atoms import REPORTS_ROOT
+    tx.set_root_object("plain", DBObject(n=2))
+    tx._writes[REPORTS_ROOT] = _reports_table(tx, REPORTS_AUDITS)
+
+
+def _fill_reports_third(tx):
+    """The next audit of ``limit_cap`` replaces its report; the other rule's stays."""
+    from proto_db.catalog.atoms import REPORTS_ROOT
+    tx.set_root_object("plain", DBObject(n=3))
+    tx._writes[REPORTS_ROOT] = _reports_table(tx, {**REPORTS_AUDITS, **REPORTS_REPLACED})
+
+
+def gen_reports_database(manifest):
+    """A space holding the audit reports of the rules (D77): a format-4 segment, then the format-8 segment the first
+    ``ValidationReport`` (alias 37) opened, holding ``__semanticReports`` at version 2 (a Dictionary of two reports)
+    and its replacement at version 3.  ``vectors/catalog/constraint-examples.msgpack`` is the atom envelope of a
+    ``proto_db.catalog.Constraint`` that carries ``examples_conforming`` and ``examples_violating``: its features are
+    ``catalog`` and ``semantic_evolution``, so its record is version 8."""
+    from proto_db.catalog.atoms import Constraint
+    from proto_db.core.atom import AtomPointer, type_tag
+    with _Deterministic(0xA100):
+        entry = _write_space("reports/space", [_fill_reports_first, _fill_reports_second, _fill_reports_third],
+                             segments_expected=2)
+    entry["audit_reports"] = {"version": 2, "reports": REPORTS_AUDITS, "replaced_at": 3,
+                              "replaced": {**REPORTS_AUDITS, **REPORTS_REPLACED}}
+    expression = stub(AtomPointer(PTR_SEGMENT, CONSTRAINT_LEVEL_EXPRESSION_OFFSET), "proto_db.catalog.Expression")
+    record = Constraint(name="positive_price", scope="entity", expression=expression, enforced=False,
+                        level="audited", meaning="A product has a positive list price",
+                        examples_conforming=({"list_price": Decimal("5")},),
+                        examples_violating=({"list_price": Decimal("0")}, {"list_price": Decimal("-1")}))
+    payload_map = {"t": type_tag(Constraint.__type_name__), "oid": CONSTRAINT_EXAMPLES_OID,
+                   "s": codec.encode_state(record._state(), saved_pointer)}
+    payload = _pack(payload_map)
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    entry["constraint_examples"] = {"file": _write("catalog/constraint-examples.msgpack", payload),
+                                    "tag": type_tag(Constraint.__type_name__), "type": Constraint.__type_name__,
+                                    "oid": CONSTRAINT_EXAMPLES_OID.hex(),
+                                    "features": sorted(fmt.payload_features(payload_map)),
+                                    "version": fmt.atom_version(payload_map, fmt.payload_features(payload_map)),
+                                    "state": [[k, typed.describe(v)] for k, v in state.items()]}
+    manifest["reports_database"] = entry
+
+
 def _expression_cases() -> list:
     """``(id, ast, element, extra)`` of the expression vectors; ``extra`` may hold ``cells`` (cell name ->
     record, what identity handles designate) and ``defaults`` (attribute -> the catalogued default of
@@ -1030,6 +1418,10 @@ def _expression_cases() -> list:
     handled_customer = DBObject(name="ACME", orders=List.from_iterable([MutableObject(order_cell)]))
     with_handles = {"cells": {product_cell: product, order_cell: handled_order}}
     big = Decimal("12345678901234567890.123456789012345678901")
+    # D83: a record holding UNKNOWN and NO_VALUE, and members whose term is one of them.
+    absences = DBObject(i=7, u=UNKNOWN, n=NO_VALUE)
+    scored = DBObject(lines=List.from_iterable([DBObject(score=3), DBObject(score=UNKNOWN),
+                                                DBObject(score=NO_VALUE), DBObject(score=4)]))
     tens = DBObject(lines=List.from_iterable([DBObject(v=Decimal("1E+1")), DBObject(v=Decimal("2E+1"))]))
     # A record's identity is its oid, which a description does not carry: the vectors repeat handles
     # (identified by their cell name), and the unit tests repeat records.
@@ -1051,6 +1443,8 @@ def _expression_cases() -> list:
             tree = ["not", tree]
         return tree
 
+    single_list = DBObject(lines=List.from_iterable([DBObject(tags=[1, 2])]))
+    single_nan = DBObject(lines=List.from_iterable([DBObject(score=Decimal("NaN"))]))
     amount = ["*", attr("quantity"), attr("price")]
     via_lines = ["via", ["self"], "orders", "lines"]
     return [
@@ -1125,13 +1519,55 @@ def _expression_cases() -> list:
         ("plus-bool-refused", ["+", attr("flag"), const(1)], record, {}),
         ("plus-str-refused", ["+", attr("s"), const("x")], record, {}),
         ("plus-nil-refused", ["+", attr("nil"), const(1)], record, {}),
-        ("division-refused", ["/", attr("i"), const(2)], record, {}),
+        ("division-int-by-int", ["/", attr("i"), const(2)], record, {}),
+        ("division-exact-quotient", ["/", const(Decimal("1")), const(Decimal("8"))], record, {}),
+        ("division-rounds-to-28-digits-half-even", ["/", const(29), const(3)], record, {}),
+        ("division-by-zero-refused", ["/", attr("i"), const(0)], record, {}),
+        ("division-by-decimal-zero-refused", ["/", attr("i"), const(Decimal("0.00"))], record, {}),
+        ("division-missing", ["/", attr("absent"), attr("i")], record, {}),
+        ("division-float-refused", ["/", attr("f"), const(1)], record, {}),
+        ("in-found-by-value-equality", ["in", const(1), const([Decimal("1.0"), 2])], record, {}),
+        ("in-not-found", ["in", attr("s"), const(["closed", "done"])], record, {}),
+        ("in-missing-is-in-nothing", ["in", attr("absent"), const([1])], record, {}),
+        ("in-non-list-refused", ["in", const(1), const(1)], record, {}),
+        ("is-missing-of-an-absent-attribute", ["is_missing", attr("absent")], record, {}),
+        ("is-missing-of-a-nil-is-false", ["is_missing", attr("nil")], record, {}),
+        ("min", ["min", "lines", attr("quantity")], order, {}),
+        ("max", ["max", "lines", attr("quantity")], order, {}),
+        ("avg", ["avg", "lines", attr("quantity")], order, {}),
+        ("avg-decimal-quotient", ["avg", "lines", amount], order, {}),
+        ("max-where", ["max", "lines", amount, ["==", attr("state"), const("open")]], order, {}),
+        ("min-of-nothing-is-missing", ["min", "lines", amount], customer, {}),
+        ("avg-of-nothing-is-missing", ["avg", "lines", attr("absent")], order, {}),
+        ("min-single-list-term-refused", ["min", "lines", attr("tags")], single_list, {}),
+        ("max-single-nan-term-refused", ["max", "lines", attr("score")], single_nan, {}),
+        ("avg-term-wrong-kind-refused", ["avg", "lines", attr("state")], order, {}),
         ("root-outside-a-query-refused", ["count", ["via", ["root", "orders"], "lines"]], record, {}),
         ("cell-outside-a-query-refused", ["count", ["via", ["cell", order_cell], "lines"]], record, {}),
         ("depth-at-the-limit", nested_not(MAX_EXPRESSION_DEPTH), record, {}),
         ("depth-past-the-limit-refused", nested_not(MAX_EXPRESSION_DEPTH + 1), record, {}),
+        ("is-unknown", ["is_unknown", attr("u")], absences, {}),
+        ("is-unknown-of-a-missing-is-false", ["is_unknown", attr("absent")], absences, {}),
+        ("has-no-value", ["has_no_value", attr("n")], absences, {}),
+        ("has-no-value-of-unknown-is-false", ["has_no_value", attr("u")], absences, {}),
+        ("is-missing-of-unknown-is-false", ["is_missing", attr("u")], absences, {}),
+        ("eq-unknown-is-false", ["==", attr("u"), attr("u")], absences, {}),
+        ("ne-unknown-is-false", ["!=", attr("u"), const(1)], absences, {}),
+        ("lt-no-value-is-false", ["<", attr("n"), const(1)], absences, {}),
+        ("not-of-a-comparison-with-unknown-is-true", ["not", [">", attr("u"), const(1)]], absences, {}),
+        ("and-unknown-is-false", ["and", const(True), attr("u")], absences, {}),
+        ("in-unknown-is-in-nothing", ["in", attr("u"), const([1])], absences, {}),
+        ("plus-unknown", ["+", attr("u"), attr("i")], absences, {}),
+        ("plus-no-value", ["+", attr("i"), attr("n")], absences, {}),
+        ("unknown-wins-over-no-value", ["*", attr("n"), attr("u")], absences, {}),
+        ("no-value-wins-over-missing", ["+", attr("n"), attr("absent")], absences, {}),
+        ("division-of-unknown-by-zero", ["/", attr("u"), const(0)], absences, {}),
+        ("plus-unknown-wrong-kind-refused", ["+", attr("u"), const("x")], absences, {}),
+        ("sum-skips-unknown-and-no-value", ["sum", "lines", attr("score")], scored, {}),
+        ("max-skips-unknown-and-no-value", ["max", "lines", attr("score")], scored, {}),
+        ("count-counts-unknown-members", ["count", "lines"], scored, {}),
         ("unknown-operator-refused", ["concat", attr("s"), const("x")], record, {}),
-        ("reserved-operator-not-supported", ["in", attr("s"), const(("open", "closed"))], record, {}),
+        ("reserved-operator-not-supported", ["exists", attr("s")], record, {}),
     ]
 
 
@@ -1480,6 +1916,16 @@ def main():
     gen_parents_database(manifest)
     gen_registry_database(manifest)
     gen_catalog_database(manifest)
+    gen_attribution_database(manifest)
+    gen_unknown_database(manifest)
+    gen_statements(manifest)
+    gen_migrations(manifest)
+    gen_promote_note(manifest)
+    gen_data_extensions(manifest)
+    gen_uml(manifest)
+    gen_keys_lifecycles(manifest)
+    gen_rules_database(manifest)
+    gen_reports_database(manifest)
     gen_expressions(manifest)
     gen_cluster(manifest)
     MANIFEST.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")

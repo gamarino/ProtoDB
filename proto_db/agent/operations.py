@@ -22,6 +22,9 @@ Every answer is JSON-ready (:func:`to_json`).  This module imports no third-part
   planner where it can answer it exactly and is a residual otherwise, and ``version`` is the version read,
   ``{"number", "ref"}`` (F23; ``as_of`` takes that ``ref``).  The tree's shape is checked by the engine's
   own check (:func:`~proto_db.semantic.entities.check_query`).
+- :func:`history` gives the statements about an element over time (what each did, its content, who proposed and who
+  decided, the version of each), screened as ``describe`` and ``query`` screen; ``describe`` takes ``as_of`` to read
+  the model as an earlier version declared it (Task 22i, D95).
 
 Refusals instead of silent empty answers (spec section 11, R283)
     While a query is evaluated, the expression language follows the agent-query rules
@@ -46,7 +49,11 @@ Rows
     {"type_name", "values"}}``, the version it binds (the product as sold), whose own roles, records and
     collections are shown as below; a record held inside another is ``{"record": type name}``, a collection
     ``{"collection": "list" | "set", "count": n}``; ``from`` reaches what they hold.  An aggregate query
-    answers ``[{"sum": value}]`` or ``[{"count": n}]``.
+    answers ``[{"sum": value}]``, ``[{"count": n}]`` (or ``min``, ``max``, ``avg``; a row without the key when no
+    term contributes), and with ``group_by`` one row per group, ``{"group": [value, ...], "sum": value}``, in the
+    order of ``order_by`` (a group term or ``"aggregate"``) and cut at ``limit``; a group value that is an entity is
+    ``{"cell": name}``, and the group of members that lack the term is ``null``; in an ``order_by`` a missing value
+    sorts last.  ``order_by`` and ``limit`` of a query without an aggregate order and cut its rows.
 
 Sensitivity (spec section 11; ``describe`` lists every attribute, ``query`` omits the personal ones)
     An attribute or role whose ``sensitivity`` is ``personal`` or ``secret`` never reaches the agent, neither
@@ -54,9 +61,11 @@ Sensitivity (spec section 11; ``describe`` lists every attribute, ``query`` omit
     when its expression reads a withheld attribute, at any depth and across roles, and a computed attribute
     whose expression is Python-only is withheld, since what it reads cannot be checked.
 
-    - A ``from``, ``where`` or ``aggregate`` that reads a withheld attribute is refused before anything is
+    - A ``from``, ``where``, ``aggregate``, ``group_by`` or ``order_by`` that reads a withheld attribute is refused before anything is
       read (``ProtoValidationError`` naming it): a filter or a sum over a personal value discloses it.  The
-      check is static and conservative: where the members' type is not known (a ``root`` origin), every type
+      check is static and conservative (an ``extent`` origin's members are of its type or a subtype, and an extent
+      of a type the catalog does not describe as current is refused; raw mode refuses an extent, since no catalog
+      says what a type's family is): where the members' type is not known (a ``root`` origin), every type
       of the catalog is a candidate, and a step is withheld when it is withheld in any candidate type (a
       subtype included).  A step reaches known types only when every candidate declares it as a role to a
       catalogued type; after any other step (one the catalog does not declare, as on an uncatalogued record,
@@ -140,16 +149,21 @@ from ..collections.lists import List
 from ..collections.sets import Set
 from ..core.atom import OpaqueAtom
 from ..core.dbobject import DBObject
-from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, semantic_catalog_value
+from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_catalog_value, statements_value
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..semantic import semantic
 from ..semantic import compose as _compose
-from ..semantic.entities import check_query, is_evaluation_failure, query_stored, scrubbed
+from ..semantic.diagnostics import diagnose, refuse_before_reading
+from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
+from ..semantic.rules import required_rule
+from ..semantic.statements import bind_parameters, in_force, is_statement_id, plain, resolve_subject, \
+    without_parameters
 from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
-from ..values import MutableObject, check_text, is_atom
+from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
-__all__ = ["list_entities", "describe", "check_answerable", "query", "to_json", "from_json"]
+__all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
+           "history", "to_json", "from_json", "snapshot_of", "version_of"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -201,9 +215,15 @@ def to_json(value):
     identity handle as ``{"cell": name}``, bytes as ``{"bytes": base64}``, a map as an object with string
     keys, a list, tuple, ``List`` or ``Set`` as an array.  Anything else is ``ProtoValidationError``, a record
     included: a record is reached with ``from`` and summarized in a row (:func:`_flat`), never written out
-    whole, so no path can write a value the withholding policy has not seen (fail closed)."""
+    whole, so no path can write a value the withholding policy has not seen (fail closed).  ``UNKNOWN`` is
+    ``{"unknown": true}`` and ``NO_VALUE`` ``{"no_value": true}`` (D83): JSON's ``null`` is nil, and an absent value
+    is left out of a row."""
     if value is None or isinstance(value, (bool, int, str)):
         return value
+    if value is UNKNOWN:
+        return {"unknown": True}
+    if value is NO_VALUE:
+        return {"no_value": True}
     if isinstance(value, float):
         if value != value or value in (float("inf"), float("-inf")):
             raise ProtoValidationError("A float that is not finite has no JSON form")
@@ -355,8 +375,36 @@ def _snapshot(db, as_of=None):
     return db.snapshot_at(ref)
 
 
+def _numbered(db, number: int):
+    """The snapshot of the version numbered ``number`` (the ``version`` :func:`history` gives a statement), found by
+    walking back from the current version: the cost grows with how far back the reader goes, never further."""
+    current = _snapshot(db)
+    if number < 0 or number > current.version:
+        raise ProtoValidationError(f"There is no version {number}: the current version is {current.version}")
+    for entry in db._versions_from(current):
+        if entry.version == number:
+            return db.snapshot_at(entry)
+    raise ProtoValidationError(f"There is no version {number} in the history of the database")
+
+
 def _version(snapshot) -> dict:
     return {"number": snapshot.version, "ref": base64.b64encode(snapshot.ref).decode("ascii")}
+
+
+def snapshot_of(db, version=None):
+    """The read-only snapshot of a version of ``db``, as every operation resolves one: ``None`` the current version,
+    a ``str`` the ``ref`` an answer gave, an ``int`` a version number (``history``'s; found by walking back from the
+    current version).  ``ProtoValidationError`` for anything else, or a version that does not exist."""
+    if version is None or isinstance(version, (str, bytes)):
+        return _snapshot(db, version)
+    if isinstance(version, int) and not isinstance(version, bool):
+        return _numbered(db, version)
+    raise ProtoValidationError(f"A version is a number or the 'ref' of a version, not {type(version).__name__}")
+
+
+def version_of(snapshot) -> dict:
+    """``{"number", "ref"}`` of a snapshot, as answers name the version they read."""
+    return _version(snapshot)
 
 
 def _stored_model(snapshot):
@@ -365,7 +413,8 @@ def _stored_model(snapshot):
     ``__semanticCatalog`` root: the withholding policy of raw mode, which never depends on the process having
     the modules' code (fail closed).  Only an absent root means "no catalog"; a catalog that cannot be decoded
     or checked raises (``ProtoCorruptionError``, ``ProtoNotSupportedError``) and the operation serves nothing."""
-    return checked_stored_model(semantic_catalog_value(snapshot.get_root_object(SEMANTIC_CATALOG_ROOT)))
+    return checked_stored_model(semantic_catalog_value(snapshot.get_root_object(SEMANTIC_CATALOG_ROOT)),
+                                statements_value(snapshot.get_root_object(STATEMENTS_ROOT)))
 
 
 def _verified_catalog(session, operation: str) -> dict:
@@ -391,7 +440,10 @@ class _Withholding:
         self.model = model
         self.raw = raw
         self.entities = {} if model is None else model["entities"]
-        self.elements = {name: {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", [])}
+        # Every element under its current name and every alias a rename left (decision D78), retired ones too:
+        # whatever name a path reads an element by, it is checked against that element's sensitivity (fail closed).
+        self.elements = {name: {n: e for e in entity.get("attributes", []) + entity.get("roles", [])
+                                for n in (*e.get("aliases", ()), e["name"])}
                          for name, entity in self.entities.items()}
         self._subtypes: dict = {}
         self._computed: dict = {}
@@ -485,6 +537,16 @@ class _Withholding:
             self._computed[key] = found     # a None below a cycle cut is not this element's whole answer
         return found
 
+    def extent_types(self, type_name: str) -> frozenset:
+        """The member types of the extent of ``type_name`` (the type and its subtypes); a type this catalog does not
+        describe, or describes as retired, is refused (fail closed: an agent never enumerates a type the catalog does
+        not let it read)."""
+        entity = self.entities.get(type_name)
+        if entity is None or entity.get("retired"):
+            raise ProtoValidationError(f"The query's 'from': the semantic catalog describes no type {type_name!r}"
+                                       f"{'' if entity is None else ' that is current: it is retired'}")
+        return self.subtypes(type_name)
+
     def via_types(self, origin, types, seen):
         """``(finding, member types)`` of a ``via`` origin and its roles, or a bare root."""
         if origin[0] == "root":
@@ -526,6 +588,18 @@ class _Withholding:
         the catalog does not describe may be any of its types)."""
         return self.path(frozenset({type_name}) if type_name in self.entities else None, steps)[0] is not None
 
+    def rule_withheld(self, rule: str) -> bool:
+        """Whether the rule ``Type.constraint`` reads a withheld attribute, at any depth.  A rule this model does not
+        hold is withheld (fail closed): what it reads cannot be checked.  A required field's rule,
+        ``Type.field.required`` (D92), reads its field alone, so it is withheld exactly when the field is."""
+        required = required_rule({"entities": self.entities}, rule)
+        if required is not None:
+            return self.withheld(required[0], [required[1]["name"]])
+        type_name, _, name = rule.rpartition(".")
+        constraint = next((c for c in self.entities.get(type_name, {}).get("constraints", ())
+                           if c["name"] == name and "inherited_from" not in c), None)
+        return constraint is None or self.tree(constraint["expression"]["ast"], frozenset({type_name})) is not None
+
     def refuse(self, part: str, finding) -> None:
         if finding is not None and self.raw:
             raise ProtoValidationError(f"The query's {part} reads an attribute that is not available")
@@ -534,7 +608,7 @@ class _Withholding:
             why = (f"is {sensitivity}" if sensitivity is not None else
                    "is computed in Python only, so what it reads cannot be checked")
             raise ProtoValidationError(f"The query's {part} reads the attribute {name!r} of {type_name}, which {why}: "
-                                       f"personal and secret attributes are kept from agents (spec section 11)")
+                                       f"personal and secret attributes are kept from agents")
 
     def term(self, term: dict) -> dict:
         """``term`` of the engine with the element's own ``sensitivity``; a withheld element adds
@@ -668,24 +742,522 @@ def list_entities(db, filter: str | None = None, *, limit: int = LIST_LIMIT, aft
 
 
 @_boundary("describe")
-def describe(db, type_name: str, *, raw: bool = False) -> dict:
-    """The composed entity ``type_name``: attributes, roles, intents, constraints, provenance and
-    certification (personal and secret attributes are listed, with their sensitivity).  Raw mode: what the
-    stored records of the type hold, ``{"type_name", "cells", "records", "attributes": {name: [kinds]}}``
-    (``records`` counts those held inside other records' collections)."""
+def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | None = None,
+             baseline: bool = False, as_of=None) -> dict:
+    """The composed entity ``type_name``: attributes, roles, intents, constraints, provenance, certification and
+    the notes of the statements in force (personal and secret attributes are listed, with their sensitivity; a
+    hidden label never is).  With ``qualifiers``, the qualified view of spec section 4.6, with ``conflicts`` when
+    equally specific statements disagree (:meth:`SemanticSession.describe
+    <proto_db.semantic.session.SemanticSession.describe>`).  Raw mode: what the stored records of the type hold,
+    ``{"type_name", "cells", "records", "attributes": {name: [kinds]}}`` (``records`` counts those held inside
+    other records' collections); it takes no qualifiers.  With ``baseline`` the answer is the one of the 2026-11-18
+    interface (no ``verbalization``, no ``verified_queries``), which the agent experiment compares against.
+
+    ``as_of`` (the ``ref`` of a version an answer gave, or a version number: a statement's in :func:`history`)
+    describes the model as that version declared it (a number is found by walking back from the current version, a
+    cost that grows with how far back it reads), and the answer adds ``"version": {"number", "ref"}``, the version read
+    (Task 22i, D95).  What the description screens (the audit reports and exceptions of a rule, the verified queries)
+    is screened by the stricter of that version's policy and today's, as :func:`query` screens an ``as_of`` read:
+    sensitivity is today's disclosure policy.  The baseline takes no ``as_of``."""
     if not isinstance(type_name, str):
         raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
-    snapshot = _snapshot(db)
+    if qualifiers is not None and (not isinstance(qualifiers, Mapping)
+                                   or not all(isinstance(key, str) and key for key in qualifiers)):
+        raise ProtoValidationError(f"qualifiers is a map from a non-empty str to a value, not {qualifiers!r}")
+    if raw and qualifiers:
+        raise ProtoValidationError("Raw mode describes stored records, which no statement qualifies; it takes no "
+                                   "qualifiers")
+    if baseline and as_of is not None:
+        raise ProtoValidationError("The experiment's baseline describe reads the current version only; it takes no "
+                                   "as_of")
+    snapshot = _numbered(db, as_of) if type(as_of) is int else _snapshot(db, as_of)
+    where = "" if as_of is None else " of the version read (the one 'as_of' names)"
     if not raw:
-        model = _verified_catalog(semantic(snapshot), "describe")
+        session = semantic(snapshot)
+        model = _verified_catalog(session, "describe")
         if type_name not in model["entities"]:
-            raise ProtoValidationError(f"The semantic catalog describes no type {type_name!r}; list_entities gives "
-                                       f"the types it describes")
-        return scrubbed("describe", lambda: to_json(_compose.describe(model, type_name)), log=_LOG)
-    answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
-    if not answer["cells"] and not answer["records"]:
-        raise ProtoValidationError(f"No stored record has the type {type_name!r}")
+            raise ProtoValidationError(f"The semantic catalog{where} describes no type {type_name!r}; list_entities "
+                                       f"gives the types the current one describes")
+        if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
+            policy = _Strictest(_Withholding(model))
+            return scrubbed("describe", lambda: _redacted_notes(_without_query_notes(_without_additions(
+                {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
+                 if k not in ("reports", "write_reports", "migrations")}, model, type_name), policy), policy),
+                log=_LOG)
+        current = None if as_of is None else _Withholding(_stored_model(_snapshot(db)))
+        answer = scrubbed("describe", lambda: _described(session, model, type_name, qualifiers, current), log=_LOG)
+    else:
+        answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
+        if not answer["cells"] and not answer["records"]:
+            raise ProtoValidationError(f"No stored record{where} has the type {type_name!r}")
+    return answer if as_of is None else {**answer, "version": _version(snapshot)}
+
+
+def _described(session, model: Mapping, type_name: str, qualifiers, current: "_Withholding | None" = None) -> dict:
+    """The description of ``type_name`` an agent receives: the session's, plus the verbalization of its relations
+    and rules (derived, spec section 8.4) and, when there are any, the verified queries it may run.  What it screens
+    is screened by the policy of ``model`` made stricter by ``current``, today's, when the session reads an earlier
+    version, which also states each attribute's strictest sensitivity (today's when today's is stricter: a query
+    built on the earlier one would be refused)."""
+    policy = _Strictest(_Withholding(model), current)
+    answer = to_json(session.describe(type_name, qualifiers=qualifiers))
+    for element in answer.get("attributes", ()) if current is not None and current.model is not None else ():
+        today = current.elements.get(type_name, {}).get(element["name"])
+        if today is not None and _STRICTNESS.index(today.get("sensitivity", "internal")) > \
+                _STRICTNESS.index(element.get("sensitivity", "internal")):
+            element["sensitivity"] = today.get("sensitivity", "internal")
+    _screen_reports(answer, policy, type_name)
+    answer["verbalization"] = session.verbalization(type_name, qualifiers=qualifiers)
+    answer = _redacted_notes(_without_query_notes(answer, policy), policy)
+    found = _readable(session.verified_queries(type_name), policy)
+    if found:
+        answer["verified_queries"] = found
     return answer
+
+
+def _screen_reports(answer: dict, policy: "_Strictest", type_name: str) -> None:
+    """Drop from the description ``answer`` the reports (``reports``, the audits, and ``write_reports``, what writes
+    found since, D99) of the rules that read a withheld attribute: the sample of a report names the entities whose
+    values break a rule, which says something about those values."""
+    names = {c["name"]: f"{c.get('inherited_from', type_name)}.{c['name']}" for c in answer.get("constraints", ())}
+    for key in ("reports", "write_reports"):
+        reports = answer.get(key)
+        if reports is None:
+            continue
+        kept = {name: report for name, report in reports.items() if not policy.rule_withheld(names.get(name, name))}
+        if kept:
+            answer[key] = kept
+        else:
+            del answer[key]
+
+
+#: The description note kinds an agent is shown (fail closed: a kind not listed, such as one a later revision adds,
+#: is never shown until it is reviewed).  ``verified_query`` is not among them: such a note carries a query tree that
+#: may name or filter on a withheld attribute, so it reaches an agent only through :func:`verified_queries`, screened.
+#: A ``rule_exception`` (an exempted entity's cell name and the reason) is screened by its rule (:data:`_BY_RULE`).
+AGENT_NOTE_KINDS = frozenset({"scope_note", "example", "history_note", "editorial_note", "value_meaning",
+                              "not_to_confuse_with", "mapping", "origin", "rule_exception"})
+
+
+#: The note kinds shown only when their subject, a rule (``Type.constraint``), reads no withheld attribute: an exemption
+#: exists because the entity breaks the rule, which says something about the values the rule reads (as the violators of
+#: its reports, :func:`_screen_reports`).
+_BY_RULE = frozenset({"rule_exception"})
+
+
+#: The fields of the ER and UML additions (spec section 11, D84) that the 2026-11-18 interface did not have: the
+#: baseline description leaves them out (an entity's generalization, a field's enumeration name and lifecycle, and a
+#: relationship's key, Task 21), nor the ``not_computed`` of a stored qualified defined concept (D101).
+_ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level")
+_ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced", "values_enforced", "not_computed")
+
+
+def _without_additions(answer: dict, model: Mapping | None = None, type_name: str | None = None) -> dict:
+    """``answer`` (a description) without the fields the ER and UML additions brought (D84), for the baseline, and
+    with each rule's ``level`` as the catalog states it (absent on a rule that states none): every rule's derived level
+    in ``describe`` came after the baseline (Task 22d).  The rule of a required field (``kind`` ``required``, D92) came
+    after it too, and is left out."""
+    if "constraints" in answer:
+        answer["constraints"] = [c for c in answer["constraints"] if c.get("kind") != "required"]
+        if not answer["constraints"]:
+            del answer["constraints"]
+    if model is not None and "constraints" in answer:
+        stated = {c["name"]: c for c in model["entities"].get(type_name, {}).get("constraints", ())}
+        for constraint in answer["constraints"]:
+            level = stated.get(constraint["name"], {}).get("level")
+            if level is None:
+                constraint.pop("level", None)
+            else:
+                constraint["level"] = level
+    for field in _ADDED_ENTITY_FIELDS:
+        answer.pop(field, None)
+    if "roles" in answer:
+        answer.pop("key", None)             # a relationship key (Task 21); an entity's key is the MVP's
+    for collection in ("attributes", "roles"):
+        for element in answer.get(collection, ()):
+            for field in _ADDED_ELEMENT_FIELDS:
+                element.pop(field, None)
+    return answer
+
+
+def _without_query_notes(answer: dict, policy: "_Strictest | None" = None) -> dict:
+    """``answer`` (a description) with the notes of the kinds of :data:`AGENT_NOTE_KINDS` only: without the
+    ``verified_query`` notes and without a kind the agent boundary does not know (fail closed).  A note of a kind of
+    :data:`_BY_RULE` is kept only when ``policy`` is given and does not withhold its subject rule (a rule it cannot
+    resolve is withheld).  The ``notes`` key goes when nothing else is left in it."""
+    def shown(subject: str, kind: str) -> bool:
+        if kind not in AGENT_NOTE_KINDS:
+            return False
+        return kind not in _BY_RULE or (policy is not None and not policy.rule_withheld(subject))
+    notes = {subject: {kind: value for kind, value in kinds.items() if shown(subject, kind)}
+             for subject, kinds in answer.pop("notes", {}).items()}
+    notes = {subject: kinds for subject, kinds in notes.items() if kinds}
+    if notes:
+        answer["notes"] = notes
+    return answer
+
+
+def _readable(queries: list, policy: "_Strictest") -> list:
+    """The verified queries of ``queries`` as JSON that ``policy`` lets an agent read: one whose tree reads a
+    withheld attribute (:func:`_screen`) is left out, as listing it would describe what a query could not read.  Fail
+    closed: a tree the screen cannot judge is left out too."""
+    out = []
+    for item in queries:
+        try:
+            tree = without_parameters(item["tree"])       # a parameter's placeholder reads no attribute
+            check_shape(tree)
+            policy.screen(tree)
+        except Exception as error:      # noqa: BLE001 -- not judged means not shown
+            _LOG.info("The verified query %s is not offered to agents (%s)", item["id"], type(error).__name__)
+            continue
+        out.append(to_json(item))
+    return out
+
+
+@_boundary("verified_queries")
+def verified_queries(db, type_name: str, *, raw: bool = False) -> list:
+    """The verified queries in force about the type ``type_name``: ``[{"id", "question", "tree", "parameters"?}]``,
+    each a query ``query`` runs by reference (``{"verified": id, "parameters"?: {name: value}}``; ``parameters``
+    lists each declared parameter's value kind, Task 22f).  Screened as ``query`` is: a query that reads a personal
+    or secret attribute is not listed.  Raw mode has no statements: none."""
+    if not isinstance(type_name, str):
+        raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
+    if raw:
+        return []
+    session = semantic(_snapshot(db))
+    model = _verified_catalog(session, "verified_queries")
+    return scrubbed("verified_queries", lambda: _readable(session.verified_queries(type_name),
+                                                           _Strictest(_Withholding(model))), log=_LOG)
+
+
+_PROPOSAL_FIELDS = frozenset({"kind", "subject", "value", "qualifiers", "evidence", "reason"})
+_REQUIRED_PROPOSAL_FIELDS = frozenset({"kind", "subject", "value"})
+
+#: The default number of open proposals (``proposed``, not yet accepted, withdrawn or replaced) one attribution may
+#: hold through the agent interface (D104): statements are permanent (E3), so an agent loop that proposes without
+#: bound slows every later reader of the database.  The MCP server takes another (``--max-open-proposals``).
+OPEN_PROPOSALS_LIMIT = 100
+
+
+@_boundary("propose")
+def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
+            max_open: int = OPEN_PROPOSALS_LIMIT) -> dict:
+    """Write ``statement`` (``kind``, ``subject``, ``value`` and optionally ``qualifiers``, ``evidence`` and
+    ``reason``; typed values as :func:`from_json` reads them) as a statement ``proposed`` under ``attribution``,
+    and answer ``{"id"}``.  The only write of the agent interface: a status, a ``supersedes`` or any other field
+    is refused, naming the fields it does not take (Task 22h), so a proposal changes nothing anyone reads until a
+    person accepts it (spec section 4.8).  The
+    caller gives the attribution; the MCP server always gives its own.  Raw mode has no catalog to state anything
+    about.
+
+    ``attribution`` may hold at most ``max_open`` open proposals (default :data:`OPEN_PROPOSALS_LIMIT`; D104): one
+    more is refused, saying that a person makes room by accepting or withdrawing one.  The count reads the
+    statements of the version the proposal commits on, and a proposal's commit conflicts with any concurrent
+    statement write (it holds the statements root), so two proposals of one attribution never both pass the
+    count.  A program writing through :class:`~proto_db.semantic.session.SemanticSession` is not capped."""
+    if raw:
+        raise ProtoValidationError("Raw mode has no semantic catalog: there is nothing to propose a statement about")
+    if type(max_open) is not int or max_open < 1:
+        raise ProtoValidationError(f"max_open is a positive int, not {max_open!r}")
+    if not isinstance(statement, Mapping):
+        raise ProtoValidationError(f"A proposal is a map with a kind, a subject and a value, and optionally "
+                                   f"{sorted(_PROPOSAL_FIELDS - _REQUIRED_PROPOSAL_FIELDS)}, not a "
+                                   f"{type(statement).__name__}")
+    missing = sorted(_REQUIRED_PROPOSAL_FIELDS - set(statement))
+    if missing:
+        raise ProtoValidationError(f"A proposal needs a kind, a subject and a value; it lacks {missing}")
+    unexpected = sorted(set(statement) - _PROPOSAL_FIELDS, key=str)
+    if unexpected:
+        raise ProtoValidationError(
+            f"A proposal takes only the fields {sorted(_PROPOSAL_FIELDS)}; {', '.join(map(repr, unexpected))} "
+            f"{'is' if len(unexpected) == 1 else 'are'} not one of them (a proposal's status and attribution are "
+            f"never the proposer's to state)")
+    fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
+
+    def write(tr):
+        session = semantic(tr)
+        _check_open_proposals(session, attribution, max_open)
+        return session.propose(statement["kind"], statement["subject"], statement["value"], **fields)
+    return {"id": db.run(write, attribution=attribution)}
+
+
+def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
+    """Refuse (``ProtoValidationError``) a proposal of ``attribution`` when it already holds ``max_open`` open
+    proposals among the statements ``session`` reads (stored and its own)."""
+    stored, own = session._statement_items()
+    everything = stored + own
+    closed = {item["supersedes"] for item in everything if item.get("supersedes") is not None}
+    wanted = dict(attribution)
+    held = sum(1 for item in stored if item["status"] == "proposed" and item["id"] not in closed
+               and dict(item.get("attribution") or {}) == wanted)
+    held += sum(1 for item in own if item["status"] == "proposed" and item["id"] not in closed)
+    if held >= max_open:
+        who = wanted.get("agent", "this agent")
+        raise ProtoValidationError(
+            f"{who} already holds {held} open proposals; the limit in force is {max_open} per attribution "
+            f"(a server's --max-open-proposals): a person makes room by accepting a proposal "
+            f"or withdrawing it (semantic(tr).withdraw(id, reason=...)); history lists them.  Propose again after "
+            f"that, or ask the person to review the queue.")
+
+
+# -- history -------------------------------------------------------------------------------------------------
+
+#: The statement kinds whose content :func:`history` shows (fail closed: a kind not listed, such as one a later
+#: revision adds, shows that it was stated, by whom and when, never what it states until it is reviewed).
+#: ``hidden_label`` is not among them: a hidden label matches a term, and its text is never answered.
+HISTORY_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
+                           "alt_label", "value_meaning", "not_to_confuse_with", "mapping", "defined_concept", "origin",
+                           "verified_query", "rule_level", "rule_exception", "migration", "data_extension"})
+
+#: What a stored status says a statement did (:func:`history`): an ``accepted`` statement that supersedes one in force
+#: replaced it (``replaced``); one that supersedes a proposal, or nothing, accepted (``accepted``).
+_ACTS = {"proposed": "proposed", "superseded": "withdrawn", "retracted": "retracted"}
+
+#: A redaction whose content could not be judged (an element the model no longer has and no expression describes).
+_NOT_JUDGED = object()
+
+
+@_boundary("history")
+def history(db, subject: str, *, raw: bool = False) -> dict:
+    """The statements about ``subject`` over time, read from the statements of the current version (the store every
+    reader composes the model from; nothing else is kept): ``{"subject", "version", "statements": [...]}``, in commit
+    order (Task 22i, D95).
+
+    ``subject`` is an element path, ``Type`` or ``Type.name`` (an attribute, a role, an intent, a rule, a defined
+    concept, also one since retracted, or a name a rename left), or ``module:name`` (a verified query's), and then
+    the statements whose subject names the same element are given, the meanings of an attribute's values
+    (``Type.attr=value``) with the attribute's; or a statement id, and then its chain: the statements it supersedes
+    and those that supersede it, transitively (a verified query's proposal, acceptance, replacements, retraction).
+
+    Each statement is ``{"id", "kind", "subject", "status", "supersedes", "superseded_by", "in_force", "version",
+    "attribution", "value", "qualifiers", "reason", "evidence"}``: ``status`` says what it did (``proposed``,
+    ``accepted``, ``replaced``: an acceptance that supersedes a statement in force, ``retracted`` or ``withdrawn``: a
+    proposal closed without accepting it); ``superseded_by`` lists the statements that supersede it; ``in_force``
+    whether it is in force in the version read; ``version`` the version its commit produced, ``{"number"}``
+    (``describe`` takes that number as ``as_of``); ``attribution`` that commit's, as its writer declared it (``None``:
+    none declared): the proposer's on a proposal, the person who decided on an acceptance, a replacement, a
+    retraction or a withdrawal.  Both are read from the statement records themselves (each records the version its
+    commit produced and a copy of that commit's attribution), so the cost grows with the statements, never with the
+    age of the database; only a record written before it held its attribution sends the reader back through the
+    commits, from the version read down to the oldest such record and no further (:func:`_attributions`).
+
+    Screened as ``describe`` and ``query`` screen, by today's policy (fail closed): a statement whose subject is a
+    withheld attribute or role, a value of one, or an element that reads one (a computed attribute, a defined
+    concept, a rule), or whose value reads one (a defined concept's expression, a migration's conversion, a verified
+    query that ``verified_queries`` would not offer), keeps everything but what it states: ``value``, ``qualifiers``,
+    ``reason`` and ``evidence`` are left out (a ``Type.attr=value`` subject is cut to ``Type.attr``) and
+    ``"redacted"`` says why: ``{"reads": {"type_name", "name", "sensitivity"}}``, ``{"python_only": true}``,
+    ``{"withheld_query": true}``, ``{"hidden_label": true}`` (never shown), or ``{"not_judged": true}`` (a kind this
+    revision does not show, or an element the model no longer has whose expression no statement gives).  Raw mode
+    has no statements."""
+    if not isinstance(subject, str) or not subject:
+        raise ProtoValidationError(f"history takes an element path or a statement id (a non-empty str), not "
+                                   f"{subject!r}")
+    if raw:
+        raise ProtoValidationError("Raw mode has no semantic catalog, so no statements: there is no history to read")
+    if "=" in subject:
+        raise ProtoValidationError(f"{subject!r} names a value of an attribute: the statements about its values are "
+                                   f"in the history of the attribute, {subject.partition('=')[0]!r}")
+    snapshot = _snapshot(db)
+    session = semantic(snapshot)
+    model = _verified_catalog(session, "history")
+    statements = session.statements()
+    chosen = _about(model["entities"], statements, subject)     # the agent's own argument, explained plainly
+
+    def read() -> dict:
+        attributions = _attributions(db, snapshot, chosen)
+        policy = _Withholding(model)
+        concepts: dict = {}
+        for item in statements:
+            if item["kind"] == "defined_concept" and item["value"] is not None:
+                concepts.setdefault(item["subject"], []).append(item["value"])
+        closers: dict = {}
+        for item in statements:
+            if item["supersedes"] is not None:
+                closers.setdefault(item["supersedes"], []).append(item["id"])
+        by_id = {item["id"]: item for item in statements}
+        current = {item["id"] for item in in_force(statements)}
+        return {"subject": subject, "version": _version(snapshot),
+                "statements": [_history_entry(item, by_id, closers, current, attributions[item["id"]],
+                                              _redaction(policy, item, concepts)) for item in chosen]}
+    return scrubbed("history", read, log=_LOG)
+
+
+def _about(entities: Mapping, statements: list, subject: str) -> list:
+    """The statements of ``statements`` (in commit order) that :func:`history` gives for ``subject``."""
+    if is_statement_id(subject):
+        if not any(item["id"] == subject for item in statements):
+            raise ProtoValidationError(f"There is no statement {subject!r} in the version read")
+        neighbours: dict = {}
+        for item in statements:
+            if item["supersedes"] is not None:
+                neighbours.setdefault(item["id"], []).append(item["supersedes"])
+                neighbours.setdefault(item["supersedes"], []).append(item["id"])
+        linked, pending = {subject}, [subject]
+        while pending:      # the connected component of the supersession graph, each edge followed once
+            for other in neighbours.get(pending.pop(), ()):
+                if other not in linked:
+                    linked.add(other)
+                    pending.append(other)
+        return [item for item in statements if item["id"] in linked]
+    key = _element_key(entities, subject)
+    chosen = [item for item in statements if _element_key(entities, item["subject"].partition("=")[0]) == key]
+    if not chosen and resolve_subject(entities, subject) is None:
+        raise ProtoValidationError(f"{subject!r} is neither an element of the model (a type, or a type's attribute, "
+                                   f"role, intent or rule) nor the subject of a statement; list_entities and describe "
+                                   f"give the elements")
+    return chosen
+
+
+def _element_key(entities: Mapping, path: str):
+    """What ``path`` names: the element it resolves to in ``entities`` (a name a rename left resolves to the element),
+    else the path itself (a defined concept since retracted, a verified query's ``module:name``)."""
+    return resolve_subject(entities, path) or ("path", path)
+
+
+def _attributions(db, snapshot, items: list) -> dict:
+    """``{statement id: attribution}`` of the stored statements ``items`` of ``snapshot``: who wrote each, as its
+    commit declared it (``None``: none declared).  Read from each record's own copy (D95).  A record written before
+    it held one sends the reader back through the commits, lazily from the version ``snapshot`` reads, stopping at
+    the oldest version such a record names: never further, and never at all when every record holds its own."""
+    found: dict = {}
+    missing: dict = {}
+    for item in items:
+        if item["attribution"] is not None:
+            found[item["id"]] = dict(item["attribution"]) or None
+        else:
+            missing.setdefault(item["transaction"], []).append(item["id"])
+    for entry in db._versions_from(snapshot) if missing else ():
+        for statement_id in missing.pop(entry.version, ()):
+            found[statement_id] = entry.attribution
+        if not missing:
+            break
+    for ids in missing.values():        # a version the walk did not reach (none should be): unknown
+        found.update(dict.fromkeys(ids))
+    return found
+
+
+def _history_entry(item: Mapping, by_id: Mapping, closers: Mapping, current: set, attribution,
+                   redaction) -> dict:
+    """The entry of the statement ``item`` in a :func:`history` answer (see there)."""
+    status = _ACTS.get(item["status"])
+    if status is None:
+        target = by_id.get(item["supersedes"])
+        status = "replaced" if target is not None and target["status"] == "accepted" else "accepted"
+    entry = {"id": item["id"], "kind": item["kind"], "subject": item["subject"], "status": status,
+             "supersedes": item["supersedes"], "superseded_by": list(closers.get(item["id"], ())),
+             "in_force": item["id"] in current, "version": {"number": item["transaction"]},
+             "attribution": attribution}
+    if redaction is not None:
+        entry["subject"] = item["subject"].partition("=")[0]
+        entry["redacted"] = redaction
+        return entry
+    entry.update({"value": to_json(plain(item["value"])), "qualifiers": to_json(item["qualifiers"]),
+                  "reason": item["reason"], "evidence": list(item["evidence"])})
+    return entry
+
+
+def _redaction(policy: _Withholding, item: Mapping, concepts: Mapping):
+    """Why :func:`history` keeps the content of the statement ``item`` from an agent, or ``None`` (see there)."""
+    kind = item["kind"]
+    if kind == "hidden_label":
+        return {"hidden_label": True}
+    if kind not in HISTORY_KINDS:
+        return {"not_judged": True}
+    path = item["subject"].partition("=")[0]
+    finding = _subject_finding(policy, path, concepts)
+    if finding is None:
+        finding = _value_finding(policy, item, path)
+    return None if finding is None else _redaction_reason(finding)
+
+
+def _redaction_reason(finding) -> dict:
+    """What ``redacted`` says of a finding of :func:`_subject_finding` or :func:`_value_finding`."""
+    if finding is _NOT_JUDGED:
+        return {"not_judged": True}
+    if isinstance(finding, dict):
+        return finding
+    type_name, name, sensitivity = finding
+    return {"python_only": True} if sensitivity is None else \
+        {"reads": {"type_name": type_name, "name": name, "sensitivity": sensitivity}}
+
+
+def _redacted_notes(answer: dict, policy: "_Strictest") -> dict:
+    """``answer`` (a description) with the notes about an element :func:`history` redacts redacted the same way
+    (final review M1, amending D95: one behaviour on every agent path, fail closed): a note whose subject is a
+    withheld attribute or role, a value of one, or an element that reads one keeps its kind, and its value becomes
+    ``{"redacted": why}``, as a redacted statement says why; a ``Type.attr=value`` subject is cut to ``Type.attr``
+    (a value of a free-text attribute is itself withheld).  Judged by the policy of the version read (an element it
+    cannot resolve is redacted) and by today's (a finding only)."""
+    notes = answer.get("notes")
+    if not notes:
+        return answer
+    out: dict = {}
+    for subject, kinds in notes.items():
+        path = subject.partition("=")[0]
+        finding = _subject_finding(policy.read, path, {})
+        for current in policy.policies[1:]:
+            if finding is None:
+                found = _subject_finding(current, path, {})
+                finding = None if found is _NOT_JUDGED else found
+        if finding is None:
+            out.setdefault(subject, {}).update(kinds)
+        else:
+            reason = _redaction_reason(finding)
+            out.setdefault(path, {}).update({kind: {"redacted": reason} for kind in kinds})
+    answer["notes"] = out
+    return answer
+
+
+def _subject_finding(policy: _Withholding, path: str, concepts: Mapping):
+    """The withheld attribute the element ``path`` is or reads (a ``(type, name, sensitivity)`` finding), ``None`` when
+    it reads none (a type, an intent, ``module:name``), or :data:`_NOT_JUDGED`.  An element the model no longer has (a
+    defined concept since retracted) is judged by the expressions the statements gave it."""
+    if ":" in path or path in policy.entities:
+        return None
+    required = required_rule({"entities": policy.entities}, path)
+    if required is not None:        # a required field's rule reads its field alone (D92)
+        return policy.path(frozenset({required[0]}), [required[1]["name"]])[0]
+    type_name, _, name = path.rpartition(".")
+    entity = policy.entities.get(type_name)
+    if entity is None:
+        return _NOT_JUDGED
+    if name in policy.elements[type_name]:
+        return policy.path(frozenset({type_name}), [name])[0]
+    rule = next((c for c in entity.get("constraints", ()) if c["name"] == name), None)
+    if rule is not None:
+        return policy.tree(rule["expression"]["ast"], frozenset({type_name}))
+    if any(intent["name"] == name for intent in entity.get("intents", ())):
+        return None
+    stated = concepts.get(path)
+    if not stated:
+        return _NOT_JUDGED
+    return next((found for found in (policy.tree(plain(expression), frozenset({type_name})) for expression in stated)
+                 if found is not None), None)
+
+
+def _value_finding(policy: _Withholding, item: Mapping, path: str):
+    """What the value of the statement ``item`` reads that ``policy`` withholds: a finding, ``{"withheld_query":
+    True}`` for a verified query :func:`verified_queries` would not offer, or ``None``."""
+    value, kind = item["value"], item["kind"]
+    if value is None:
+        return None
+    if kind == "verified_query":
+        try:
+            tree = without_parameters(plain(value["tree"]))
+            check_shape(tree)
+            _screen(policy, tree)
+        except Exception:      # noqa: BLE001 -- not judged means not shown, as verified_queries does
+            return {"withheld_query": True}
+        return None
+    type_name = path.rpartition(".")[0] if path not in policy.entities else path
+    if kind == "defined_concept":
+        return policy.tree(plain(value), frozenset({type_name})) if type_name in policy.entities else _NOT_JUDGED
+    conversion = value.get("conversion") if kind == "migration" and isinstance(value, Mapping) else None
+    if conversion:
+        return policy.tree(plain(conversion["ast"]), frozenset({type_name})) if type_name in policy.entities \
+            else _NOT_JUDGED
+    return None
 
 
 def _stored_records(snapshot):
@@ -762,9 +1334,10 @@ def _texts(item: Mapping) -> list:
             + [("synonym", text) for text in item.get("synonyms", ())])
 
 
-def _vocabulary(snapshot, model: Mapping | None) -> list:
-    """``(candidate, [(via, text)])`` for everything a term may name: in the catalog ``model``, or, without one
-    (raw mode), in the stored records."""
+def _vocabulary(snapshot, model: Mapping | None, hidden: Mapping | None = None) -> list:
+    """``(candidate, [(via, text)])`` for everything a term may name: in the catalog ``model`` (with the hidden
+    labels of ``hidden``, ``{subject: [texts]}``, as ``hidden_label`` texts), or, without one (raw mode), in the
+    stored records."""
     out = []
     if model is None:
         types: dict = {}
@@ -778,37 +1351,79 @@ def _vocabulary(snapshot, model: Mapping | None) -> list:
             out.extend(({"kind": "attribute", "type_name": type_name, "name": name}, [("stored", name)])
                        for name in sorted(names))
         return out
+    hidden = hidden or {}
     for type_name, entity in sorted(model["entities"].items()):
         texts = [("name", type_name), ("name", type_name.rsplit(".", 1)[-1])]
         texts += [("label", text) for text in entity.get("label", {}).values()]
         texts += [("synonym", text) for text in entity.get("synonyms", ())]
+        texts += [("hidden_label", text) for text in hidden.get(type_name, ())]
         out.append(({"kind": "entity", "type_name": type_name, "name": None}, texts))
         for element in entity.get("attributes", []) + entity.get("roles", []):
             kind = "role" if "target" in element else "attribute"
-            out.append(({"kind": kind, "type_name": type_name, "name": element["name"]}, _texts(element)))
+            texts = _texts(element) + [("hidden_label", text)
+                                       for text in hidden.get(f"{type_name}.{element['name']}", ())]
+            out.append(({"kind": kind, "type_name": type_name, "name": element["name"]}, texts))
     return out
 
 
 @_boundary("check_answerable")
-def check_answerable(db, terms: list, *, raw: bool = False) -> dict:
+def check_answerable(db, terms: list, *, raw: bool = False, baseline: bool = False) -> dict:
     """``{"answerable", "matches", "unmatched", "suggestions"}`` for the terms of a question (see the module
     docstring).  ``matches`` maps every term to its candidates (empty when unmatched), ``suggestions`` every
     unmatched term to the candidates whose texts contain it; a candidate is ``{"kind", "type_name", "name",
     "via"}`` (``kind`` ``entity``, ``attribute`` or ``role``; ``name`` ``None`` for an entity; ``via``
-    ``name``, ``label`` or ``synonym``, ``stored`` in raw mode)."""
+    ``name``, ``label``, ``synonym`` (an ``alt_label`` statement composes into the synonyms) or ``hidden_label``
+    (a hidden label matches, and its text is never answered), ``stored`` in raw mode).  ``not_to_confuse_with``,
+    present when it is not empty, maps the path of a matched element (``Type`` or ``Type.name``) to the elements
+    the statements in force say it must not be confused with (spec section 4.2).
+
+    ``grounded`` (catalog mode, outside the experiment's baseline; Task 22i, D97) maps every term that equals, case-folded,
+    a value an attribute declares (its ``values``: an unnamed ``Enum``'s or a named enumeration's) to those values,
+    each ``{"kind": "value", "type_name", "name", "value", "values_enforced"}`` (whether a write of another value is
+    refused, as ``describe`` states it); empty when none is.  A grounded term is a value of the model, not a term of it:
+    it stays out of ``matches``, it is not ``unmatched`` and has no ``suggestions``, and ``answerable`` counts it as
+    named.  Only declared values ground a term: what is stored is never searched."""
     if isinstance(terms, str) or not isinstance(terms, (list, tuple)) \
             or not all(isinstance(term, str) and term.strip() for term in terms):
         raise ProtoValidationError(f"check_answerable takes a list of non-empty terms (str), not {terms!r}")
     snapshot = _snapshot(db)
-    model = None if raw else _verified_catalog(semantic(snapshot), "check_answerable")
-    return scrubbed("check_answerable", _answerable, snapshot, model, terms, log=_LOG)
+    if raw:
+        return scrubbed("check_answerable", _answerable, snapshot, None, None, terms, log=_LOG)
+    session = semantic(snapshot)
+    model = _verified_catalog(session, "check_answerable")
+    return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session.statement_view(), terms,
+                                                            grounding=not baseline), log=_LOG)
 
 
-def _answerable(snapshot, model: Mapping | None, terms) -> dict:
-    vocabulary = _vocabulary(snapshot, model)
-    matches, unmatched, suggestions = {}, [], {}
+def _declared_values(model: Mapping) -> dict:
+    """``{case-folded text: [grounding]}`` for every ``str`` value a current attribute of the catalog ``model``
+    declares (see :func:`check_answerable`)."""
+    out: dict = {}
+    for type_name, entity in sorted(model["entities"].items()):
+        if entity.get("retired"):
+            continue
+        for element in entity.get("attributes", ()):
+            if element.get("retired"):
+                continue
+            for value in element.get("values", ()):
+                if isinstance(value, str):
+                    out.setdefault(value.casefold(), []).append(
+                        {"kind": "value", "type_name": type_name, "name": element["name"], "value": value,
+                         "values_enforced": _compose.values_enforced(model, element)})
+    return out
+
+
+def _answerable(snapshot, model: Mapping | None, said: Mapping | None, terms, *, grounding: bool = False) -> dict:
+    """The answer of :func:`check_answerable` over the catalog ``model`` and what its statements say (``said``,
+    :func:`~proto_db.semantic.statements.view`), or over the stored records (both ``None``); ``grounding`` adds the
+    terms grounded in declared values."""
+    vocabulary = _vocabulary(snapshot, model, None if said is None else said["hidden_labels"])
+    values = _declared_values(model) if grounding and model is not None else None
+    matches, unmatched, suggestions, grounded = {}, [], {}, {}
     for term in terms:
         wanted = term.strip().casefold()
+        if values is not None and wanted in values:
+            grounded[term] = values[wanted]
         found, near = [], []
         for candidate, texts in vocabulary:
             exact = next((via for via, text in texts if text.casefold() == wanted), None)
@@ -819,25 +1434,40 @@ def _answerable(snapshot, model: Mapping | None, terms) -> dict:
             if partial is not None:
                 near.append({**candidate, "via": partial})
         matches[term] = found
-        if not found:
+        if not found and term not in grounded:
             unmatched.append(term)
             suggestions[term] = near
-    return {"answerable": bool(terms) and not unmatched, "matches": matches, "unmatched": unmatched,
-            "suggestions": suggestions}
+    out = {"answerable": bool(terms) and not unmatched, "matches": matches, "unmatched": unmatched,
+           "suggestions": suggestions}
+    if values is not None:
+        out["grounded"] = grounded
+    confused = {}
+    notes = {} if said is None else said["notes"]
+    for candidate in (candidate for candidates in matches.values() for candidate in candidates):
+        path = candidate["type_name"] if candidate["name"] is None else f"{candidate['type_name']}.{candidate['name']}"
+        targets = notes.get(path, {}).get("not_to_confuse_with")
+        if targets:
+            confused[path] = list(targets)
+    if confused:
+        out["not_to_confuse_with"] = confused
+    return out
 
 
 # -- query ---------------------------------------------------------------------------------------------------
 
 #: The query parts an origin refusal names (as the engine's evaluation failures name them).
 _FROM_PART, _WHERE_PART, _AGGREGATE_PART = "the query's 'from'", "the query's 'where'", "the query's aggregate"
+_GROUP_PART, _ORDER_PART = "the query's 'group_by'", "the query's 'order_by'"
 
 
 def _origins(tree: Mapping) -> list:
-    """The ``root`` and ``cell`` origins of the ``from``, ``where`` and aggregate of ``tree``, in the order they
+    """The ``root`` and ``cell`` origins of the ``from``, ``where``, aggregate, ``group_by`` and ``order_by`` of ``tree``, in the order they
     appear (a ``via``'s origin, a bare root, an aggregate's ``over``), each once, as ``((kind, name), part)`` where
     ``part`` names the query part it first appears in.  Linear in the tree (a dict de-duplicates)."""
     found: dict = {}
     stack = [(tree.get("aggregate"), _AGGREGATE_PART), (tree.get("where"), _WHERE_PART), (tree["from"], _FROM_PART)]
+    stack[:0] = [(term, _ORDER_PART) for term, _ in reversed(tree.get("order_by") or ()) if term != "aggregate"]
+    stack[:0] = [(term, _GROUP_PART) for term in reversed(tree.get("group_by") or ())]
     while stack:
         node, part = stack.pop()
         if isinstance(node, list) and node and isinstance(node[0], str) and node[0] != "const":
@@ -863,20 +1493,35 @@ def _check_origins(snapshot, tree: Mapping, version: str) -> None:
         present = snapshot.has_root_object(name) if kind == "root" else snapshot.has_mutable(name)
         if not present:
             raise ProtoValidationError(f"{part}: the {kind} {name!r} does not exist in {version}; an agent query "
-                                       f"refuses an absent origin instead of answering it as empty (spec section 11, "
-                                       f"R283)")
+                                       f"refuses an absent origin instead of answering it as empty")
+
+
+def _check_raw_origin(tree: Mapping, raw: bool) -> None:
+    """Refuse an extent origin in raw mode: no catalog says which types are a type's subtypes, so no extent can be
+    read there (fail closed); a raw query starts at a cell or a root."""
+    if raw and tree["from"][0] == "extent":
+        raise ProtoValidationError("Raw mode has no semantic catalog, so no type extent: a query's 'from' starts at "
+                                   "a cell or a root")
 
 
 def _screen(policy: _Withholding, tree) -> frozenset | None:
-    """Refuse a ``from``, ``where`` or ``aggregate`` that reads an attribute ``policy`` withholds (see
+    """Refuse a ``from``, ``where``, ``aggregate``, ``group_by`` or ``order_by`` that reads an attribute ``policy`` withholds (see
     "Sensitivity"); return the types the members may have (``None``: any), for the default selection."""
     origin = tree["from"]
-    finding, types = (None, None) if origin[0] == "root" else policy.via_types(origin, None, frozenset())
+    if origin[0] == "extent":
+        finding, types = None, policy.extent_types(origin[1])
+    else:
+        finding, types = (None, None) if origin[0] == "root" else policy.via_types(origin, None, frozenset())
     policy.refuse("'from'", finding)
     policy.refuse("'where'", None if tree.get("where") is None else policy.tree(tree["where"], types))
     aggregate = tree.get("aggregate")
-    if aggregate is not None and aggregate[0] == "sum":
+    if aggregate is not None and aggregate[0] != "count":
         policy.refuse("aggregate", policy.tree(aggregate[1], types))
+    for term in tree.get("group_by") or ():
+        policy.refuse("'group_by'", policy.tree(term, types))
+    for term, _ in tree.get("order_by") or ():
+        if term != "aggregate":
+            policy.refuse("'order_by'", policy.tree(term, types))
     if tree.get("of_type") in policy.entities:
         types = policy.subtypes(tree["of_type"])
     return types
@@ -915,6 +1560,15 @@ class _Strictest:
     def withheld(self, type_name: str, steps) -> bool:
         return any(policy.withheld(type_name, steps) for policy in self.policies)
 
+    def rule_withheld(self, rule: str) -> bool:
+        """Whether the rule reads a withheld attribute under the policy of the version read, or under the current
+        one, which also withholds a rule it no longer holds only when it holds its type (a rule added since is not
+        read); the type of ``Type.field.required`` is ``Type``."""
+        head = rule.rpartition(".")[0]
+        types = {head, head.rpartition(".")[0]}
+        return self.read.rule_withheld(rule) or any(
+            not types.isdisjoint(policy.entities) and policy.rule_withheld(rule) for policy in self.policies[1:])
+
     def check_member(self, holder, step: str, member) -> None:
         """Each policy's :meth:`_Withholding.check_member`: a member must have a type every policy assumed."""
         for policy in self.policies:
@@ -937,23 +1591,25 @@ class _Strictest:
         return out
 
 
-@_boundary("query")
-def query(db, tree: Mapping, *, raw: bool = False) -> dict:
-    """Run the query ``tree`` (spec section 11) and answer ``{"rows", "explain", "version", "query",
-    "terms"}`` as JSON-ready data (see the module docstring: rows, sensitivity, raw mode).  ``tree["as_of"]``
-    is the ``ref`` of a version an earlier answer gave; without it the current version is read.  What is
-    withheld is decided by the current catalog as well as by the catalog of the version read (the stricter
-    wins), so a later tightening of a sensitivity binds every version."""
-    check_query(tree)
+def _screened(db, tree: Mapping, operation: str, raw: bool, snapshot=None):
+    """The preamble every query-shaped operation shares, so that none of them answers what the agent may not
+    read: the shape check, the reserved roots (raw mode), the version read, the catalog policy (the stricter of the
+    version read and the current one), ``of_type``, the screen for withheld attributes and the origins.
+    ``(snapshot, run tree, session, policy, member types)``; a tree that touches a withheld attribute is refused
+    here, the same way for every operation.  ``snapshot`` is the version a verified query was resolved in
+    (:func:`_referenced`), which is then the version read: one call reads one version, end to end."""
+    check_shape(tree)
+    _check_raw_origin(tree, raw)
     reserved = _reserved_root(tree) if raw else None
     if reserved is not None:
         raise ProtoValidationError(f"The root {reserved!r} is not available")
-    snapshot = _snapshot(db, tree.get("as_of"))
+    if snapshot is None:
+        snapshot = _snapshot(db, tree.get("as_of"))
     run = dict(tree)
     if "as_of" in tree:
         run["as_of"] = _version(snapshot)["ref"]
     session = None if raw else semantic(snapshot)
-    read = _Withholding(_stored_model(snapshot) if raw else _verified_catalog(session, "query"), raw=raw)
+    read = _Withholding(_stored_model(snapshot) if raw else _verified_catalog(session, operation), raw=raw)
     current = None if "as_of" not in tree else _Withholding(_stored_model(_snapshot(db)), raw=raw)
     policy = _Strictest(read, current)
     of_type = tree.get("of_type")
@@ -962,6 +1618,104 @@ def query(db, tree: Mapping, *, raw: bool = False) -> dict:
     types = policy.screen(tree)
     _check_origins(snapshot, tree, "the version read (the one 'as_of' names)" if "as_of" in tree else
                    "the version read")
+    return snapshot, run, session, policy, types
+
+
+def _referenced(db, tree: Mapping, raw: bool) -> tuple:
+    """``(tree itself, None)``, or, for a reference ``{"verified": statement id, "parameters"?: {name: value},
+    "as_of"?: ref}``, ``(the tree of that verified_query statement in force in the version read, (that version's
+    snapshot, the statement))``: its parameters bound (:func:`~proto_db.semantic.statements.bind_parameters`: each
+    declared one, no other, each value of its declared kind; Task 22f) and ``as_of`` kept.  The bound tree then goes
+    through the same screening as one the agent wrote, on the same snapshot (:func:`_screened`): a statement is no
+    way around it, and the answer never runs one version's statement over another version (review 22i I1)."""
+    if not isinstance(tree, Mapping) or "verified" not in tree:
+        return tree, None
+    if raw:
+        raise ProtoValidationError("Raw mode has no semantic catalog, so no verified queries")
+    if not set(tree) <= {"verified", "parameters", "as_of"}:
+        raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'parameters'?: "
+                                   "{name: value}, 'as_of'?: ref}; it takes nothing else")
+    snapshot = _snapshot(db, tree.get("as_of"))
+    session = semantic(snapshot)
+    _verified_catalog(session, "query")
+    found = session.verified_query(tree["verified"]) if isinstance(tree["verified"], str) else None
+    if found is None:
+        raise ProtoValidationError(f"{tree['verified']!r} is not a verified query in force in the version read; "
+                                   f"describe and verified_queries give the ones that are")
+    bound = bind_parameters(found, tree.get("parameters"))
+    [statement] = [item for item in session.statements(kind="verified_query", subject=found["subject"])
+                   if item["id"] == tree["verified"]]
+    return {**bound, **({"as_of": tree["as_of"]} if "as_of" in tree else {})}, (snapshot, statement)
+
+
+def _diagnosed(session, tree: Mapping, policy: _Strictest) -> list:
+    """The diagnostics of ``tree`` (see :func:`check_query`), probing under the query's own withholding rules,
+    without any that names an element ``policy`` withholds: a diagnostic never describes what a query could
+    not read."""
+    with checking_reached(policy.check_member), agent_rules():
+        found = scrubbed("the query's diagnostics", diagnose, session, tree, log=_LOG)
+    return [d for d in found if not policy.withheld(*_element_of(d))]
+
+
+def _element_of(diagnostic: dict) -> tuple:
+    """``(type name, [attribute name])`` of a diagnostic's ``"Type.name"`` element."""
+    type_name, _, name = diagnostic["element"].rpartition(".")
+    return type_name, [name]
+
+
+@_boundary("check_query")
+def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
+    """``{"ok", "diagnostics", "version"}`` for the query ``tree``, on the version it reads, without running it:
+    the findings of :func:`~proto_db.semantic.diagnostics.diagnose` (a code, a severity, the path in the tree, the
+    catalog element with what the catalog says of it, and a repair).  ``ok`` is false when one of them is an
+    error; warnings leave it true.  It screens the tree exactly as :func:`query` does, before anything is
+    probed: a tree that reads a withheld attribute, or names an origin the version lacks, is refused the same way,
+    so a diagnostic is never an oracle on what ``query`` withholds.  A tree that is not a query is
+    ``ProtoValidationError``, as for :func:`query`, and so is one that names what the catalog does not declare
+    (a step of its ``from`` path, an attribute or a role a term reads) when no diagnostic is an error.  Raw mode has no catalog to check against: it answers ok,
+    with no diagnostics."""
+    tree, reference = _referenced(db, tree, raw)
+    check_shape(tree)
+    _check_raw_origin(tree, raw)
+    if raw:
+        return {"ok": True, "diagnostics": []}
+    _, run, session, policy, _ = _screened(db, tree, "check_query", raw, reference and reference[0])
+    found = _diagnosed(session, run, policy)
+    if not any(d["severity"] == "error" for d in found):
+        # What query refuses before reading (an undeclared step or term) is refused here too.  An error finding
+        # comes first: its repair (a role followed in the wrong direction) says more than "not declared".
+        session.check_declared(run)
+    return {"ok": not any(d["severity"] == "error" for d in found), "diagnostics": to_json(found),
+            "version": to_json(session.version())}
+
+
+@_boundary("query")
+def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseline: bool = False) -> dict:
+    """Run the query ``tree`` (spec section 11) and answer ``{"rows", "explain", "version", "query",
+    "terms"}`` as JSON-ready data (see the module docstring: rows, sensitivity, raw mode).  ``tree["as_of"]``
+    is the ``ref`` of a version an earlier answer gave; without it the current version is read.  What is
+    withheld is decided by the current catalog as well as by the catalog of the version read (the stricter
+    wins), so a later tightening of a sensitivity binds every version.  With ``checked`` (catalog mode only;
+    :func:`check_query` says what it checks) a query whose diagnostics hold an error is not run: the answer is
+    ``{"ok": False, "diagnostics", "version"}`` without ``rows``; the warnings of a query that runs come as
+    ``"diagnostics"`` beside its rows.  Without ``checked``, ``"diagnostics"`` (absent when empty) carries the warnings
+    of the check every query runs and the ``mixed_units`` findings of an aggregate over a unit, as
+    :func:`check_query` gives them (D102), never a refusal; the baseline and raw mode carry none.
+
+    Every answer with rows says how it was produced, ``"trust"`` (Task 22i, D96), computed here and never taken from
+    the caller (a tree has no such key): ``{"basis": "verified", "verified_query": id, "verified_by": attribution,
+    "verified_in": {"number"}}`` when the tree is a verified query run by reference (the statement in force in the
+    version read, which is the version its tree is resolved, screened and run in, and the attribution and version
+    number of the commit that accepted it, read from its record; ``verified_by`` ``None`` when that commit declared
+    none); else ``{"basis": "checked"}`` when ``checked`` ran the diagnostics on this tree in this
+    call and none is an error (warnings may come beside the rows); else ``{"basis": "unchecked"}``.  The experiment's
+    baseline (``baseline``) answers without it."""
+    tree, reference = _referenced(db, tree, raw)
+    snapshot, run, session, policy, types = _screened(db, tree, "query", raw, reference and reference[0])
+    found = _diagnosed(session, run, policy) if checked and not raw else []
+    if any(d["severity"] == "error" for d in found):
+        return {"ok": False, "diagnostics": to_json(found), "version": to_json(session.version())}
+    warnings = [] if raw else _refuse_before_reading(session, run, policy)
     aggregate, select = tree.get("aggregate"), tree.get("select")
     default = select is None and aggregate is None
     chosen: dict = {}
@@ -980,12 +1734,48 @@ def query(db, tree: Mapping, *, raw: bool = False) -> dict:
         run["select"] = sorted({name for type_name in policy.candidates(types) for name in policy.allowed(type_name)})
     use = None if aggregate is not None or (default and raw) else selection
 
+    units: list = []
+
     def answered() -> dict:
         answer = query_stored(snapshot, run, with_members=True, selection=use) if raw else \
-            session.query(run, members=True, selection=use)
+            session._query(run, members=True, selection=use, units=not checked and not baseline)
+        units.extend(d for d in answer.get("diagnostics", ())
+                     if d["code"] == "mixed_units" and not policy.withheld(*_element_of(d)))
         return _answer(answer, tree, policy, raw)
     with checking_reached(policy.check_member), agent_rules():
-        return scrubbed("the query", answered, log=_LOG)
+        answer = scrubbed("the query", answered, log=_LOG)
+    warnings += units
+    if found or (warnings and not baseline):
+        # checked: every diagnostic (the warnings among them); else the warnings of the check every query runs, so a
+        # comparison with an undeclared value never answers a silent 0 (Task 22k), and the unit findings the session's
+        # query carries, so a sum across currencies is never a silent number (D102).  The baseline answers as it did.
+        answer["diagnostics"] = to_json(found or warnings)
+    if not baseline:
+        answer["trust"] = _trust(db, reference, checked and not raw)
+    return answer
+
+
+def _trust(db, reference, checked: bool) -> dict:
+    """The trust of an answer (see :func:`query`): ``reference`` is ``(snapshot, statement)`` of the verified query
+    the tree referenced, resolved in force in the very version the answer read (``None``: the caller's own tree), and
+    ``checked`` whether this call ran the diagnostics and found no error.  Read from the statement's record: no
+    walk of the commits (D96)."""
+    if reference is None:
+        return {"basis": "checked" if checked else "unchecked"}
+    snapshot, item = reference
+    return {"basis": "verified", "verified_query": item["id"],
+            "verified_by": _attributions(db, snapshot, [item])[item["id"]],
+            "verified_in": {"number": item["transaction"]}}
+
+
+def _refuse_before_reading(session, tree: Mapping, policy: _Strictest) -> list:
+    """Refuse, before anything is read, a query that applies an operator to declared kinds it cannot take or compares
+    a field with a value outside its enforced values where the filter can then never match
+    (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`, the refusal of every query over the catalog), here
+    outside the evaluation's scrub; return its warnings (a value outside the declared values that still depends on the
+    data).  A finding about an element ``policy`` withholds is not used (the screen refused such
+    a tree before)."""
+    return refuse_before_reading(session, tree, keep=lambda found: not policy.withheld(*_element_of(found)))
 
 
 def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:
@@ -1006,5 +1796,26 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:
                          "type_name": type_name,
                          "values": {name: _value(value, policy) for name, value in values.items()}})
     terms = [policy.term(term) for term in answer["terms"]]
-    return {"rows": rows, "explain": to_json(answer["explain"]), "version": to_json(answer["version"]),
-            "query": to_json(dict(tree)), "terms": to_json(terms)}
+    out = {"rows": rows, "explain": to_json(answer["explain"]), "version": to_json(answer["version"]),
+           "query": to_json(dict(tree)), "terms": to_json(terms)}
+    caveats = _caveats(answer.get("caveats", ()), policy)
+    return {**out, "caveats": caveats} if caveats else out
+
+
+#: The caveat kinds without a rule that :func:`_caveats` knows to pass (D83); any other is dropped (fail closed).
+_RULELESS_CAVEATS = frozenset({"skipped_unknown"})
+
+
+def _caveats(found, policy: "_Strictest") -> list:
+    """The caveats of an answer an agent may read, screened on their content (fail closed).  A caveat that names a
+    rule is kept only when the rule reads no withheld attribute: its report (the violators, the counts) would
+    otherwise say something about the value of an attribute the agent may not read; the rule's name and level say
+    nothing of a value, but a caveat the agent could not have been given for the attributes it may read is no
+    caveat of its.  A caveat without a rule is kept only when its kind is in :data:`_RULELESS_CAVEATS`; any other is
+    dropped.  A ``skipped_unknown`` caveat (D83) names a term of the agent's own tree by its path, and the count of
+    the ``UNKNOWN`` values that term gave: :func:`_screened` refused the tree before it ran if any term of it (the
+    aggregates' terms and ``where`` included, at any depth) reads a withheld attribute, so the count is over values
+    the agent may read."""
+    return [to_json(caveat) for caveat in found
+            if (not policy.rule_withheld(caveat["rule"]) if "rule" in caveat
+                else caveat.get("kind") in _RULELESS_CAVEATS)]

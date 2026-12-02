@@ -36,16 +36,17 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. A section 
      - Value
      - Where it is written
    * - Storage format (``FORMAT_VERSION``)
-     - 7
-     - every segment header and every root record; versions 2 to 7 are read; a segment is written
-       at 4 unless its records use a feature of 5 or 6, and every root record is written at 7
-       (feature ``preconditions``, `Format stability`_)
+     - 8
+     - every segment header and every root record; versions 2 to 8 are read; a segment is written
+       at 4 unless its records use a feature of 5, 6 or 8, and every root record is written at 7
+       (feature ``preconditions``, `Format stability`_), or at 8 once a record of the feature
+       ``semantic_evolution`` was written
    * - Framed log format (``LOG_FORMAT_VERSION``)
      - 3
      - the header of every framed log file; versions 2 and 3 are read, and 2 is written unless the
        log is an acceptor log holding a versioned entry (kind 7, `The acceptor log (kind ROOT)`_)
    * - Cluster protocol (``PROTOCOL_VERSION``)
-     - 16
+     - 17
      - the ``v`` field of every cluster message; no other version is accepted
 
 There are three levels of conformance:
@@ -121,7 +122,9 @@ envelope has the key ``"p"``) is version 5, and so is ``registry`` (a record of 
 runtime registry's built-in types, aliases 22 and 23, `Registry roots`_); ``catalog`` (a record of
 one of the semantic catalog's built-in types, aliases 24 to 34, `Semantic catalog (format 6)`_) is
 version 6; ``preconditions`` (the commit validation of the precondition concurrency model) is
-version 7 and marks root records only (below).
+version 7 and marks root records only (below); ``semantic_evolution`` (a record of one of the evolving
+semantic model's built-in types, alias 35 and later, `Evolving semantic model (format 8)`_, and a record
+one of whose attribute values is ``@unknown`` or ``@novalue``, `Canonical values`_) is version 8.
 
 **The version-7 root mark (feature ``preconditions``).** Every writer that validates commits by
 the precondition model (each commit's read and write preconditions checked against the root it
@@ -163,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``9a0cc6def86aaa299b8591df1fbfec96971f785df089b63f1e10196d9a73bfea``. ``test_conformance.py`` checks that the committed files
+of that list file is ``09d5e5440f5cafc2bb4dd5fddaf65a310e211685ccbf67c3a2dd527f37c28768``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -734,6 +737,18 @@ its alias; readers also accept its name (format 2 wrote names).
    * - 34
      - ``proto_db.catalog.IntentRecord``
      - yes (added in format 6, feature ``catalog``)
+   * - 35
+     - ``proto_db.catalog.Attribution``
+     - yes (added in format 8, feature ``semantic_evolution``; D75)
+   * - 36
+     - ``proto_db.catalog.Statement``
+     - yes (added in format 8, feature ``semantic_evolution``; D74)
+   * - 37
+     - ``proto_db.catalog.ValidationReport``
+     - yes (added in format 8, feature ``semantic_evolution``; D77)
+   * - 38
+     - ``proto_db.catalog.Migration``
+     - yes (added in format 8, feature ``semantic_evolution``; D78)
 
 Lazy loading (implementation-specific, portable)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -815,6 +830,16 @@ first column is the value's kind in the conformance manifest's value notation.
    * - missing
      - ``{"@missing": 0}``
      - the MISSING sentinel: an absent value, distinct from nil; the body MUST be the integer 0
+   * - unknown
+     - ``{"@unknown": 0}``
+     - ``UNKNOWN`` (format 8, D83): the value exists and is not known; the body MUST be the integer 0.
+       Valid only as the direct value of a record attribute (an entry of a state map ``s``), never
+       inside a list, tuple or map; a record holding one uses the feature ``semantic_evolution``
+       (`Unknown and no value (format 8)`_)
+   * - novalue
+     - ``{"@novalue": 0}``
+     - ``NO_VALUE`` (format 8, D83): the value is known not to exist; the body MUST be the integer 0;
+       the same placement rule and feature as ``@unknown``
    * - mutable
      - ``{"@mut": name}``
      - a ``MutableObject`` handle: the name (non-empty string) of a cell of the database's
@@ -901,8 +926,10 @@ Every tagged form is a msgpack map with **exactly one** key. A reader refuses wi
 - a body of the wrong shape or type: an ``@int`` or ``@dec`` text that is not canonical, a
   ``@td`` that is not normalized, a date or time field out of range, an ``["instant", key]`` with
   ``fold`` 1, a ``@ref`` segment that is not 16 bytes or a string of 32 hexadecimal digits, an
-  alias outside the table, a ``@missing`` body other than 0, an empty ``@mut`` name, an unknown
-  time zone key;
+  alias outside the table, a ``@missing``, ``@unknown`` or ``@novalue`` body other than the integer 0,
+  an empty ``@mut`` name, an unknown time zone key;
+- an ``@unknown`` or ``@novalue`` inside a list, a tuple or a map (as a key or a value): no conforming
+  writer produces one (`Unknown and no value (format 8)`_);
 - a ``@map`` that breaks `Map keys`_;
 - a msgpack ``ext`` value (the timestamp extension included) where a value is expected.
 
@@ -934,7 +961,7 @@ envelope and the state map are not counted; in a record they add two. Each kind 
      - 2, plus the depth of its deepest item
    * - map (``{"@map": [[key, value], ...]}``)
      - 3 (the map, its array, a pair), plus the depth of its deepest key or value; 2 when empty
-   * - ``@int``, ``@dec``, ``@uuid``, ``@missing``, ``@mut``
+   * - ``@int``, ``@dec``, ``@uuid``, ``@missing``, ``@unknown``, ``@novalue``, ``@mut``
      - 1
    * - ``@date``, ``@td``, ``@ref``; ``@time`` and ``@dt`` whose ``tz`` is nil
      - 2
@@ -1219,6 +1246,12 @@ Two values are **equal keys** exactly when their order keys are equal: ``1``, ``
 instant in different zones are one key. NaN (float or decimal), lists, maps and tuples holding
 one are not orderable; using one as a key is ``ProtoValidationError``. The vectors list values
 in ascending order (``order.ascending``), groups of equal keys and unorderable values.
+
+``UNKNOWN`` and ``NO_VALUE`` (``@unknown``, ``@novalue``) are never keys of a stored structure: they
+are attribute values only, and an index reads a key path that gives one as MISSING
+(`Unknown and no value (format 8)`_). ``proto_db`` gives them ranks 16 and 17 in memory (each equal only
+to itself, for grouping and for comparing stored fields); no stored byte depends on those ranks, and
+another implementation need not follow them.
 
 Hash keys
 ~~~~~~~~~
@@ -1575,7 +1608,15 @@ Space and database roots
     - ``previous``: a ref to the previous version's DatabaseRoot, nil for version 0;
     - ``origin``: 16 bytes drawn when the database is created and carried unchanged by every
       later version, the database's identity across processes (D56). **Optional: absent means
-      nil**, for databases created before it existed; such a database never gets one.
+      nil**, for databases created before it existed; such a database never gets one;
+    - ``attribution``: a ref to the ``proto_db.catalog.Attribution`` record of the commit that made
+      this version (`Evolving semantic model (format 8)`_; D75): who made it, as its writer declared
+      it. **Optional: absent means unknown**: a commit that declares no attribution writes no key (its
+      DatabaseRoot has exactly the fields above, byte for byte as before D75), and every version
+      written before D75 reads as unknown. Never carried from one version to the next. A value that
+      is not an Attribution is ``ProtoCorruptionError`` when read. The record is version 8, so every
+      root of the space from then on is version 8 and a reader of format 7 refuses the space
+      (``ProtoNotSupportedError``) instead of meeting an alias it does not know.
 
 Registry roots
 ~~~~~~~~~~~~~~
@@ -1641,7 +1682,7 @@ of ``previous`` links; every version stays readable (nothing is ever deleted).
 
 To commit a new version a writer appends the new atoms (children before the atoms that refer
 to them), then a new DatabaseRoot (``version`` + 1, ``previous`` the version it was built on,
-``origin`` carried, ``committed_at`` now in UTC), a new ``databases`` Dictionary and a new
+``origin`` carried, ``committed_at`` now in UTC, ``attribution`` when the transaction declares one), a new ``databases`` Dictionary and a new
 SpaceRoot, and publishes the SpaceRoot's pointer as the new root (`Storage layouts`_). Conflict
 detection between concurrent writers (preconditions and the reapplication of intentions) is the
 library's job and leaves no trace in the format, except the epoch check of the publish and the
@@ -1687,11 +1728,21 @@ parents (no ``p``).
        name to Module. ``module_set``: a ``@tup`` of the module names in code-point order
        (`Registry roots`_).
        ``entities``: a ref to a Dictionary from type name to Entity or Relationship, the
-       composition for ``module_set``.
+       composition for ``module_set`` and then of the statements in force (`Statements`_).
+       ``code_entities`` (optional, D76): of the same encoding, the composition of the modules
+       alone, written only when it differs from ``entities`` (statements are in force); a catalog
+       without it has no statements in force, and its ``entities`` are the code layer. It is
+       written only beside Statement records (version 8), so a space holding it has version-8
+       roots and a reader of format 6 or 7 refuses the space before it meets the field.
    * - ``proto_db.catalog.Module``
      - ``name``; ``version``, a string (the first writer writes ``"1"``); ``depends``, a ``@tup``
        of module names; ``extensions``, a ``@tup`` of refs to Extension records in declaration
-       order.
+       order; ``keys_enforced`` (Task 21, D84; bool, omitted when false): written true by an install of a writer
+       that enforces relationship keys, for a module that states one, which puts the record in the feature
+       ``semantic_evolution``, version 8 (`Generalization and enumerations`_). No code states it, and the loading
+       rule compares a stored item with the code's contributions without it. ``invariants_enforced`` (Task 22c, D84;
+       bool, omitted when false): written true by an install of a writer that enforces relationship invariants, for a
+       module that states a structural invariant of a relationship; the same feature and the same loading rule.
    * - ``proto_db.catalog.Extension``
      - ``module``; ``extends``, a type name; ``entity``, a map of the entity-level elements it
        contributes and of ``kind``, the kind of the type (``entity`` or ``relationship``);
@@ -1700,16 +1751,24 @@ parents (no ``p``).
    * - ``proto_db.catalog.Entity``
      - ``type_name``; ``supertypes``; ``meaning``; ``label``; ``help``; ``synonyms``; ``key``;
        ``attributes`` (refs to Attribute and Role records); ``intents``; ``constraints``;
-       ``certification``; ``provenance``.
+       ``certification``; ``provenance``; ``retired`` (D78: a ``retire`` migration composed it; like ``level``
+       it puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_).
    * - ``proto_db.catalog.Relationship``
      - The Entity fields plus ``roles``: refs to its Role records, two or more, each with
-       ``participant`` true. Its ``attributes`` hold its other elements.
+       ``participant`` true. Its ``attributes`` hold its other elements. Its ``key`` (Task 21, D84) is enforced when
+       ``key_enforced`` is true (bool, omitted when false), which puts the record in the feature
+       ``semantic_evolution``, version 8; a key without it is described only (`Generalization and enumerations`_).
    * - ``proto_db.catalog.Attribute``
      - ``name``; ``inherited_from``; ``kind`` (``field``, ``computed`` or ``computed_stored``);
        ``value_type``; ``values``; ``required``; ``default``; ``unit``; ``indexed``;
+       ``unknown_allowed`` (kind ``field`` only; D83: like ``level`` it puts the record in the feature
+       ``semantic_evolution``, version 8, `Unknown and no value (format 8)`_);
        ``expression`` (a ref to an Expression); ``languages``; ``meaning``; ``label``; ``help``;
        ``group``; ``order``; ``synonyms``; ``examples``; ``caveats``; ``sensitivity``;
-       ``certification``; ``deprecated``; ``provenance``.
+       ``certification``; ``deprecated``; ``provenance``; ``aliases``, ``retired`` and ``storage`` (D78:
+       composed by migrations; any of them puts the record in the feature ``semantic_evolution``, version 8,
+       `Migrations`_); ``enumeration`` and ``transitions`` (D84: a named enumeration and a lifecycle; either puts
+       the record in the feature ``semantic_evolution``, version 8, `Generalization and enumerations`_).
    * - ``proto_db.catalog.Role``
      - The Attribute fields plus ``target``, ``inverse``, ``cardinality``,
        ``inverse_cardinality``, ``participant``, ``ordered``, ``index_by``, ``binding`` and
@@ -1720,7 +1779,15 @@ parents (no ``p``).
        ``provenance``.
    * - ``proto_db.catalog.Constraint``
      - ``name``; ``inherited_from``; ``scope`` (``attribute``, ``entity``, ``relation`` or ``aggregate``);
-       ``expression`` (a ref to an Expression); ``enforced``; ``meaning``; ``message``;
+       ``expression`` (a ref to an Expression); ``enforced``; ``level`` (D77: the level of an operational
+       rule, ``described``, ``warned`` or ``audited``, stated only when ``enforced`` is false; a record that
+       carries it uses the feature ``semantic_evolution`` beside ``catalog`` and is version 8, `Evolving
+       semantic model (format 8)`_); ``meaning``; ``message``; ``examples_conforming`` and
+       ``examples_violating`` (D77: each a ``@tup`` of ``@map`` from an attribute name to a canonical value, the
+       records the rule must accept and must refuse; like ``level`` they put the record in the feature
+       ``semantic_evolution``, version 8); ``atoms_enforced`` (Task 22c, D84; bool, omitted when false: a
+       structural invariant of a relationship enforced on its atoms, composed from a Module item that carries
+       ``invariants_enforced`` or by a ``tighten``; one without it is described; the same feature, version 8);
        ``provenance``. A constraint declared without a name **MUST** be named ``invariant_`` followed by
        the first 8 lower-case hex digits of the SHA-256 of the MessagePack bytes of its tree's canonical
        encoding (`Canonical values`_), so that every language gives it the same name (R279).
@@ -1778,13 +1845,18 @@ refs):
 
 - ``label`` and ``help`` are a ``@map`` from a language tag to ``str`` (a plain string is ``{"und": text}``).
 
+- ``transitions`` (an Attribute's lifecycle, D84) is a ``@map`` from a state (``str``) to a ``@tup`` of ``str``, the
+  states an update may move it to; a writer writes the states in code-point order (the canonical form sorts every
+  map), each ``@tup`` in the order of the field's ``values``.
+
 - ``examples`` is a ``@tup`` of canonical values. ``default`` is a canonical value; its absence means no default
   is declared (a declared default of nil is present as nil). ``order`` is an ``int``. ``parameters`` is a ``@tup``
   of ``(name, value_type)`` pairs, each a ``@tup`` of a ``str`` and a ``value_type``: a value kind, an entity type
   name (a parameter that takes an entity, carried as its cell name), or nil for a parameter whose type is not
   declared (an explicit "unknown", never guessed). The first writer writes no ``effects``.
 
-- ``required``, ``indexed``, ``ordered``, ``participant``, ``enforced`` and ``deprecated`` are ``bool``.
+- ``required``, ``indexed``, ``unknown_allowed``, ``ordered``, ``participant``, ``enforced``, ``deprecated`` and
+  ``retired`` are ``bool``. ``aliases`` is a ``@tup`` of ``str``, the names renames left, oldest first.
   ``participant`` is true for a role of a relationship (Chen: a participant of the link) and false for
   the end of a plain relation; a Relationship lists its participant roles in ``roles``, never in
   ``attributes``, and an Entity has none.
@@ -1825,7 +1897,7 @@ refs):
   ``expression``: a role is stored and holds entities, not a value of a kind.
 
 - **Omission.** Defaults are omitted, in the records and in the canonical form: absent text, an empty ``@tup``
-  or ``@map``, ``required`` false, ``indexed`` false, ``enforced`` true, ``sensitivity`` ``internal``, ``binding``
+  or ``@map``, ``required`` false, ``indexed`` false, ``unknown_allowed`` false, ``retired`` false, ``enforced`` true, ``sensitivity`` ``internal``, ``binding``
   ``identity``, ``on_delete`` ``restrict``, ``ordered`` false, ``participant`` false, ``deprecated`` false and,
   in ``Extension.entity``, ``kind`` ``entity``. A field whose value is a map of such fields (``Extension.entity``) is at its default
   when they all are. A writer writes no field at its default; a reader
@@ -1847,12 +1919,14 @@ uninstalled.
 
 A module **MAY** freely redefine ``label``, ``help``, ``group``, ``meaning``, ``synonyms``,
 ``caveats``, ``examples``, ``default``, ``sensitivity``, ``deprecated``, the expression of a
-computed attribute, the ``enforced`` of a constraint and the implementation of an intent. It
+computed attribute, the ``level`` of a constraint and the implementation of an intent. It
 **MAY** add attributes, roles, intents and constraints. It **MUST NOT** change, without a
 declared migration (which this chapter does not specify, so always), the ``kind`` of an
 attribute, the ``value_type`` of a stored attribute, or the ``cardinality``, ``target`` or
-``binding`` of a role. A redefinition that restates a structural field **MUST** equal the
-composed one. A subtype entity (``supertypes`` is not empty) is composed as the fold of its
+``binding`` of a role, or the ``enforced`` of a constraint (D77, amending the first revision, where it
+was free: a constraint's redefinition always states ``enforced``, its absence meaning ``true``, so one that
+differs from the composed value is refused; only a ``tighten`` or ``relax`` migration changes it). A
+redefinition that restates a structural field **MUST** equal the composed one. A subtype entity (``supertypes`` is not empty) is composed as the fold of its
 registry linearization from the last to the first; its inherited elements carry
 ``inherited_from``, and it **MUST NOT** change what a module may not change (the same list),
 because a role, query, aggregate or invariant typed by the supertype reads and writes subtype
@@ -1864,8 +1938,8 @@ instances through the supertype's declaration. Of the entity-level fields a subt
 replaced by the fields of the record it names, oids and pointers dropped, every Dictionary a
 map sorted by key, the whole encoded canonically (`Canonical values`_). Two implementations
 conform when their canonical forms are equal byte for byte. Record bytes are **not** compared:
-oids and placement differ by writer. Precisely: the value is a ``@map`` of ``entities``,
-``module_set``, ``modules`` and ``ext`` (when present); a record becomes a ``@map`` of its present
+oids and placement differ by writer. Precisely: the value is a ``@map`` of ``code_entities`` (when
+present), ``entities``, ``ext`` (when present), ``module_set`` and ``modules``; a record becomes a ``@map`` of its present
 fields, without those at their default (Omission); a Dictionary becomes a ``@map`` from its keys to
 the records they name; ``label``, ``help``, ``Extension.entity`` and ``ext`` stay ``@map`` values.
 Every such map is sorted by key in code-point order. A
@@ -1874,7 +1948,9 @@ a value inside ``ext``) is encoded as it is stored. The record types need no tag
 form: an item of ``entities`` with ``roles`` is a Relationship, and an element with ``kind`` is an
 Attribute, one with ``target`` a Role (a participant role when ``participant`` is true), one with
 ``scope`` a Constraint and any other an Intent (their required fields make this unambiguous). The vector ``catalog/canonical.msgpack`` is the
-canonical form of the vector space's catalog (`Conformance vectors`_).
+canonical form of the vector space's catalog (`Conformance vectors`_), and
+``catalog/statements-canonical.msgpack`` the canonical form of that catalog composed with statements
+(`Statements`_).
 
 The expression language
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1898,7 +1974,7 @@ operators:
     field's catalogued ``default`` when it has one, else MISSING. It never yields a language's
     own ``None`` for an absent value.
 
-Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``
+Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``, ``["/", a, b]``
     ``int`` with ``int`` gives ``int``; when either operand is a ``decimal`` the result is a
     ``decimal``, computed exactly (never rounded) by the operation of the General Decimal
     Arithmetic: an ``int`` operand is the decimal of that value with exponent 0; the exponent of the
@@ -1906,19 +1982,41 @@ Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``
     zero result has the sign that arithmetic gives with round-half-even (``0.10 - 0.10`` is
     ``0.00``, ``1E+1 + 2`` is ``12``, ``1E+1 * 1E+1`` is ``1E+2``). Both operands are checked first:
     a ``bool``, a ``float``, a string, nil, a non-finite decimal (NaN, an infinity) or any other kind
-    raises ``ProtoValidationError``, even when the other operand is MISSING. Then MISSING in gives
-    MISSING. Division is not specified.
+    raises ``ProtoValidationError``, even when the other operand is MISSING, ``UNKNOWN`` or ``NO_VALUE``.
+    Then an ``UNKNOWN`` operand gives ``UNKNOWN``; otherwise a ``NO_VALUE`` operand gives ``NO_VALUE``;
+    otherwise MISSING in gives MISSING (D83; no division is done, so ``UNKNOWN / 0`` is ``UNKNOWN``). ``/`` gives a ``decimal`` always (``int`` divided by ``int`` too): the quotient of the
+    General Decimal Arithmetic ``divide`` at a precision of 28 significant digits, rounded half-even
+    (``29 / 3`` is ``9.666666666666666666666666667``, ``6 / 3`` is ``2``, ``1 / 8`` is ``0.125``), with the exponent that operation gives (the ideal exponent, the dividend's exponent minus the divisor's, when the quotient is exact); an
+    inexact quotient is not an error. A divisor equal to zero (``0``, ``0.00``, ``-0``), the other
+    operand being present, raises ``ProtoValidationError`` with the message ``division by zero in '/'``,
+    which names no operand value; the result is never an infinity or a NaN. A quotient outside the range of
+    decimals (an overflow, or an underflow: too small to keep its digits) raises ``ProtoValidationError``,
+    never a silent zero.
+
+Membership ``["in", a, b]``
+    ``b`` evaluates to a list or a tuple; the result is true when some item of ``b`` equals ``a`` by
+    the equality of `Order, equality and hashing`_ (``1`` is in ``[1.0 as a decimal, 2]``), else false. A
+    MISSING, ``UNKNOWN`` or ``NO_VALUE`` ``a`` is in nothing (false). A ``b`` of any other kind, MISSING
+    included, raises ``ProtoValidationError``.
+
+Absence ``["is_missing", a]``, ``["is_unknown", a]``, ``["has_no_value", a]``
+    True exactly when ``a`` evaluates to MISSING, to ``UNKNOWN`` or to ``NO_VALUE`` respectively (D83); a
+    stored nil is a value, so it is none of them, and each of the three is none of the others.
 
 Comparison ``["==", a, b]`` and ``"!="``, ``"<"``, ``"<="``, ``">"``, ``">="``
     The semantics of `Order, equality and hashing`_ (equality, type ranks, order keys). A
-    comparison that involves MISSING is false.
+    comparison that involves MISSING, ``UNKNOWN`` or ``NO_VALUE`` is false, ``!=`` included, also between
+    two of them (``UNKNOWN == UNKNOWN`` is false): an unknown value is never equal or ordered (D83). In an
+    agent query such a comparison is false, never a refusal across type ranks.
 
 Logic ``["and", a, ...]``, ``["or", a, ...]``, ``["not", a]``
     ``and`` and ``or`` take one operand or more, ``not`` exactly one. Operands are booleans, evaluated left to right, ``and`` stopping at the first false and ``or`` at the first
-    true. A MISSING operand counts as false (as in a comparison), so ``not`` of MISSING is true. Any other
+    true. A MISSING, ``UNKNOWN`` or ``NO_VALUE`` operand counts as false (as in a comparison), so ``not`` of
+    one is true: the language stays two-valued, and ``not`` of a comparison with ``UNKNOWN`` is true (a tree
+    that must tell an unknown value apart tests it with ``is_unknown``; D83). Any other
     non-boolean operand that is reached raises ``ProtoValidationError``.
 
-Aggregates ``["sum", over, term, where?]`` and ``["count", over, where?]``
+Aggregates ``["sum", over, term, where?]``, ``["min" | "max" | "avg", over, term, where?]`` and ``["count", over, where?]``
     ``over`` is a role name of the current element (the members of ``["via", ["self"], over]``), a
     ``via`` expression or, in a query, a bare root. ``term`` and ``where`` are evaluated with each
     member as the current element, in the members' order. A member for which ``where`` is not true
@@ -1927,7 +2025,16 @@ Aggregates ``["sum", over, term, where?]`` and ``["count", over, where?]``
     ``+`` from the int 0 over the members' terms: a member whose ``term`` is MISSING contributes
     nothing, a term of any other kind than int or decimal raises as ``+`` does, so a ``sum`` of no
     members is the int 0, and decimal terms give the exponent ``+`` gives from 0 (``1E+1`` and
-    ``2E+1`` sum to ``30``).
+    ``2E+1`` sum to ``30``). ``min``, ``max`` and ``avg`` take their members and ``where`` as ``sum``
+    does, and a member whose ``term`` is MISSING contributes nothing; when no member contributes, the
+    result is MISSING. In all four, a member whose ``term`` is ``UNKNOWN`` or ``NO_VALUE`` contributes nothing
+    either (D83); ``count`` counts it. A query answer reports the ``UNKNOWN`` terms its aggregates skipped
+    (the ``skipped_unknown`` caveat of the agent interface). ``min`` and ``max`` give the least and the greatest term by the order keys of
+    `Order, equality and hashing`_ (of terms that compare equal, the first in the members' order); a
+    term that has no order key (a list, a map, NaN) raises ``ProtoValidationError``, and in an agent
+    query a comparison between terms of different type ranks is refused as any comparison is. ``avg`` is
+    the ``/`` division of the ``sum`` by the int number of contributing members, with the terms of
+    ``sum`` (an int or decimal term; any other kind raises as ``+`` does).
 
 Traversal ``["via", origin, role, role...]``
     The set reached through each end's own collection; a ``via`` names one role or more. The origin
@@ -1953,8 +2060,7 @@ Traversal ``["via", origin, role, role...]``
     ``key`` (its key, absent when the key is MISSING); the hop takes the ``member``, so a traversal
     yields members, never entries.
 
-Reserved, not specified by this revision: ``in``, ``is_missing``, ``min``, ``max``, ``exists``,
-``all``, ``reach`` and ``valid_at``. A reader that meets an operator it does not implement
+Reserved, not specified by this revision: ``exists``, ``all``, ``reach`` and ``valid_at``. A reader that meets an operator it does not implement
 **MUST** raise ``ProtoNotSupportedError``. A text form (``"committed <= credit_limit"``) is a
 convenience of one language that is parsed into this tree; it is never stored.
 
@@ -2052,11 +2158,51 @@ published. Raw cell writes are not checked: these rules bind the semantic operat
   of an Entity of ``cardinality`` ``one`` **MUST** hold a target (absent and nil violate it); a ``1..*`` end
   **MUST** hold at least one member. A relationship atom holds every role by construction. ``0..1`` and
   ``many`` always hold. The rule is named ``<type name>.<role>.cardinality``.
+* **Relationship keys** (D84, Task 21), at commit, with the cardinality, for a relationship whose ``key_enforced`` is
+  true: for every entity the commit wrote whose end of the relationship's first key role (the role's inverse) the
+  commit changed, an atom of that end the commit added (one not read from storage) **MUST NOT** hold the value of the
+  key of another atom of the end. An atom read from storage is never refused, so a duplicate stored by a raw write
+  refuses no unrelated commit; an end the commit did not change is not recounted. A key part that is a role compares its
+  target's identity (the cell name; a version binding by its entity), a field its exact token; an atom one of whose
+  parts holds no value (absent, nil, unknown, no value) has no key. The owner is read through the transaction (a
+  ``CELL`` precondition), and the commit that relates an atom writes it, so two concurrent atoms of one key conflict.
+  The rule is named ``<relationship>.key``; its message names the key and the owner's key, never a key value.
+* **Lifecycles** (D84, Task 21), at the update: a write of a field with ``transitions`` from a state ``s`` (its
+  current value, a declared value) to another value ``t`` **MUST** be refused unless ``t`` is one of
+  ``transitions[s]``; a declared value that is not a key is final. A field without a state (nil, absent without a
+  default, unknown, no value) and a creation take any declared value; writing the current value is no transition.
+  The rule is named ``<type>.<field>.transitions``.
+* **Requirements an install adds** (D84). An install that adds to a type with stored entities a required field
+  without a default, an end of cardinality ``one`` or ``1..*`` or a bound with a lower bound of at least one
+  **MUST** first check every stored entity of the type and its subtypes, from each record's own state, against the
+  version the installing transaction read, and **MUST** refuse the install (``ProtoValidationError``) while one
+  violates it. The cells it reads are preconditions of the commit, and the commit **MUST** check the entities the
+  installing transaction itself wrote of the type against the requirement. A type without stored entities is
+  unaffected. An install that gives a stored relationship a key **MUST** likewise check, over the same version, the
+  end of every stored entity of the key's owner type and its subtypes (each record converted as a reader reads it),
+  and refuse while one holds two atoms of one key value (and refuse a key over a field a change of type moved); the
+  commit's key check covers the transaction's own atoms. The key is given when the composition makes it
+  ``key_enforced`` and the stored one was not: a new key, or a key stored without ``key_enforced`` that a module the
+  install marks restates. An install that adds to a type with stored entities an enforced invariant (one the
+  stored type does not hold as structural) **MUST** likewise evaluate it, over the same version and outside the
+  space root (it is an expression of the model), on every stored entity of the type and its subtypes, and refuse the
+  install while one does not satisfy it (a result other than true); the commit **MUST** check the entities the
+  installing transaction itself wrote of the type against it. The way to such a rule over data that violates it is
+  an operational rule, a correction of the data and a promotion. A lifecycle given later needs no audit: it
+  constrains changes, never stored states.
+* **Keys stored before they were enforced** (D84, Task 21). A writer **MUST NOT** enforce a relationship key whose
+  composed ``key_enforced`` is absent: an upgrade never makes stored data stricter. Such a key is described, and
+  becomes enforced only by an install as above or by a ``tighten`` migration whose ``to`` states ``key_enforced``
+  true (subject the relationship), accepted after an audit of the same owners over the version the promoting
+  transaction read (their cells preconditions of its commit), refused while one holds two atoms of one key value.
 * **Enforced invariants** (a Constraint whose ``enforced`` is true) are evaluated on every entity whose
   operands changed (an entity created counts as changed), when each operation is applied, on the transaction's
   view, the reads it makes recorded as preconditions validated at commit. The tree is evaluated on the entity's record (`The expression
   language`_); true holds, false and MISSING violate the invariant, and any other result is
-  ``ProtoValidationError``. A Constraint whose ``enforced`` is false is never checked.
+  ``ProtoValidationError``. A Constraint whose ``enforced`` is false is an operational rule: it never refuses a
+  commit; at the levels ``warned`` and ``audited`` a commit evaluates it on the entities it wrote and records the
+  violations in its commit report (`Rule levels and commit reports`_), at ``described`` (its ``level`` absent)
+  it is never checked.
 * **Enforceable invariants.** An enforced invariant **MUST** read only its entity's own attributes:
   ``attr`` of one step (a field, a maintained aggregate, a role's stored value, or a computed attribute
   whose expression obeys the same rule), ``count`` of a role of the entity without ``where``, constants,
@@ -2092,11 +2238,10 @@ type that has entities (`Composition and the canonical form`_). Their records th
 - a maintained aggregate the record does not store reads as its computation over the relation's current
   members, and the first write that moves it **MUST** store that computation plus the move (or, when a member
   changed and the members already show it, the computation alone), never fail for its absence;
-- a ``required`` field or an enforced invariant the module adds is not checked against the entities that exist
-  at install: it binds the semantic operations from then on, as everywhere (a ``required`` field when an entity
-  is created; an enforced invariant when an operation changes its operands, so an existing entity that violates
-  it is refused at the first operation that changes one of them). Migrations that would check or repair
-  existing entities are not specified by this revision.
+- a ``required`` field without a default, an end of cardinality ``one`` or ``1..*``, a lower bound or an
+  enforced invariant the module adds is checked against the entities that exist at install, and the install is
+  refused while one violates it ("Requirements an install adds" above): what the model then states as structural
+  holds for every stored entity, and binds the semantic operations from then on, as everywhere.
 
 **Conformance.** The rules of this section have no conformance vectors yet: a vector needs a writer that
 applies them, and the vectors that pin the checks across languages come with the second writer. Until then
@@ -2132,6 +2277,458 @@ five primitives ``create``, ``update``, ``link``, ``unlink`` and ``relate``. An 
   are listed, in creation order, under the key ``#created``, which no parameter name can take.
   Their names are drawn when the operation is recorded and reused when it is replayed at commit,
   which draws none (R260).
+
+
+Evolving semantic model (format 8)
+----------------------------------
+
+**Written by the development branch; no release yet.** The evolving semantic model (decisions D74 to
+D84) adds built-in record types after the catalog's. They are appended to the alias table from alias 35
+and use the format-8 feature ``semantic_evolution``, **not** ``catalog``: a record whose type tag is one
+of them (alias or name) is version 8, lands in a segment of version 8 or later, and makes every later
+root of the space version 8 (`Format stability`_). A reader that knows format 6 or 7 but not these
+aliases therefore refuses the segment or root with ``ProtoNotSupportedError``; it never meets an alias
+it cannot decode. Data that uses none of them keeps its version, byte for byte. None carries parents (no
+``p``). A catalog ``Constraint`` (alias 32) that carries ``level``, ``examples_conforming`` or
+``examples_violating`` (D77), or ``atoms_enforced`` (Task 22c), also uses ``semantic_evolution`` beside ``catalog``, decided from its bytes (one of
+those keys in its state), so it is version 8 too and a reader of format 6 or 7 refuses it instead of reading a rule
+without its level or its examples; a Constraint without them is a version-6 record as before (`Rule levels and commit reports`_; the type of alias 37 is listed
+there). So do the catalog records a migration composes into (`Migrations`_, where the type of alias 38 is listed),
+and the catalog records that carry an ER or UML addition (`Generalization and enumerations`_, where the type of
+alias 39 is listed). The types of this revision:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 35
+     - ``proto_db.catalog.Attribution``
+     - The value of ``DatabaseRoot.attribution`` (`Space and database roots`_; D75), after the W3C
+       PROV vocabulary: ``agent``, who made the commit (a user name, a service name or an AI agent
+       name); ``on_behalf_of``, the agent responsible when ``agent`` acts for someone else;
+       ``activity``, what produced the commit (an intent name, a load name, a migration id);
+       ``source``, where the data came from (a source system and its reference); and ``ext``, as in
+       the catalog's records. Required: ``agent``. The four fields are non-empty ``str``; a stored
+       Attribution without ``agent``, or with an empty or non-``str`` field, is malformed
+       (``ProtoCorruptionError``). Declared by the writer and **not authenticated**: a reader
+       **MUST NOT** treat it as proof of who wrote.
+   * - 36
+     - ``proto_db.catalog.Statement``
+     - An attributed statement about an element of the model (D74; `Statements`_): ``id``
+       (``stmt#`` and 32 lowercase hexadecimal digits); ``kind``; ``subject``, an element path
+       (``Type`` or ``Type.name``); ``value``, a canonical value **or** a ref to a catalog record
+       (an Extension or a Migration record, for the kinds that state one), told apart by its
+       stored form; ``qualifiers``, a ``@map`` from ``str`` to a canonical value (its scope);
+       ``status``, one of ``proposed``, ``accepted``, ``superseded``, ``retracted``;
+       ``supersedes``, the id of the statement it accepts, replaces, retracts or withdraws;
+       ``reason``; ``evidence``, a ``@tup`` of ``str``; ``transaction``, the version of the
+       DatabaseRoot its commit produced; ``sequence``, its position in that commit;
+       ``attribution``, a ``@map`` copy of that commit's Attribution fields (``agent``,
+       ``on_behalf_of``, ``activity``, ``source``), an empty ``@map`` when the commit declared
+       none (D95); and ``ext``. Required: ``id``, ``kind``, ``subject``, ``status``,
+       ``transaction``, ``sequence``. Empty ``qualifiers`` and ``evidence`` are omitted; an empty
+       ``attribution`` is written. A stored Statement whose fields are not of these encodings, or
+       whose non-empty ``attribution`` is not a valid Attribution's fields, is malformed
+       (``ProtoCorruptionError``). A writer **MUST** write ``attribution``, equal to the
+       ``attribution`` of the DatabaseRoot of version ``transaction`` (absent there: empty), so
+       that who wrote a statement is read from the statement. A record without the field (written
+       before it existed) is valid: its author is the ``attribution`` of the commit that wrote the
+       version ``transaction``.
+
+Statements
+~~~~~~~~~~
+
+The root ``__semanticStatements`` holds a Dictionary from statement id to Statement record (D74);
+another type is ``ProtoCorruptionError`` when read, and so is an entry whose key is not its record's
+``id``. A statement is written once and never changed or removed: a change is a new statement whose
+``supersedes`` names it. A statement is **in force** when its status is ``accepted`` and no
+stored statement that **retires** it supersedes it: a retraction or a withdrawal always retires its
+target; an acceptance or a replacement retires its target unless it is itself retracted (a retraction or
+a withdrawal supersedes it). So retracting a replacement restores the statement it replaced, recursively
+along a chain of replacements (spec section 4.7): accept "one", replace it with "two", replace that with
+"three": only "three" is in force; retract "three" and "two" is in force again, retract "two" and "one"
+is. A stored ``supersedes`` naming no statement written before it in commit order is
+``ProtoCorruptionError``. The rule is a function of the stored set as it is: a set no writer of this revision
+produces (a retraction of a statement that was not in force when it was written, such as the middle of a chain
+whose replacement is in force) is read by the same rule, so both ends of such a chain are in force; for a
+single-valued kind they are then a conflict (below), for a multi-valued kind both values accumulate. A writer stores a commit's statements with ``transaction`` the version the
+commit produces and ``sequence`` 0, 1, ... in the order the transaction wrote them. A commit that
+changes the in-force set (an acceptance, a replacement, a retraction) also rewrites
+``__semanticCatalog``; a proposal (``proposed``) and a withdrawal (``superseded`` of a proposal) do not
+(spec section 4.5 as amended).
+
+**Composition order** (D76, spec section 4.3). The composed catalog is a fold, always in this order:
+(1) the code modules, in the registry's load order (`Composition and the canonical form`_); (2) the
+``data_extension`` statements in force, in commit order (below); (3) the other
+statements in force, in **commit order**: by ``transaction``, then by ``sequence``. A reader **MUST
+NOT** order statements by id or by key: ids are random. A statement composes only into free fields;
+its id is appended to the composed element's ``provenance`` after the modules (once). A statement with
+non-empty ``qualifiers`` composes into no unqualified composition: ``entities`` holds the unqualified
+one. **Conflicts** (spec section 4.6): for a kind of which a subject holds one value (every kind but
+``alt_label``, ``hidden_label``, ``example``, ``not_to_confuse_with``, ``mapping``, ``verified_query``,
+``rule_exception`` and ``migration``),
+two unqualified statements in force with the same subject and kind and different values (compared as
+values: a map by its keys whatever their order, a sequence element by element, a bool only equal to a bool,
+numbers by D28 equality) are a conflict:
+**none** of the unqualified statements of that subject and kind composes (the values of a multi-valued
+kind accumulate in commit order instead). The composing kinds of this revision (the others are read from
+the statements, never composed; D74): ``definition`` (``value`` a ``@map`` from language tag to non-empty
+text) sets the ``meaning`` of its subject to the ``und`` text, else to the text of the smallest
+language tag in code-point order. A definition of an element follows the precedence of the MVP
+composition, **the most specific element wins, whatever the commit order**: a definition of ``T.n``
+also sets the ``meaning`` of the copy of ``n`` in a type ``E`` whose linearization holds ``T`` only when
+no type before ``T`` in that linearization (``E`` included) redefines the meaning of ``n``, either in the
+code (an extension of that type in a stored Module item states ``meaning`` for ``n``) or by a
+``definition`` in force whose subject is that type's ``n``. A statement on a subtype's own element is
+never overwritten by a statement on the parent's, committed before or after it, and a subtype's code
+redefinition is never overwritten by a statement on the parent's element. A definition of a type sets
+only that type's ``meaning``. ``pref_label`` (a ``@map``) merges its language map into the ``label`` of
+its subject, by the same precedence over code ``label`` redefinitions and ``pref_label`` statements.
+``alt_label`` (a ``@map``) appends its texts, in language-tag order and each once, to the ``synonyms`` of
+its subject and of every copy of the element in subtypes. ``defined_concept`` (subject ``Type.name``,
+``value`` an expression tree) adds the Attribute ``{name, kind: "computed", expression: {ast: value},
+provenance: [statement id]}`` to the type and to each subtype (with ``inherited_from`` the type), in place
+of a defined concept of that name; a type on which a module declares the name keeps the module's element. A
+writer refuses an install or a data extension that declares the name of a defined concept in force on a type of
+its hierarchy (D103), so only a catalog a development build wrote composes that case; a reader composes it as
+stated here.
+``pref_label`` and ``alt_label`` append their id to ``provenance`` as ``definition`` does. A subject that
+names a type is that type, even when it could also be read as ``Type.name``. A statement in force whose subject is
+not in the code layer, or whose value is malformed, makes the catalog malformed.
+
+**Data extensions** (D76, spec section 10.1). A ``data_extension`` statement (subject a type of the code layer,
+no ``qualifiers``) has as ``value`` a ref to an Extension record whose ``module`` is ``data:<module>`` and whose
+``extends`` is the subject. It is multi-valued, and a writer never retracts nor replaces one. Layer 2 is computed
+by the normative fold of `Composition and the canonical form`_ over the stored Module items plus one Module item
+per data extension in force, in commit order: named by the statement id, ``depends`` every stored module and the
+previous data extension (so the load order places them after every code module, in commit order), its one
+extension the record's item. So a data element merges as a module's does (a differing structural field makes the
+catalog malformed), is inherited by subtypes and creates its inverse end. Then, in every element's and every
+entity's ``provenance``, each data extension's statement id is preceded by its ``module`` (``data:<module>``), once
+per element. A data element (``provenance`` starting with ``data:``) that is not inherited is never a ``required``
+field, a role with cardinality ``one`` or ``1..*``, nor an enforced constraint; a data extension states no ``aliases``, ``retired``, ``storage``, ``provenance`` nor ``inherited_from``, no intent,
+no ``computed_stored`` attribute, no ``default``, a ``computed`` attribute only with an ``expression`` (and never
+for an attribute the code layer declares with another one), and only the free entity-level fields. A catalog that
+breaks any of these is malformed. ``code_entities`` is layer 1 alone. A ``computed`` attribute whose provenance
+starts with ``data:`` is evaluated from its expression, as a defined concept is. Of an element that exists when a
+data extension composes (layer 1 declares it, or an earlier data extension did, on the type or a supertype) a data
+extension changes only the descriptive fields ``label``, ``help``, ``meaning``, ``synonyms``, ``examples``,
+``caveats``, ``group`` and ``order`` (of a constraint, ``meaning`` and ``message``): every other field it states
+equals the composed value (a field the element does not state is compared with its default), ``sensitivity``
+included; of a type it states only ``meaning``, ``label``, ``help`` and ``synonyms``. The vector
+``catalog/data-extensions-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with the
+statements of ``data_extensions_model.json`` (README step 21).
+
+**Rule statements** (D77). ``rule_level`` (subject ``Type.constraint``, ``value`` one of ``described``,
+``warned``, ``audited``) sets the ``level`` of that rule and of the copies of it in subtypes by the precedence of
+``definition`` (the most specific element wins whatever the commit order), on a rule whose ``enforced`` is false
+only: a copy that is enforced keeps no level. It appends its id to ``provenance``. ``rule_exception`` (subject the
+rule where it is declared, ``value`` a ``@tup`` of the exempted entity's cell name and the reason) is
+multi-valued and never composes. A writer refuses either kind about an enforced rule.
+
+**Loading** (spec section 4.4, amending the verification of `Composition and the canonical form`_). A
+runtime with the modules' code verifies only the **code layer**: the stored Module records equal the
+contributions of its code, and their composition equals ``code_entities`` (``entities`` when
+absent); a difference in the code layer is an explicit ``ProtoValidationError``. The statements need
+no local code: the composition of the code layer and the stored statements in force **MUST** equal
+``entities``, or the catalog is malformed (``ProtoCorruptionError``). The vector
+``catalog/statements-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with
+the statements of ``statements_model.json``, whose ids do not sort in commit order (it covers a
+retracted replacement and a subtype statement committed before its parent's);
+``catalog/statement-record-value.msgpack`` is a Statement whose ``value`` is a ref to an Extension
+record.
+
+Migrations
+~~~~~~~~~~
+
+A **migration** (D78, spec section 7) is a statement of kind ``migration`` whose ``value`` is a ref to a
+``Migration`` record (alias 38). It is multi-valued (migrations of one subject never conflict), takes no
+``qualifiers``, and is never retracted: a replacement in force moves it to a later ``state`` only, keeping ``op``,
+``from``, ``to`` and ``conversion``. Declaring one rewrites no stored data.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 38
+     - ``proto_db.catalog.Migration``
+     - ``op``, one of ``rename``, ``change_type``, ``relax``, ``tighten``, ``attribute_to_role``,
+       ``relation_to_relationship``, ``reclassify``, ``retire``, ``promote_note``; ``from`` and ``to``, the element
+       before and after, each a ref to an Attribute, Role, Entity, Relationship or Constraint record (field kind
+       ``record``); ``conversion``, a ref to an Expression record whose current element is the stored record;
+       ``state``, one of ``declared``, ``backfilling``, ``complete``, which only advances; and ``ext``. Required:
+       ``op``, ``state``. A stored Migration with another ``op`` or ``state`` is malformed
+       (``ProtoCorruptionError``). This revision writes every ``op`` but ``reclassify`` (a data write, not a
+       statement); a reader **MUST** refuse to compose an operation it does not know.
+
+**Composition.** A migration in force composes in commit order at the place of the **first acceptance** of its
+chain (the earliest ``accepted`` statement reached by following ``supersedes`` through accepted statements), so a
+replacement that moves it to ``complete`` never moves it after a later migration of the new name. A ``rename``
+(``to.name`` the new name) renames its element and every copy its subtypes inherit and appends the old name to
+their ``aliases``; a ``change_type`` sets their ``value_type`` to ``to.value_type``; a ``retire`` sets ``retired``
+true on the element and its copies, or on the type (its subject a type). A rename of a role also renames the
+``inverse`` of every role that names it. The element takes the ``storage`` that ``to`` states, when it states one
+(below). The statement id joins the element's ``provenance``. A subject resolves by an element's current name,
+then by its ``aliases``. An ``Attribute`` or ``Role`` record that carries ``aliases``, ``retired`` or ``storage``,
+and an ``Entity`` or ``Relationship`` record that carries ``retired``, uses ``semantic_evolution`` beside
+``catalog`` (version 8), decided from its bytes; one without them is a version-6 record as before.
+
+**Names are perennial** (E3). A name an element keeps as an alias, and the name of a retired element or type, is
+never declared again on the type, its supertypes or its subtypes: not by a module installed later, not by a
+statement, not by another migration. A current read refuses a retired element or type like an undeclared name; a
+reader of an earlier version, whose catalog holds no ``retired``, still reads it.
+
+**Storage keys.** A record stores an element under its **storage key**: the element's ``storage``, else its
+``name``. A writer states the key in the migration's ``to``: a ``rename`` moves the element to its new name (no
+``storage``) unless it already has a ``storage``, or a persisted index files records by its name (a one-step
+``index_by`` path of any role names it), in which case ``storage`` keeps the old key; a ``change_type`` moves it
+to the fresh key ``name~k``, k one more than the k of a current key ``name~k``, else 1; a ``retire`` of an element
+moves it to ``name~retired``. A key that holds ``~`` is never a declared name, and a key that stays is an alias,
+so a storage key is never reused (E3).
+
+**Conversion by shape.** An entity version's record does not carry the version that wrote it (spec section 7.3
+as amended): a migration applies to a stored record exactly when the record holds the migration's ``from``
+storage key and the ``to`` key differs; a ``promote_note`` (`Notes`_), exactly when the record lacks the ``to``
+storage key while the entity's notes, read at the same version, hold the note ``from.name``. A ``relax``, ``tighten``
+or ``reclassify`` converts nothing. A reader
+converts a stored record of a type by the migrations in force of the type and its supertypes, in composition
+order, each applied in turn when it applies: the value moves to the ``to`` key, through the ``conversion`` for a
+``change_type``, evaluated with the stored record as the current element (a conversion reads the attribute it
+converts, under its ``from`` key, and constants only, so the result depends on the stored record and the
+Migration records alone). A result that is not of the new value kind (nor nil) is refused, never stored or
+returned. A converted record holds current keys only, so conversion is idempotent, and a change of type back to
+an earlier kind is unambiguous: a value written after it is under a key no earlier migration moves. A semantic
+write writes the converted shape, under the storage keys. An alias and a moved key resolve wherever a name is
+read (expressions, keys, index paths, inverses, and a host language's attribute access inside a semantic
+operation); a read of a retired name is refused naming the migration (it is not an absent attribute). A writer
+accepts a write by an alias while its rename is not ``complete``, and refuses it after.
+
+The vector ``catalog/migrations-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with
+the migration statements of ``migrations_model.json``, which also lists conversion cases (a stored state and the
+state it converts to); ``catalog/migration-record.msgpack`` is a Migration whose ``from``, ``to`` and
+``conversion`` are refs.
+
+Generalization and enumerations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ER and UML additions (D84, spec section 11) add three entity-level fields, an end form and a record type, and
+(Task 21) the relationship key and the lifecycle of a field, all under ``semantic_evolution``:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 39
+     - ``proto_db.catalog.Enumeration``
+     - ``name`` (a dotted name, like a type's), ``values`` (distinct non-empty strings, in declaration order),
+       ``enforced`` (bool, default false: omitted when false), ``meaning``, ``provenance`` and ``ext``. Required:
+       ``name``, ``values``.
+
+**Relationship keys.** A ``Relationship``'s ``key`` (Task 21) names its roles and stored fields, each once, the first a
+role with an inverse; it is inherited and structural. The key is unique among the atoms of the relationship that the
+end of that role (on its target) holds, enforced at commit when the relationship is ``key_enforced``
+(`Constraints`_); the atom keeps no identity. A composed relationship is ``key_enforced`` when a Module item that
+states its key carries ``keys_enforced`` (any one: information added), or a ``tighten`` composed it; it is inherited
+with the key and never stated on a type without a relationship key. An install writes ``keys_enforced`` on each Module
+item it adds that states a relationship key; a Module item a writer stored before keys were enforced has none, so its
+keys stay described until an audited install or ``tighten`` enforces them (`Constraints`_). A ``tighten`` of a
+relationship that states ``key_enforced`` true composes it on the relationship and on the subtypes that inherit the
+key. A Relationship record that carries ``key_enforced`` and a Module record that carries ``keys_enforced`` use
+``semantic_evolution`` beside ``catalog`` (version 8), decided from the bytes; a key alone (of an Entity, which a
+message renders and nothing enforces, or of a relationship described only) keeps version 6. A ``change_type`` migration of a key field is
+refused; a rename keeps the key (a reader resolves the key's names through aliases).
+
+**Relationship invariants.** A structural invariant of a relationship (Task 22c, D84) is enforced on the atoms when
+its composed Constraint carries ``atoms_enforced``: composed from a Module item that carries ``invariants_enforced``
+(an install writes it on each Module item it adds that states a structural invariant of a relationship), or by a
+``tighten`` of the rule, whose ``to`` states it after an audit of the stored atoms. A Module item a writer stored
+before relationship invariants were enforced has none, so its invariants stay described (an upgrade never makes stored
+data stricter) until such a ``tighten`` enforces them.
+
+**Lifecycles.** An ``Attribute`` of kind ``field`` with ``values`` may carry ``transitions`` (Task 21): each key a
+declared value, each listing one or more distinct declared values (a state without transitions is final and is not a
+key). It is structural: a later module that restates the field states the same one, or adds it where the field had
+none. A record that carries it uses ``semantic_evolution`` beside ``catalog`` (version 8). A data module declares
+neither a relationship key nor a lifecycle.
+
+**Generalization.** An ``Entity`` or ``Relationship`` record (and the ``entity`` map of an ``Extension``) may carry
+``abstract`` and ``complete`` (bool, default false, omitted when false) and ``disjoint_with`` (distinct type names).
+They are a type's own, never inherited. ``disjoint_with`` composes symmetrically: a type's composed list is, in code
+point order, every type it names and every type that names it. A type is never disjoint with itself, a supertype or
+a subtype, and no type has two disjoint types in its linearization. A record that carries one of them uses
+``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes.
+
+**Bounds.** An end's ``cardinality`` and ``inverse_cardinality`` may be a bound besides ``one``, ``many``, ``0..1``
+and ``1..*``: ``n..m`` with ``0 <= n <= m`` and ``m >= 2``, or ``n..*`` with ``n >= 2``, decimal without leading
+zeros. A bounded end holds a collection, whose number of members is checked at commit for every entity the commit
+touches. A ``Role`` record with a bound uses ``semantic_evolution`` (version 8); the four earlier spellings stay
+version 6.
+
+**Enumerations.** A ``SemanticCatalog`` carries ``enumerations`` (a dictionary from name to Enumeration record) and a
+``Module`` record ``enumerations`` (Enumeration records in code-point order of their names, without
+``provenance``). A ``SemanticCatalog`` also carries ``code_enumerations`` (the same encoding: the modules'
+enumerations alone) when the statements in force make ``enumerations`` differ from them, as ``code_entities``. They
+compose by name in load order: the first module defines one, a later one states the same
+``values`` and ``enforced`` (structural) and joins ``provenance``; its ``meaning`` is free. An ``Attribute`` that
+names one carries ``enumeration`` (the name) and the enumeration's ``values``. An enumeration's name is never the
+name of a type (one namespace of perennial names, E3). An enforced enumeration refuses a write of another value
+(``ProtoConstraintError`` named ``Type.field.enumeration``; nil, unknown and no-value are accepted); one that is not
+enforced is published only. A record that carries ``enumerations`` or ``enumeration`` uses ``semantic_evolution``.
+
+**Stricter on stored data.** An install never makes a stored type abstract or complete or gives a stored field an
+enforced enumeration (a new requirement it adds is audited instead, `Constraints`_): each is a ``tighten`` migration (`Migrations`_) whose ``to`` states ``abstract`` or ``complete`` true (its subject a type) or a
+narrower ``cardinality`` (its subject an end), accepted after an audit of the stored data. Its composition sets the
+field on the type, or the bound on the end, its subtype copies and the inverse end's ``inverse_cardinality``. A
+``tighten`` of a field that names a described enumeration, whose ``to`` is its ``from`` (the field does not change),
+sets ``enforced`` true on the Enumeration of ``enumerations`` (never of ``code_enumerations``).
+
+The vector ``catalog/uml-canonical.msgpack`` is the canonical form of the composition of the Module items of
+``uml_model.json``; ``catalog/enumeration-record.msgpack`` is an Enumeration record.
+``catalog/keys-lifecycles-canonical.msgpack`` is the canonical form of the composition of the Module items of
+``keys_lifecycles_model.json`` (a relationship keyed by a module that carries ``keys_enforced``, and a field with a
+lifecycle);
+``catalog/lifecycle-attribute-record.msgpack`` is an Attribute record that carries ``transitions``.
+
+Notes
+~~~~~
+
+The root ``__semanticNotes`` holds the **notes** of entities (D82, spec section 10.2): values under names the entity's
+type does not declare. It is a Dictionary from an entity's cell name to a Dictionary from note name (an identifier
+that does not start with ``_``) to a canonical value (never nil: a writer removes a note instead, and removes an
+entity's entry when it holds no note). A value of another type, or an entry that is not such a Dictionary, is
+``ProtoCorruptionError``. No new record type and no new feature: a database in which no note was ever written has no
+such root (one whose last note was removed may hold an empty one), and a
+reader that does not know the root may ignore it, since a note changes no record and only a ``promote_note``
+migration (a version-8 record) reads one. A note is never stored in the entity's record nor in a catalog record's
+``ext``, and reading the note's name as an attribute of the entity reads nothing (an absent attribute). A writer
+refuses a note whose name the entity's type declares, or a subtype declares, or a migration keeps perennial on the
+type, a supertype or a subtype; and a note whose value is an entity handle. A writer's unit of a note write is the
+entity's key in the root (the root whole while it is absent), and a note write also holds the catalog roots as
+preconditions.
+
+**Promotion.** A ``promote_note`` Migration names a stored field: its ``from`` and ``to`` are that field, unchanged
+(composing it only appends its id to the field's ``provenance``), and ``from.name`` is the note's name. A record of
+the field's type (or a subtype) that lacks the ``to`` storage key, of an entity whose notes at the version read hold
+``from.name``, converts to the record with the ``to`` key holding the note's value, through the ``conversion`` when
+there is one, evaluated over the record with the note's value under the field's name (it reads that attribute and
+constants only). A result that is not of the field's ``value_type`` (nor nil) is refused, never stored or returned.
+The note itself is not changed. A version that a role binds (``binding="version"``) is converted without notes: its
+record carries no version, so the notes of its version cannot be resolved, and a ``promote_note`` does not apply to it.
+
+Rule levels and commit reports
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A Constraint whose ``enforced`` is true is a **structural** rule (refused at commit, `Constraints`_); every
+other one is **operational** and never refuses a commit (D77, spec section 6). Its level is its ``level``,
+``described`` when absent. The levels ``warned`` and ``audited`` are checked by every commit on the entities its
+semantic operations wrote, of the rule's type or a subtype, but those exempted by an unqualified
+``rule_exception`` in force naming the rule (``Type.constraint`` where it is declared) and the entity's cell
+name. Such a rule **MUST** read only its entity's own attributes (the rule of enforceable invariants); a writer
+refuses to compose one that does not, and a reader does not check one written by another writer. An evaluation
+that does not give true (false, MISSING, another value or a refusal of the expression language) is a violation.
+
+The root ``__commitReport`` holds the **commit report** of the commit that produced the version: a List of
+``ValidationReport`` records, one per rule with at least one violator, in code-point order of ``rule``. Its
+absence means no rule was violated; a commit without a report removes it, so it describes exactly the commit of
+its version. A value of another type, or an element that is not a ValidationReport of kind ``commit``, is
+``ProtoCorruptionError``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 30 60
+
+   * - Alias
+     - Type
+     - Fields
+   * - 37
+     - ``proto_db.catalog.ValidationReport``
+     - What a check of one operational rule found on one database version (spec section 6.3): ``rule``
+       (``Type.constraint``, the type that declares it); ``kind``, ``audit`` (a run over every stored entity)
+       or ``commit`` (the entities one commit wrote); ``version``, the database version it describes (for a
+       commit report, the version its commit produced); ``checked``, the entities evaluated; ``conforming``,
+       those the rule holds on (at most ``checked``); ``exempted``, the entities a ``rule_exception``
+       exempted (not evaluated); ``violators``, a ``@tup`` of at most 20 cell names of entities it does not
+       hold on, in code-point order (omitted when empty); and ``ext``. Required: every field but
+       ``violators`` and ``ext``. The counts are non-negative ``int``. A report is about one version and
+       never becomes stale.
+
+Reports
+~~~~~~~
+
+The root ``__semanticReports`` holds the latest **audit report** of each rule: a Dictionary from the rule name
+(``Type.constraint``) to a ``ValidationReport`` of kind ``audit`` stored under its own ``rule``. An audit runs a rule
+over every stored entity of its type and subtypes (the cells named ``<type>#...``), the entities exempted by a
+``rule_exception`` in force counted under ``exempted`` and not evaluated; its report's ``version`` is the version
+the audit read, and the commit that stores it replaces the rule's earlier report and no other. A report is about
+that one version: the same audit over the snapshot of that version gives the same report (a report is a function of
+its version, never a current compliance). A value of another type, or an entry that is not a ValidationReport of kind
+``audit`` under its own rule, is ``ProtoCorruptionError``. A writer's audit reads the set of cell names and each cell
+of the type, so a concurrent new or changed entity conflicts the audit's commit; two audits of one rule conflict, and
+audits of two rules do not.
+
+The root ``__semanticWriteReports`` (decision D99) holds what writes found since each rule's latest audit: a
+Dictionary from the rule name to the ``ValidationReport`` of kind ``commit`` of the latest commit that found a
+violation of the rule after its latest audit, stored under its own ``rule``. A commit with a commit report sets each
+of its reports there, under its rule, as well as in ``__commitReport``, and a commit without one leaves the root as
+it is, so what a write found outlives the commit report the next commit replaces. A commit that stores an audit
+report removes the rule's entry (the audit checked every entity at a version no earlier than the write report); when
+one transaction audits a rule and violates it, the audit's entry is removed first and the commit report set after,
+since it is about the later version. The commit merges the table onto the current root without a precondition: two
+concurrent commits that violate one rule never conflict over it, and the one that produces the later version is
+kept. Absent until the first commit report. A value of another type, or an entry that is not a ValidationReport of
+kind ``commit`` under its own rule, is ``ProtoCorruptionError``.
+
+The vector space ``reports/space`` (manifest key ``reports_database``) holds a format-4 segment, then the format-8
+segment opened by the first ValidationReport of ``__semanticReports`` at version 2 (a Dictionary of two audit
+reports); version 3 holds the next audit of one rule in its place. ``catalog/constraint-examples.msgpack`` is the
+envelope of a Constraint that carries ``examples_conforming`` and ``examples_violating``: its features are
+``catalog`` and ``semantic_evolution`` (version 8).
+
+The vector space ``rules/space`` (manifest key ``rules_database``) holds a format-4 segment, then the
+format-8 segment opened by the first ValidationReport of the commit report of version 2, whose records are also
+the entries of ``__semanticWriteReports``; version 3, written by a commit without a report, holds no
+``__commitReport`` and the same ``__semanticWriteReports``. ``catalog/constraint-level.msgpack`` is the envelope of a
+Constraint that carries ``level``: its features are ``catalog`` and ``semantic_evolution`` (version 8).
+
+Unknown and no value (format 8)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two value kinds (D83, spec section 12) let a writer say *why* a value is empty, per attribute and only where
+the model opts in: ``UNKNOWN`` (``{"@unknown": 0}``: the value exists and is not known) and ``NO_VALUE``
+(``{"@novalue": 0}``: the value is known not to exist). Neither is MISSING (nothing is stored) nor nil.
+
+- **Placement.** Each is valid only as the direct value of a record attribute, an entry of a state map ``s``.
+  A writer refuses one inside a list, a tuple or a map, and as a root, a mutable cell or a collection's element,
+  key or value (``ProtoValidationError``); a reader refuses such bytes (``ProtoCorruptionError``).
+- **Feature.** A record one of whose attribute values is ``@unknown`` or ``@novalue`` uses the feature
+  ``semantic_evolution`` (version 8), whatever its type, decided from its bytes: the top-level values of its
+  state, O(attributes). So it lands in a segment of version 8 or later and makes every later root of the space
+  version 8, and a reader of format 6 or 7 refuses the segment or root with ``ProtoNotSupportedError``: it never
+  reads either value as nil, as absent or as corruption. A record without them keeps its version, byte for byte.
+- **The opt-in.** A catalog ``Attribute`` (alias 29) of kind ``field`` may carry ``unknown_allowed`` (``bool``,
+  omitted when false; any other kind refuses it). A semantic write of either value to an attribute that does not
+  carry it is refused. ``unknown_allowed`` is structural (a module changes it only through a migration), and an
+  Attribute record that carries it uses ``semantic_evolution`` beside ``catalog`` (version 8), as a Constraint with
+  ``level`` does. A catalogued value (a ``default``, an example, ``ext``) is never ``UNKNOWN`` or ``NO_VALUE``.
+- **Keys.** Neither is ever a key of a stored structure. An index reads a key path that gives one as MISSING, so
+  an index plan and a scan agree (`The expression language`_: every comparison with either is false).
+- **Expression language.** ``["is_unknown", a]`` and ``["has_no_value", a]`` are true exactly when ``a``
+  evaluates to ``UNKNOWN`` or to ``NO_VALUE``; ``is_missing`` of either is false. The rest of their semantics is
+  in `The expression language`_.
+
+The vector space ``unknown/space`` (manifest key ``unknown_database``) holds a format-4 segment of records
+without them, then the format-8 segment opened by a record holding both; the root is version 8. The values
+vectors ``unknown`` and ``novalue`` give the two wire forms, and the invalid vectors ``value-unknown-*`` and
+``value-novalue-*`` a body other than 0 and each form inside a container.
 
 
 Framed log files
@@ -2390,7 +2987,7 @@ Values a member must compute like the others:
 
 The meaning of each message, and the rules that make the protocol safe, are those of
 :doc:`coordinator-protocol` and of decisions D44 to D55; the field list above is complete for
-protocol 15. The vectors hold one frame of every type.
+protocol 15, and unchanged in protocols 16 and 17. The vectors hold one frame of every type.
 
 
 A minimal external writer (file storage)
@@ -2553,6 +3150,21 @@ Every change since format 1 and how a reader of this revision treats data writte
        that atom. A non-canonical text form is refused;
        ``proto_db`` never wrote one. A format-3 reader refuses format-4 data
        (``ProtoNotSupportedError``)
+   * - Format 7 to 8 (D75; development branch, no release yet)
+     - The feature ``semantic_evolution``: built-in types from alias 35, for the optional
+       ``DatabaseRoot.attribution`` (alias 35, ``Attribution``) and the root
+       ``__semanticStatements`` (alias 36, ``Statement``; ``SemanticCatalog.code_entities``), the root
+       ``__commitReport``, ``__semanticReports`` and ``__semanticWriteReports`` (alias 37, ``ValidationReport``), the value of a ``migration``
+       statement (alias 38, ``Migration``), a ``Constraint`` that carries
+       ``level``, ``examples_conforming`` or ``examples_violating``, an ``Attribute`` or ``Role`` that carries
+       ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML
+       additions of D84: ``Enumeration`` (alias 39), the ``enumerations`` of a ``SemanticCatalog`` or ``Module``, an
+       ``Attribute``'s ``enumeration`` or ``transitions``, a type's ``abstract``, ``complete`` or ``disjoint_with``, a
+       ``Relationship``'s ``key_enforced``, a ``Module``'s ``keys_enforced`` and ``invariants_enforced``, a
+       ``Constraint``'s ``atoms_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
+     - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
+       segment or root (``ProtoNotSupportedError``), never misreads it
    * - Format 5 to 6 (D63 to D72; development branch, no release yet)
      - The feature ``catalog``: eleven built-in types, aliases 24 to 34, for the roots
        ``__semanticCatalog`` and ``__intentLog`` (`Semantic catalog (format 6)`_). A record of
@@ -2562,9 +3174,10 @@ Every change since format 1 and how a reader of this revision treats data writte
        format-6 segment or root (``ProtoNotSupportedError``), never misreads it
 
 The cluster protocol has no compatibility across versions: every node of a cluster runs the
-same protocol version (15 here; the history of versions 6 to 15 is in
+same protocol version (17 here; the history of versions 6 to 17 is in
 ``proto_db/cluster/protocol.py``). Protocol 15 came with format 6: a node of protocol 14 does not know
-the catalog's aliases, so it would write a version-4 header over a segment opened by a catalog record. Before D35 a DatabaseRoot had no ``mutables``; such a
+the catalog's aliases, so it would write a version-4 header over a segment opened by a catalog record.
+Protocol 17 came with format 8 for the same reason: a node of protocol 16 does not know alias 35. Before D35 a DatabaseRoot had no ``mutables``; such a
 database cannot be opened.
 
 
@@ -2676,14 +3289,30 @@ JSON description of what every file means, in a language-neutral notation), the 
   neutral model ``tests/conformance/catalog_model.json`` stored as ``__semanticCatalog``, and an
   ``__intentLog`` of two IntentRecords), and the catalog's canonical form
   (``catalog/canonical.msgpack``); its root record is version 6;
+- an ``attribution`` space using the format-8 feature ``semantic_evolution``: a format-4 segment
+  holding a commit without attribution, then the format-8 segment opened by the ``Attribution`` record
+  of an attributed commit (every field), whose DatabaseRoot refers to it; its root record is version 8;
+- an ``unknown`` space (manifest key ``unknown_database``) using ``@unknown`` and ``@novalue`` (feature
+  ``semantic_evolution``, D83): a format-4 segment of records without them, then the format-8 segment opened by
+  a record holding both; its root record is version 8 (`Unknown and no value (format 8)`_);
+- statements (manifest key ``statements``): the canonical form of the catalog vector's model composed
+  with ``tests/conformance/statements_model.json`` (three statements in force, one replaced, one
+  restored by the retraction of its replacement, one on a subtype's copy over its parent's, one
+  retracted; ids that do not sort in commit order), ``catalog/statements-canonical.msgpack``, and the
+  envelope of a Statement whose ``value`` is a ref to an Extension record,
+  ``catalog/statement-record-value.msgpack``;
 - the evaluation of the expression language (`The expression language`_; manifest key
   ``expressions``): each operator, int and decimal arithmetic (exact), MISSING through arithmetic,
   comparison and logic, the exponents of decimal results, absent values and catalogued defaults,
-  ``sum`` (a left fold from 0) and ``count`` (of no members, with a ``where``, a MISSING ``where``),
+  ``sum`` (a left fold from 0), ``count`` (of no members, with a ``where``, a MISSING ``where``), ``min``,
+  ``max`` and ``avg`` (of no members, with a ``where``), division (exact, rounded at 28 digits, by zero),
+  ``in`` and ``is_missing``, ``UNKNOWN`` and ``NO_VALUE`` (D83) through ``is_unknown``, ``has_no_value``,
+  comparison (``!=`` included), logic, ``in``, arithmetic (which of the two wins, beside MISSING, divided by
+  zero, beside a wrong kind) and aggregates (skipped by ``sum`` and ``max``, counted by ``count``),
   ``via`` over several hops, through identity handles (repeated, absent) and version-bound
   references, a tree at ``MAX_EXPRESSION_DEPTH``, and the refusals (a float, a bool, a string, nil
   or a non-finite decimal in arithmetic, also beside MISSING, a sum term or a ``where`` of the wrong
-  kind, a non-role value as a member, division, a tree past the depth limit, ``root`` and ``cell``
+  kind, a non-role value as a member, division by zero, a tree past the depth limit, ``root`` and ``cell``
   outside a query, an unknown operator, a reserved one). These vectors are manifest entries only,
   with no file.
 

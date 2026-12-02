@@ -30,7 +30,7 @@ from proto_db.collections.lists import List
 from proto_db.core.atom import AtomPointer
 from proto_db.core.dbobject import DBObject
 from proto_db.tools import notation
-from proto_db.values import MISSING, FrozenDict, FrozenList, MutableObject
+from proto_db.values import MISSING, NO_VALUE, UNKNOWN, FrozenDict, FrozenList, MutableObject
 
 __all__ = ["build", "describe", "describe_raw", "RefTarget", "build_object", "describe_ast", "build_ast"]
 
@@ -99,6 +99,10 @@ def build(desc, load_ref=None):
         return {build(k, load_ref): build(v, load_ref) for k, v in body}
     if kind == "missing":
         return MISSING
+    if kind == "unknown":
+        return UNKNOWN
+    if kind == "no_value":
+        return NO_VALUE
     if kind == "mutable":
         return MutableObject(body)
     if kind == "ref":

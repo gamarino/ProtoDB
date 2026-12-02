@@ -42,11 +42,12 @@ class ProtoValidationError(ProtoDBError):
 
 class ProtoConstraintError(ProtoValidationError):
     """A declared rule of the semantic catalog does not hold (spec section 10, R273): an enforced invariant, a
-    role's cardinality or an intent's ``requires``.  Being a ``ProtoValidationError``, it is never retried by
-    ``Database.run``; nothing of the commit or the operation it refuses is published.
+    role's cardinality, a required field, an enforced value type or enumeration, or an intent's ``requires``.
+    Being a ``ProtoValidationError``, it is never retried by ``Database.run``; nothing of the commit or the
+    operation it refuses is published.
 
     ``constraint`` is the rule's name (an invariant's catalogued name, R279; ``<type>.<role>.cardinality``;
-    ``<type>.<intent>.requires``), ``meaning`` its catalogued meaning, ``entity`` the cell name of the entity it
+    ``<type>.<field>.required``; ``<type>.<intent>.requires``), ``meaning`` its catalogued meaning, ``entity`` the cell name of the entity it
     was checked on, and ``values`` the operands it read, by attribute path (``MISSING`` for an absent one).
     The message is the rule's ``message`` rendered with them.  :meth:`describe` gives all of it as neutral
     data."""

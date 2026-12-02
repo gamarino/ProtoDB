@@ -29,6 +29,7 @@ from proto_db.semantic import SemanticSession, semantic
 from proto_db.preconditions import Unit, UnitKind
 from proto_db.semantic import store
 from proto_db.semantic.compose import compose
+from tests.support.semantic_statements import installed_composition
 from proto_db.storage.file import FileStorage
 from proto_db.storage.memory import MemoryStorage
 from proto_db.transactions import ObjectSpace
@@ -64,7 +65,7 @@ def _stored(db) -> dict | None:
 
 
 def _code(*names) -> dict:
-    return compose(Registry.build(("base",) + names, mapping=MAPPING))
+    return installed_composition(Registry.build(("base",) + names, mapping=MAPPING))
 
 
 def _attributes(described: dict) -> list:
@@ -84,8 +85,9 @@ def test_install_writes_the_semantic_catalog(tmp_path):
         db.run(lambda tr: tr.set_root_object("plain", 1))
         assert _stored(db) is None
         _install(db, "acme_sales")
-        # Every root is version 7 (R63); the catalog's records need format 6 segments.
-        assert space.storage.read_root().version == 7 and space.storage.written_version == 6
+        # The catalog's records need format 6 segments; since Task 22e an install of this revision marks the value
+        # types of the fields it states enforced (``semantic_evolution``), so its records and root are version 8.
+        assert space.storage.read_root().version == 8 and space.storage.written_version == 8
         tr = db.new_transaction()
         try:
             assert isinstance(tr._objects.get_at(SEMANTIC_CATALOG_ROOT), SemanticCatalog)
@@ -233,9 +235,9 @@ def test_code_that_differs_from_the_stored_catalog_raises(monkeypatch):
             patched.setattr(store, "module_contributions", _relabelled)
             _install(db, "acme_sales")
         assert _stored(db)["modules"]["acme_sales"] != _code("acme_sales")["modules"]["acme_sales"]
-        with pytest.raises(ProtoValidationError, match=r"acme_sales.*acme\.sales\.Order.*number.*label.*R263"):
+        with pytest.raises(ProtoValidationError, match=r"acme_sales.*acme\.sales\.Order.*number.*label.*module evolution is designed, not built"):
             db.run(lambda tr: semantic(tr).catalog())
-        with pytest.raises(ProtoValidationError, match="R263"):
+        with pytest.raises(ProtoValidationError, match="module evolution is designed, not built"):
             db.run(lambda tr: Order.describe(tr))
     finally:
         space.close()
@@ -278,7 +280,7 @@ def test_a_stored_catalog_is_checked_when_read():
             db.run(lambda tr: semantic(tr).catalog())
         # An invalid expression tree in a stored contribution (and in the entity composed from it).
         for tree, error in ((["+", ["attr", "quantity"]], ProtoCorruptionError),
-                            (["min", ["attr", "quantity"]], ProtoNotSupportedError)):
+                            (["exists", ["attr", "quantity"]], ProtoNotSupportedError)):   # reserved (min is D79's)
             bad = _code("acme_sales")
             for item in (_element(bad["modules"]["acme_sales"], "acme.sales.OrderLine", "amount"),
                          next(a for a in bad["entities"]["acme.sales.OrderLine"]["attributes"]
@@ -305,7 +307,7 @@ def test_an_extending_module_with_a_forbidden_change_fails_the_install():
         _install(db, "acme_sales")
         versions = len(db.history())
         tr = db.new_transaction()
-        with pytest.raises(ProtoValidationError, match="R282"):
+        with pytest.raises(ProtoValidationError, match="may not change an inherited element.s structure"):
             tr.install_module("r282_value_type")
         assert tr.installed_modules() == ("base", "acme_sales")
         assert not tr._registry_pending()

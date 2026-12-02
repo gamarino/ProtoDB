@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from proto_db.errors import ProtoValidationError
-from proto_db.values import MISSING, canonical, hash_key, is_atom, order_key, values_equal
+from proto_db.values import MISSING, NO_VALUE, UNKNOWN, canonical, hash_key, is_atom, order_key, values_equal
 
 
 class FakeAtom:
@@ -225,3 +225,16 @@ def test_rank_bounds_rejects_unorderable_values():
     for bad in ([1], {"a": 1}, float("nan")):
         with pytest.raises(ProtoValidationError):
             rank_bounds(bad)
+
+
+def test_unknown_and_no_value_are_values_of_their_own_ranks():
+    """D83: each is equal only to itself, has a stable hash, and orders after every other rank (the ranks were
+    appended, so no other value's order key or hash changes)."""
+    from proto_db.core.dbobject import MutableObject
+    assert values_equal(UNKNOWN, UNKNOWN) and values_equal(NO_VALUE, NO_VALUE)
+    assert not values_equal(UNKNOWN, NO_VALUE) and not values_equal(UNKNOWN, None)
+    assert not values_equal(NO_VALUE, MISSING)
+    assert order_key(MutableObject("z")) < order_key(UNKNOWN) < order_key(NO_VALUE)
+    assert hash_key(UNKNOWN) == hash_key(UNKNOWN) != hash_key(NO_VALUE)
+    assert canonical(UNKNOWN) is UNKNOWN and canonical(NO_VALUE) is NO_VALUE
+    assert not UNKNOWN and not NO_VALUE

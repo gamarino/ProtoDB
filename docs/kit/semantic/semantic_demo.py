@@ -454,7 +454,9 @@ def step_5(path: str, world: dict) -> None:
     check(company == world["company"] and widget == world["widget"],
           "the agent found the company and the widget through the interface, not from the script")
     say()
-    sold_tree, limit_tree = queries.sold_in_june(widget), queries.customer_limits(company)
+    sold_tree = queries.sold_in_june(widget)
+    limit_tree = {**queries.QUESTIONS["customer_closest_to_limit"]({"company": company}),
+                  "select": ["name", "committed", "credit_limit"]}
     say('Three questions.  For each, the agent first checks that the catalog names its terms.')
     terms_sold, sold, terms_limit, limits, terms_ads = ask(path, [
         ("check_answerable", {"terms": ["product", "quantity", "date"]}),
@@ -480,11 +482,9 @@ def step_5(path: str, world: dict) -> None:
     say()
     say('"Which customer is closest to its limit?"')
     check(terms_limit["answerable"], "the catalog names customer, credit limit and committed")
-    say(f"   query: {json.dumps(limits['query'])}, then the declared post-step argmin(credit_limit - committed)")
-    for row in limits["rows"]:
-        say(f"   {row['entity']['cell']}: {row['values']}")
-    closest = min(limits["rows"],
-                  key=lambda row: Decimal(row["values"]["credit_limit"]) - Decimal(row["values"]["committed"]))
+    say(f"   query: {json.dumps(limits['query'])}")
+    check(len(limits["rows"]) == 1, "the tree orders the customers and keeps the first: one row, no step on the client")
+    [closest] = limits["rows"]
     left = Decimal(closest["values"]["credit_limit"]) - Decimal(closest["values"]["committed"])
     say(f"   answer: {closest['entity']['cell']}, {left} below its limit")
     committed = dict.fromkeys(world["limits"], Decimal(0))

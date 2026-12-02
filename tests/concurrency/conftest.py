@@ -13,6 +13,7 @@ import time
 import pytest
 
 from tests.concurrency import harness
+from tests.unit.conftest import erp_cells, erp_db  # noqa: F401  (the ERP database of the agent experiment)
 
 
 def gil_report() -> str:

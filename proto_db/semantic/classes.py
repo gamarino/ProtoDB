@@ -54,6 +54,7 @@ from collections.abc import Mapping
 from .. import registry as _registry
 from .. import resolution
 from ..catalog.atoms import RESERVED_INTENT_NAMES
+from ..core.atom import TYPE_NAME_PATTERN
 from ..core.dbobject import _DEFERRED_DUNDERS, SEMANTIC_DUNDERS, DBObject, deferred_dunder_refusal
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import values_equal
@@ -90,6 +91,16 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
             out[name] = language_map(here, value)
         elif name in ("__synonyms__", "__key__"):
             out[name] = tuple(_names(here, value))
+        elif name in ("__abstract__", "__complete__"):
+            if type(value) is not bool:
+                raise ProtoValidationError(f"{here}: a bool, not {value!r}")
+            out[name] = value
+        elif name == "__disjoint_with__":
+            names = tuple(_names(here, value))
+            for type_name in names:
+                if not TYPE_NAME_PATTERN.match(type_name):
+                    raise ProtoValidationError(f"{here}: {type_name!r} is not a type name")
+            out[name] = names
         elif name == "__constraints__":
             if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
                 raise ProtoValidationError(f"{here}: a list of Invariant, not {value!r}")
@@ -301,7 +312,7 @@ _RUNNING: contextvars.ContextVar = contextvars.ContextVar("proto_db_intent_conte
 class IntentContext:
     """What :func:`intent_context` returns while an intent runs (R278): ``target`` (the handle of the
     entity the intent was invoked on) and the operations ``create``, ``get``, ``update``, ``link``,
-    ``unlink`` and ``relate``.  This base class defines the protocol, and every operation here raises
+    ``unlink``, ``relate`` and ``unrelate``.  This base class defines the protocol, and every operation here raises
     ``NotImplementedError``; the semantic session implements it
     (:class:`proto_db.semantic.entities.SessionContext`)."""
 
@@ -324,6 +335,9 @@ class IntentContext:
         raise NotImplementedError
 
     def relate(self, type_name: str, **roles_and_fields):
+        raise NotImplementedError
+
+    def unrelate(self, atom, /, **roles_and_fields):
         raise NotImplementedError
 
 
@@ -393,7 +407,7 @@ def _invoke(version, name: str, arguments: Mapping, context):
     where = f"The intent {name!r} of {type(version).__type_name__!r}"
     check_not_holding_root(where)
     if context is None:
-        raise ProtoUserError(f"{where} is invoked on a version obtained from a SemanticSession (spec section 4); "
+        raise ProtoUserError(f"{where} is invoked on a version obtained from a SemanticSession; "
                              f"this version was not")
     if not isinstance(context, IntentContext):
         raise ProtoUserError(f"{where}: the context is an IntentContext, not {type(context).__name__}")

@@ -57,7 +57,7 @@ def check_not_extracting(what: str) -> None:
     if _EXTRACTING.get():
         raise ProtoUserError(
             f"{what} was called from inside a key extractor: extractors must be pure functions of "
-            f"the value they are given and may not read through a transaction (R27)")
+            f"the value they are given and may not read through a transaction")
 
 
 # -- the space root (P-C) ------------------------------------------------------------------------

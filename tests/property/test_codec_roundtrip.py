@@ -7,7 +7,7 @@ from hypothesis import given, settings, strategies as st
 
 from proto_db.core import codec
 from proto_db.core.atom import Atom, AtomPointer
-from proto_db.values import MISSING
+from proto_db.values import MISSING, NO_VALUE, UNKNOWN
 from tests.support.exact import assert_exact
 
 
@@ -48,6 +48,10 @@ values = st.recursive(
     max_leaves=20,
 )
 state = st.dictionaries(st.text(min_size=1, max_size=10), values, max_size=5)
+#: A state whose attributes may also hold UNKNOWN or NO_VALUE, which are valid only as the direct value of a
+#: record attribute (D83), never nested.
+state_with_absences = st.dictionaries(st.text(min_size=1, max_size=10),
+                                      st.one_of(values, st.sampled_from([UNKNOWN, NO_VALUE])), max_size=5)
 
 
 class _Refs:
@@ -72,6 +76,17 @@ def test_state_roundtrip_exact_through_msgpack(s):
     encoded = codec.encode_state(s, refs.save_child)
     wire = msgpack.unpackb(msgpack.packb(encoded, use_bin_type=True), raw=False)
     assert_exact(codec.decode_state(wire, refs.load_ref), s)
+
+
+@settings(max_examples=200, deadline=None)
+@given(state_with_absences)
+def test_a_state_holding_unknown_or_no_value_roundtrips_as_the_singletons(s):
+    refs = _Refs()
+    encoded = codec.encode_state(s, refs.save_child)
+    wire = msgpack.unpackb(msgpack.packb(encoded, use_bin_type=True), raw=False)
+    back = codec.decode_state(wire, refs.load_ref)
+    assert_exact(back, s)
+    assert all((back[k] is v) for k, v in s.items() if v is UNKNOWN or v is NO_VALUE)
 
 
 @settings(max_examples=200, deadline=None)

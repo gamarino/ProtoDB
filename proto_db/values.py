@@ -8,12 +8,23 @@ Rank order (see decision D17)::
 
     MISSING < None < bool < number < str < bytes < date < time-naive
     < time-aware < datetime-naive < datetime-aware < timedelta < UUID
-    < tuple < atom < mutable handle
+    < tuple < atom < mutable handle < UNKNOWN < NO_VALUE
 
-The last rank holds :class:`MutableObject` handles (re-exported by
+The rank after ``atom`` holds :class:`MutableObject` handles (re-exported by
 :mod:`proto_db.core.dbobject`),
 ordered by name (D35); it was appended after ``atom`` so that the order keys
-and hash keys of every other value are unchanged.
+and hash keys of every other value are unchanged.  :data:`UNKNOWN` and
+:data:`NO_VALUE` (D83) were appended after it for the same reason: each is a
+rank of one value, equal only to itself.  They give the engine (grouping,
+equality of stored fields, hashing) a total order; the comparisons of the
+query layer and of the expression language never order them
+(:func:`proto_db.query.terms.compare` makes every comparison with one false).
+
+``UNKNOWN`` (the value exists and is not known) and ``NO_VALUE`` (the value is
+known not to exist) are opt-in value kinds of the evolving semantic model
+(D83): valid only as the direct value of a record attribute, never inside a
+list, tuple or map, nor as a root, a mutable cell or a collection's element,
+key or value (:func:`canonical`, :func:`canonical_for`).
 
 Numbers (``int``, ``float``, ``Decimal``) share one rank and are compared
 exactly by Python's native mixed comparison; they are never converted to
@@ -35,7 +46,7 @@ from msgpack import packb as _packb
 from .errors import ProtoNotSupportedError, ProtoUserError, ProtoValidationError
 from .purity import check_not_extracting
 
-__all__ = ["MISSING", "FrozenList", "FrozenDict", "canonical", "check_text", "order_key", "rank_bounds", "values_equal", "hash_key",
+__all__ = ["MISSING", "UNKNOWN", "NO_VALUE", "FrozenList", "FrozenDict", "canonical", "check_text", "order_key", "rank_bounds", "values_equal", "hash_key",
            "is_atom", "is_orderable", "exact_token", "MutableObject", "ATOM_TOKEN", "map_key_ids",
            "check_map_keys", "MAX_VALUE_DEPTH", "leaf_containers", "fold", "fold_hybrid", "value_depth", "check_wrapped",
            "canonical_for"]
@@ -63,9 +74,57 @@ class _Missing:
 
 MISSING = _Missing()
 
+
+class _Unknown:
+    """Type of the :data:`UNKNOWN` singleton: a stored value that exists and is not known (D83)."""
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self):
+        return "UNKNOWN"
+
+    def __reduce__(self):
+        return "UNKNOWN"
+
+    def __bool__(self):
+        return False
+
+
+class _NoValue:
+    """Type of the :data:`NO_VALUE` singleton: a stored value that is known not to exist (D83)."""
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self):
+        return "NO_VALUE"
+
+    def __reduce__(self):
+        return "NO_VALUE"
+
+    def __bool__(self):
+        return False
+
+
+#: The value exists and is not known: an opt-in value kind (spec section 12, D83), written by a writer to an
+#: attribute that declares ``unknown_allowed``; read back as itself, never as ``None``.  Codec tag ``@unknown``.
+UNKNOWN = _Unknown()
+#: The value is known not to exist: an opt-in value kind (spec section 12, D83), like :data:`UNKNOWN`.  Codec tag
+#: ``@novalue``.
+NO_VALUE = _NoValue()
+
 (_R_MISSING, _R_NONE, _R_BOOL, _R_NUMBER, _R_STR, _R_BYTES, _R_DATE,
  _R_TIME_NAIVE, _R_TIME_AWARE, _R_DT_NAIVE, _R_DT_AWARE, _R_TIMEDELTA,
- _R_UUID, _R_TUPLE, _R_ATOM, _R_MUTABLE) = range(16)
+ _R_UUID, _R_TUPLE, _R_ATOM, _R_MUTABLE, _R_UNKNOWN, _R_NO_VALUE) = range(18)
 
 
 _MICROSECOND = timedelta(microseconds=1)
@@ -351,7 +410,8 @@ def leaf_containers(value) -> int:
         return 2 if value.tzinfo is None else 3
     if t is date or t is timedelta:
         return 2
-    if t is Decimal or t is uuid.UUID or value is MISSING or isinstance(value, MutableObject):
+    if t is Decimal or t is uuid.UUID or value is MISSING or value is UNKNOWN or value is NO_VALUE \
+            or isinstance(value, MutableObject):
         return 1
     return 2 if is_atom(value) else 0
 
@@ -471,7 +531,10 @@ def check_wrapped(value, wrapping: int, holder: str, wrapper: str) -> None:
 
 def canonical_for(value, holder: str):
     """:func:`canonical` of ``value``, with any ``ProtoValidationError`` naming ``holder`` (a root,
-    a mutable cell, a collection's element, key or value) the way a DBObject names its field."""
+    a mutable cell, a collection's element, key or value) the way a DBObject names its field.  None of them is a
+    record attribute, so :data:`UNKNOWN` and :data:`NO_VALUE` are refused (D83)."""
+    if value is UNKNOWN or value is NO_VALUE:
+        raise ProtoValidationError(f"{holder}: {_absence_error(value)}")
     try:
         return canonical(value)
     except ProtoValidationError as e:
@@ -500,13 +563,19 @@ def fold_hybrid(value, expand, _depth: int = 0):
     return result([fold_hybrid(child, expand, _depth + 1) for child in children])
 
 
+def _absence_error(value) -> str:
+    return (f"{value!r} is valid only as the direct value of a record attribute, never inside a list, tuple "
+            f"or map, nor as a root, a cell or a collection's element, key or value")
+
+
 def canonical(value, _depth: int = 0):
     """Validate ``value`` and return its canonical form.
 
     Supported: MISSING, None, bool, int, float (NaN allowed as a stored value),
     Decimal, str, bytes (``bytearray`` is converted), date, time, datetime,
     timedelta, UUID, atoms, ``MutableObject`` handles, tuples, and lists/dicts of supported values
-    (processed at any depth).  An instance of a subclass of a scalar type (an ``Enum`` with a
+    (processed at any depth).  :data:`UNKNOWN` and :data:`NO_VALUE` are accepted only as ``value`` itself, the
+    direct value of a record attribute (D83): inside a tuple, list or dict they are refused.  An instance of a subclass of a scalar type (an ``Enum`` with a
     ``str`` or ``int`` mixin, a ``StrEnum``, an ``IntEnum``, any subclass of ``str``, ``int``,
     ``float``, ``Decimal``, ``bytes`` or of the date and time types) becomes its plain base value
     (:func:`plain_scalar`): the class of a built-in subclass is not persisted, so the bytes
@@ -521,6 +590,10 @@ def canonical(value, _depth: int = 0):
     if cls is str:
         return check_text(value)
     if cls in _EXACT_SCALARS or value is MISSING:
+        return value
+    if value is UNKNOWN or value is NO_VALUE:
+        if _depth:
+            raise ProtoValidationError(_absence_error(value))
         return value
     plain = plain_scalar(value)
     if plain is not None:
@@ -550,12 +623,14 @@ def canonical(value, _depth: int = 0):
 
 
 def _canonical_leaf(value):
-    """:func:`canonical` of a value that is not a tuple, list or dict."""
+    """:func:`canonical` of a value that is not a tuple, list or dict, inside a container."""
     cls = type(value)
     if cls is str:
         return check_text(value)
     if cls in _EXACT_SCALARS or value is MISSING:
         return value
+    if value is UNKNOWN or value is NO_VALUE:
+        raise ProtoValidationError(_absence_error(value))
     plain = plain_scalar(value)
     if plain is not None:
         return check_text(plain) if type(plain) is str else plain
@@ -632,7 +707,7 @@ def _canonical_map(value, pairs: list):
         check_map_keys(k for k, _ in pairs)   # Python's dict already told these apart
     out = FrozenDict(pairs)
     if len(out) != len(pairs):                # subclass keys that are one base value
-        raise ProtoValidationError("Two keys of one map conflict as map keys (D58): "
+        raise ProtoValidationError("Two keys of one map conflict as map keys: "
                                    "they hold one base value")
     return out
 
@@ -645,7 +720,7 @@ def order_key(value, _depth: int = 0) -> tuple:
 
     Invariant (relied upon by :func:`rank_bounds` and by index range scans):
     every order key is a 2-element tuple ``(rank, payload)`` whose ``rank`` is
-    an int in ``range(16)``; payloads are compared only between keys of one rank.
+    an int in ``range(18)``; payloads are compared only between keys of one rank.
 
     Raises ``ProtoValidationError`` for NaN, lists, dicts and unsupported types.
     """
@@ -691,6 +766,10 @@ def order_key(value, _depth: int = 0) -> tuple:
         return (_R_ATOM, value.oid.int)
     if isinstance(value, MutableObject):
         return (_R_MUTABLE, value.name)
+    if value is UNKNOWN:
+        return (_R_UNKNOWN, 0)
+    if value is NO_VALUE:
+        return (_R_NO_VALUE, 0)
     if isinstance(value, (list, dict)):
         raise ProtoValidationError(f"{type(value).__name__} is not an orderable key")
     raise ProtoValidationError(f"Unsupported value type: {type(value).__name__}")
@@ -714,7 +793,8 @@ def is_orderable(value) -> bool:
 
     The single definition of orderability: the term model and the indexes use it.
     """
-    if value is None or value is MISSING or isinstance(value, _ORDERABLE_TYPES):
+    if value is None or value is MISSING or value is UNKNOWN or value is NO_VALUE \
+            or isinstance(value, _ORDERABLE_TYPES):
         return True
     if isinstance(value, float):
         return value == value
@@ -973,5 +1053,5 @@ def check_map_keys(keys, zone_forms=None) -> None:
     for key in keys:
         ids = map_key_ids(key, reading=reading, zone_form=reading and next(flags))
         if not seen.isdisjoint(ids):
-            raise ProtoValidationError(f"Two keys of one map conflict as map keys (D58): {key!r}")
+            raise ProtoValidationError(f"Two keys of one map conflict as map keys: {key!r}")
         seen |= ids

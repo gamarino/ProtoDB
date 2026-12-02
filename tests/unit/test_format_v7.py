@@ -39,10 +39,10 @@ def _v6_copy(tmp_path) -> Path:
 
 
 def test_constants():
-    assert fmt.FORMAT_VERSION == 7
+    assert fmt.FORMAT_VERSION == 8                  # 8: the feature semantic_evolution (D75)
     assert fmt.FEATURE_VERSIONS["preconditions"] == 7
     assert fmt.ROOT_WRITE_VERSION == 7
-    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7})
+    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7, 8})
     assert fmt.WRITE_FORMAT_VERSION == 4            # segments keep their lowest sufficient version
 
 
@@ -147,10 +147,12 @@ def test_v7_root_round_trips_on_the_wire():
     assert known and term == 3 and decoded == record and decoded.version == 7
 
 
-def test_protocol_version_16():
-    """R51: every node of a cluster applies the same validation; a protocol-15 message is refused."""
-    assert protocol.PROTOCOL_VERSION == 16
+def test_protocol_version_17():
+    """R51: every node of a cluster applies the same validation; a protocol-15 message is refused.  17
+    (D75): format-8 records may travel, so a protocol-16 message is refused as well."""
+    assert protocol.PROTOCOL_VERSION == 17
     msg = protocol.make_message("query", "n0", rid=1, inc=1, ballot=1, vs=0)
-    assert msg["v"] == 16
-    with pytest.raises(protocol.ClusterProtocolError):
-        protocol.validate_message(dict(msg, v=15))
+    assert msg["v"] == 17
+    for older in (15, 16):
+        with pytest.raises(protocol.ClusterProtocolError):
+            protocol.validate_message(dict(msg, v=older))

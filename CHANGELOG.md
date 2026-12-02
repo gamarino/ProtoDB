@@ -5,6 +5,540 @@ All notable changes to `proto_db` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- What a write found outlives the commit report (Task 22k, decision D99): a commit that violates a `warned` or
+  `audited` rule also stores its report under the rule in the new root `__semanticWriteReports`, where it stays until
+  the next commit that violates the rule or the next audit of it (`__commitReport` still describes only the commit of
+  its version). `SemanticSession.write_reports()`, `describe`'s `write_reports` and a query caveat's `write_report`
+  (absent when none) read it, so a caveat no longer reads `report: null` ("never audited") with nothing else while the
+  database recorded a violation at write time. Screened for agents as the audit reports; the experiment's baseline
+  `describe` leaves it out. `rules.query_caveats` takes the `write_reports` reader as a required argument. Format 8
+  (unreleased): the `rules/space` conformance vector changes.
+- Evaluation of an agent against the model's verified queries (Task 22j, decision D98): `python -m proto_db.agent.evaluate`
+  (and `proto_db.agent.evaluate.evaluate`, `evaluate_files`, `verify`) scores an agent's recorded answers to an
+  evaluation set (a JSON file of questions, each tied to a verified query with its parameters, or marked not
+  answerable) exactly. Each case is evaluated at the version its run read, from the server's usage log; a run that
+  read several versions, or a log that names none, needs `--version`, and a case evaluated at another version than
+  its run read is flagged, never scored silently. The ground truth is the verified query in force at that version (a
+  case follows a replacement through the statement's chain); numbers are compared as decimals, dates and cell names
+  exactly, `NOT ANSWERABLE` as the agent experiment does. Each tree the agent ran is run again at that version and
+  reported as giving the same result there or not (which does not prove the same definition); the report counts the
+  trust of the answers used, the tool calls and the bytes the server answered, and checks itself against its inputs
+  (SHA-256) and the database (`--verify`). An operator's command, never an agent tool; it writes nothing to the model
+  and publishes no accuracy figure. New server flag `--log-trees` (opt-in, with `--usage-log`): a `query` line also
+  holds the `tree` sent, the `trust` its answer stated and the `version` it read; the default log is unchanged. New
+  `operations.snapshot_of` and `operations.version_of`. The agent experiment's scoring (`score`, the reading of a
+  ground truth, the usage log) now lives in `proto_db.agent.evaluate`, which the harness imports: one definition of a
+  correct answer. Tutorial page 15a.
+- History for agents (Task 22i, decision D95): `operations.history(db, subject)` and the MCP tool `history` give the
+  statements about an element (a type, an attribute, a role, a rule, a defined concept) or a statement's chain over
+  time: what each did (`proposed`, `accepted`, `replaced`, `retracted`, `withdrawn`), its content, reason and
+  evidence, whether it is in force, the version of its commit and that commit's attribution (who proposed, who
+  decided). Screened as `describe` and `query` are: a statement about a personal or secret attribute, or what reads
+  one, a hidden label or a verified query agents are not offered keeps its status and attribution and is redacted.
+  `describe` takes `as_of` (the `ref` of a version, or a version number as history gives it) and reads the model as
+  that version declared it, screened by the stricter of that version's policy and today's. Neither is offered in the
+  experiment's baseline. Who wrote a statement and when are read from the statement record itself: a
+  `proto_db.catalog.Statement` now holds `attribution`, a copy of its commit's attribution written by the engine
+  (format 8, feature `semantic_evolution`), so `history` never walks the commits (a record written before the field
+  existed is read through them, down to its own version only).
+- Every query answer of the agent interface states its `trust` (Task 22i, decision D96), computed by the server:
+  `verified` (with the verified query's id, who verified it and in which version, from the statement's record) for a
+  verified query run by reference, resolved, screened and run on one version, the one it is in force in, `checked` when the call ran `check_query`'s diagnostics and found no error, `unchecked` otherwise. A
+  caller cannot supply it. Not in the experiment's baseline.
+- `check_answerable` answers `grounded` (Task 22i, decision D97): a word that equals a value an attribute declares
+  ("won", a value of `stage`) is grounded to that attribute and value, with `values_enforced`, and is no longer
+  `unmatched`. Only declared values are matched; stored values are never searched. Not in the experiment's baseline.
+
+- A query that compares or computes across the kinds the catalog declares is refused before anything is read (Task
+  22h, decision D93): `close_date > "2026-11-01"` (a date with a text), a `sum` of a text, `+` over a date. The
+  agent's `query` refuses it whatever is stored (before, over no dated deal it answered "no rows"), naming the
+  part and path of the tree, the operator, the terms and their kinds and how to write the constant (with its JSON
+  spelling); a program's `SemanticSession.query` refuses it the same way (one behaviour for every consumer), and
+  `check_query` and `diagnose` report it as the new diagnostic code `wrong_kind` (an error). An `in` whose list of
+  constants holds another kind than its term's is judged too. Every expression the model declares keeps D28 (false),
+  and so do queries over the stored structure alone and terms whose kind the catalog does not state. New:
+  `semantic.kinds.query_refusals`, `semantic.diagnostics.wrong_kinds` and `refuse_wrong_kinds` (since Task 22k
+  `before_reading` and `refuse_before_reading`).
+- A live MCP server follows a module another process installs (Task 22h, decision D94): on the module-list mismatch
+  or a module it could not load, it rebuilds its registry (`ObjectSpace.reload_registry`) and calls again, so
+  `propose` keeps working without a restart once the code is where the server imports from; without the code,
+  every tool tells the agent to ask the server's operator. The two registry errors now carry `listed_modules`
+  (type and message unchanged). Spec Q2 (no automatic rebuild) is unchanged for applications.
+- `describe` states `values_enforced` (true or false) on every field with `values` (Task 22h, decision D91): true
+  for a field of an enforced enumeration, false for an unnamed `Enum` or an enumeration that is not enforced. The
+  baseline `describe` leaves it out.
+- A required field missing raises `ProtoConstraintError` named `<type>.<field>.required` (Task 22h, decision D92),
+  like every structural rule refused at write; it is still a `ProtoValidationError`. It is now required on every
+  write path by one check, which judges what the write does: `update(..., field=None)` and `create(..., field=None)`,
+  accepted before, are refused, as is an intent's, a migration's or a data module's write that sets it to nil. An
+  entity already stored with a nil required field stays writable (its other fields can be updated and it can be
+  related to); setting the field repairs it `audit("<type>.<field>.required")` names such entities.
+- The agent's `propose` refusal names the fields a proposal lacks or does not take (`'attribution'`), instead of
+  ending "it states no status"; the MCP server's instructions (outside the baseline) say that an unmatched word is
+  settled from what `describe` states or that part is not answered. The experiment baseline's instructions and
+  tool descriptions are unchanged, byte for byte (now pinned by a test); `check_query`'s description outside the
+  baseline lists `wrong_kind`.
+
+- Every expression of the model is checked against the declared kinds when it is installed (Task 22g, decision
+  D90): a computed attribute, an aggregate or a rule that applies arithmetic, `sum` or `avg` to a declared kind other
+  than int or decimal (a `float` field divided, a text summed), or `and`/`or`/`not` to a value that is not a boolean,
+  is refused at install (`ProtoValidationError` naming the element, why, and what to write instead); so is such a
+  defined concept when proposed and such a data module's computed attribute. The kinds are those of the model in
+  force: a field a `change_type` migration made decimal can be divided. Before, it installed and failed on
+  every read. A comparison of two kinds keeps its meaning (false, D28) and installs. A catalog an earlier revision
+  stored is not refused.
+- An aggregate answers in the declared kind of its term (Task 22g, decision D89): a sum of a decimal term over no
+  member is the decimal 0 (the agent interface's string `"0"`, as every decimal), not the bare int 0, ungrouped,
+  grouped and through a verified query whose parameter matches nothing; a computed attribute reads in its
+  expression's kind (a maintained decimal aggregate, stored as the integer 0 until a member moves it, reads as
+  the decimal 0). An int sum stays an int; a sum of a decimal term over ints an earlier writer stored now answers a decimal too;
+  nothing stored changes. Where the catalog does not state a term's kind (an alias, a root origin), answers are as before. New module `proto_db.semantic.kinds`: the
+  kind of an expression's value from the kinds the catalog declares.
+- Caveats follow the expression's dependencies (Task 22g, decision D88): a query term that reads a computed
+  attribute, an aggregate or a defined concept now carries the caveats of the operational rules over what that
+  expression reads, at the path of the term, in Python and through the agent interface. Before, a sum of the users'
+  `pipeline` came back with no caveat while a sum of the deals' `amount` it adds up carried two. The unit warnings
+  of `check_query` follow the same walk: a sum of `pipeline` warns that the unit of `amount` is not checked.
+- A promoted level survives a restart, whatever the module file restates (Task 22g, decision D87): how strongly the
+  model holds its data (a field's `required`, a rule's `enforced` and `level`, an end's bound, a type's `abstract`
+  or `complete`, an enforced enumeration) is stored state, changed by audited promotions and accepted relaxations.
+  A process whose module file states such a level as its install stored it or as the model holds it now opens the
+  database with the stored level (before, restating a promoted level in the file was refused as "code that differs
+  from the stored semantic catalog"); a file that states a level lower than the stored one is refused naming a
+  `relax` migration, and one that states a higher level is refused naming `promote`. The stored catalog is never
+  rewritten from the file.
+- One audit of what a transaction makes stricter (Task 22d, decision D77): the commit of a transaction that
+  changes the statements in force audits, over the stored data and the transaction's final composition, every rule
+  it makes structural (`promote`, accepting a `tighten`) and every structural rule whose defined concepts it changes
+  (accept, replace, retract), whatever their order; refused while a stored entity would violate one
+  (`ProtoValidationError` naming the rule and the violators); its own writes are checked, and a concurrent violating
+  write conflicts. `promote` and accepting a `tighten` no longer refuse when called: the commit does. Retracting a
+  defined concept that a rule reads is refused, naming the rule. `describe` states every rule's `level`, structural
+  included. Operational rules are not affected by a concept change: they report.
+- Defined concepts (Task 22d, decision D74): a `defined_concept` that other statements describe (a `definition`, a
+  label) is replaced with one `replace`: the replacement composes at the place the concept was first accepted, so the
+  statements about the element keep composing onto it with the new expression (before, the composition refused the
+  replacement as "not an element of the model"). A version read before the replacement still shows the old
+  expression. Retracting a defined concept while statements in force describe it is refused, naming them; retract
+  them first. A replaced defined concept keeps its place among the type's attributes.
+- ER and UML additions (decision D84; spec section 11; format 8, feature `semantic_evolution`):
+  - Multiplicity bounds: an end's cardinality may be `n..m` or `n..*` (`Relation(..., cardinality="one-to-1..20")`,
+    a pair spelled `<inverse end>-to-<this end>`; `RelationTo(..., cardinality="1..*")`;
+    `Role(..., inverse_cardinality=...)`), checked at commit (`ProtoConstraintError` named `Type.end.cardinality`)
+    and verbalized ("from 1 to 20", "at least 3").
+  - Named enumerations: `Enum(*values, name=..., enforced=..., meaning=...)` declares an `Enumeration` record
+    (alias 39) shared by every field that names it; an enforced one refuses another value on every write
+    (`ProtoConstraintError` named `Type.field.enumeration`). New `SemanticSession.describe_enumeration(name)`. An
+    unnamed `Enum` is written as before.
+  - Generalization: `__abstract__`, `__complete__` and `__disjoint_with__` refuse a direct instance (`create`,
+    `relate`) and a reclassification into such a type or between disjoint types; disjointness composes
+    symmetrically, and a type under two disjoint types is refused.
+  - Stricter rules over stored data: an install that makes a stored type abstract or complete, gives a stored field
+    an enforced enumeration or adds a lower-bounded end to a stored type is refused; the change is a `tighten`
+    promotion, `SemanticSession.promote(subject, reason=..., to={"abstract": True} | {"complete": True} |
+    {"cardinality": "n..m"} | {"enforced": True})`, audited over the stored data; `{"enforced": True}` on a field
+    that names a described enumeration makes it structural once every stored value is a member. Accepting a declared
+    `tighten` runs the same audit as `promote`. `1..*` is verbalized "one or more". Data modules declare none of the additions; the
+    agent's baseline `describe` leaves them out.
+  - Relationship keys (Task 21): a relationship's `__key__` (its first name a role with an inverse, then roles and
+    stored fields) is unique among the atoms one owner's end holds, checked at commit on the atoms the commit adds
+    (`ProtoConstraintError` named `Relationship.key`, naming the key and the owner's key, never a key value); the
+    owner is read and written by the commit, so two concurrent atoms of one key conflict. An install that gives a
+    stored relationship a key audits the stored owners first (refused while one holds a duplicate); a `change_type`
+    of a key field is refused and a rename keeps the key. An upgrade never makes stored data stricter: a relationship
+    key a catalog stored before this revision is described only (`describe(...)["key_level"] == "not_enforced"`,
+    `SemanticSession.audit("Relationship.key")` reports its duplicates) until
+    `SemanticSession.promote(relationship, to={"key_enforced": True}, reason=...)` audits and enforces it. New
+    fields `Relationship.key_enforced` and `Module.keys_enforced` (the install writes it on a module that states a
+    relationship key), each version 8; a key alone is unchanged.
+  - Lifecycles (Task 21): `Field(Enum(...), transitions={state: [states]})` refuses, on every write path, an update
+    from a state to a value outside its transitions (`ProtoConstraintError` named `Type.field.transitions`); a state
+    that is not a key is final, a creation may set any declared value, and writing the current value is no
+    transition. The lifecycle is verbalized ("Each Sales order's state changes from A to H, X or C, and from H to A
+    or X; X and C are final.") and stored as the Attribute's `transitions` (version 8). A lifecycle given later needs
+    no audit (it constrains changes, not stored states). Data modules declare neither; the agent's baseline
+    `describe` leaves both out.
+  - The ERP example (`examples/tutorial/erp_sales.py`) states them: `erp.Party` abstract and complete, disjoint
+    companies and individuals, key accounts and distributors, the enforced `erp.OrderState`, an order's lines `1..*`
+    and a delivery's packages `1..20`, one line per product (`erp.OrderLine.__key__ = ("order", "product")`) and the
+    order's lifecycle (`{"A": ["H", "X", "C"], "H": ["A", "X"]}`). Chapter 13 of the semantic model tutorial runs
+    every sample. New conformance vectors `catalog/uml-canonical.msgpack` and `catalog/enumeration-record.msgpack`
+    (README step 22), `catalog/keys-lifecycles-canonical.msgpack` and `catalog/lifecycle-attribute-record.msgpack`
+    (README step 23; added files).
+- Notes (decision D82; spec sections 10.2, 7.3 as amended): an entity may carry values under names its type does not
+  declare, in a separate namespace. `SemanticSession.note(handle, name, value)` (or `version.note(name, value)`)
+  writes one (`None` removes it), `SemanticSession.notes(handle)` (`version.notes()`) reads them, and
+  `SemanticSession.notes_usage(type_name=None)` counts, per type and note name, the entities that carry it. Notes
+  live in the new root `__semanticNotes` (`catalog.atoms.NOTES_ROOT`: a Dictionary from entity cell name to a
+  Dictionary from note name to canonical value), never in the entity's record nor in a catalog record's `ext`: a
+  plain write of an undeclared name is still refused, and reading a note's name as an attribute still returns `None`
+  (E5). A name the type declares is refused ("write the field"), and so is a name a subtype declares or a migration
+  made perennial (E3), a name that is not an identifier and a link to an entity. The unit of a note write is the
+  entity's key in the root (the root whole while it does not exist yet: two first notes conflict); a note write
+  also holds the catalog as a precondition. New module `proto_db.semantic.notes`. `promote_note` migrations
+  (`declare_migration("promote_note", "Type.field", conversion=None)`) of a declared stored field convert on read a
+  record that lacks the field while its entity carries the note of that name, through the optional conversion (which
+  reads the note under the field's name); backfill writes the field and leaves the note. `Version.note` and
+  `Version.notes` are methods now: an attribute named `note` or `notes` reads as `version["note"]`. The agent
+  interface shows only the description note kinds it lists (`agent.operations.AGENT_NOTE_KINDS`, fail closed), and a
+  `rule_exception` note only when its rule reads no withheld attribute; entity notes are not part of it. A version a
+  role binds is converted without notes on every read path, so a promoted field of a version bound before the
+  promotion reads `None`. No new record type and no new format feature: the root holds Dictionaries and canonical
+  values; no conformance vector changes.
+- Data modules change only descriptive fields of an element that already exists (fail closed, D76): `label`,
+  `help`, `meaning`, `synonyms`, `examples`, `caveats`, `group`, `order` (of a rule `meaning`, `message`); any other
+  field stated must equal the composed value, so a data module can no longer add `values` or a `unit` to a code
+  field, nor lower the `sensitivity` the agent interface screens by. `install_module` refuses at the call an install
+  that disagrees with a data extension in force. New conformance vector
+  `vectors/catalog/data-extensions-canonical.msgpack` (README step 21; added file, no format change).
+- Data modules (decision D76 completed for layer 2; spec section 10.1; no format change: the value is the
+  `VALUE_OR_RECORD` Extension ref of Task 9): `SemanticSession.extend(type_name, *, elements, entity=None,
+  module="data")` proposes a `data_extension` statement whose value is an Extension record of the data module
+  `data:<module>`, declaring fields, computed attributes (by expression, which may be given as text), roles and
+  operational rules of a type the code declares, in the items of the neutral model. Accepted, it composes after the
+  code modules and before every other statement, whatever the commit order (spec 4.3), by the module fold itself:
+  a data element merges as a module's, subtypes inherit it, an inverse end is created on its target, and its
+  `provenance` names `data:<module>` and then the statement ids. A data-declared field is written and read through
+  the session like a code field (absent reads `None`); a data-declared computed attribute is evaluated from its
+  expression, in reads, queries and the agent interface (whose screening of withheld attributes applies). The code
+  layer (`code_entities`) excludes data extensions, so a database extended by data opens in a process with the code
+  modules alone (spec 4.4). Refused (`ProtoValidationError`): a field only migrations and the composition write
+  (`aliases`, `retired`, `storage`, `provenance`), an intent, a maintained aggregate, a `default`, a
+  computed attribute without an expression or redefining one the code declares, a structural change of an element,
+  a new type, a structural entity-level field, a new required field, a role with cardinality `one` or `1..*` at
+  either end and an enforced rule (the last three are promotions, audited, spec 6.4); a name a migration made
+  perennial (E3, `migrations.reused_names`) or that a statement in force gives another element. A data extension
+  is never retracted nor replaced. An install of code that disagrees with a data extension in force is refused
+  (`ProtoValidationError`), never reported as a corrupt database. Tutorial chapter 12's data-module samples run.
+- Promotion of a rule (decisions D77 and D78 completed; no format change): `SemanticSession.promote(rule, *, reason)`
+  makes an operational rule (`Type.constraint`) structural, or a stored field (`Type.attr`) required, as a `tighten`
+  migration. In the calling transaction it audits the rule over the version the transaction read (outside every
+  lock) and is refused with `ProtoValidationError` naming the number of violators and of exceptions in force when
+  either is not zero (an exception in force in the version read counts even when the promoting transaction retracts
+  it, and an exempted entity counts as a violator); otherwise it writes the migration's proposal and its acceptance in the same commit, with the
+  audit report. The acceptance is subject to the acceptance policy, so an agent can propose a `tighten`
+  (`declare_migration("tighten", ...)`) but never accept one, and accepting a `tighten` always runs the audit in the
+  accepting transaction. The audit reads every cell of the type family through the transaction, so a violating write
+  that commits first conflicts the promotion (whose retry audits again); one that commits after it conflicts on the
+  catalog and its retry is refused by the structural rule; a violating write of the promoting transaction itself is
+  refused at its commit. Audits now cover an entity reclassified into the rule's type from a cell named for a
+  supertype. Fixed: an enforced invariant that reads a renamed or retyped element is re-checked when the value
+  changes under its storage key (a write to such an element no longer skips the check).
+- Declared migrations, second part (decision D78 continued; no format change): `proto_db.semantic.migrations.backfill(db,
+  statement_id, *, attribution, batch=100, on_batch=None)` rewrites the records a migration still converts as
+  ordinary commits of up to `batch` records, in cell-name order; each batch reads every record it rewrites through
+  its transaction (a precondition), so a concurrent change conflicts the batch, which retries; its state changes
+  (`backfilling`, then `complete`) are replacements the acceptance policy evaluates. It is resumable and idempotent
+  and returns `{"converted", "remaining", "state"}`. A migration is moved to `complete` (by a backfill or by
+  `replace`) only by a transaction that reads every cell of its type family and finds no record still in its `from`
+  shape; history is never rewritten, and an earlier version keeps converting on read. `migrations.dry_run(db,
+  statement_id, *, as_of=None, sample=20)` evaluates a proposed or accepted migration over a snapshot and reports
+  `{"version", "converted", "failures", "sample"}`; it writes nothing. New operations: `relax` (`required` false, a
+  wider cardinality of the same storage, or an enforced constraint made operational at a level), `attribute_to_role`
+  (a text field of cell names becomes an optional role; the field is retired; a name of a cell that does not
+  exist fails the conversion, so no dangling link is written) and `relation_to_relationship` (a
+  `many` end of entities becomes the end of a relationship; its old members read as transient relationship atoms
+  until a write or a backfill stores them). `SemanticSession.reclassify(handle, type_name)` changes an entity's type
+  in its cell, keeping its identity, history and links, to the cell's type or a subtype of it (R260); a move that
+  is not to a subtype is refused while a link designates the entity through a role that requires the narrower type. Declaring a
+  `reclassify` migration is refused: a reclassification is a data write of one entity.
+- Declared migrations, first part (decision D78, **format addition**): `SemanticSession.declare_migration(op,
+  subject, *, to=None, conversion=None)` proposes a statement of the new kind `migration`, whose value is the new
+  record `proto_db.catalog.Migration` (alias 38: `op`, `from`, `to`, `conversion`, `state`); accepting it changes
+  the model, and declaring rewrites no entity. This revision builds `rename` (the old name stays as an alias, read
+  always and written until the migration is `complete`), `change_type` (with a conversion, an expression that reads
+  the converted attribute and constants only, whose result must be of the new kind) and `retire` (hidden from
+  current reads, `describe`, `list_entities`, queries and writes; a read of it is refused naming the migration; a
+  snapshot of an earlier version still sees it). A record stores each element under a storage key (the new optional
+  `storage` field of an Attribute or a Role: a change of type moves the attribute to a fresh key `name~k`, so a
+  change back to an earlier kind is never mistaken for an old value), and stored records are converted when read,
+  by the key they hold (`proto_db.semantic.migrations.convert`: a pure, idempotent function of the stored record and
+  the migration records, refused with the space root held); every semantic write writes the converted shape. An
+  alias keeps resolving everywhere a name is read: catalog expressions, keys, index paths, inverses, and Python
+  attribute access inside a semantic operation (a computed attribute, an invariant, an intent). Names are perennial
+  (E3): an alias or a retired name is refused for a later module (a new subtype and an extension of a supertype
+  included), statement or migration. Retiring an element the catalog's own declarations read is refused; a
+  migration is never retracted, and a replacement only moves it to a later `state`. `describe` lists a type's
+  `migrations`. A `Migration`, and an `Attribute`, `Role`, `Entity` or `Relationship` that carries `aliases`,
+  `retired` or `storage`, use the format-8 feature `semantic_evolution`, so an older reader refuses them; data
+  without migrations is unchanged.
+  Conformance: new `vectors/catalog/migrations-canonical.msgpack` and `vectors/catalog/migration-record.msgpack`,
+  over `migrations_model.json`.
+- Unknown and no value (decision D83, **format addition**): `proto_db.UNKNOWN` (the value exists and is not known)
+  and `proto_db.NO_VALUE` (it is known not to exist), opt-in per field with `Field(..., unknown_allowed=True)`; a
+  semantic write of either to another field is refused. An absent attribute still reads `None` (R150): nothing
+  changes for code that does not use them. They are stored as the tags `@unknown` and `@novalue`, valid only as the
+  direct value of a record attribute; a record holding one, and an `Attribute` that carries `unknown_allowed`, use
+  the format-8 feature `semantic_evolution`, so an older reader refuses them as not supported; data without them is
+  unchanged. Expressions: `is_unknown` and `has_no_value`; every comparison with either value is false (`!=`
+  included), a logic operand that is one counts as false, arithmetic propagates them, and `sum`, `min`, `max` and
+  `avg` skip both. Queries: `order_by` sorts them last, `group_by` keeps each in its own group, and the answer adds
+  the caveat `{"kind": "skipped_unknown", "skipped", "path"}` for the unknown values an aggregate skipped; the
+  agent interface spells them `{"unknown": true}` and `{"no_value": true}`. Index keys read either as missing. A
+  rule compared against `UNKNOWN` does not hold unless it admits it with `is_unknown`. Conformance: new
+  `vectors/unknown/space/`, `values/unknown.msgpack`, `values/novalue.msgpack`, five `invalid/value-unknown-*` /
+  `value-novalue-*` vectors and twenty expression cases.
+- Rule levels, exceptions and commit reports (decision D77, **format addition**): an operational rule
+  (`Invariant(..., enforced=False, level=...)`) is `described`, `warned` or `audited` and never refuses a commit;
+  `proto_db.semantic.rules` (`LEVELS`, `effective_level`, `exempted`, `REPORT_SAMPLE`). A commit evaluates its
+  `warned` and `audited` rules on the entities it writes, outside the root lock, skipping the entities a
+  `rule_exception` statement exempts, and stores what they violated as the version's commit report
+  (`SemanticSession.commit_report()`; the root `__commitReport`, a List of the new record
+  `proto_db.catalog.ValidationReport`, alias 37, removed by the next commit that has none). The statements
+  `rule_level` and `rule_exception` apply to operational rules only. **Behaviour change:** a constraint's `enforced`
+  is now structural: a later module that redefines it with another value is refused (it changes only through a
+  migration), and so is a later module that redefines an `enforced=False` invariant (to change its `meaning`, say)
+  without restating `enforced=False`, since an omitted `enforced` means `true`: restate it. A `warned` or `audited`
+  rule that reads another entity cannot be checked at commit: a module or a `rule_level` statement giving it that
+  level is refused, and `describe` marks one held by another writer's catalog `not_checked`, at level `described`. A `Constraint` that carries `level` is a version-8 record (feature `semantic_evolution`); data without
+  levels or reports is unchanged. Conformance: new `vectors/rules/space/` and `vectors/catalog/constraint-level.msgpack`.
+- Audits, reports and caveats (decision D77, completed; **format addition**): `SemanticSession.audit(rule)` runs an
+  operational rule over every stored entity of its type and subtypes and stores the report (`ValidationReport` of kind
+  `audit`, about the version the audit read) under the rule in the new root `__semanticReports`; `rules.audit_at(
+  snapshot, rule)` reproduces it from that version, `SemanticSession.reports()` reads the latest of each rule and
+  `describe` shows them in `reports` with their versions. A query answer carries `caveats` (the rule, its level, its
+  latest report and the paths of the terms) when it reads an attribute an operational rule reads; the agent
+  interface drops what concerns a rule that reads a withheld attribute. `Invariant(..., examples_conforming=(),
+  examples_violating=())` states records the rule must accept and refuse, which `SemanticSession.verify_model()`
+  checks without the database; a `Constraint` that carries them is a version-8 record. Conformance: new
+  `vectors/reports/space/` and `vectors/catalog/constraint-examples.msgpack` (additive).
+- Agents write only proposals (decision D81): the MCP tool `propose` (`operations.propose`) writes a statement
+  `proposed` under the attribution the server was started with (`python -m proto_db.agent --agent-name
+  --on-behalf-of`), so an agent can never accept; `verified_queries(type)` lists the verified queries in force and
+  `query({"verified": id})` runs one under the same screening as any query; `describe` adds a `verbalization` of the
+  roles and rules (`proto_db.semantic.verbalize`, derived on every call, never stored). `--baseline` serves the
+  2026-11-18 interface only, which the agent experiment's modes use.
+- Queries: `group_by`, `order_by` and `limit`, and the aggregates `min`, `max` and `avg` in the query tree (rows
+  `{"group": [...], <op>: value}`; a `limit` still reads every member, D73). Every question of the semantic kit's
+  experiments is now one tree: `POST` and `ERP_POST` and the `post` key of `ground_truth` are removed (decision D79).
+- Expressions: `/` (exact decimal, division by zero is an error), `in`, `is_missing`, and the aggregates `min`, `max`, `avg`
+  (conformance case `reserved-operator-not-supported` now uses `exists`; `division-refused` became `division-int-by-int`).
+- Agents: `check_query(tree)` (`proto_db.semantic.diagnostics.diagnose`, `proto_db.agent.operations.check_query`) says
+  before a query runs what the catalog says about it: `mixed_units`, `undeclared_value`, `wrong_direction`,
+  `many_step` and `caveat`, each with the path in the tree, the element, the catalog's statement and a repair.
+  `python -m proto_db.agent --checked` serves the tool and lets `query` answer the diagnostics instead of rows when
+  one is an error; the agent experiment gains mode C, `checked` (decision D80).
+- Agent experiment: an ERP schema of 26 types and questions that depend on meaning (spec section 9)
+  (`examples/tutorial/erp_sales.py`, `docs/kit/semantic/erp_experiment.py`, `benchmarks/semantic/questions-erp.json`).
+- Agent experiment: `--schema`, `--repetitions` (default 5), `--combine`, and `python -m proto_db.agent --usage-log`
+  (tool calls and context bytes counted on the server side).
+- Attribution on the commit (decision D75, **format addition**): `db.run(fn, attribution={"agent": ..., "on_behalf_of":
+  ..., "activity": ..., "source": ...})` and `db.new_transaction(attribution=...)` declare who makes a commit (`agent`
+  required, each value a non-empty `str`, `ProtoValidationError` otherwise); `HistoryEntry.attribution`,
+  `Snapshot.attribution` and `Transaction.attribution` read it back, `None` when unknown. It is stored as the new
+  built-in record `proto_db.catalog.Attribution` (alias 35) referenced by the optional field
+  `DatabaseRoot.attribution`. A commit without attribution writes the database root exactly as before, and older
+  versions read as unknown. Declared by the writer, not authenticated.
+- Format 8 and cluster protocol 17 (decision D75): the new feature `semantic_evolution` covers the evolving semantic
+  model's record types (alias 35 and later). A space whose commits use it gets version-8 segments and roots, which
+  2.0.0rc5 (format 7) refuses with `ProtoNotSupportedError`; a space that does not use it is unchanged. Nodes of
+  protocol 16 and 17 do not exchange messages. Conformance: a new `vectors/attribution/space/`
+  (`attribution_database`); the cluster message frames and `message-*` invalid vectors change with the protocol
+  number, and the first unread format's invalid vectors are now `root-version-9` and `segment-version-9`.
+- Statements about the model (decisions D74, D76, **format addition**): the semantic session gains `propose`,
+  `accept`, `replace`, `retract`, `withdraw` and `statements`. A statement is the new built-in record
+  `proto_db.catalog.Statement` (alias 36, feature `semantic_evolution`) in the root `__semanticStatements`, written
+  once and closed only by a later statement that supersedes it; its commit order (`transaction`, `sequence`) is
+  stored, and statements in force compose in that order, never in id order. Retracting a replacement restores the
+  statement it replaced, recursively along the chain. The kind `definition` composes into `meaning` and joins the
+  element's `provenance`; on an inherited element the most specific definition wins whatever the commit order, so
+  a statement on the parent's element never overwrites a subtype's own statement or code redefinition. A proposal or a withdrawal writes only `__semanticStatements`, so
+  it never conflicts a concurrent data write; an acceptance, a replacement or a retraction recomposes
+  `__semanticCatalog` and does. `ObjectSpace(accept_policy=...)` decides who may accept, replace or retract,
+  evaluated outside every lock; the default refuses a transaction without attribution or attributed
+  `on_behalf_of` someone. The stored `SemanticCatalog` gains `code_entities` (the code layer, only when statements
+  are in force), and loading verifies the code layer against the modules' code and the statements' composition
+  against `entities`. A catalog without statements is written exactly as before. Conformance:
+  `vectors/catalog/statements-canonical.msgpack` (`statements_model.json`, README step 16) and
+  `vectors/catalog/statement-record-value.msgpack`; no existing vector changes.
+- Statements: the kinds `scope_note`, `example`, `history_note`, `editorial_note`, `pref_label`, `alt_label`,
+  `hidden_label`, `value_meaning` (subject `Type.attr=value`, a declared value), `not_to_confuse_with`, `mapping`
+  (`(relation, term)`, relation `exact`, `close`, `broader` or `narrower`), `defined_concept` (a computed attribute
+  `Type.name` with a free name, evaluated from its expression on read and in queries), `origin` (`entered`,
+  `derived`, `imported` or `inferred`) and `verified_query` (`{"question", "tree"}` on `Type` or `module:name`)
+  (decision D74). `pref_label` and `alt_label` compose into `label` and `synonyms`; a hidden label matches in
+  `check_answerable` and is never shown; the other kinds are returned by `describe` under `notes`. `describe(type,
+  qualifiers=...)` (semantic session and agent operation) composes the qualified statements that apply, most
+  specific last. Two statements in force of one subject and kind and equal specificity (unqualified included) with
+  different values are a conflict: `describe` reports it under `conflicts` and neither composes; a new value is
+  stated with `replace`. An acceptance or a replacement now retires its target unless it is itself retracted (in a
+  chain of replacements only the last is in force). `check_answerable` returns `not_to_confuse_with` for matched elements.
+  `proto_db.semantic.statements.coverage(db, type_name)` and `SemanticSession.coverage` report, per attribute, the
+  declared origin, how many entities have a value and the source of each entity's current version (a history
+  walk). No format change. The ERP experiment's database states what "sales" means per business unit and what each
+  order state code means.
+- Verified queries take parameters (Task 22f, decision D86): a `verified_query` statement may declare
+  `parameters` (`{name: value kind}`, the kinds of a `Field`'s `value_type`), and its tree reads each as
+  `["param", name]`. A reference binds them, `{"verified": id, "parameters": {"since": {"date": "2026-06-15"}}}`:
+  every declared parameter and no other, each value judged as a write of its kind is (`accepts_value`; an `int`
+  widens into a `decimal`), a refusal naming the parameter and the kind, never the value. The bound tree is screened
+  as any query. `verified_queries`, `describe` and the MCP `verified_queries` tool list the parameters; the MCP
+  `query` tool takes the reference. The declaration is checked when the statement is proposed. No format change
+  (the parameters live in the statement's value); not served by the experiment baseline.
+- `Database.snapshot_at` takes the text form of a version reference, the `ref` that `version()` and every agent
+  answer give (base64), as well as the bytes (Task 22f); text that is not base64 is a malformed reference.
+- Type-wide queries (Task 22e, decision D79): a query's `from` may be `["extent", "erp.Opportunity"]`, every
+  current entity of the type and of its subtypes, in cell name order (an entity reclassified into a subtype is
+  found in its supertype's cell). `of_type`, `where`, `select`, the aggregates, `group_by`, `order_by`, `limit` and
+  `as_of` apply as for any origin: "total revenue across all opportunities" is
+  `{"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]}`. A term the type does not
+  declare is refused before reading; `check_query`, the diagnostics and `explain` know the origin. Inside a
+  transaction the extent reads the cell names and every cell of the type family, so a concurrent creation of an
+  entity, or a change of one, conflicts a commit that relied on it. The agent interface screens it as any origin
+  (withheld attributes are never read; an extent of a type the catalog does not describe is refused) and the MCP
+  `query` description names it; raw mode refuses it (no catalog says what a type's family is).
+- `SemanticSession.unrelate(atom)` and `unrelate(type_name, **roles_and_fields)` (also `intent_context().unrelate`):
+  remove one relationship atom from every end that holds it, as an ordinary semantic write (the owners are
+  preconditions; the commit checks lower bounds such as `1..*`). The repair path of a duplicate under a relationship
+  key and of an atom that violates a rule, without a raw write (decision D84). Not available to agents. An atom read
+  through a migration of its relationship (a new record) is found by the stored atom it reads.
+
+### Changed
+
+- The stored statements are decoded once per statements root (final review I1, decision D104): a bounded cache
+  (`proto_db.semantic.statements.STATEMENTS_CACHE_SIZE`, 16 roots) keyed by the root's stored identity, so it is
+  never stale; the migrations in force of a stored root are derived once as well. With 6000 proposals a program
+  query went from 277 ms to 2.5 ms and an ordinary `create` commit from 566 ms to 9.7 ms on the reviewer's probe.
+- The agent interface bounds the open proposals of one attribution (decision D104): `operations.propose` takes
+  `max_open` (default `operations.OPEN_PROPOSALS_LIMIT`, 100), the MCP server `max_open_proposals` and its command
+  line `--max-open-proposals N`. One more proposal is refused with a message that says a person makes room by
+  accepting or withdrawing one. A program writing through the semantic session is not bounded.
+- An agent's `describe` (the baseline's included) redacts the notes about an element `history` redacts (final
+  review M1, amending D95): a note on a personal or secret attribute, a value of one or an element that reads one
+  keeps its kind and becomes `{"redacted": why}`; a `Type.attr=value` subject is cut to `Type.attr`. The composed
+  meaning and labels stay.
+- A division in a catalog expression or a query whose quotient underflows (too small to keep its digits) is
+  refused with the overflow's message, never answered as a silent zero (Task 5 review minor, final review M5).
+- The package version is `2.0.0rc6.dev0` (final review M2): this tree writes format 8 and protocol 17, which the
+  published 2.0.0rc5 refuses, so it no longer reports that version.
+- An install or a data extension that declares an element named like a defined concept in force on the type, a
+  supertype or a subtype is refused (final review C1, decision D103). Before, the module's element silently replaced
+  the accepted definition for every consumer, and a structural rule reading the name became stricter over stored data
+  with no audit. The message names the module, the element, the concept and its statement, and the ways out (retract
+  the concept, or give the module's element another name). An install racing the acceptance is refused at its
+  commit. A catalog a development build wrote with such a clash still opens and composes as before.
+- A `defined_concept` statement that states qualifiers is refused (Task 22m, decision D101): queries read the model
+  without qualifiers, so no query would ever compute it, while `describe` in its scope showed it as if it were in
+  force. `propose`, `accept` and `replace` refuse it (the agent's `propose` too), with a message that says why and
+  what to state instead: the concept without qualifiers, one concept per case under its own name when the computation
+  differs, or a qualified `definition` or `scope_note` about it to scope what it means. Statements are unreleased
+  (format 8), so no released catalog holds one; one written by a development build still reads, is withdrawn or
+  retracted as any statement, is described in a qualified view with `not_computed` (the plain reason), a query
+  that names it is refused saying that no query computes it, and `diagnose`/`check_query` answer it with the new
+  error finding `not_computed` (`DIAGNOSTIC_CODES` gains it; a `checked` query stops on it). The experiment's baseline `describe` leaves the field
+  out.
+- A plain query carries the unit findings (Task 22m, decision D102): `SemanticSession.query` and `operations.query`
+  without `checked` now carry, in `"diagnostics"` beside the rows, the `mixed_units` findings `diagnose` and
+  `check_query` give for a `sum`, `min`, `max` or `avg` over an attribute with a `<dimension>:<path>` unit (an `error`
+  when a group holds more than one unit, a `warning` when the unit cannot be checked): the same computation
+  (`diagnostics.unit_findings`, one probing query read through the query's own session, so inside a transaction
+  the finding judges its own pending writes as the rows do, and the probe's reads join its read set), never a
+  refusal, so a sum across
+  currencies is no longer a silent number. Nothing that answered before is refused. The experiment's baseline and raw
+  mode answer as before; the non-baseline `query` tool description says so (the baseline tool texts are unchanged).
+- A module file that states a rule's level after a promotion (Task 22k, amendment to D87): the rule is unchanged (the
+  file restates the install's level or the model's level now, exactly), and the refusals now say so. A level between
+  the two (`audited` over an install `warned` promoted to structural) has its own message, naming both acceptable
+  levels, why, and the `relax` migration that would hold it; every strength refusal names both acceptable statements;
+  a level change between operational levels names the `rule_level` statement, no longer `promote`.
+- A comparison with a value outside a field's declared `values` is never a silent 0 (Task 22k, decision D100). Over
+  enforced values (a named enumeration declared enforced) a filter that can never match, whatever is stored (it
+  requires, as the `where` or one of its `and` conjuncts, an `==` with such a value or an `in` that lists only such
+  values), is refused by every query before reading, a program's
+  `SemanticSession.query` and the agent's `query` (`ProtoValidationError`), and `check_query` reports an error.
+  Every other comparison with such a value (`!=`, an ordering, an `in` that also lists a declared value, a branch
+  of an `or`, `not in`, a negated `==`) runs, and so does any comparison over values that are only described: the answer carries the
+  `undeclared_value` warning in `diagnostics` (a program's answer gains that key when there is a warning), and
+  `check_query`/a checked query report a warning (`ok` true) where, over described values, they reported an error.
+  Nil is never an undeclared value. A `verified_query` statement is checked by the same rule when it is proposed or
+  accepted, and refused with the query's own message. The experiment's baseline answers as before.
+- Renamed (Task 22k): `diagnostics.refuse_wrong_kinds` is now `refuse_before_reading` (it also returns the
+  warnings), and `diagnostics.wrong_kinds` is now `before_reading` (the static findings of both codes). No alias was
+  kept for the old names: both were added in this unreleased cycle (Task 22h) and never released.
+- The evaluation of an agent reports a ground truth its version refuses as "refused ground truth" (Task 22k,
+  amendment to D98), naming the verified query, and scores no case against it; it is never counted as the agent's
+  error. A case whose `parameters` do not bind to its verified query (a value of
+  another kind, a parameter missing or undeclared) is reported as the case's error, naming its parameters (Task 24).
+- A query over the end of a relationship answers a condition on a field a migration renamed or retyped through the
+  conversion, never from an index (Task 24, D78): the planner read stored records by the query's name, so atoms
+  written before the rename (an atom is never rewritten) or a field an index keeps filed under its old key were
+  missed.
+- To a question the database cannot answer, the evaluation's verdict depends on what the answer line holds (Task
+  22k, amendment to D98): a figure the scorer reads (a number, a date or a cell name, alone or in a sentence: "The
+  total is 42.", "5%") is still `answered a question the database cannot answer`; a line with no figure that is not
+  the declaration, such as a decline in prose ("The model does not define churn.") or `N/A`, has the new verdict
+  `neither a value nor NOT ANSWERABLE`. Still incorrect; the scorer, shared with the agent experiment's harness,
+  reads no prose, and finds a figure by the same patterns it reads a value by.
+- A query refuses an `attr` step, not the last, through a many end (`["attr", "opportunities", "amount"]` from
+  `erp.User`) before anything is read, in `SemanticSession.query` and the agent's `query` (checked or not), with
+  the text of the `many_step` diagnostic, which names the end and suggests a `via` (Task 22f, decision D80 as
+  amended). It used to fail on the collection with "The attribute 'amount' is not stored in a collection", or to
+  answer `[]` silently over members whose end was empty. `check_query` answers it as the `many_step` error.
+- `check_query` states a unit it cannot check (Task 22f, decision D80 as amended): a `mixed_units` warning whose
+  repair starts "unit not checked: " when a sum, min, max or avg reads an attribute whose unit's source reaches an
+  entity and the members reach more than one (ungrouped totals included), when the source is not a path of the
+  type (`currency:company` on `erp.Opportunity.amount`), or when the probe fails. Before, these passed in silence.
+- Messages no longer cite decision-log entries, rulings, review items, task numbers or spec sections ("(D84)",
+  "(spec section 11, R283)"; Task 22f, decision D85); they say what is wrong in words. Comments and docstrings keep
+  the codes. Code that matched a message by its code must match its words. The experiment baseline's tool
+  descriptions are unchanged.
+- The tutorial ERP gave one name two meanings: `erp_forecast` declared `erp.KeyAccount` as a subtype of `erp.Person`
+  and `erp_sales` as a subtype of `erp.Company`, so the two modules could not be installed into one database. The
+  forecast's type is now `erp.KeyContact` (chapters 1 and 5 of the semantic model tutorial), and a test installs
+  every tutorial module into one database (`tests/unit/test_semantic_tutorial_modules.py`).
+- Declared value types are enforced (Task 22e, decision D84; format 8, feature `semantic_evolution`): a semantic write
+  of a value that is not of the kind a stored field declares (`number="seven"` in an `int` field, `2.5` in a
+  `decimal` one, `True` in an `int` one) is refused with `ProtoConstraintError` named `<type>.<field>.value_type`, which names the value's kind and never
+  quotes a personal or secret value. nil, an unset field and the opt-in `UNKNOWN`/`NO_VALUE` stay allowed. A catalog
+  stored before this revision is not made stricter by the upgrade: its fields stay described (`describe` states
+  `value_type_enforced` per field) until `promote(subject, reason=..., to={"value_type_enforced": True})`, which is
+  refused while a stored entity holds a value no write would accept (`"abc"` in an `int` field; the refusal says to
+  rewrite it). An install that enforces a value type over stored entities audits them first, and the commit checks
+  the transaction's own writes. An `int` written to a `decimal` field (or to a `float` field that holds it exactly)
+  is widened losslessly and stored as the wider value, on every field with a value type, enforced or not; an `int`
+  already stored there conforms. A field a data extension declares is enforced when this revision accepts the
+  extension (its acceptance audits the stored entities); one accepted earlier stays described until promoted.
+- Databases installed by this revision cannot be opened by 2.0.0rc5 or earlier: a semantic install that states a
+  stored field writes its Module record with `value_types_enforced` (format 8), and an older writer, which would not
+  enforce the value types, refuses the database instead of ignoring the rule. The marker is one per Module record
+  (and one per accepted data extension); only a promotion marks an Attribute record.
+- A query whose `from` path names a step the catalog does not declare (a `via` through `deals` where the
+  relation is `opportunities`) is refused with `ProtoValidationError` ("the query's 'from': the type 'erp.User'
+  declares no attribute or role 'deals'"), as an undeclared attribute in a term already was, in
+  `SemanticSession.query` and the agent interface's `query` and `check_query` (decision D80); it used to answer as
+  an empty end (`[{'count': 0}]`). `check_query` also refuses an undeclared attribute or role in a term, as `query`
+  does, when none of its diagnostics is an error. New `SemanticSession.check_declared(tree)`.
+- An install that adds a required field, a `one` or `1..*` end or a bound to a type with stored entities now audits
+  them at `install_module` call time and is refused while one would violate it, and the commit checks the
+  transaction's own entities of that type against it (decision D84; previously a new required field was checked only
+  at creation, and stored entities could lack it). To add such a requirement to a type with data, declare it
+  optional first, fill in the stored values, then make it required with `SemanticSession.promote`. The ERP's
+  `erp_regions` declares its region optional; chapter 6 of the semantic model tutorial backfills it and promotes it
+  (`erp_regions_required` is the refused first draft).
+- Invariants of relationships are enforced: a structural `Invariant` declared on a `Relationship` was composed and
+  described as structural but never checked (`relate(..., qty=0)` under `qty > 0` was accepted). `relate` now refuses a
+  violating atom (`ProtoConstraintError` named by the rule), the commit checks every atom it adds, and an install that
+  adds such an invariant to a relationship with stored atoms audits them (refused while one violates it; a concurrent
+  `relate` conflicts the install). A `warned` or `audited` rule on a relationship, which no commit report checks,
+  reads as `described` (`not_checked`); `audit` counts its atoms and `promote` makes it structural (decision D84).
+  An upgrade never enforces such an invariant over stored atoms: one a database written by an earlier release holds
+  is described as `not_enforced` until `SemanticSession.promote("Rel.rule", reason=...)` audits the stored atoms
+  (refused while one violates it; remove the violators with `unrelate`). The install of this release marks what it
+  enforces (`invariants_enforced` on a Module record, `atoms_enforced` on a Constraint record; format 8).
+- Installs of enforced invariants over populated types are audited: an install that adds a structural (enforced)
+  invariant to a type with stored entities evaluates it over them at `install_module` call time (outside every
+  lock) and is refused while one violates it, naming the rule, the count and the first violator; a concurrent write
+  to the type's entities conflicts the install, and the commit checks the installing transaction's own entities
+  against it (decision D84; previously such an install was accepted, the model called the rule structural, and a
+  stored violator remained until a write changed one of its operands). To add such a rule over data that violates
+  it, install it operational (`enforced=False`, level `warned` or `audited`), fix the data, then
+  `SemanticSession.promote` it. Chapter 4 of the semantic model tutorial shows the refusal and that path
+  (`examples/tutorial/erp_positive_warned.py`).
+
 ## [2.0.0rc5] - 2026-11-26
 
 **The precondition concurrency model** (decision D73; specification

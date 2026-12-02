@@ -21,8 +21,11 @@ the prompt's ``Question:`` line.  Behaviours:
 Every behaviour first prints its working directory and how many entries it holds (``cwd: PATH holds N``).
 
 With ``--touch-mcp`` the agent first starts the server of the configuration (the MCP SDK's stdio client), calls
-``list_entities`` and prints ``mode seen: catalog`` or ``mode seen: raw`` from what it answered, which shows that
-the harness's configuration starts the server, in the mode of the run.
+``list_entities`` and prints ``tools seen: <sorted names>`` (the client's ``list_tools``) and ``mode seen:
+catalog``, ``raw`` or ``checked`` (``check_query`` among the tools), from what the server answered, which shows
+that the harness's configuration starts the server, in the mode of the run.  That one call is what the server's usage
+log counts for the run: ``tool_calls`` is 1 and ``context_bytes`` is the prompt plus the answer of
+``list_entities``; an agent without ``--touch-mcp`` never starts the server and reports 0 tool calls.
 """
 import argparse
 import asyncio
@@ -54,7 +57,7 @@ def _near_miss(kind: str, expected: str) -> str:
 
 
 def _touch(config_path: str) -> str:
-    """Start the configured server, call list_entities and say which mode answered."""
+    """Start the configured server, list its tools, call list_entities and say which mode answered."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     with open(config_path, encoding="utf-8") as f:
@@ -62,17 +65,21 @@ def _touch(config_path: str) -> str:
     parameters = StdioServerParameters(command=server["command"], args=server["args"],
                                        env={**os.environ, **server.get("env", {})})
 
-    async def run() -> dict:
+    async def run() -> tuple:
         async with stdio_client(parameters) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
+                tools = sorted(tool.name for tool in (await session.list_tools()).tools)
                 result = await session.call_tool("list_entities", {"limit": 1})
                 if result.isError:
                     raise SystemExit(f"list_entities failed: {result.content[0].text}")
-                return json.loads(result.content[0].text)
-    listed = asyncio.run(run())
+                return tools, json.loads(result.content[0].text)
+    tools, listed = asyncio.run(run())
+    print(f"tools seen: {', '.join(tools)}")
     print(f"list_entities -> {json.dumps(listed)[:200]}")
-    return "catalog" if "entities" in listed else "raw"
+    if "entities" not in listed:
+        return "raw"
+    return "checked" if "check_query" in tools else "catalog"
 
 
 def main(argv=None) -> int:

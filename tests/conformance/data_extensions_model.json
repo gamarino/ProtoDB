@@ -1,0 +1,130 @@
+{
+ "catalog": "catalog_model.json",
+ "statements": [
+  {
+   "id": "stmt#cccccccccccccccccccccccccccccccc",
+   "kind": "data_extension",
+   "subject": "conformance.sales.Customer",
+   "value": {
+    "module": "data:crm",
+    "extends": "conformance.sales.Customer",
+    "entity": {
+     "meaning": "A buyer of the company"
+    },
+    "elements": [
+     {
+      "name": "segment",
+      "kind": "field",
+      "value_type": "str",
+      "meaning": "The sales segment"
+     },
+     {
+      "name": "headroom",
+      "kind": "computed",
+      "value_type": "decimal",
+      "expression": {
+       "ast": [
+        "-",
+        [
+         "attr",
+         "credit_limit"
+        ],
+        [
+         "const",
+         10
+        ]
+       ]
+      }
+     },
+     {
+      "name": "referrer",
+      "target": "conformance.sales.Customer",
+      "cardinality": "0..1",
+      "inverse": "referred",
+      "inverse_cardinality": "many"
+     },
+     {
+      "name": "cautious",
+      "scope": "entity",
+      "enforced": false,
+      "level": "warned",
+      "expression": {
+       "ast": [
+        "<=",
+        [
+         "attr",
+         "credit_limit"
+        ],
+        [
+         "const",
+         500
+        ]
+       ]
+      }
+     }
+    ]
+   },
+   "status": "accepted",
+   "transaction": 4,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#22222222222222222222222222222222",
+   "kind": "definition",
+   "subject": "conformance.sales.Customer.segment",
+   "value": {
+    "en": "The segment a statement defines"
+   },
+   "status": "accepted",
+   "transaction": 5,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#00000000000000000000000000000000",
+   "kind": "data_extension",
+   "subject": "conformance.sales.Order",
+   "value": {
+    "module": "data:sales",
+    "extends": "conformance.sales.Order",
+    "elements": [
+     {
+      "name": "channel",
+      "kind": "field",
+      "value_type": "str"
+     },
+     {
+      "name": "date",
+      "kind": "field",
+      "value_type": "date",
+      "label": {
+       "en": "Order date"
+      }
+     }
+    ]
+   },
+   "status": "accepted",
+   "transaction": 6,
+   "sequence": 0
+  },
+  {
+   "id": "stmt#55555555555555555555555555555555",
+   "kind": "data_extension",
+   "subject": "conformance.sales.Customer",
+   "value": {
+    "module": "data:crm",
+    "extends": "conformance.sales.Customer",
+    "elements": [
+     {
+      "name": "segment",
+      "kind": "field",
+      "value_type": "str",
+      "meaning": "A later extension"
+     }
+    ]
+   },
+   "status": "accepted",
+   "transaction": 6,
+   "sequence": 1
+  }
+ ]
+}

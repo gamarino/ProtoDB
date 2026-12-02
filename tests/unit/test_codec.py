@@ -12,7 +12,7 @@ import pytest
 from proto_db.core import codec
 from proto_db.core.atom import Atom, AtomPointer
 from proto_db.errors import ProtoCorruptionError, ProtoValidationError
-from proto_db.values import MISSING
+from proto_db.values import MISSING, NO_VALUE, UNKNOWN
 from tests.support.exact import assert_exact
 
 
@@ -326,3 +326,29 @@ def test_redecode_equals_decoding_the_wire_form(value):
 def test_redecode_refuses_an_unsaved_atom():
     with pytest.raises(ProtoValidationError):
         codec.redecode_value([CodecLeaf("x")], lambda ptr, name: None)
+
+
+# -- UNKNOWN and NO_VALUE (D83) ------------------------------------------------------------------------------------
+
+def test_unknown_and_no_value_have_their_own_tags():
+    assert codec.encode_value(UNKNOWN, None) == {"@unknown": 0}
+    assert codec.encode_value(NO_VALUE, None) == {"@novalue": 0}
+    assert codec.decode_value({"@unknown": 0}, None) is UNKNOWN
+    assert codec.decode_value({"@novalue": 0}, None) is NO_VALUE
+    state = codec.encode_state({"a": UNKNOWN, "b": NO_VALUE, "c": MISSING}, None)
+    assert codec.decode_state(state, None) == {"a": UNKNOWN, "b": NO_VALUE, "c": MISSING}
+
+
+@pytest.mark.parametrize("value", [UNKNOWN, NO_VALUE], ids=["unknown", "novalue"])
+@pytest.mark.parametrize("wrap", [lambda v: [v], lambda v: (v,), lambda v: {"k": v}, lambda v: [[1, v]]])
+def test_neither_is_encoded_inside_a_container(value, wrap):
+    with pytest.raises(ProtoValidationError, match="direct value of a record attribute"):
+        codec.encode_value(wrap(value), None)
+
+
+@pytest.mark.parametrize("data", [[{"@unknown": 0}], {"@tup": [{"@novalue": 0}]},
+                                  {"@map": [["k", {"@unknown": 0}]]}, {"@map": [[{"@novalue": 0}, 1]]},
+                                  {"@unknown": 1}, {"@novalue": False}, {"@unknown": None}])
+def test_a_nested_or_malformed_tag_is_corruption(data):
+    with pytest.raises(ProtoCorruptionError):
+        codec.decode_value(data, None)

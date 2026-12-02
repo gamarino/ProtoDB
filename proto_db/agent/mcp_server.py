@@ -1,10 +1,18 @@
 """The MCP server of the agent interface (spec section 11; Task 7; ruling R266).
 
-:func:`serve` exposes the four operations of :mod:`proto_db.agent.operations` as MCP tools of the same
-names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStorage` space.  Each tool
+:func:`serve` exposes the operations of :mod:`proto_db.agent.operations` (the four reads, ``verified_queries``, ``propose`` and ``history``) as MCP tools of
+the same names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStorage` space.  Each tool
 answers the operation's JSON as text; an error answers the tool error with the operation's message.  With
-``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
-server's name, instructions and tool descriptions are the same in both modes.
+``checked=True`` the server also serves ``check_query`` and ``query`` diagnoses before it runs (mode C of the agent
+experiment; the catalog mode only).  With ``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
+server's name, instructions and tool descriptions are the same in every mode.
+
+A live server follows the database (Task 22h): each call reads the newest version and composes its catalog, so a
+module another process installs is described at once; when a call meets a module list the server's space is not
+bound to, or one whose code it could not import before, the server rebuilds its registry
+(``ObjectSpace.reload_registry``) and calls again, so proposing keeps working without a restart once the module's
+code is where the server imports from.  Without that code, every tool answers that the server's operator must make
+it importable (:func:`_following`).
 
 The MCP SDK is the optional extra ``agent`` (``pip install proto_db[agent]``); it is imported when the
 server is built, never when :mod:`proto_db.agent` is imported.
@@ -18,15 +26,38 @@ up on stderr), and it writes to the file ``log`` names, or nowhere when ``log`` 
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 from collections.abc import Mapping
 
+from ..errors import ProtoDBError, ProtoNotSupportedError
 from . import operations
 
 __all__ = ["serve", "build_server"]
 
+_LOG = logging.getLogger("proto_db.agent")
+
+#: How many times one call rebuilds the registry for a module list another process installed before giving up (each
+#: rebuild follows a newer install; more than this in one call is a pathological install storm).
+_FOLLOW_ATTEMPTS = 3
+
 _INSTRUCTIONS = (
+    "A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, "
+    "their attributes and roles, what each means and which module defined it.  check_answerable says whether "
+    "the catalog names every term of a question, and grounds a word that is a value an attribute declares; a word "
+    "it neither matches nor grounds is not a term of the model: settle it from what describe states (a meaning), or "
+    "do not answer that part and say so (suggestions are only suggestions, never matches).  query runs a query tree "
+    "on one version and answers its rows, explain(), the version read, the catalog terms used and its trust "
+    "(verified, checked or unchecked: say which); personal and secret attributes are never "
+    "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
+    "a root or a cell that does not exist in the version read.  Agents write only proposals: propose states a "
+    "statement for a person to accept (an agent never accepts); verified_queries lists the questions a person "
+    "verified, which query runs by reference.  history says who proposed and who accepted each statement about an "
+    "element, and why; describe takes as_of to read the model as an earlier version declared it.")
+
+#: The instructions of the 2026-11-18 interface, which the experiment's baseline serves (spec section 9).
+_BASELINE_INSTRUCTIONS = (
     "A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, "
     "their attributes and roles, what each means and which module defined it.  check_answerable says whether "
     "the catalog names every term of a question; a term it does not match cannot be answered from this "
@@ -35,12 +66,17 @@ _INSTRUCTIONS = (
     "returned; it refuses, rather than answering as empty, a comparison between values of different kinds and "
     "a root or a cell that does not exist in the version read.  Agents never write.")
 
-_QUERY_HELP = (
+#: The description of the query tool of the interface the experiment's baseline serves (spec section 9): the
+#: value kinds of D83 are not in it, so the baseline's text stays as it was before them.
+_BASELINE_QUERY_HELP = (
     "Run a query tree (spec section 11): {\"from\": [\"via\", [\"cell\", <cell name>], <role>, ...] or "
     "[\"root\", <name>], \"of_type\": <type name>? (subtypes included), \"where\": <expression>?, "
-    "\"select\": [<attribute path>, ...]?, \"aggregate\": [\"sum\", <expression>] | [\"count\"]?, "
+    "\"select\": [<attribute path>, ...]?, \"aggregate\": [\"count\"] | [\"sum\" | \"min\" | \"max\" | \"avg\", <expression>]?, "
+    "\"group_by\": [<expression>, ...]? (needs an aggregate; one row {\"group\": [...], <op>: value} per group), "
+    "\"order_by\": [[<expression>, \"asc\" | \"desc\"], ...]? (over groups: a group expression or \"aggregate\"), "
+    "\"limit\": <int >= 1>? (the first rows after the order; a missing value sorts last, and a group of missing values has the group value null), "
     "\"as_of\": <the 'ref' of a version an earlier answer gave>?}.  Expressions are lists: [\"attr\", step, ...], "
-    "[\"const\", value], [\"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", a, b], [\"+\" | \"-\" | \"*\", a, b], "
+    "[\"const\", value], [\"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", a, b], [\"+\" | \"-\" | \"*\" | \"/\", a, b], [\"in\", a, [\"const\", [...]]], [\"is_missing\", a], "
     "[\"and\", ...], [\"or\", ...], [\"not\", a].  A constant that JSON cannot spell is a one-key object: "
     "{\"decimal\": \"10.50\"}, {\"date\": \"2026-06-01\"}, {\"datetime\": ...}, {\"time\": ...}, {\"cell\": name}.  "
     "A comparison between values of different kinds (a date with a text: spell a date as {\"date\": ...}) and a "
@@ -51,42 +87,250 @@ _QUERY_HELP = (
     "\"withheld\": true and 'withheld_because': {\"reads\": {type_name, name, sensitivity}} or "
     "{\"python_only\": true}.")
 
+#: The description of the query tool: the baseline's, with the type extents (Task 22e) and the value kinds of D83,
+#: and without the spec reference the baseline keeps (a code in a message, Task 22f).
+_QUERY_HELP = _BASELINE_QUERY_HELP.replace(
+    "Run a query tree (spec section 11): ", "Run a query tree: ").replace(
+    "[\"root\", <name>], \"of_type\"",
+    "[\"root\", <name>] or [\"extent\", <type name>] (every current entity of the type and its subtypes, in cell "
+    "name order: \"all the orders\"), \"of_type\"").replace(
+    "[\"and\", ...], [\"or\", ...], [\"not\", a].  ",
+    "[\"is_unknown\", a], [\"has_no_value\", a], [\"and\", ...], [\"or\", ...], [\"not\", a].  "
+    "A field that opts in may hold {\"unknown\": true} (exists, not known) or {\"no_value\": true} (known not to "
+    "exist): every comparison with either is false, and an aggregate skips both and reports the unknown ones it "
+    "skipped as a caveat {\"kind\": \"skipped_unknown\", \"skipped\": n, \"path\"}.  ") + (
+    "  A rule caveat {\"kind\": \"rule\", \"rule\", \"level\", \"report\", \"paths\"} names a rule over what "
+    "the query reads: 'report' is its latest audit (null: never audited), and 'write_report', when present, the "
+    "latest write that found it violated since that audit.  A comparison with a value outside a field's enforced "
+    "values that the filter requires ('==', or an 'in' listing only such values, as the 'where' or one of its "
+    "'and' conjuncts) can never match and is refused before anything is read; any other comparison with a value "
+    "outside the field's values runs, and the answer carries an undeclared_value warning in 'diagnostics'.  A "
+    "sum, min, max or avg over a field with a unit (\"currency:currency\") runs too, and carries in 'diagnostics' "
+    "the mixed_units finding check_query gives: values in more than one unit within a group, or a unit the catalog "
+    "cannot check; group by the unit, or filter to one, before reporting the number.") + (
+    "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
+    "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
+    "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "
+    "diagnostics), else {\"basis\": \"unchecked\"}.")
+
+
+#: The description of the check_query tool (mode C) of the interface the experiment's baseline serves (spec section 9).
+_BASELINE_CHECK_QUERY_HELP = (
+    "Check a query tree against the catalog without running it: {\"ok\": bool, \"diagnostics\": [...]}, each "
+    "diagnostic with a code (mixed_units, undeclared_value, wrong_direction, many_step or caveat), a severity (error "
+    "or warning), the path in the tree, the catalog element, what the catalog says of it and a repair.  query "
+    "answers the same diagnostics instead of rows when one is an error.")
+
+#: The description of the check_query tool: the baseline's, with the codes of Task 22h (D93) and Task 22m (D101).
+_CHECK_QUERY_HELP = _BASELINE_CHECK_QUERY_HELP.replace(
+    "many_step or caveat)", "many_step, caveat, wrong_kind: a comparison of two kinds that are never equal, or "
+    "arithmetic or a sum over a kind it does not take, or not_computed: a name that only a definition stated under "
+    "qualifiers gives, which no query computes)")
+
+
+#: The description of the describe tool of the interface the experiment's baseline serves (spec section 9).
+_BASELINE_DESCRIBE_HELP = ("The composed entity type_name: its attributes, roles, intents, constraints, the module "
+                           "that defined or modified each element (provenance), certification and sensitivity.")
+
+#: The description of the describe tool: the baseline's, with the version it reads (Task 22i, D95).
+_DESCRIBE_HELP = _BASELINE_DESCRIBE_HELP + (
+    "  as_of (the 'ref' of a version a query answer gave, or a version number: a statement's in history) describes "
+    "the model as that version declared it, and the answer adds that \"version\".")
+
+#: The description of the check_answerable tool of the interface the experiment's baseline serves (spec section 9).
+_BASELINE_CHECK_ANSWERABLE_HELP = (
+    "Whether the catalog names every term of a question: per term its exact matches (case-folded, on name, label or "
+    "synonym), the unmatched terms, and suggestions by substring for those (only suggestions, never matches).")
+
+#: The description of the check_answerable tool: the baseline's, with the declared values (Task 22i, D97).
+_CHECK_ANSWERABLE_HELP = _BASELINE_CHECK_ANSWERABLE_HELP + (
+    "  'grounded' maps a term that is a value an attribute declares (case-folded) to that attribute and value, with "
+    "values_enforced; a grounded term is not unmatched (it is a value of the model, written as a constant, not a "
+    "term).  Stored values are never searched.")
+
+#: The description of the history tool (Task 22i, D95).
+_HISTORY_HELP = (
+    "Who changed the model and why: the statements about subject over time, in commit order.  subject is an element "
+    "path (Type, Type.name: an attribute, a role, an intent, a rule, a defined concept) or a statement id (its chain: "
+    "a verified query's proposal, acceptance, replacements).  Each statement: id, kind, subject, status (proposed, "
+    "accepted, replaced, retracted or withdrawn: what it did), supersedes, superseded_by, in_force, version "
+    "({number}: describe takes the number as as_of), attribution (who proposed it, or who decided), and "
+    "what it states: value, qualifiers, reason, evidence.  A statement about what agents may not read (a personal or "
+    "secret attribute, or what reads one) keeps all but what it states, and says why in \"redacted\".")
+
 
 def _dump(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def build_server(db, *, raw: bool = False):
-    """The MCP server (a ``FastMCP``) whose four tools run the operations on ``db``."""
+def _following(db, call):
+    """``call()``, over the modules the database lists at the version it reads (Task 22h, ruling 6).  Each operation
+    reads the newest version, whose catalog it composes afresh, so reads follow an install by another process at
+    once; a commit (``propose``) resolves through the space's registry, which spec Q2 never rebuilds by itself (a
+    module-list mismatch), and a list whose code could not be imported is remembered.  The server holds no object
+    across calls, so on such an error (marked ``listed_modules``) it makes the explicit rebuild,
+    ``ObjectSpace.reload_registry``, and calls again: no restart is needed once the code is where the server imports
+    from.  When the code is not there, the agent is told what to do (tell the operator) and the original error goes
+    to the operator's log; the message names the modules the database lists, which ``describe`` shows anyway."""
+    for _ in range(_FOLLOW_ATTEMPTS):
+        try:
+            return call()
+        except ProtoDBError as error:
+            listed = getattr(error, "listed_modules", None)
+            if listed is None:
+                raise
+        try:
+            db.space.reload_registry(db.name)
+        except ProtoNotSupportedError as error:
+            _LOG.error("The server cannot load the modules database %r lists (%s); the agent was told to ask the "
+                       "operator", db.name, type(error).__name__, exc_info=error)
+            raise ProtoNotSupportedError(
+                f"The database {db.name!r} now lists the modules {list(listed)}, and this server cannot load the "
+                f"code of one of them, so it answers nothing about the database: ask the server's operator to make "
+                f"that code importable where the server runs (the server then loads it at its next call, without a "
+                f"restart), and try again after that") from None
+    return call()
+
+
+def _usage_recorder(usage_log: str | None, log_trees: bool = False):
+    """A decorator for the tool functions: with ``usage_log`` each call appends one JSON line
+    ``{"tool", "request_bytes", "response_bytes"}`` to that file (the UTF-8 bytes of the JSON arguments and of the
+    answer, or of the error message when the tool fails); without it the function is returned as it is.  With
+    ``log_trees`` (opt-in: a tree may hold constants a user typed) a ``query`` line also holds ``tree`` (the tree the
+    agent sent, as it sent it), ``trust`` (the trust its answer stated, D96) and ``version`` (``{"number", "ref"}``
+    of the version its answer read), both ``None`` for a refusal and the trust for diagnostics instead of rows or in
+    the baseline: what an evaluation re-runs and reports (:mod:`proto_db.agent.evaluate`, D98).  A line never holds a
+    row.  The agent experiment counts tool calls and context size from this log, on the server side."""
+    def decorate(function):
+        if usage_log is None:
+            return function
+
+        @functools.wraps(function)
+        def logged(**arguments):
+            answer = ""
+            try:
+                answer = function(**arguments)
+                return answer
+            except Exception as error:
+                answer = str(error)
+                raise
+            finally:
+                line = {"tool": function.__name__, "request_bytes": len(_dump(arguments).encode("utf-8")),
+                        "response_bytes": len(answer.encode("utf-8"))}
+                if log_trees and function.__name__ == "query":
+                    line.update(tree=arguments.get("tree"), **_stated(answer))
+                with open(usage_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(line) + "\n")
+        return logged
+    return decorate
+
+
+def _stated(answer: str) -> dict:
+    """``{"trust", "version"}`` a query's JSON ``answer`` stated, each ``None`` when it stated none (an error message;
+    no trust for diagnostics or in the baseline)."""
+    try:
+        found = json.loads(answer)
+    except ValueError:
+        found = None
+    if not isinstance(found, dict):
+        return {"trust": None, "version": None}
+    return {"trust": found.get("trust"), "version": found.get("version")}
+
+
+def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
+                 agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
+                 log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT):
+    """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``,
+    ``history`` (the statements about an element over time, Task 22i; ``describe`` then also takes ``as_of``) and
+    ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
+    to ``{"agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"}``: the agent cannot choose it,
+    so it cannot present itself as a person, and no tool accepts (spec section 4.8).  With ``baseline`` the server
+    is exactly the 2026-11-18 interface (four tools, its instructions, its ``describe`` answers) that the agent
+    experiment's modes compare against (spec section 9): no ``propose``, no ``verified_queries``, no ``history``,
+    no ``as_of`` on ``describe``; with ``checked`` (catalog mode
+    only) ``query`` runs :func:`~proto_db.agent.operations.check_query` first and ``check_query``, one more tool,
+    says what it found without running the query (mode C of the agent experiment).  ``usage_log`` names a file
+    each tool call appends its usage line to, with each query's tree, trust and version when ``log_trees`` (see
+    :func:`_usage_recorder`); ``None``: not measured.  ``max_open_proposals`` bounds the open proposals the server's
+    attribution may hold (:func:`~proto_db.agent.operations.propose`, D104); a positive int, checked here."""
     from mcp.server.fastmcp import FastMCP
 
-    # The same name, instructions and tool descriptions in both modes: the agent experiment's control arm is
+    if type(max_open_proposals) is not int or max_open_proposals < 1:
+        raise ValueError(f"max_open_proposals is a positive int, not {max_open_proposals!r}")
+
+    recorded = _usage_recorder(usage_log, log_trees)
+    # Raw mode reads the stored structure without the modules' code, so it has no registry to follow.
+    follow = (lambda call: call()) if raw else functools.partial(_following, db)
+
+    # The same name, instructions and tool descriptions in every mode: the agent experiment's control arm is
     # told nothing about its arm (Task 12A ruling).
-    server = FastMCP("proto_db", instructions=_INSTRUCTIONS, log_level="WARNING")
+    server = FastMCP("proto_db", instructions=_BASELINE_INSTRUCTIONS if baseline else _INSTRUCTIONS, log_level="WARNING")
 
     @server.tool(name="list_entities", description="Where to start: the entity types of the database, with label "
                  "and meaning, and per type the names of the cells holding its entities (a query starts at "
                  "[\"cell\", name]).  An optional filter keeps the types whose name, label, synonyms or meaning "
                  "contain it.  At most 'limit' cell names per answer; pass the answer's 'next' as 'after' for the "
                  "next page (it reads the same version).")
+    @recorded
     def list_entities(filter: str | None = None, limit: int = operations.LIST_LIMIT, after: str | None = None) -> str:
-        return _dump(operations.list_entities(db, filter, limit=limit, after=after, raw=raw))
+        return _dump(follow(lambda: operations.list_entities(db, filter, limit=limit, after=after, raw=raw)))
 
-    @server.tool(name="describe", description="The composed entity type_name: its attributes, roles, intents, "
-                 "constraints, the module that defined or modified each element (provenance), certification "
-                 "and sensitivity.")
-    def describe(type_name: str) -> str:
-        return _dump(operations.describe(db, type_name, raw=raw))
+    if baseline:
+        @server.tool(name="describe", description=_BASELINE_DESCRIBE_HELP)
+        @recorded
+        def describe(type_name: str) -> str:
+            return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, baseline=True)))
+    else:
+        @server.tool(name="describe", description=_DESCRIBE_HELP)
+        @recorded
+        def describe(type_name: str, as_of: str | int | None = None) -> str:
+            return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, as_of=as_of)))
 
-    @server.tool(name="check_answerable", description="Whether the catalog names every term of a question: per "
-                 "term its exact matches (case-folded, on name, label or synonym), the unmatched terms, and "
-                 "suggestions by substring for those (only suggestions, never matches).")
+        @server.tool(name="history", description=_HISTORY_HELP)
+        @recorded
+        def history(subject: str) -> str:
+            return _dump(follow(lambda: operations.history(db, subject, raw=raw)))
+
+    if not baseline:
+        @server.tool(name="verified_queries", description="The questions a person verified about the entity type_name, "
+                     "each with its id, the question, its query tree and, when it takes any, its \"parameters\" "
+                     "({name: value kind}; the tree reads each as [\"param\", name]).  query runs one by reference: "
+                     "{\"verified\": id, \"parameters\": {name: value}} (every declared parameter, no other, each "
+                     "a value of its kind, spelled as in a query's constants).")
+        @recorded
+        def verified_queries(type_name: str) -> str:
+            return _dump(follow(lambda: operations.verified_queries(db, type_name, raw=raw)))
+
+        @server.tool(name="propose", description="Propose a statement for a person to accept; you cannot accept "
+                     "one.  {\"kind\": definition | pref_label | alt_label | hidden_label | scope_note | example | "
+                     "value_meaning | not_to_confuse_with | mapping | defined_concept | origin | verified_query, "
+                     "\"subject\": an element path (Type, Type.name, Type.attr=value), \"value\": what the kind "
+                     "states (a definition is {language tag: text}), \"qualifiers\"?: {...}, \"evidence\"?: "
+                     "[reference, ...], \"reason\"?: text}.  Answers {\"id\"}.  The proposal changes nothing anyone "
+                     "reads until accepted.")
+        @recorded
+        def propose(statement: dict) -> str:
+            return _dump(follow(lambda: operations.propose(db, operations.from_json(statement), raw=raw, attribution={
+                "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"},
+                max_open=max_open_proposals)))
+
+    @server.tool(name="check_answerable",
+                 description=_BASELINE_CHECK_ANSWERABLE_HELP if baseline else _CHECK_ANSWERABLE_HELP)
+    @recorded
     def check_answerable(terms: list[str]) -> str:
-        return _dump(operations.check_answerable(db, terms, raw=raw))
+        return _dump(follow(lambda: operations.check_answerable(db, terms, raw=raw, baseline=baseline)))
 
-    @server.tool(name="query", description=_QUERY_HELP)
+    @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
+    @recorded
     def query(tree: dict) -> str:
-        return _dump(operations.query(db, operations.from_json(tree), raw=raw))
+        return _dump(follow(lambda: operations.query(db, operations.from_json(tree), raw=raw, checked=checked,
+                                                     baseline=baseline)))
+
+    if checked:
+        @server.tool(name="check_query", description=_BASELINE_CHECK_QUERY_HELP if baseline else _CHECK_QUERY_HELP)
+        @recorded
+        def check_query(tree: dict) -> str:
+            return _dump(follow(lambda: operations.check_query(db, operations.from_json(tree), raw=raw)))
 
     return server
 
@@ -115,17 +359,25 @@ def _operator_log(log: str | None):
 
 
 def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None, raw: bool = False,
-          log: str | None = None) -> None:
+          checked: bool = False, log: str | None = None, usage_log: str | None = None,
+          agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
+          log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT) -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
-    the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr)."""
+    the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
+    ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured), with each
+    query's tree, trust and version when ``log_trees``;
+    ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`); ``baseline`` serves the 2026-11-18 interface only;
+    ``max_open_proposals`` the open proposals that attribution may hold (D104)."""
     from ..storage.file import FileStorage
     from ..transactions import ObjectSpace
 
     with _operator_log(log):
         space = ObjectSpace(FileStorage(path), modules_mapping=dict(mapping) if mapping else None)
         try:
-            server = build_server(space.open_database(database), raw=raw)
+            server = build_server(space.open_database(database), raw=raw, checked=checked,
+                                  usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of, baseline=baseline,
+                                  log_trees=log_trees, max_open_proposals=max_open_proposals)
             server.run("stdio")
         finally:
             space.close()

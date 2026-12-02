@@ -407,10 +407,10 @@ def test_unique_index_retry_succeeds_once_the_duplicate_is_gone(db):
     attempts, before_next = [], []
     new_transaction = db.new_transaction
 
-    def started():
+    def started(**kwargs):              # Database.run passes the run's attribution (D75)
         while before_next:
             before_next.pop()()
-        return new_transaction()
+        return new_transaction(**kwargs)
     db.new_transaction = started        # the retry's transaction starts after the removal
 
     def fn(tr):

@@ -1,14 +1,20 @@
 # 7. History
 
+A source of truth that only knows the present cannot settle the questions that matter most after the fact: what
+did the board report of March say, and was it right *then*? The obvious answers are both copies. An archived
+spreadsheet keeps the numbers and loses the means to check them; rerunning the report today reads old questions
+through today's data and today's rules, and gets a different answer that is no more right. A model that is the
+source of truth must also be the source of its own past.
+
 Every commit is a version of the whole database, and old versions stay readable (chapter 6 of the
 [complete tutorial](../06-time.md)). For a semantic database, a version holds more than data: it holds the
 catalog and the module list of its moment. A semantic session over an old version reads that version's
-entities **through that version's model**, so an as-of report is never old data read through today's rules.
+entities **through that version's model**, so an [as-of read](glossary.md#as-of-read) is never old data read
+through today's rules.
 
 ## A history with a model change in it
 
 ```python
-import base64
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoUserError
@@ -123,10 +129,36 @@ close_date at version 7: None
 on the last line: a version reads an attribute its model does not declare as `None`, not as an error, so ask
 `describe` before relying on an attribute in an as-of report.
 
+## Ask the model: since when does it know a term?
+
+An auditor finds `close_date` in a report and asks how long the model has had it. The obvious place to look is
+the repository's commit log, which says when the *code* changed, not when the *database* learned the field. The
+database's own history answers the right question, version by version:
+
+```python
+def declares(entry, name):
+    if entry.version == 0:                                    # the empty database has no model at all
+        return False
+    return any(a["name"] == name for a in semantic(db.snapshot_at(entry)).describe("erp.Opportunity")["attributes"])
+
+first = next(entry for entry in reversed(db.history()) if declares(entry, "close_date"))
+print("close_date is in the model since version", first.version, "| installed:",
+      semantic(db.snapshot_at(first)).catalog()["module_set"])
+```
+
+Output:
+
+```text
+close_date is in the model since version 8 | installed: ['base', 'erp_crm', 'erp_forecast', 'erp_labels', 'erp_model']
+```
+
+Every version before 8 describes an opportunity without `close_date`, so any report that read one of them could not
+have meant it.
+
 ## Reading a version again later
 
-`version()` names the version a session read, as a number and a reference that `Database.snapshot_at` accepts
-once decoded. Stored with a report, it lets anyone reread exactly what the report read. A session over a
+`version()` names the version a session read, as a number and a reference (text) that `Database.snapshot_at`
+accepts as it is. Stored with a report, it lets anyone reread exactly what the report read. A session over a
 snapshot is read-only:
 
 ```python
@@ -135,13 +167,12 @@ read = semantic(tr).version()
 tr.abort()
 db.run(lambda tr: semantic(tr).update(deal, probability=Decimal("0.9")))
 
-again = semantic(db.snapshot_at(base64.b64decode(read["ref"])))
+again = semantic(db.snapshot_at(read["ref"]))
 print("version", read["number"], "probability then:", again.get(deal).probability)
 try:
     again.update(deal, probability=Decimal("0.1"))
 except ProtoUserError:
     print("writing through a snapshot: ProtoUserError")
-space.close()
 ```
 
 Output:
@@ -165,5 +196,128 @@ The topic tutorials go further: [extensible models](../../source/tutorials/exten
 on as-of reads with the registry; [modelling data](../../source/tutorials/modelling-data.rst) on versioned
 values; and [the history-links page](../../source/design-guide/history-links.rst) of the design guide on why a
 long history does not slow the current queries down.
+> **The copy that drifts.** The tempting way to keep a report is to export its numbers: a spreadsheet saying
+> "deal 1, probability 0.5". A month later the database says 0.9, and the export is a second truth with no date on
+> it; a dashboard that reads the export shows a stale number as current. Keep the version the report read with it
+> instead (`version()` above), and the copy stops being a rival: it is a claim about one named version, which
+> anyone can check against the database at any time.
 
-Back to [the semantic model tutorial](README.md).
+```python
+exported = {"probability": "0.5"}                                      # the export: a number, no version
+kept = {"probability": "0.5", "version": read["ref"]}                  # the report with the version it read
+tr = db.new_transaction()
+print("now:", semantic(tr).get(deal).probability, "| the export says:", exported["probability"])
+tr.abort()
+then = semantic(db.snapshot_at(kept["version"]))
+print("the kept report checks:", str(then.get(deal).probability) == kept["probability"])
+```
+
+Output:
+
+```text
+now: 0.9 | the export says: 0.5
+the kept report checks: True
+```
+
+## Exercises
+
+**1.** At which version did each module arrive? Answer from the history, not from the chapter's code.
+
+<details>
+<summary>Solution</summary>
+
+Each version records its module set, so a module arrived at the first version whose set contains it:
+
+```python
+seen = set()
+for entry in reversed(db.history()):
+    modules = set(semantic(db.snapshot_at(entry)).catalog()["module_set"]) if entry.version else set()
+    for name in sorted(modules - seen):
+        print(f"{name:12} version {entry.version}")
+    seen |= modules
+```
+
+Output:
+
+```text
+base         version 1
+erp_model    version 1
+erp_labels   version 4
+erp_crm      version 6
+erp_forecast version 8
+```
+
+</details>
+
+**2.** List the stage of deal 1 at each version where it changed.
+
+<details>
+<summary>Solution</summary>
+
+An as-of read per version, keeping the versions where the value differs from the one before:
+
+```python
+previous = None
+for entry in reversed(db.history()):
+    if entry.version < 2:                           # before the deal existed
+        continue
+    stage = semantic(db.snapshot_at(entry)).get(deal).stage
+    if stage != previous:
+        print(entry.version, stage)
+        previous = stage
+```
+
+Output:
+
+```text
+2 lead
+3 qualified
+5 proposal
+```
+
+</details>
+
+**3.** An edge case: write an as-of read that refuses an attribute the model of that version does not declare,
+instead of returning `None`.
+
+<details>
+<summary>Solution</summary>
+
+A version reads an undeclared attribute as `None`, so the safe as-of read is the checked read of chapter 1a ([a
+checked read](01a-your-first-model.md#a-checked-read-a-name-the-model-does-not-declare)), given a session over that
+version: its `describe` is the model of that version. The helper is repeated word for word so that this chapter runs
+on its own:
+
+```python
+from proto_db import ProtoValidationError
+
+def read(session, version, name):
+    """The value of name on version, or a refusal when the model declares no such attribute."""
+    type_name = type(version.record).__type_name__
+    if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
+def as_of_value(version, entity, name):
+    s = semantic(as_of(version))
+    try:
+        return read(s, s.get(entity), name)
+    except ProtoValidationError:
+        return f"not in the model at version {version}"
+
+print(as_of_value(7, deal, "close_date"), "|", as_of_value(8, deal, "close_date"), "|", as_of_value(7, deal, "stage"))
+space.close()
+```
+
+Output:
+
+```text
+not in the model at version 7 | None | proposal
+```
+
+At version 8 the field exists and this deal has no value for it (`None`, absent); at version 7 the question has no
+meaning, and the function says so rather than answering `None`.
+
+</details>
+
+Next: [8. One question, one tree](08-one-question-one-tree.md)

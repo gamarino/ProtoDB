@@ -117,3 +117,28 @@ a local convenience of one language and is catalogued as such, so no other langu
 **S7. The vector suggests, the data decides.** Anything inferred, whether by an embedding, a model or a heuristic,
 is a hypothesis and is never written as a fact. What the database states is what was declared or committed, and an
 agent that infers must be able to tell the two apart.
+
+## Evolving semantic model (E1-E6)
+
+These principles extend P1-P7 and S1-S7 for the evolution of the semantic model: how its structure and its
+meaning change over time (the evolving semantic model design, 2026-11-30). The P- and S-principles still bind
+every one of them.
+
+**E1. One primitive.** Every change to the model or its meaning is an attributed statement, written by an
+ordinary commit. A statement is never edited or deleted; it is superseded or retracted by a later statement.
+
+**E2. The commit trusts structure only.** A commit is accepted or refused by structural rules alone.
+Operational rules describe, warn and report; they never refuse a commit. A rule that must refuse is structural
+by definition.
+
+**E3. Names are perennial.** A name in the model is never removed and never reused. Renaming leaves an alias;
+retiring hides the element from current reads and keeps the name taken (Datomic's discipline).
+
+**E4. Model changes are safe under any schedule.** Every model change holds under arbitrary delay, loss,
+duplication and reordering (P5). It is bound by preconditions (D73, R37), and every read-time conversion is a
+pure function of stored data and catalog versions. No timing assumption enters a safety argument.
+
+**E5. Absent stays the evolution signal.** Reading an absent attribute keeps returning `None` (R150). Any finer
+distinction is opt-in per attribute and never changes what an existing program reads.
+
+**E6. Evidence before mechanism.** A phase that claims to help agents is gated by a measurement that can fail.

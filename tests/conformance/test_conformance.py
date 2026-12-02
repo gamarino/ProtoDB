@@ -7,6 +7,8 @@ no longer refused.  The vectors are the contract of other implementations (proto
 test checks the committed files and never regenerates them (``generate.py`` does, on purpose).
 """
 import json
+from unittest import mock
+from decimal import Decimal
 import shutil
 import uuid
 from pathlib import Path
@@ -405,6 +407,79 @@ def test_catalog_database_contents_through_the_public_api(tmp_path):
         space.close()
 
 
+def test_attribution_database_segments():
+    """README step 15 (D75): a format-4 segment, then the format-8 segment the Attribution record (alias 35,
+    feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""
+    db = MANIFEST["attribution_database"]
+    assert [s["format"] for s in db["segments"]] == [4, 8]
+    for segment in db["segments"]:
+        _check_segment(f"{db['dir']}/{segment['segment']}", segment["records"])
+        assert int.from_bytes(_bytes(f"{db['dir']}/{segment['segment']}")[8:10], "little") == segment["format"]
+        assert all(r["canonical"] for r in segment["records"])
+    first, second = db["segments"]
+    evolution = set(fmt.SEMANTIC_EVOLUTION_TYPES)
+    assert not any(r.get("type") in evolution for r in first["records"])
+    assert second["records"][0]["type"] == "proto_db.catalog.Attribution"
+    assert second["records"][0]["tag"] == 35 and "parents" not in second["records"][0]
+    roots = [r for s in db["segments"] for r in s["records"] if r.get("type") == "proto_db.transactions.DatabaseRoot"]
+    plain = ["committed_at", "mutables", "objects", "origin", "previous", "version"]
+    assert [sorted(k for k, _ in r["state"]) for r in roots] == [plain, plain, sorted(plain + ["attribution"])]
+    root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+    assert root.version == 8 == db["root"]["version"]
+    assert fmt.encode_root(root) == _bytes(f"{db['dir']}/space.root")
+
+
+def test_attribution_database_contents_through_the_public_api(tmp_path):
+    db = MANIFEST["attribution_database"]
+    work = tmp_path / "db"
+    shutil.copytree(HERE / "vectors" / db["dir"], work)
+    space = ObjectSpace(FileStorage(str(work)))
+    try:
+        assert space.open_database("db").run(describe_database) == db["contents"]
+        attributed = db["attribution"]
+        assert {e.version: e.attribution for e in space.open_database("db").history()} == {
+            v: (attributed["fields"] if v == attributed["version"] else None) for v in range(3)}
+    finally:
+        space.close()
+
+
+def test_unknown_database_segments():
+    """README step 19 (D83): a format-4 segment of records without UNKNOWN or NO_VALUE (byte for byte what master
+    writes), then the format-8 segment the record holding them opened (feature ``semantic_evolution``); the root is
+    version 8, so a reader of format 7 refuses the space instead of misreading either value."""
+    db = MANIFEST["unknown_database"]
+    assert [s["format"] for s in db["segments"]] == [4, 8]
+    for segment in db["segments"]:
+        _check_segment(f"{db['dir']}/{segment['segment']}", segment["records"])
+        assert int.from_bytes(_bytes(f"{db['dir']}/{segment['segment']}")[8:10], "little") == segment["format"]
+        assert all(r["canonical"] for r in segment["records"])
+    held = db["segments"][1]["records"][0]
+    assert held["type"] == "proto_db.core.dbobject.DBObject"
+    assert dict((k, v) for k, v in held["state"] if k in ("score", "tax_id")) == {
+        "score": {"no_value": True}, "tax_id": {"unknown": True}}
+    root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+    assert root.version == 8 == db["root"]["version"]
+    with mock.patch.object(fmt, "READABLE_FORMAT_VERSIONS", frozenset({2, 3, 4, 5, 6, 7})):
+        with pytest.raises(ProtoNotSupportedError) as raised:
+            fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+        assert not isinstance(raised.value, ProtoCorruptionError)
+
+
+def test_unknown_database_contents_through_the_public_api(tmp_path):
+    db = MANIFEST["unknown_database"]
+    work = tmp_path / "db"
+    shutil.copytree(HERE / "vectors" / db["dir"], work)
+    space = ObjectSpace(FileStorage(str(work)))
+    try:
+        database = space.open_database("db")
+        assert database.run(describe_database) == db["contents"]
+        held = database.new_transaction().get_root_object("held")
+        from proto_db.values import NO_VALUE, UNKNOWN
+        assert held.tax_id is UNKNOWN and held.score is NO_VALUE
+    finally:
+        space.close()
+
+
 def test_catalog_canonical_form_vector(tmp_path):
     """The canonical form of the catalog (R258) is the vector's bytes, from the model and from the
     records stored in the vector space; it decodes to a map of the three catalog fields."""
@@ -423,6 +498,366 @@ def test_catalog_canonical_form_vector(tmp_path):
     assert canonical_form(stored) == expected
     decoded = _decode(expected)
     assert list(decoded) == ["entities", "module_set", "modules"] and _reencode(decoded) == expected
+
+
+def test_statements_canonical_form_vector():
+    """README step 16 (D74, D76): the catalog vector's model composed with the statements of ``model`` in commit
+    order is the vector's bytes, whatever order the statements are listed in (their ids do not sort in
+    commit order); its code layer is the catalog vector, its full composition carries the statements
+    in force (the replacement, not what it replaced; not the retracted one; the statement a retracted
+    replacement replaced; a subtype's own statement over its supertype's) after the modules in provenance."""
+    import random
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements, in_force
+    entry = MANIFEST["statements"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    expected = _bytes(entry["canonical"])
+    items = data["statements"]
+    assert canonical_form(compose_statements(catalog, items)) == expected
+    shuffled = list(items)
+    random.Random(36).shuffle(shuffled)
+    assert canonical_form(compose_statements(catalog, shuffled)) == expected
+    assert canonical_form(compose_statements(catalog, sorted(items, key=lambda item: item["id"]))) == expected
+    assert [item["id"][5] for item in in_force(items)] == ["6", "b", "9"]
+    decoded = _decode(expected)
+    assert list(decoded) == ["code_entities", "entities", "module_set", "modules"] and _reencode(decoded) == expected
+    composed = compose_statements(catalog, items)
+    assert composed["code_entities"] == catalog["entities"]
+    customer = composed["entities"]["conformance.sales.Customer"]
+    assert customer["provenance"][-1] == "stmt#" + "9" * 32
+    assert customer["meaning"] == "A company or a person that has placed at least one order"
+    totals = {owner: next(a for a in composed["entities"][owner]["attributes"] if a["name"] == "total")
+              for owner in ("conformance.sales.Order", "conformance.sales.RushOrder")}
+    assert totals["conformance.sales.Order"]["meaning"] == "The sum of the amounts of the order's lines"  # und
+    assert totals["conformance.sales.Order"]["provenance"][-1] == "stmt#" + "b" * 32     # restored (4.7)
+    assert totals["conformance.sales.RushOrder"]["meaning"] == "The sum of the line amounts, rush surcharge included"
+    assert totals["conformance.sales.RushOrder"]["provenance"][-1] == "stmt#" + "6" * 32  # the most specific
+    assert composed["entities"]["conformance.sales.Product"] == catalog["entities"]["conformance.sales.Product"]
+
+
+def test_data_extensions_vector():
+    """README step 21 (D76): data extensions compose as layer 2, by the module fold after the code modules and in
+    commit order, before every other statement whatever its commit order; the vector's bytes, whatever order the
+    statements are listed in."""
+    import random
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.statements import compose_statements
+    entry = MANIFEST["data_extensions"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    expected = _bytes(entry["canonical"])
+    items = data["statements"]
+    assert canonical_form(compose_statements(catalog, items)) == expected
+    shuffled = list(items)
+    random.Random(76).shuffle(shuffled)
+    assert canonical_form(compose_statements(catalog, shuffled)) == expected
+    assert canonical_form(compose_statements(catalog, sorted(items, key=lambda item: item["id"]))) == expected
+    composed = compose_statements(catalog, items)
+    assert composed["code_entities"] == catalog["entities"]
+    entities = composed["entities"]
+
+    def attribute(owner, name):
+        return next(a for a in entities[owner].get("attributes", []) + entities[owner].get("constraints", [])
+                    if a["name"] == name)
+    segment = attribute("conformance.sales.Customer", "segment")
+    assert segment["meaning"] == "The segment a statement defines"           # layer 3 over both extensions
+    assert segment["provenance"] == ["data:crm", "stmt#" + "c" * 32, "stmt#" + "5" * 32, "stmt#" + "2" * 32]
+    assert attribute("conformance.sales.Customer", "referred")["target"] == "conformance.sales.Customer"
+    assert attribute("conformance.sales.RushOrder", "channel")["inherited_from"] == "conformance.sales.Order"
+    assert attribute("conformance.sales.Order", "date")["provenance"][-2:] == ["data:sales", "stmt#" + "0" * 32]
+
+
+def test_statement_record_value_vector():
+    """README step 16: a Statement (alias 36, feature ``semantic_evolution``) whose ``value`` is a ref to an
+    Extension record (``VALUE_OR_RECORD``) decodes to the listed state and re-encodes byte for byte."""
+    entry = MANIFEST["statements"]["record_value"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 36 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"semantic_evolution"} and fmt.atom_version(
+        payload, {"semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert type(state["value"]).__type_name__ == "proto_db.catalog.Extension"
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
+def test_migrations_vector():
+    """README step 20 (D78): migration statements compose into the catalog at the place of their first acceptance,
+    whatever order they are listed in, and convert stored records by their shape."""
+    import random
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.dbobject import DBObject
+    from proto_db.semantic.migrations import ConversionReader, convert, type_migrations
+    from proto_db.semantic.statements import compose_statements
+    entry = MANIFEST["migrations"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    expected = _bytes(entry["canonical"])
+    items = data["statements"]
+    assert canonical_form(compose_statements(catalog, items)) == expected
+    shuffled = list(items)
+    random.Random(38).shuffle(shuffled)
+    assert canonical_form(compose_statements(catalog, shuffled)) == expected
+    composed = compose_statements(catalog, items)
+    entities = composed["entities"]
+    for owner in ("conformance.sales.Order", "conformance.sales.RushOrder"):
+        placed = next(a for a in entities[owner]["attributes"] if a["name"] == "placed_on")
+        assert placed["aliases"] == ["date"] and not any(a["name"] == "date" for a in entities[owner]["attributes"])
+    priority = next(a for a in entities["conformance.sales.RushOrder"]["attributes"] if a["name"] == "priority")
+    assert priority["value_type"] == "bool"
+    list_price = next(a for a in entities["conformance.sales.Product"]["attributes"] if a["name"] == "list_price")
+    assert list_price["retired"] is True
+    for case in data["conversions"]:
+        record = DBObject(**case["state"])
+        found = type_migrations(composed, items, case["type"])
+        converted = convert(record, found, ConversionReader())
+        if case["converted"] is None:
+            assert converted is record, case
+        else:
+            assert dict(converted._state()) == case["converted"], case
+            assert convert(converted, found, ConversionReader()) is converted         # idempotent
+
+
+
+def test_promote_note_vector():
+    """README step 24 (D82): a ``promote_note`` composes as the field unchanged and converts a stored record that lacks
+    the field while its entity carries the note, through the migration's conversion when it states one; a record
+    that holds the field, an entity without the note and a record read with no identity convert to themselves."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.core.dbobject import DBObject
+    from proto_db.semantic.migrations import ConversionReader, convert, type_migrations
+    from proto_db.semantic.statements import compose_statements
+    entry = MANIFEST["promote_note"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    catalog = json.loads((HERE / entry["catalog"]).read_text())
+    items = data["statements"]
+    composed = compose_statements(catalog, items)
+    assert canonical_form(composed) == _bytes(entry["canonical"])
+    def fields(model):
+        return [{k: v for k, v in a.items() if k != "provenance"}
+                for a in model["entities"]["conformance.sales.Product"]["attributes"]]
+    assert fields(composed) == fields(compose_statements(catalog, []))         # the statement joins the provenance
+    assert {case["converted"] is None for case in data["conversions"]} == {True, False}
+    for case in data["conversions"]:
+        record = DBObject(**case["state"])
+        notes = case["notes"]
+        reader = ConversionReader(notes=None if notes is None else (lambda: notes))
+        converted = convert(record, type_migrations(composed, items, case["type"]), reader)
+        if case["converted"] is None:
+            assert converted is record, case
+        else:
+            assert dict(converted._state()) == case["converted"], case
+            assert convert(converted, type_migrations(composed, items, case["type"]), reader) is converted, case
+
+def test_migration_record_vector():
+    """README step 20: a Migration (alias 38, feature ``semantic_evolution``) whose ``from``, ``to`` and ``conversion``
+    are refs decodes to the listed state and re-encodes byte for byte; a reader of format 7 refuses its version."""
+    entry = MANIFEST["migrations"]["record"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 38 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"semantic_evolution"} and fmt.atom_version(
+        payload, {"semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert type(state["from"]).__type_name__ == "proto_db.catalog.Attribute"
+    assert type(state["conversion"]).__type_name__ == "proto_db.catalog.Expression"
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
+def test_uml_canonical_form_vector():
+    """README step 22 (D84): the composition of the vector's Module items is the vector's bytes: an abstract and
+    complete type, a disjointness stated at both types (in code-point order), a bounded end and its inverse, and a
+    named enforced enumeration whose provenance lists both modules that declare it."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.compose import compose_modules
+    entry = MANIFEST["uml"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    model = compose_modules(data["modules"])
+    assert canonical_form(model) == _bytes(entry["canonical"])
+    entities = model["entities"]
+    assert entities["conformance.uml.Party"]["abstract"] is True and entities["conformance.uml.Party"]["complete"]
+    assert entities["conformance.uml.Individual"]["disjoint_with"] == ["conformance.uml.Company"]
+    assert model["enumerations"]["conformance.uml.Priority"]["provenance"] == ["conformance.uml",
+                                                                              "conformance.uml_more"]
+    decoded = _decode(_bytes(entry["canonical"]))
+    assert list(decoded) == ["entities", "enumerations", "module_set", "modules"]
+
+
+def test_keys_lifecycles_canonical_form_vector():
+    """README step 23 (D84, Task 21): the composition of the vector's Module items is the vector's bytes: a
+    relationship key added by a later module and a lifecycle restated identically."""
+    from proto_db.catalog.model import canonical_form
+    from proto_db.semantic.compose import compose_modules
+    entry = MANIFEST["keys_lifecycles"]
+    data = json.loads((HERE / entry["model"]).read_text())
+    model = compose_modules(data["modules"])
+    assert canonical_form(model) == _bytes(entry["canonical"])
+    entities = model["entities"]
+    assert entities["conformance.keys.Booking"]["key"] == ["room", "night"]
+    assert entities["conformance.keys.Booking"]["key_enforced"] is True       # its module carries keys_enforced
+    described = {**data["modules"], "conformance.keys_more": {
+        k: v for k, v in data["modules"]["conformance.keys_more"].items() if k != "keys_enforced"}}
+    assert "key_enforced" not in compose_modules(described)["entities"]["conformance.keys.Booking"]
+    state = next(a for a in entities["conformance.keys.Room"]["attributes"] if a["name"] == "state")
+    assert state["transitions"] == {"free": ["booked", "closed"], "booked": ["free"]}
+    assert state["provenance"] == ["conformance.keys", "conformance.keys_more"]
+
+
+def test_lifecycle_attribute_record_vector():
+    """README step 23 (D84, Task 21): an Attribute that carries ``transitions`` uses ``semantic_evolution`` beside
+    ``catalog`` (version 8), decodes to the listed state and re-encodes byte for byte."""
+    entry = MANIFEST["keys_lifecycles"]["record"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 29 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"catalog", "semantic_evolution"} and fmt.atom_version(
+        payload, {"catalog", "semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
+def test_enumeration_record_vector():
+    """README step 22 (D84): an Enumeration (alias 39, feature ``semantic_evolution``) decodes to the listed state and
+    re-encodes byte for byte; a reader of format 7 refuses its version."""
+    entry = MANIFEST["uml"]["record"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 39 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert fmt.payload_features(payload) == {"semantic_evolution"} and fmt.atom_version(
+        payload, {"semantic_evolution"}) == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
+def test_rules_database_segments():
+    """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
+    37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""
+    db = MANIFEST["rules_database"]
+    assert [s["format"] for s in db["segments"]] == [4, 8]
+    for segment in db["segments"]:
+        _check_segment(f"{db['dir']}/{segment['segment']}", segment["records"])
+        assert int.from_bytes(_bytes(f"{db['dir']}/{segment['segment']}")[8:10], "little") == segment["format"]
+        assert all(r["canonical"] for r in segment["records"])
+    first, second = db["segments"]
+    assert not any(r.get("type") in fmt.SEMANTIC_EVOLUTION_TYPES for r in first["records"])
+    reports = [r for r in second["records"] if r.get("type") == "proto_db.catalog.ValidationReport"]
+    assert second["records"][0] is reports[0] and len(reports) == 2
+    assert all(r["tag"] == 37 and "parents" not in r for r in reports)
+    root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+    assert root.version == 8 == db["root"]["version"]
+    assert fmt.encode_root(root) == _bytes(f"{db['dir']}/space.root")
+
+
+def test_rules_database_commit_reports_through_the_public_api(tmp_path):
+    """README step 17: the version ``commit_report.version`` holds the commit report ``reports``; the next version,
+    written by a commit without a report, holds none.  Both hold the write reports ``write_reports.reports`` (D99)."""
+    from proto_db.semantic import semantic
+    db = MANIFEST["rules_database"]
+    work = tmp_path / "db"
+    shutil.copytree(HERE / "vectors" / db["dir"], work)
+    space = ObjectSpace(FileStorage(str(work)))
+    try:
+        database = space.open_database("db")
+        assert database.run(describe_database) == db["contents"]
+        history = {entry.version: entry for entry in database.history()}
+        expected = db["commit_report"]
+        assert semantic(database.snapshot_at(history[expected["version"]])).commit_report() == expected["reports"]
+        assert semantic(database.snapshot_at(history[expected["dropped_at"]])).commit_report() == []
+        written = db["write_reports"]
+        for version in (written["version"], written["kept_at"]):
+            assert semantic(database.snapshot_at(history[version])).write_reports() == written["reports"]
+    finally:
+        space.close()
+
+
+def test_constraint_level_vector():
+    """README step 17: a Constraint (alias 32) that carries ``level`` uses the features ``catalog`` and
+    ``semantic_evolution``, so its record is version 8; it decodes to the listed state and re-encodes byte for
+    byte."""
+    entry = MANIFEST["rules_database"]["constraint_level"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 32 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == ["catalog", "semantic_evolution"]
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 8
+    with pytest.raises(ProtoValidationError):
+        fmt.atom_version(payload, {"catalog"})            # a writer must declare the feature it uses
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert state["level"] == "warned" and state["enforced"] is False
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
+def test_reports_database_segments():
+    """README step 18 (D77): a format-4 segment, then the format-8 segment the first ValidationReport (alias 37) of the
+    audit reports opened; the root is version 8."""
+    db = MANIFEST["reports_database"]
+    assert [s["format"] for s in db["segments"]] == [4, 8]
+    for segment in db["segments"]:
+        _check_segment(f"{db['dir']}/{segment['segment']}", segment["records"])
+        assert all(r["canonical"] for r in segment["records"])
+    reports = [r for r in db["segments"][1]["records"] if r.get("type") == "proto_db.catalog.ValidationReport"]
+    assert db["segments"][1]["records"][0] is reports[0] and len(reports) == 2 + 2       # versions 2 and 3
+    assert all(r["tag"] == 37 and "parents" not in r for r in reports)
+    root = fmt.decode_root(_bytes(f"{db['dir']}/space.root"))
+    assert root.version == 8 == db["root"]["version"]
+
+
+def test_reports_database_audit_reports_through_the_public_api(tmp_path):
+    """README step 18: the version ``audit_reports.version`` holds the audit report of each rule; the version
+    ``replaced_at`` holds the next audit of one rule in its place."""
+    from proto_db.semantic import semantic
+    db = MANIFEST["reports_database"]
+    work = tmp_path / "db"
+    shutil.copytree(HERE / "vectors" / db["dir"], work)
+    space = ObjectSpace(FileStorage(str(work)))
+    try:
+        database = space.open_database("db")
+        assert database.run(describe_database) == db["contents"]
+        history = {entry.version: entry for entry in database.history()}
+        expected = db["audit_reports"]
+        assert semantic(database.snapshot_at(history[expected["version"]])).reports() == expected["reports"]
+        assert semantic(database.snapshot_at(history[expected["replaced_at"]])).reports() == expected["replaced"]
+    finally:
+        space.close()
+
+
+def test_constraint_examples_vector():
+    """README step 18: a Constraint (alias 32) that carries ``examples_conforming`` and ``examples_violating`` uses the
+    features ``catalog`` and ``semantic_evolution``, so its record is version 8; it decodes to the listed state and
+    re-encodes byte for byte."""
+    entry = MANIFEST["reports_database"]["constraint_examples"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 32 and type_name_of(payload["t"]) == entry["type"]
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == ["catalog", "semantic_evolution"]
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 8
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert state["examples_conforming"] == ({"list_price": Decimal("5")},)
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
 
 
 def test_declared_fixture_composes_to_the_catalog_vector():
@@ -476,6 +911,13 @@ def test_every_persistable_builtin_type_appears():
     seen = {r["type"] for r in MANIFEST["database"]["records"] + MANIFEST["cluster"]["segment"]["records"]}
     seen |= {r["type"] for r in MANIFEST["registry_database"]["segments"][1]["records"]}
     seen |= {r["type"] for r in MANIFEST["catalog_database"]["segments"][1]["records"]}
+    seen |= {r["type"] for r in MANIFEST["attribution_database"]["segments"][1]["records"]}
+    seen |= {r["type"] for r in MANIFEST["rules_database"]["segments"][1]["records"]}
+    seen |= {r["type"] for r in MANIFEST["reports_database"]["segments"][1]["records"]}
+    seen.add(MANIFEST["statements"]["record_value"]["type"])
+    seen.add(MANIFEST["migrations"]["record"]["type"])
+    seen.add(MANIFEST["uml"]["record"]["type"])
+    seen.add(MANIFEST["keys_lifecycles"]["record"]["type"])
     abstract = {"proto_db.collections.IndexedCollection", "proto_db.collections.sets._HashBuckets",
                 "proto_db.indexing.Index", "proto_db.indexing.keyed.KeyGroupIndex", "proto_db.avl._Node"}
     assert set(BUILTIN_TYPE_ALIASES) - abstract <= seen

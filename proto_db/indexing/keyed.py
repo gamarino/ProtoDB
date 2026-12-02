@@ -713,7 +713,7 @@ class KeyGroupIndex(Index):
         raise ProtoMisfiledError(
             f"Index {self.name!r} ({type(self).__name__} on {self.key_spec.describe()}) holds a misfiled "
             f"entry: {detail}. Format 3 wrote built-in subclasses (a (str, Enum) member) through their own "
-            f"conversion but filed them by their base value (D58); the collection must be rebuilt: "
+            f"conversion but filed them by their base value; the collection must be rebuilt: "
             f"replace it with collection.rebuilt()")
 
     def _check_group(self, group, slot: tuple, stored: Counter) -> int:

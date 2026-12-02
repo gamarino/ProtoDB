@@ -22,6 +22,12 @@ How a chapter is read:
   ends what the next ``Output`` is compared with;
 * any other ``text`` block is prose (a diagram, a command, a file layout).
 
+README.md's five-minute example is read the same way, and may also show a shell command in a ``bash`` (or ``shell``,
+``sh``) block: it is displayed, never run (:data:`DISPLAY_ONLY`). A chapter shows python and text only.
+
+A chapter number may carry one letter (``01a-your-first-model.md``): a companion page of the chapter it follows (a
+hands-on exercise, a reference), run and checked like any chapter, whose script is ``01a_your_first_model.py``.
+
 The generated script is the chapter's python blocks, verbatim and in order, with a call after the blocks of each
 ``Output`` that compares what they printed with it, and a call after each ``Sample output`` that drops what it
 shows: the script checks every figure the chapter shows, exits with status 1 on the first difference, and
@@ -56,9 +62,11 @@ TUTORIALS = {
     os.path.join("docs", "tutorial", "queries"): os.path.join("examples", "tutorial", "queries"),
     os.path.join("docs", "tutorial", "semantic-model"): os.path.join("examples", "tutorial", "semantic"),
 }
-CHAPTER = re.compile(r"^(\d\d)-([a-z0-9-]+)\.md$")
+CHAPTER = re.compile(r"^(\d\d[a-z]?)-([a-z0-9-]+)\.md$")
 FENCE_OPEN = re.compile(r"^```(\S*)\s*$")
 FENCE_CLOSE = re.compile(r"^```\s*$")
+#: The languages README.md's five-minute example may show without running them: a shell command (the clone line).
+DISPLAY_ONLY = ("bash", "shell", "sh")
 
 
 def chapters() -> list:
@@ -71,10 +79,12 @@ def chapters() -> list:
 
 
 def script_for(chapter: str) -> str:
-    """The script generated from ``chapter`` (both relative to the repository)."""
+    """The script generated from ``chapter`` (both relative to the repository); a bare file name is a chapter of
+    the semantic model tutorial."""
     directory, name = os.path.split(chapter)
     number, slug = CHAPTER.match(name).groups()
-    return os.path.join(TUTORIALS[directory], f"{number}_{slug.replace('-', '_')}.py")
+    scripts = TUTORIALS[directory] if directory else TUTORIALS[os.path.join("docs", "tutorial", "semantic-model")]
+    return os.path.join(scripts, f"{number}_{slug.replace('-', '_')}.py")
 
 
 def parse_blocks(text: str) -> list:
@@ -116,24 +126,26 @@ def normalise(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.strip().splitlines())
 
 
-def check_languages(path: str, blocks: list) -> None:
+def check_languages(path: str, blocks: list, display: tuple = ()) -> None:
+    """Refuse a block whose language is neither ``python`` (run) nor ``text``, nor one of ``display`` (shown, never
+    run); an ``Output`` is a ``text`` block."""
     for line, language, caption, _ in blocks:
         where = f"{path}:{line}"
-        assert language in ("python", "text"), \
-            f"{where}: language {language!r}: a chapter shows only python (run) or text (output or prose)"
+        assert language in ("python", "text", *display), \
+            f"{where}: language {language!r}: a chapter shows only python (run) or text"
         if caption == "Output:":
             assert language == "text", f"{where}: an Output is a text block"
 
 
-def run_chapter(path: str, report=None, update: bool = False) -> int:
+def run_chapter(path: str, report=None, update: bool = False, display: tuple = ()) -> int:
     """Run the python blocks of the chapter at ``path`` in one namespace; return how many ran.
 
     ``report(line, output)`` is called after each block when given. With ``update``, Output blocks that differ
-    are rewritten with what the code printed."""
+    are rewritten with what the code printed. A block in one of the ``display`` languages is shown, never run."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
     blocks = parse_blocks(text)
-    check_languages(path, blocks)
+    check_languages(path, blocks, display)
     namespace = {"__name__": "__main__"}
     printed, ran, replacements = "", 0, []
     for line, language, caption, source in blocks:
@@ -177,9 +189,13 @@ def _literal(text: str) -> str:
 def generate_script(chapter: str) -> str:
     """The script of ``chapter`` (relative to the repository): its python blocks, each Output checked."""
     with open(os.path.join(REPO, chapter), encoding="utf-8") as f:
-        text = f.read()
+        return _script_from(f.read(), chapter)
+
+
+def _script_from(text: str, chapter: str) -> str:
+    """The script of the chapter ``chapter`` whose Markdown is ``text``."""
     blocks = parse_blocks(text)
-    title = next(line[2:].strip() for line in text.splitlines() if line.startswith("# "))
+    title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), chapter)
     script = script_for(chapter)
     stem = os.path.basename(script)[:-3]
     up = script.count(os.sep)                      # examples/tutorial/x.py: 2 directories below the repository
@@ -283,7 +299,7 @@ def test_every_script_has_its_chapter():
     expected = {script_for(c) for c in CODE_CHAPTERS}
     found = set()
     for scripts in TUTORIALS.values():
-        found |= {os.path.join(scripts, n) for n in os.listdir(os.path.join(REPO, scripts)) if re.match(r"^\d\d_", n)}
+        found |= {os.path.join(scripts, n) for n in os.listdir(os.path.join(REPO, scripts)) if re.match(r"^\d\d[a-z]?_", n)}
     assert found == expected
 
 
@@ -323,6 +339,78 @@ def test_relative_links_resolve(path):
     assert not missing, f"{os.path.relpath(path, REPO)} links files that do not exist: {missing}"
 
 
+SEMANTIC_MODEL = os.path.join("docs", "tutorial", "semantic-model")
+#: The heading of README.md's first section: the five-minute example, run and checked like a chapter.
+README_HOOK = "### Five minutes: one definition, every consumer"
+
+
+def _headings(lines: list) -> list:
+    """The indexes of the Markdown headings of ``lines``, outside fenced blocks."""
+    found, fenced = [], False
+    for i, line in enumerate(lines):
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.startswith("#"):
+            found.append(i)
+    return found
+
+
+def readme_hook() -> str:
+    """The README's five-minute section, from its heading to the next heading."""
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    assert README_HOOK in lines, f"README.md has no section {README_HOOK!r}"
+    start = lines.index(README_HOOK)
+    end = next((i for i in _headings(lines) if i > start), len(lines))
+    return "\n".join(lines[start:end]) + "\n"
+
+
+def test_the_readme_opens_with_the_five_minute_example():
+    """The README's first section after its title and description is the five-minute example."""
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    headings = [lines[i] for i in _headings(lines)]
+    assert headings[1] == README_HOOK, headings[:3]
+
+
+@pytest.mark.timeout(330)
+def test_the_readme_five_minute_example_runs(tmp_path):
+    """The five-minute example of README.md runs, in a fresh interpreter, and prints exactly its Output."""
+    hook = readme_hook()
+    blocks = parse_blocks(hook)
+    assert any(b[1] == "python" for b in blocks), "the five-minute example has no python block"
+    assert any(b[2] == "Output:" for b in blocks), "the five-minute example shows no Output to check"
+    page = tmp_path / "readme-hook.md"
+    page.write_text(hook, encoding="utf-8")
+    out = _child([os.path.abspath(__file__), "--run-readme", str(page)], str(tmp_path))
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_a_shell_block_is_shown_never_run_and_only_in_the_readme(tmp_path):
+    """The README's clone line is a ``bash`` block, shown and never run; a chapter still refuses one."""
+    assert any(b[1] in DISPLAY_ONLY and "git clone" in b[3] for b in parse_blocks(readme_hook()))
+    page = tmp_path / "page.md"
+    page.write_text("```bash\nexit 3\n```\n\n```python\nprint(1)\n```\n\nOutput:\n\n```text\n1\n```\n",
+                    encoding="utf-8")
+    assert run_chapter(str(page), display=DISPLAY_ONLY) == 1
+    with pytest.raises(AssertionError, match="language 'bash'"):
+        run_chapter(str(page))
+
+
+def test_the_readme_links_every_evolving_model_chapter():
+    """README.md links every page of the semantic model tutorial (chapters, lettered companions, the glossary) and
+    the evolving semantic model's design pages."""
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+        readme = f.read()
+    names = sorted(n for n in os.listdir(os.path.join(REPO, SEMANTIC_MODEL)) if CHAPTER.match(n) or n == "glossary.md")
+    assert {"01a-your-first-model.md", "14a-a-legacy-system-of-record.md", "glossary.md"} <= set(names), names
+    for name in names:
+        assert f"](docs/tutorial/semantic-model/{name}" in readme, f"README.md does not link {name}"
+    for page in ("docs/source/semantic-evolution.rst", "docs/kit/semantic/agent-experiment.md",
+                 "docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md"):
+        assert f"]({page}" in readme, f"README.md does not link {page}"
+
+
 def test_the_parser_reads_captions_and_bodies():
     text = "Intro.\n\n```python\nx = 1\nprint(x)\n```\n\nOutput:\n\n```text\n1\n```\n\nSample output (varies):\n\n```text\n2\n```\n"
     assert parse_blocks(text) == [(3, "python", None, "x = 1\nprint(x)"), (10, "text", "Output:", "1"),
@@ -335,6 +423,9 @@ def _main(argv: list) -> None:
     sys.path[:0] = [REPO, SHARED]
     if argv[:1] == ["--run"]:
         print(run_chapter(argv[1]))
+        return
+    if argv[:1] == ["--run-readme"]:
+        print(run_chapter(argv[1], display=DISPLAY_ONLY))
         return
     if argv[:1] == ["--write-scripts"]:
         for chapter in CODE_CHAPTERS:
@@ -353,3 +444,37 @@ def _main(argv: list) -> None:
 
 if __name__ == "__main__":
     _main(sys.argv[1:])
+
+
+def test_the_semantic_model_chapters_are_numbered_00_to_15():
+    """The semantic model tutorial is chapter 0 (why a model), 1 to 7 (building it), 8 to 13 (evolving it), the
+    capstone, 14, and the agent over the model, 15, with no gap and no duplicate number: the README and the glossary
+    cite them by number.  A lettered page (``01a``, ``02a``, ``14a``, ``15a``) is a companion of the numbered chapter
+    it follows."""
+    names = sorted(n for n in os.listdir(os.path.join(REPO, "docs", "tutorial", "semantic-model")) if CHAPTER.match(n))
+    numbers = [CHAPTER.match(n).group(1) for n in names]
+    assert [n for n in numbers if n.isdigit()] == [f"{number:02d}" for number in range(16)]
+    companions = [n for n in numbers if not n.isdigit()]
+    assert companions == ["01a", "02a", "14a", "15a"], companions
+
+
+#: The marks of a pending sample (a sample of an API not yet built), removed with their machinery by 2cb2901.
+_PENDING_MARKS = ("```python-pending", "Output (pending):", "# pending: Task")
+
+
+def test_no_pending_samples_remain():
+    """Every landing task of the evolving-model plan turned its pending samples into running ``python`` blocks; no
+    chapter keeps a pending fence, a pending caption or a ``# pending: Task N`` header."""
+    left = []
+    for chapter in chapters():
+        with open(os.path.join(REPO, chapter), encoding="utf-8") as f:
+            left += [(chapter, number) for number, line in enumerate(f.read().splitlines(), 1)
+                     if any(mark in line for mark in _PENDING_MARKS)]
+    assert left == []
+
+
+def test_every_concept_section_is_implemented():
+    """Every section of the concept page states that it is implemented; none is still designed or partly built."""
+    with open(os.path.join(REPO, "docs", "source", "semantic-evolution.rst"), encoding="utf-8") as f:
+        page = f.read()
+    assert "Status: designed" not in page and "partly implemented" not in page

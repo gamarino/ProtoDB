@@ -261,6 +261,12 @@ proto_db.semantic.session
 .. automodule:: proto_db.semantic.session
    :members:
 
+proto_db.semantic.statements
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.statements
+   :members:
+
 proto_db.semantic.descriptors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -278,6 +284,39 @@ proto_db.semantic.entities
 
 .. automodule:: proto_db.semantic.entities
    :members: Version, Members
+
+proto_db.semantic.diagnostics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.diagnostics
+   :members: diagnose, DIAGNOSTIC_CODES
+
+proto_db.semantic.rules
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.rules
+   :members: LEVELS, CHECKED_LEVELS, REPORT_SAMPLE, effective_level, rule_name, exempted, unchecked_reason,
+             evaluate_rule, commit_reports, audit, audit_at, verify_model, query_caveats
+
+proto_db.semantic.migrations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.migrations
+   :members: MIGRATION_OPS, MIGRATION_STATES, BUILT_OPS, ConversionReader, applies, convert, aliases_of,
+             type_migrations, value_kind, storage_key, declared, check_declarable, check_free_name, names_read,
+             filed_names, reused_names
+
+proto_db.semantic.notes
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.notes
+   :members: check_name, checked_value, usage
+
+proto_db.semantic.verbalize
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.semantic.verbalize
+   :members: verbalize, TEMPLATES
 
 proto_db.agent
 --------------
@@ -300,6 +339,13 @@ proto_db.agent.mcp_server
 
 .. automodule:: proto_db.agent.mcp_server
    :members:
+
+proto_db.agent.evaluate
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: proto_db.agent.evaluate
+   :members: score, answer_of, read_usage, load_cases, load_answers, evaluate, evaluate_files, verify, summarize,
+             EvaluationError, AGENT_TREES, TRUST_BASES
 
 proto_db.agent.step6
 ~~~~~~~~~~~~~~~~~~~~

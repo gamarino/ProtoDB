@@ -444,7 +444,7 @@ class ModuleHandle:
         if registry_name == BASE and parents:
             raise ProtoValidationError(
                 f"Module {self.name!r}: an extension of {BASE!r} may not declare parents ({list(parents)}): "
-                f"{BASE!r} is the implicit last parent of every other registry name (review I1)")
+                f"{BASE!r} is the implicit last parent of every other registry name")
         return registry_name, parents
 
     def _check_current(self) -> None:
@@ -534,7 +534,7 @@ def _definition(here: str, value) -> tuple:
     if found is not None:
         raise ProtoValidationError(
             f"{here}: a data default may not hold an atom (found {type(found).__name__}); a default is "
-            f"shared by every object that inherits it (R166)")
+            f"shared by every object that inherits it")
     return DATA, value
 
 
@@ -726,7 +726,7 @@ def _check_list(module_names) -> tuple:
     names = _check_names("The module list", module_names)
     if names and names[0] != BASE:
         raise ProtoValidationError(
-            f"The module list {list(names)} must start with the module {BASE!r} (ruling R205: it is "
+            f"The module list {list(names)} must start with the module {BASE!r} (it is "
             f"installed first in every database that installs a module)")
     return names
 

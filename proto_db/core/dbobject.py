@@ -53,15 +53,17 @@ import weakref
 
 from .. import resolution
 from ..errors import ProtoAttributeNameError, ProtoUserError, ProtoValidationError
-from ..values import FrozenDict, MutableObject, canonical, check_text
+from ..values import NO_VALUE, UNKNOWN, FrozenDict, MutableObject, canonical, check_text
 from .atom import _ABSENT, RESERVED_NAMES, Atom, PersistenceContext, _check_context, _forget_atom_class, class_defines
 
 __all__ = ["DBObject", "MutableObject"]
 
 #: The semantic dunders of a class body (spec section 4): entity-level semantic declarations.  The
-#: registry keeps them apart from definitions (``proto_db.registry.Extension.semantic``).
+#: registry keeps them apart from definitions (``proto_db.registry.Extension.semantic``).  ``__abstract__``,
+#: ``__disjoint_with__`` and ``__complete__`` declare the generalization of spec section 11 (D84).
 SEMANTIC_DUNDERS = frozenset({"__meaning__", "__label__", "__help__", "__synonyms__", "__key__",
-                              "__certification__", "__constraints__"})
+                              "__certification__", "__constraints__", "__abstract__", "__disjoint_with__",
+                              "__complete__"})
 #: A semantic dunder the MVP refuses (D72): its presence still makes the class semantic, so the
 #: semantic layer names the refusal.
 _DEFERRED_DUNDERS = frozenset({"__validity__"})
@@ -72,8 +74,8 @@ def deferred_dunder_refusal(where: str, name: str) -> Exception:
     (a semantic class, an ``Extension`` subclass, the ``extends`` decorator)."""
     from ..errors import ProtoNotSupportedError
     return ProtoNotSupportedError(
-        f"{where}: {name} declares the Validity descriptor (valid time, D72), which is designed and deferred: "
-        f"it is not part of the MVP")
+        f"{where}: {name} declares the Validity descriptor (valid time), which is designed and deferred: "
+        f"it is not part of this release")
 
 #: The checked declaration of each semantic class being created, from its check (before its type name is
 #: registered) to its application (after): keyed by the class, within the one ``class`` statement.
@@ -145,6 +147,10 @@ def _is_semantic(cls) -> bool:
                 type(value) is types.FunctionType and value.__dict__.get("__proto_intent__") is not None):
             return True
     return False
+
+
+#: The format feature of a record holding ``UNKNOWN`` or ``NO_VALUE`` (D83).
+_SEMANTIC_EVOLUTION_FEATURE = frozenset({"semantic_evolution"})
 
 
 class DBObject(Atom):
@@ -239,6 +245,17 @@ class DBObject(Atom):
         found = self._probe("_parents")
         return () if found is _ABSENT else found
 
+    def _record_features(self, state: dict | None = None) -> frozenset:
+        """The type's format features, plus ``semantic_evolution`` when one of the record's attribute values is
+        ``UNKNOWN`` or ``NO_VALUE`` (D83): those value kinds are format 8, so a reader of format 7 refuses the
+        record instead of misreading it.  A record without them is written as before, byte for byte."""
+        features = super()._record_features(state)
+        state = self._state() if state is None else state
+        for value in state.values():
+            if value is UNKNOWN or value is NO_VALUE:
+                return features | _SEMANTIC_EVOLUTION_FEATURE
+        return features
+
     def _install(self, attributes: dict) -> None:
         values = {}
         for name, value in attributes.items():
@@ -259,8 +276,13 @@ class DBObject(Atom):
     __iter__ = None
 
     def _absent_attribute(self, name: str):
-        # Python found no member and no own attribute: resolution over the parents (a miss is
-        # None, R150; an object without parents answers None at once, as before parents existed).
+        # Python found no member and no own attribute: first a name a migration moved, inside a semantic
+        # operation (D78); then resolution over the parents (a miss is None, R150; an object without
+        # parents answers None at once, as before parents existed).
+        if resolution._MIGRATED.get() is not None:
+            found = resolution.migrated_read(self, name)
+            if found is not resolution.UNMOVED:
+                return found
         if self._probe("_parents") is _ABSENT and type(self)._implicit_parent is None:
             return None
         return resolution._resolve_inherited(self, name)[0]

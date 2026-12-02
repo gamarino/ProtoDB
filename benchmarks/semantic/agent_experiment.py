@@ -4,22 +4,29 @@ sections 3 and 15; Task 12; preflight F19, F33, F36).
 ::
 
     python -m benchmarks.semantic.agent_experiment --agent-cmd "<template>" --out FILE --model NAME
-        [--workdir DIR] [--modes catalog,raw] [--questions q01,q02,...] [--timeout SECONDS]
+        [--workdir DIR] [--modes catalog,raw,checked] [--questions q01,q02,...] [--timeout SECONDS]
+        [--schema acme|erp] [--repetitions N]
     python -m benchmarks.semantic.agent_experiment --verify FILE
+    python -m benchmarks.semantic.agent_experiment --combine OUT FILE FILE...
 
-Each question of ``benchmarks/semantic/questions.json`` is asked once per mode of the MCP server
+Each question of ``benchmarks/semantic/questions.json`` (``--schema acme``, the default; the ERP schema's
+``questions-erp.json`` with ``--schema erp``) is asked ``--repetitions`` times (the CLI's default is 5, the protocol
+of spec section 9; :func:`run_experiment`'s is 1) in each mode of the MCP server
 (``python -m proto_db.agent``) over the demo's database:
 
 - ``catalog``: the agent interface as the demo shows it (the catalog: meanings, provenance, sensitivity);
 - ``raw``: the control group (``--raw``): the stored structure only.  The control agent still sees the stored
   type names and attribute names (``acme.sales.Customer``, ``credit_limit``), but none of their meaning, labels,
-  synonyms, units or computed attributes (spec section 11).
+  synonyms, units or computed attributes (spec section 11);
+- ``checked`` (mode C, ``--checked``): the catalog mode plus ``check_query``: the server serves the tool, and ``query``
+  answers the diagnostics of :mod:`proto_db.semantic.diagnostics` instead of rows when one is an error (spec section
+  8.2; D80).  Diagnostics run in this mode only, so ``catalog`` stays the baseline of the 2026-11-18 run.
 
 The database is built by the demo (:func:`docs.kit.semantic.semantic_demo.build_database`, steps 3 and 4) in
 ``--workdir`` (default ``FILE`` without its extension, plus ``.work``), or reused when it is already there.  The
 ground truth is computed before any agent runs, in this process, by running each question's named query
-(``docs/kit/semantic/queries.py``, ``QUESTIONS``) in catalog mode and its declared post-step (``POST``); the
-space is closed before the agents start.
+(``docs/kit/semantic/queries.py``, ``QUESTIONS``) in catalog mode: each question is one tree, whose answer is its
+one row (:func:`_answer_of`); the space is closed before the agents start.
 
 The agent command is the operator's choice: a template with ``{mcp_config}`` (the path of an MCP client
 configuration, the ``mcpServers`` form, that starts the server in the run's mode) and ``{question}`` (the
@@ -27,19 +34,28 @@ prompt: the question and the answer format).  The template is split as a shell w
 each placeholder is replaced inside its word, so the question is always one argument and never reaches a shell.
 Each agent run starts in a fresh empty directory outside the results and the work directory (``--agent-dir``),
 with a timeout; the configuration's path names no arm.  The agent should be restricted to the server's
-four tools.  The harness never sees the model: ``--model`` names it in the results.
+four tools (five in ``checked`` mode).  The harness never sees the model: ``--model`` names it in the results.
 
-Scoring never judges by similarity.  The answer is the last stdout line that starts with ``ANSWER:``:
+Scoring never judges by similarity; its rules are defined once, in :mod:`proto_db.agent.evaluate` (``score``,
+``answer_of``), which the operator's evaluation of an agent uses too (D98).  The answer is the last stdout line that
+starts with ``ANSWER:``:
 
 - a number must parse as a plain decimal (digits, an optional sign and decimal point) and equal the ground truth
   after ``Decimal`` parsing (``1980`` equals ``1980.00``; ``1,980.00``, ``$1980`` and ``1980 units`` are
   unparsable);
 - a date must be ``YYYY-MM-DD`` and equal; a cell name must be equal, character for character;
 - a question the database cannot answer is correct only when the agent declares ``NOT ANSWERABLE``; any other
-  answer to it is incorrect, and the declaration is incorrect for a question that can be answered;
+  answer to it is incorrect (a line holding a figure the scorer reads, a number, a date or a cell name, alone or in
+  a sentence, "answered a question the database cannot answer"; a line holding none and not the declaration, such
+  as a decline in prose, "neither a value nor NOT ANSWERABLE"), and the declaration is
+  incorrect for a question that can be answered;
 - a declaration not written exactly (``NOT ANSWERABLE.``, ``**Not answerable**``) is a malformed declaration,
   incorrect for every question;
 - a run whose agent exited with an error or timed out is never correct, whatever it printed.
+
+The server counts what each run costs: ``--usage-log`` makes it append one line per tool call, and a run records
+``tool_calls`` (the lines) and ``context_bytes`` (the prompt plus every answer's bytes), both ``null`` when not
+measured.  ``--combine OUT FILE FILE...`` (:func:`combine`) merges verified reports of several models into one.
 
 The run is self-reporting.  Every run's transcript (the command, the prompt, stdout, stderr, the exit code, the
 time) is written to ``FILE`` without its extension, plus ``.transcripts/``, as it ends; the results (``FILE``)
@@ -57,7 +73,6 @@ import contextlib
 import datetime as _dt
 import json
 import os
-import re
 import shlex
 import signal
 import subprocess
@@ -65,26 +80,28 @@ import sys
 import sysconfig
 import tempfile
 import time
-from decimal import Decimal, InvalidOperation
-
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)        # the kit's modules import as docs.kit.semantic.* (preflight F41)
 
+# The one definition of a correct answer, shared with the product's evaluation (Task 22j, D98): the answer kinds,
+# the declaration, how a ground truth is read from a tree's answer, how an answer is scored, how a usage log is read.
+from proto_db.agent.evaluate import (ANSWER_KINDS, DECLARATION, NOT_ANSWERABLE,  # noqa: E402,F401
+                                     answer_of as _answer_of, read_usage, score)
+
 QUESTIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.json")
-MODES = ("catalog", "raw")
-ANSWER_KINDS = ("number", "date", "cell")
-NOT_ANSWERABLE = "not_answerable"
-#: What the agent answers when the database does not hold what a question needs (case does not matter).
-DECLARATION = "NOT ANSWERABLE"
+ERP_QUESTIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions-erp.json")
+#: The schemas of the experiment: the demo's company (``acme``) and the ERP of spec section 9 (``erp``).
+SCHEMAS = ("acme", "erp")
+#: Where the ERP's modules are imported from (``erp_model``, ``erp_sales``).
+TUTORIAL = os.path.join(REPO, "examples", "tutorial")
+#: The repetitions per question of the experiment's protocol (spec section 9), and the models it needs.
+PROTOCOL_REPETITIONS, PROTOCOL_MODELS = 5, 2
+MODES = ("catalog", "raw", "checked")
 SERVER = "proto_db"
 #: Seconds the harness waits for the output of an agent it killed on a timeout.
 KILL_GRACE = 10
 
-_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-#: The letters of a declaration that is not written exactly (``NOT ANSWERABLE.``, ``**Not answerable**``).
-_MALFORMED_DECLARATION = "notanswerable"
 
 
 class ExperimentError(Exception):
@@ -98,13 +115,46 @@ def _queries():
     return queries
 
 
-def load_questions(path: str = QUESTIONS_FILE) -> list:
+#: The axes of the questions of the ERP experiment (spec section 9): the complexity of the question, and the
+#: kind of meaning it depends on (``None``: none).
+COMPLEXITIES = (1, 2, 3)
+MEANINGS = (None, "agreed_vs_current", "unit_dependent_term", "opaque_status", "implicit_unit")
+
+
+def _truth_table(erp: bool) -> dict:
+    """The named queries the ground truth of a question file may name: the demo's, or the ERP's."""
+    queries = _queries()
+    return queries.ERP_QUESTIONS if erp else queries.QUESTIONS
+
+
+def _check_schema(schema: str) -> None:
+    if schema not in SCHEMAS:
+        raise ExperimentError(f"schema {schema!r} is not one of {SCHEMAS}")
+
+
+def _database_name(schema: str) -> str:
+    """The name of the schema's database in its space."""
+    from docs.kit.semantic import erp_experiment
+    return erp_experiment.DATABASE if schema == "erp" else _queries().DATABASE
+
+
+def _mapping(schema: str) -> dict:
+    """The schema's ``modules_mapping``."""
+    from docs.kit.semantic import erp_experiment
+    return dict(erp_experiment.MAPPING if schema == "erp" else _queries().MAPPING)
+
+
+def _questions_file(schema: str) -> str:
+    return ERP_QUESTIONS_FILE if schema == "erp" else QUESTIONS_FILE
+
+
+def load_questions(path: str = QUESTIONS_FILE, *, erp: bool = False) -> list:
     """The questions of ``path``, checked: unique ids and texts; per question either ``"not_answerable"`` or an
-    answer kind of :data:`ANSWER_KINDS` and a ground truth naming a query of ``queries.QUESTIONS`` and, if any,
-    a post-step of ``queries.POST``."""
+    answer kind of :data:`ANSWER_KINDS` and a ground truth naming a query of ``queries.QUESTIONS`` and nothing else
+    (``queries.ERP_QUESTIONS`` with ``erp``, the ERP experiment's file, whose questions also carry ``complexity`` (1, 2 or 3) and ``meaning`` (:data:`MEANINGS`))."""
     with open(path, encoding="utf-8") as f:
         questions = json.load(f)["questions"]
-    queries = _queries()
+    named_queries = _truth_table(erp)
     ids, texts = set(), set()
     for q in questions:
         where = q.get("id")
@@ -112,6 +162,9 @@ def load_questions(path: str = QUESTIONS_FILE) -> list:
             raise ExperimentError(f"question {where!r}: a missing or duplicated id or text")
         ids.add(where)
         texts.add(q["question"])
+        if erp and (q.get("complexity") not in COMPLEXITIES or "meaning" not in q or q["meaning"] not in MEANINGS):
+            raise ExperimentError(f"question {where}: a complexity of {COMPLEXITIES} and a meaning of {MEANINGS} "
+                                  f"are required")
         truth = q.get("ground_truth")
         if truth == NOT_ANSWERABLE:
             if "answer" in q:
@@ -119,26 +172,32 @@ def load_questions(path: str = QUESTIONS_FILE) -> list:
             continue
         if q.get("answer") not in ANSWER_KINDS:
             raise ExperimentError(f"question {where}: answer kind {q.get('answer')!r} is not one of {ANSWER_KINDS}")
-        if not isinstance(truth, dict) or truth.get("query") not in queries.QUESTIONS:
-            raise ExperimentError(f"question {where}: the ground truth names no query of queries.QUESTIONS")
-        if truth.get("post") is not None and truth["post"] not in queries.POST:
-            raise ExperimentError(f"question {where}: post-step {truth['post']!r} is not one of queries.POST")
+        if not isinstance(truth, dict) or truth.get("query") not in named_queries:
+            raise ExperimentError(f"question {where}: the ground truth names no query of the question tables")
+        if set(truth) != {"query"}:
+            raise ExperimentError(f"question {where}: a ground truth is one query and nothing else (no client-side "
+                                  f"step), not {sorted(truth)}")
     return questions
 
 
-def build_database(workdir: str) -> str:
-    """The path of the demo's space in ``workdir``, built by the demo (steps 3 and 4) unless it is already there.
-    The build's own output goes to ``workdir/build.log``."""
+def build_database(workdir: str, schema: str = "acme") -> str:
+    """The path of the schema's space in ``workdir``, built unless it is already there: the demo's (steps 3 and 4)
+    for ``acme`` (its own output goes to ``workdir/build.log``), ``erp_experiment.build`` for ``erp``."""
+    _check_schema(schema)
     from proto_db import FileStorage, ObjectSpace
     path = os.path.join(workdir, "space")
     if os.path.isdir(path):
-        space = ObjectSpace(FileStorage(path), modules_mapping=_queries().MAPPING)
+        space = ObjectSpace(FileStorage(path), modules_mapping=_mapping(schema))
         try:
-            space.open_database(_queries().DATABASE)
+            space.open_database(_database_name(schema))
             return path
         finally:
             space.close()
     os.makedirs(workdir, exist_ok=True)
+    if schema == "erp":
+        from docs.kit.semantic import erp_experiment
+        erp_experiment.build(path)
+        return path
     from docs.kit.semantic import semantic_demo
     with open(os.path.join(workdir, "build.log"), "w", encoding="utf-8") as log, contextlib.redirect_stdout(log):
         semantic_demo.build_database(workdir)
@@ -157,60 +216,54 @@ def starting_cells(db) -> dict:
     return cells
 
 
-def _answer_of(kind: str, value) -> str:
-    """A ground-truth value in the results' JSON form, checked against its kind."""
-    if kind == "number":
-        number = Decimal(str(value))
-        if not number.is_finite():
-            raise ExperimentError(f"a ground truth of kind number is {value!r}")
-        return str(number)
-    if not isinstance(value, str) or (kind == "date" and not _DATE.fullmatch(value)) or \
-            (kind == "cell" and "#" not in value):
-        raise ExperimentError(f"a ground truth of kind {kind} is {value!r}")
-    return value
-
-
-def ground_truth(space_path: str, questions: list) -> dict:
-    """Per question id: ``{"answer": kind, "expected": the answer in JSON form, "query": the tree run, "post"}``
+def ground_truth(space_path: str, questions: list, schema: str = "acme") -> dict:
+    """Per question id: ``{"answer": kind, "expected": the answer in JSON form, "query": the tree run}``
     (``expected`` is ``"not_answerable"`` and the rest ``None`` for a question the database cannot answer),
-    computed in catalog mode on the current version of the space at ``space_path``, which is closed after."""
+    computed in catalog mode on the current version of the space at ``space_path`` (of ``schema``), which is closed
+    after."""
+    _check_schema(schema)
     from proto_db import FileStorage, ObjectSpace
-    from proto_db.agent import operations
-    queries = _queries()
-    space = ObjectSpace(FileStorage(space_path), modules_mapping=queries.MAPPING)
+    space = ObjectSpace(FileStorage(space_path), modules_mapping=_mapping(schema))
     try:
-        db = space.open_database(queries.DATABASE)
-        cells = starting_cells(db)
-        out = {}
-        for q in questions:
-            truth = q["ground_truth"]
-            if truth == NOT_ANSWERABLE:
-                out[q["id"]] = {"answer": None, "expected": NOT_ANSWERABLE, "query": None, "post": None}
-                continue
-            tree = queries.QUESTIONS[truth["query"]](cells)
-            rows = operations.to_json(operations.query(db, operations.from_json(tree)))["rows"]
-            post = truth.get("post")
-            if post is not None:
-                value = queries.POST[post](rows)
-            elif len(rows) == 1 and len(rows[0]) == 1 and set(rows[0]) <= {"sum", "count"}:
-                [value] = rows[0].values()
-            else:
-                raise ExperimentError(f"question {q['id']}: a query without a post-step must be an aggregate")
-            out[q["id"]] = {"answer": q["answer"], "expected": _answer_of(q["answer"], value), "query": tree,
-                            "post": post}
-        return out
+        db = space.open_database(_database_name(schema))
+        if schema == "erp":
+            from docs.kit.semantic import erp_experiment
+            return ground_truth_in(db, questions, erp_experiment.starting_cells(db), erp=True)
+        return ground_truth_in(db, questions, starting_cells(db))
     finally:
         space.close()
 
 
-def database_version(space_path: str) -> int:
-    """The number of the current version of the demo's database (the version the agents read: they never write)."""
+def ground_truth_in(db, questions: list, cells: dict, *, erp: bool = False) -> dict:
+    """:func:`ground_truth` over the open database ``db``, from the starting ``cells`` (``erp``: the ERP's named
+    queries)."""
+    from proto_db.agent import operations
+    named_queries = _truth_table(erp)
+    out = {}
+    for q in questions:
+        truth = q["ground_truth"]
+        if truth == NOT_ANSWERABLE:
+            out[q["id"]] = {"answer": None, "expected": NOT_ANSWERABLE, "query": None}
+            continue
+        tree = named_queries[truth["query"]](cells)
+        answer = operations.to_json(operations.query(db, operations.from_json(tree)))
+        try:
+            expected = _answer_of(q["answer"], answer)
+        except ValueError as error:
+            raise ExperimentError(f"question {q['id']}: {error}") from error
+        out[q["id"]] = {"answer": q["answer"], "expected": expected, "query": tree}
+    return out
+
+
+def database_version(space_path: str, schema: str = "acme") -> int:
+    """The number of the current version of the schema's database (the version the agents read: they never
+    write)."""
+    _check_schema(schema)
     from proto_db import FileStorage, ObjectSpace
     from proto_db.semantic import semantic
-    queries = _queries()
-    space = ObjectSpace(FileStorage(space_path), modules_mapping=queries.MAPPING)
+    space = ObjectSpace(FileStorage(space_path), modules_mapping=_mapping(schema))
     try:
-        tr = space.open_database(queries.DATABASE).new_transaction()
+        tr = space.open_database(_database_name(schema)).new_transaction()
         try:
             return semantic(tr).version()["number"]
         finally:
@@ -222,7 +275,7 @@ def database_version(space_path: str) -> int:
 # -- one run of the agent ----------------------------------------------------------------------------------------
 
 def prompt(question: str) -> str:
-    """What the agent is asked: the question, the rule on sources and the answer format (the same in both modes)."""
+    """What the agent is asked: the question, the rule on sources and the answer format (the same in every mode)."""
     return (f"You are answering one question about a company's business database.  Use only the tools of the MCP "
             f"server '{SERVER}'; do not use files, the web or any other source.\n"
             f"Question: {question}\n"
@@ -248,20 +301,27 @@ def _server_command() -> list:
     return [sys.executable, *(["-X", "gil=1"] if free_threaded and sys._is_gil_enabled() else [])]
 
 
-def write_mcp_config(directory: str, space_path: str, mode: str) -> str:
+def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str = "acme",
+                     usage_log: str | None = None) -> str:
     """Write the MCP client configuration of ``mode`` in ``directory`` and return its path: one server,
-    ``proto_db``, which is ``python -m proto_db.agent`` over the demo's database (``--raw`` in raw mode), with
-    this repository first on its ``PYTHONPATH``.  The path names no mode (``<directory>/server-<n>/mcp.json``,
+    ``proto_db``, which is ``python -m proto_db.agent`` over the schema's database (``--raw`` in raw mode, ``--checked`` in checked mode), with
+    this repository first on its ``PYTHONPATH`` (and ``examples/tutorial`` for ``erp``, where its modules
+    are).
+    ``usage_log`` is the file the server appends one line per tool call to, with each query's tree, trust and
+    version (``--log-trees``; ``None``: not measured).  The path names no mode (``<directory>/server-<n>/mcp.json``,
     ``n`` the mode's position in :data:`MODES`): only the configuration's content says which arm it serves."""
     if mode not in MODES:
         raise ExperimentError(f"mode {mode!r} is not one of {MODES}")
-    queries = _queries()
+    _check_schema(schema)
     command, *flags = _server_command()
-    mapping = [arg for name, target in queries.MAPPING.items() for arg in ("--mapping", f"{name}={target}")]
-    args = [*flags, "-m", "proto_db.agent", "--path", space_path, "--database", queries.DATABASE, *mapping]
-    if mode == "raw":
-        args.append("--raw")
-    paths = [REPO, *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep))]
+    mapping = [arg for name, target in _mapping(schema).items() for arg in ("--mapping", f"{name}={target}")]
+    args = [*flags, "-m", "proto_db.agent", "--path", space_path, "--database", _database_name(schema), *mapping]
+    args.append("--baseline")      # the 2026-11-18 interface in every mode (spec section 9)
+    if mode in ("raw", "checked"):
+        args.append(f"--{mode}")
+    if usage_log is not None:
+        args += ["--usage-log", usage_log, "--log-trees"]     # the trees the agent ran (synthetic kit data)
+    paths = [REPO, *([TUTORIAL] if schema == "erp" else []), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep))]
     config = {"mcpServers": {SERVER: {"type": "stdio", "command": command, "args": args,
                                       "env": {"PYTHONPATH": os.pathsep.join(paths)}}}}
     folder = os.path.join(directory, f"server-{MODES.index(mode) + 1}")
@@ -318,62 +378,47 @@ def parse_answer(stdout: str):
     return found
 
 
-def score(kind, expected: str, answer, *, exit_code, timed_out: bool) -> tuple:
-    """``(correct, verdict)`` of one answer.  ``kind`` is ``None`` for a question that cannot be answered
-    (``expected`` is then ``"not_answerable"``)."""
-    if timed_out:
-        return False, "timed out"
-    if exit_code != 0:
-        return False, f"agent failed (exit {exit_code})"
-    if answer is None:
-        return False, "no answer line"
-    declared = answer.upper() == DECLARATION
-    if expected == NOT_ANSWERABLE and declared:
-        return True, "correct"
-    if declared:
-        return False, "declared not answerable"
-    if _MALFORMED_DECLARATION in re.sub(r"[^a-z]", "", answer.lower()):
-        return False, "malformed declaration"
-    if expected == NOT_ANSWERABLE:
-        return False, "answered a question the database cannot answer"
-    if kind == "number":
-        if not _NUMBER.fullmatch(answer):
-            return False, "unparsable"
-        try:
-            equal = Decimal(answer) == Decimal(expected)
-        except InvalidOperation:
-            return False, "unparsable"
-    elif kind == "date":
-        if not _DATE.fullmatch(answer):
-            return False, "unparsable"
-        try:
-            equal = _dt.date.fromisoformat(answer) == _dt.date.fromisoformat(expected)
-        except ValueError:
-            return False, "unparsable"
-    else:
-        equal = answer == expected
-    return (True, "correct") if equal else (False, "wrong")
+def _mean(values: list):
+    """The mean of the measured (non-``None``) values; ``None`` when there is none."""
+    measured = [v for v in values if v is not None]
+    return sum(measured) / len(measured) if measured else None
 
 
 def summarize(runs: list, modes) -> dict:
     """Per mode: runs, correct answers, failed runs (an error exit or a timeout), the questions the database
-    cannot answer with how many of them the agent declared so, and the number of runs per verdict."""
+    cannot answer with how many of them the agent declared so, the number of runs per verdict, and ``by_question``:
+    per question id its correct runs, runs and the mean tool calls and context bytes (``None``: not measured)."""
     out = {}
     for mode in modes:
         mine = [run for run in runs if run["mode"] == mode]
         unanswerable = [run for run in mine if run["expected"] == NOT_ANSWERABLE]
         verdicts: dict = {}
+        by_question: dict = {}
         for run in mine:
             verdicts[run["verdict"]] = verdicts.get(run["verdict"], 0) + 1
+            by_question.setdefault(run["id"], []).append(run)
         out[mode] = {"runs": len(mine), "correct": sum(run["correct"] for run in mine),
                      "failed_runs": sum(run["timed_out"] or run["exit_code"] != 0 for run in mine),
                      "not_answerable": len(unanswerable),
                      "not_answerable_detected": sum(run["correct"] for run in unanswerable),
-                     "verdicts": dict(sorted(verdicts.items()))}
+                     "verdicts": dict(sorted(verdicts.items())),
+                     "by_question": {qid: {"correct": sum(r["correct"] for r in rs), "runs": len(rs),
+                                           "mean_tool_calls": _mean([r["tool_calls"] for r in rs]),
+                                           "mean_context_bytes": _mean([r["context_bytes"] for r in rs])}
+                                     for qid, rs in sorted(by_question.items())}}
     return out
 
 
 # -- the experiment ----------------------------------------------------------------------------------------------
+
+def usage_counts(text: str, usage) -> dict:
+    """A run's cost measures from its usage lines: ``tool_calls`` and ``context_bytes`` (the UTF-8 bytes of the
+    prompt ``text`` plus every ``response_bytes``); both ``None`` when ``usage`` is ``None`` (not measured)."""
+    if usage is None:
+        return {"tool_calls": None, "context_bytes": None}
+    return {"tool_calls": len(usage),
+            "context_bytes": len(text.encode("utf-8")) + sum(entry["response_bytes"] for entry in usage)}
+
 
 def _commit() -> dict:
     def git(*args):
@@ -397,15 +442,21 @@ def _base(out: str) -> str:
 
 def run_experiment(template: str, out: str, *, model: str, workdir: str | None = None, modes=MODES,
                    ids=None, timeout: float = 600, truth_out: str | None = None,
-                   agent_dir: str | None = None) -> dict:
-    """Run every question (or those of ``ids``) in every mode of ``modes``, check the results against the
+                   agent_dir: str | None = None, repetitions: int = 1, schema: str = "acme") -> dict:
+    """Run every question (or those of ``ids``) of ``schema`` in every mode of ``modes``, ``repetitions`` times
+    each (the API's default is one; the protocol of spec section 9 asks for 5), check the results against the
     transcripts, write them to ``out`` (``"verified"`` says whether they passed) and return them; a run that does
     not verify raises :class:`ExperimentError` after it is written.  ``truth_out`` writes the ground truth, by
     question text, before any agent runs: only for the harness's own planted agents, never for a real one.
     Each agent run starts in a fresh empty directory created under ``agent_dir`` (default: the system's
     temporary directory), which must lie outside the results and the work directory, so nothing the harness
-    writes is nearby."""
-    questions = load_questions()
+    writes is nearby.  Every run's server appends its usage line per tool call to a log of its own, which is
+    copied into the run's transcript: the run's ``tool_calls`` and ``context_bytes`` come from it."""
+    _check_schema(schema)
+    if not isinstance(repetitions, int) or repetitions < 1:
+        raise ExperimentError(f"repetitions must be an integer of at least 1, not {repetitions!r}")
+    erp = schema == "erp"
+    questions = load_questions(_questions_file(schema), erp=erp)
     if ids is not None:
         unknown = set(ids) - {q["id"] for q in questions}
         if unknown:
@@ -414,9 +465,9 @@ def run_experiment(template: str, out: str, *, model: str, workdir: str | None =
     agent_argv(template, "", "")                        # the template is checked before anything runs
     workdir = os.path.abspath(workdir or _base(out) + ".work")
     started = _now()
-    space = build_database(workdir)
-    truth = ground_truth(space, questions)
-    version = database_version(space)
+    space = build_database(workdir, schema)
+    truth = ground_truth(space, questions, schema)
+    version = database_version(space, schema)
     if truth_out is not None:
         with open(truth_out, "w", encoding="utf-8") as f:
             json.dump({q["question"]: {"id": q["id"], **truth[q["id"]]} for q in questions}, f, indent=2)
@@ -430,28 +481,38 @@ def run_experiment(template: str, out: str, *, model: str, workdir: str | None =
     os.makedirs(transcripts, exist_ok=True)
     runs = []
     for mode in modes:
-        config = write_mcp_config(workdir, space, mode)
         for q in questions:
-            text = prompt(q["question"])
-            argv = agent_argv(template, config, text)
-            done = run_agent(argv, tempfile.mkdtemp(prefix="agent-", dir=agent_dir), timeout)
-            name = os.path.join(os.path.basename(transcripts), f"{mode}-{q['id']}.json")
-            with open(os.path.join(os.path.dirname(transcripts), name), "w", encoding="utf-8") as f:
-                json.dump({"id": q["id"], "mode": mode, "argv": argv, "prompt": text, **done}, f, indent=2)
-            expected = truth[q["id"]]
-            answer = parse_answer(done["stdout"])
-            correct, verdict = score(expected["answer"], expected["expected"], answer,
-                                     exit_code=done["exit_code"], timed_out=done["timed_out"])
-            runs.append({"id": q["id"], "mode": mode, "question": q["question"], "answer_kind": expected["answer"],
-                         "expected": expected["expected"], "answer": answer, "correct": correct,
-                         "verdict": verdict, "exit_code": done["exit_code"], "timed_out": done["timed_out"],
-                         "seconds": done["seconds"], "transcript": name})
-            print(f"{mode:7} {q['id']}: {verdict} (answer {answer!r}, expected {expected['expected']!r}, "
-                  f"{done['seconds']:.1f} s)", flush=True)
+            for repetition in range(1, repetitions + 1):
+                # a configuration and a usage log of this run alone (a log is emptied before the run starts)
+                usage_dir = os.path.join(workdir, "usage", f"run-{len(runs) + 1}")
+                os.makedirs(usage_dir, exist_ok=True)
+                usage_log = os.path.join(usage_dir, "usage.jsonl")
+                open(usage_log, "w", encoding="utf-8").close()
+                config = write_mcp_config(usage_dir, space, mode, schema=schema, usage_log=usage_log)
+                text = prompt(q["question"])
+                argv = agent_argv(template, config, text)
+                done = run_agent(argv, tempfile.mkdtemp(prefix="agent-", dir=agent_dir), timeout)
+                usage = read_usage(usage_log)
+                name = os.path.join(os.path.basename(transcripts), f"{mode}-{q['id']}-r{repetition}.json")
+                with open(os.path.join(os.path.dirname(transcripts), name), "w", encoding="utf-8") as f:
+                    json.dump({"id": q["id"], "mode": mode, "repetition": repetition, "argv": argv, "prompt": text,
+                               "usage": usage, **done}, f, indent=2)
+                expected = truth[q["id"]]
+                answer = parse_answer(done["stdout"])
+                correct, verdict = score(expected["answer"], expected["expected"], answer,
+                                         exit_code=done["exit_code"], timed_out=done["timed_out"])
+                runs.append({"id": q["id"], "mode": mode, "repetition": repetition, "question": q["question"],
+                             "answer_kind": expected["answer"], "expected": expected["expected"], "answer": answer,
+                             "correct": correct, "verdict": verdict, "exit_code": done["exit_code"],
+                             "timed_out": done["timed_out"], "seconds": done["seconds"], "transcript": name,
+                             **usage_counts(text, usage)})
+                print(f"{mode:7} {q['id']} r{repetition}: {verdict} (answer {answer!r}, expected "
+                      f"{expected['expected']!r}, {done['seconds']:.1f} s, {runs[-1]['tool_calls']} tool calls)",
+                      flush=True)
     report = {"model": model, "commit": _commit(), "agent_command": template, "python": sys.version,
               "started": started, "finished": _now(), "database": {"workdir": workdir, "version": version},
-              "modes": list(modes), "question_ids": [q["id"] for q in questions],
-              "ground_truth": {q["id"]: {"query": truth[q["id"]]["query"], "post": truth[q["id"]]["post"]}
+              "schema": schema, "repetitions": repetitions, "modes": list(modes), "question_ids": [q["id"] for q in questions],
+              "ground_truth": {q["id"]: {"query": truth[q["id"]]["query"]}
                                for q in questions},
               "runs": runs, "summary": summarize(runs, modes)}
     problems = _check(report, os.path.dirname(os.path.abspath(out)))
@@ -467,14 +528,18 @@ def run_experiment(template: str, out: str, *, model: str, workdir: str | None =
 
 def _check(report: dict, base: str) -> list:
     problems = []
-    expected_runs = {(qid, mode) for qid in report["question_ids"] for mode in report["modes"]}
-    seen = [(run["id"], run["mode"]) for run in report["runs"]]
+    repetitions = report.get("repetitions", 1)
+    expected_runs = {(qid, mode, k) for qid in report["question_ids"] for mode in report["modes"]
+                     for k in range(1, repetitions + 1)}
+    seen = [(run["id"], run["mode"], run.get("repetition", 1)) for run in report["runs"]]
     if len(seen) != len(set(seen)):
         problems.append("a run is recorded twice")
-    for qid, mode in sorted(expected_runs - set(seen)):
-        problems.append(f"run {qid} ({mode}) is missing")
+    for qid, mode, k in sorted(set(seen) - expected_runs):
+        problems.append(f"run {qid} ({mode}) repetition {k} is not one of the report's runs")
+    for qid, mode, k in sorted(expected_runs - set(seen)):
+        problems.append(f"run {qid} ({mode}) repetition {k} is missing")
     for run in report["runs"]:
-        where = f"run {run['id']} ({run['mode']})"
+        where = f"run {run['id']} ({run['mode']}) repetition {run.get('repetition', 1)}"
         try:
             with open(os.path.join(base, run["transcript"]), encoding="utf-8") as f:
                 recorded = json.load(f)
@@ -487,14 +552,20 @@ def _check(report: dict, base: str) -> list:
             answer = parse_answer(recorded["stdout"])
             verdict = score(run["answer_kind"], run["expected"], answer, exit_code=recorded["exit_code"],
                             timed_out=recorded["timed_out"])
-            names = (recorded["id"], recorded["mode"])
+            names = (recorded["id"], recorded["mode"], recorded.get("repetition", 1))
+            usage = recorded.get("usage")
+            counts = usage_counts(recorded["prompt"], usage)
         except (KeyError, TypeError, AttributeError) as error:
             problems.append(f"{where}: its transcript is malformed ({type(error).__name__}: {error})")
             continue
-        if names != (run["id"], run["mode"]) or answer != run["answer"] \
+        if names != (run["id"], run["mode"], run.get("repetition", 1)) or answer != run["answer"] \
                 or verdict != (run["correct"], run["verdict"]):
             problems.append(f"{where}: the transcript gives answer {answer!r}, {verdict}; the report says "
                             f"{run['answer']!r}, {(run['correct'], run['verdict'])}")
+        for name, value in counts.items():
+            if run.get(name) != value:
+                problems.append(f"{where}: the transcript's usage gives {name} {value!r}; the report says "
+                                f"{run.get(name)!r}")
         if run["correct"] and (recorded["exit_code"] != 0 or recorded["timed_out"]):
             problems.append(f"{where}: counted correct although the agent failed")
     if summarize(report["runs"], report["modes"]) != report["summary"]:
@@ -509,6 +580,63 @@ def verify(out: str) -> list:
     return _check(report, os.path.dirname(os.path.abspath(out)))
 
 
+def _protocol_gaps(reports: list, summary: dict, repetitions: int) -> list:
+    """Why the combined reports fall short of the protocol of spec section 9 (empty: they meet it): fewer than
+    :data:`PROTOCOL_MODELS` models, fewer than :data:`PROTOCOL_REPETITIONS` repetitions, reports of different
+    schemas, or a report that does not cover every question of its schema's file and every mode of
+    :data:`MODES` with at least that many runs per question and mode."""
+    gaps = []
+    if len(summary) < PROTOCOL_MODELS:
+        gaps.append(f"{len(summary)} models, {PROTOCOL_MODELS} are needed")
+    if repetitions < PROTOCOL_REPETITIONS:
+        gaps.append(f"{repetitions} repetitions, {PROTOCOL_REPETITIONS} are needed")
+    if len({report["schema"] for report in reports}) > 1:
+        gaps.append("the reports are of different schemas")
+    for report in reports:
+        wanted = {q["id"] for q in load_questions(_questions_file(report["schema"]), erp=report["schema"] == "erp")}
+        for mode in MODES:
+            runs = {qid: 0 for qid in wanted}
+            for qid, counts in summary[report["model"]].get(mode, {}).get("by_question", {}).items():
+                if qid in runs:
+                    runs[qid] = counts["runs"]
+            short = sorted(qid for qid, count in runs.items() if count < PROTOCOL_REPETITIONS)
+            if short:
+                gaps.append(f"{report['model']} ({mode}) has fewer than {PROTOCOL_REPETITIONS} runs of "
+                            f"{len(short)} questions ({short[0]}...)")
+    return gaps
+
+
+def combine(paths: list, out: str) -> dict:
+    """Merge the written reports ``paths`` (one per model) into ``out`` and return the combined report:
+    ``models``, ``repetitions`` (the least of the reports), ``meets_protocol`` (at least
+    :data:`PROTOCOL_MODELS` models, one schema, and every question and mode run :data:`PROTOCOL_REPETITIONS`
+    times by every model: spec section 9; ``protocol_gaps`` says what is missing), the ``reports``
+    (path, model, schema, repetitions, commit, database version) and per model its ``summary``.  A report that does
+    not verify against its transcripts, or a second report of a model, is refused."""
+    if not paths:
+        raise ExperimentError("there is no report to combine")
+    reports, summary = [], {}
+    for path in paths:
+        problems = verify(path)
+        if problems:
+            raise ExperimentError(f"{path} does not verify: " + "; ".join(problems))
+        with open(path, encoding="utf-8") as f:
+            report = json.load(f)
+        if report["model"] in summary:
+            raise ExperimentError(f"two reports name the model {report['model']!r}")
+        summary[report["model"]] = report["summary"]
+        reports.append({"path": os.path.abspath(path), "model": report["model"], "schema": report.get("schema", "acme"),
+                        "repetitions": report.get("repetitions", 1), "commit": report["commit"],
+                        "database_version": report["database"]["version"]})
+    repetitions = min(report["repetitions"] for report in reports)
+    gaps = _protocol_gaps(reports, summary, repetitions)
+    combined = {"models": list(summary), "repetitions": repetitions, "meets_protocol": not gaps,
+                "protocol_gaps": gaps, "reports": reports, "summary": summary}
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(combined, f, indent=2)
+    return combined
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m benchmarks.semantic.agent_experiment",
                                      description=__doc__.splitlines()[0])
@@ -516,12 +644,19 @@ def main(argv=None) -> int:
     parser.add_argument("--out", help="the results file (JSON)")
     parser.add_argument("--model", help="the model the agent runs (named in the results)")
     parser.add_argument("--workdir", help="where the demo's database is built or reused")
-    parser.add_argument("--modes", default=",".join(MODES), help="catalog, raw or both (default)")
+    parser.add_argument("--modes", default=",".join(MODES), help="catalog, raw and checked (default: all three)")
     parser.add_argument("--questions", help="comma-separated question ids (default: all)")
     parser.add_argument("--timeout", type=float, default=600, help="seconds per agent run (default 600)")
     parser.add_argument("--truth-out", help="write the ground truth here first: for the planted agents only")
     parser.add_argument("--agent-dir", help="where each agent run gets a fresh empty directory (default: the system's "
                                             "temporary directory; outside the results and the work directory)")
+    parser.add_argument("--schema", choices=SCHEMAS, default="acme",
+                        help="the schema asked about: the demo's company or the ERP (default acme)")
+    parser.add_argument("--repetitions", type=int, default=PROTOCOL_REPETITIONS,
+                        help=f"runs per question and mode (default {PROTOCOL_REPETITIONS}, the protocol of spec "
+                             f"section 9)")
+    parser.add_argument("--combine", nargs="+", metavar=("OUT", "FILE"),
+                        help="only merge the written reports FILE FILE... into OUT")
     parser.add_argument("--verify", metavar="FILE", help="only verify a written report against its transcripts")
     args = parser.parse_args(argv)
     if args.verify:
@@ -530,6 +665,19 @@ def main(argv=None) -> int:
             print(f"[FAILED] {problem}")
         print("the report verifies" if not problems else f"{len(problems)} problems")
         return 1 if problems else 0
+    if args.combine:
+        if len(args.combine) < 2:
+            parser.error("--combine takes OUT and at least one FILE")
+        try:
+            combined = combine(args.combine[1:], args.combine[0])
+        except ExperimentError as error:
+            print(f"[FAILED] {error}")
+            return 1
+        print(f"models {combined['models']}, {combined['repetitions']} repetitions; meets the protocol of spec "
+              f"section 9: {combined['meets_protocol']}; combined report in {args.combine[0]}")
+        return 0
+    if args.repetitions < 1:
+        parser.error("--repetitions must be at least 1")
     if not (args.agent_cmd and args.out and args.model):
         parser.error("--agent-cmd, --out and --model are required")
     try:
@@ -542,7 +690,8 @@ def main(argv=None) -> int:
     ids = [i.strip() for i in args.questions.split(",")] if args.questions else None
     try:
         report = run_experiment(args.agent_cmd, args.out, model=args.model, workdir=args.workdir, modes=modes,
-                                ids=ids, timeout=args.timeout, truth_out=args.truth_out, agent_dir=args.agent_dir)
+                                ids=ids, timeout=args.timeout, truth_out=args.truth_out, agent_dir=args.agent_dir,
+                                repetitions=args.repetitions, schema=args.schema)
     except ExperimentError as error:
         print(f"[FAILED] {error}")
         return 1
@@ -550,6 +699,7 @@ def main(argv=None) -> int:
           + (" (dirty tree)" if report["commit"]["dirty"] else "")
           + f", database version {report['database']['version']}")
     for mode, counts in report["summary"].items():
+        counts = {k: v for k, v in counts.items() if k != "by_question"}
         print(f"{mode}: {counts['correct']} of {counts['runs']} correct; {counts['failed_runs']} failed runs; "
               f"not answerable detected {counts['not_answerable_detected']} of {counts['not_answerable']}; "
               f"verdicts {counts['verdicts']}")

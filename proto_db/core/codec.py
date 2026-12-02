@@ -20,6 +20,8 @@ Wire form of a value:
   ``@map``     array of ``[key, value]`` pairs in insertion order (keys may be any
                canonical value, so a msgpack map is never used for a dict)
   ``@missing`` the ``MISSING`` sentinel (value ``0``)
+  ``@unknown`` the ``UNKNOWN`` value (value ``0``; D83): only as the direct value of an attribute
+  ``@novalue`` the ``NO_VALUE`` value (value ``0``; D83): only as the direct value of an attribute
   ``@ref``     ``[segment, offset, type]`` for a nested atom: the 16 segment UUID bytes
                and the type tag of :func:`proto_db.core.atom.type_tag` (an alias for a
                built-in type, else the name).  Format version 2 wrote the segment as 32
@@ -46,6 +48,12 @@ both frozen and plain containers.
 Decoding validates the structure: an unknown tag or a malformed value raises
 ``ProtoCorruptionError``.
 
+``@unknown`` and ``@novalue`` (format 8, feature ``semantic_evolution``; D83) are valid only as the direct value
+of an attribute of a record's state: :func:`encode_value` refuses them inside a list, tuple or map with
+``ProtoValidationError``, and :func:`decode_value` refuses such data with ``ProtoCorruptionError`` (no conforming
+writer produces it).  A record whose state holds one declares the feature ``semantic_evolution``
+(:func:`proto_db.storage.format.payload_features` reads it from the state's top-level values).
+
 A value nests at most :data:`MAX_VALUE_DEPTH` MessagePack containers (arrays and maps, counted
 from the value; format spec, "Value nesting depth"): the encoder refuses a deeper value with
 ``ProtoValidationError`` and the decoder deeper data with ``ProtoCorruptionError``, at the same
@@ -63,8 +71,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..errors import ProtoCorruptionError, ProtoValidationError
 from ..values import _EXACT_SCALARS as _ENCODED_AS_IS
-from ..values import (MAX_VALUE_DEPTH, MISSING, FrozenDict, FrozenList, TokenAtoms, canonical, check_map_keys,
-                      check_text, plain_scalar, too_deep_error)
+from ..values import (MAX_VALUE_DEPTH, MISSING, NO_VALUE, UNKNOWN, FrozenDict, FrozenList, TokenAtoms, _absence_error,
+                      canonical, check_map_keys, check_text, plain_scalar, too_deep_error)
 from .atom import Atom, AtomPointer, type_name_of, type_tag
 from .dbobject import MutableObject
 
@@ -215,7 +223,7 @@ def _encode_tree(value, save_child, depth: int):
 
 
 def _encode_leaf(value, save_child):
-    """:func:`encode_value` of a value that is not a list, tuple or dict."""
+    """:func:`encode_value` of a value that is not a list, tuple or dict, inside a container."""
     t = type(value)
     if t is int:
         return value if _INT_MIN <= value <= _INT_MAX else {"@int": format(value, "x")}
@@ -228,6 +236,8 @@ def _encode_leaf(value, save_child):
     if isinstance(value, Atom) and not issubclass(t, _BEFORE_ATOM) and value is not MISSING:
         _ATOM_CLASSES.add(t)
         return _encode_ref(value, save_child)
+    if value is UNKNOWN or value is NO_VALUE:
+        raise ProtoValidationError(_absence_error(value))
     return _encode_other(value, save_child, 0)
 
 
@@ -424,6 +434,10 @@ def _encode_other(value, save_child: Callable[[Atom], AtomPointer], depth: int =
         return {"@uuid": value.bytes}
     if value is MISSING:
         return {"@missing": 0}
+    if value is UNKNOWN or value is NO_VALUE:
+        if depth:
+            raise ProtoValidationError(_absence_error(value))
+        return {"@unknown": 0} if value is UNKNOWN else {"@novalue": 0}
     if isinstance(value, MutableObject):
         return {"@mut": check_text(value.name)}
     if isinstance(value, Atom):
@@ -571,6 +585,9 @@ def _decode_leaf(tag, body, depth: int, load_ref):
     decoder = _DECODERS.get(tag)
     if decoder is None:
         raise ProtoCorruptionError(f"Unknown codec tag {_preview(tag)}")
+    if depth and tag in _ATTRIBUTE_ONLY_TAGS:
+        raise ProtoCorruptionError(f"{tag} inside a container: it is valid only as the direct value of an "
+                                   f"attribute")
     if depth + 3 > MAX_VALUE_DEPTH and depth + _wire_containers({tag: body}) > MAX_VALUE_DEPTH:
         raise _too_deep_data()
     try:
@@ -710,6 +727,18 @@ def _dec_missing(body, _):
     return MISSING
 
 
+def _dec_unknown(body, _):
+    if body != 0 or type(body) is not int:
+        raise ValueError("expected 0")
+    return UNKNOWN
+
+
+def _dec_no_value(body, _):
+    if body != 0 or type(body) is not int:
+        raise ValueError("expected 0")
+    return NO_VALUE
+
+
 def _dec_ref(body, load_ref):
     segment, offset, tag = _fields(body, 3, (None, int, None))
     if type(segment) is bytes and len(segment) == 16:
@@ -740,4 +769,7 @@ _DECODERS = {
     "@dt": _dec_datetime, "@td": _dec_timedelta, "@uuid": _dec_uuid,
     "@missing": _dec_missing, "@ref": _dec_ref,
     "@mut": _dec_mutable,
+    "@unknown": _dec_unknown, "@novalue": _dec_no_value,
 }
+#: The tags valid only as the direct value of an attribute (D83): read inside a container they are corruption.
+_ATTRIBUTE_ONLY_TAGS = frozenset({"@unknown", "@novalue"})

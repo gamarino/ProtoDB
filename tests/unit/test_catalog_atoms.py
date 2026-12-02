@@ -115,11 +115,14 @@ def _segment_versions(path: Path) -> list:
 
 def test_catalog_types_are_appended_aliases_24_to_34():
     expected = tuple(f"proto_db.catalog.{name}" for name in CATALOG_NAMES)
-    assert BUILTIN_TYPE_ALIASES[24:] == expected and len(BUILTIN_TYPE_ALIASES) == 35
-    assert tuple(cls.__type_name__ for cls in CATALOG_RECORD_TYPES) == expected
+    # Aliases 35 (Attribution, D75), 36 (Statement, D74), 37 (ValidationReport, D77), 38 (Migration, D78) and 39
+    # (Enumeration, D84) follow them under the feature ``semantic_evolution`` (test_attribution.py,
+    # test_semantic_statements.py, test_semantic_rules.py, test_semantic_migrations.py, test_semantic_uml.py).
+    assert BUILTIN_TYPE_ALIASES[24:35] == expected and len(BUILTIN_TYPE_ALIASES) == 40
+    assert tuple(cls.__type_name__ for cls in CATALOG_RECORD_TYPES[:11]) == expected
     assert fmt.CATALOG_TYPES == {name: 24 + i for i, name in enumerate(expected)}
     assert fmt.FEATURE_VERSIONS["catalog"] == 6 and fmt.write_version({"catalog"}) == 6
-    for i, cls in enumerate(CATALOG_RECORD_TYPES):
+    for i, cls in enumerate(CATALOG_RECORD_TYPES[:11]):
         name = cls.__type_name__
         assert type_tag(name) == 24 + i
         assert BUILTIN_ATOM_MODULES[name] == "proto_db.catalog.atoms"
@@ -131,12 +134,27 @@ def test_catalog_types_are_appended_aliases_24_to_34():
     # The registry's and the plain types are unchanged.
     assert fmt.payload_features({"t": 22, "oid": b"\0" * 16, "s": {}}) == {"registry"}
     assert fmt.payload_features({"t": 19, "oid": b"\0" * 16, "s": {}}) == frozenset()
-    assert fmt.payload_features({"t": 35, "oid": b"\0" * 16, "s": {}}) == frozenset()
+    assert fmt.payload_features({"t": 35, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}
+    assert fmt.payload_features({"t": 36, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}
+    assert fmt.payload_features({"t": 37, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}
+    assert fmt.payload_features({"t": 38, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}     # Migration
+    assert fmt.payload_features({"t": 39, "oid": b"\0" * 16, "s": {}}) == {"semantic_evolution"}  # Enumeration
+    assert fmt.payload_features({"t": 40, "oid": b"\0" * 16, "s": {}}) == frozenset()
+    # A Constraint that carries a level (D77) also uses semantic_evolution; one without it is a catalog record.
+    for tag in (32, "proto_db.catalog.Constraint"):
+        assert fmt.payload_features({"t": tag, "oid": b"\0" * 16, "s": {"level": "warned"}}) == {
+            "catalog", "semantic_evolution"}
+    # So does one that carries examples (D77), whichever of the two fields it carries.
+    for field in ("examples_conforming", "examples_violating"):
+        assert fmt.payload_features({"t": 32, "oid": b"\0" * 16, "s": {field: ({"a": 1},)}}) == {
+            "catalog", "semantic_evolution"}
+    assert fmt.payload_features({"t": 32, "oid": b"\0" * 16, "s": {"meaning": "m"}}) == {"catalog"}
     assert fmt.payload_features({"t": True, "oid": b"\0" * 16, "s": {}}) == frozenset()
 
 
 def test_role_fields_are_the_attribute_fields_minus_the_value_ones_plus_its_own():
-    removed = {"kind", "value_type", "values", "default", "unit", "expression"}
+    removed = {"kind", "value_type", "values", "default", "unit", "expression", "unknown_allowed", "enumeration",
+               "transitions", "value_type_enforced"}
     own = {"target", "inverse", "cardinality", "inverse_cardinality", "participant", "ordered", "index_by",
            "binding", "on_delete"}
     assert set(Role._fields) == (set(Attribute._fields) - removed) | own
