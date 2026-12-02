@@ -254,7 +254,8 @@ def _kind(element: Mapping) -> str:
     return "role" if "target" in element else element.get("kind", "field")
 
 
-def _single(element: Mapping) -> bool:
+def single_end(element: Mapping) -> bool:
+    """Whether the end ``element`` (a role, or a relation item) holds one target, not a collection."""
     return element["cardinality"] in _SINGLE
 
 
@@ -344,7 +345,7 @@ class _EndIndex:
             return
         inverse = None if self.inverse is None else schema.element(self.member_type, self.inverse)
         paths = list(element.get("index_by", ()))
-        if inverse is not None and "target" in inverse and _single(inverse):
+        if inverse is not None and "target" in inverse and single_end(inverse):
             paths += [p for p in inverse.get("index_by", ()) if p not in paths]
         plain = []
         for path in paths:
@@ -355,7 +356,7 @@ class _EndIndex:
                 continue
             role = schema.lookup(self.member_type, steps[0])
             target = None if role is None or "target" not in role else schema.lookup(role["target"], steps[1])
-            if len(steps) != 2 or role is None or "target" not in role or not _single(role) \
+            if len(steps) != 2 or role is None or "target" not in role or not single_end(role) \
                     or role.get("binding", "identity") != "identity" or target is None or _kind(target) != "field":
                 self.refusal = (f"{where}: the index path {path!r} is neither a member attribute nor an identity "
                                 f"role followed by a stored field of its target")
@@ -564,7 +565,7 @@ class Schema:
 
     def single_ends(self, type_name: str) -> list:
         """The ``one`` ends of ``type_name`` that have an inverse: where its versions are members."""
-        return [e for e in self.elements(type_name).values() if "target" in e and _single(e) and e.get("inverse")]
+        return [e for e in self.elements(type_name).values() if "target" in e and single_end(e) and e.get("inverse")]
 
     def end_index(self, owner: str, end: str) -> _EndIndex:
         key = (owner, end)
@@ -582,7 +583,7 @@ class Schema:
             found = []
             for owner, elements in self._elements.items():
                 for element in elements.values():
-                    if "target" not in element or _single(element):
+                    if "target" not in element or single_end(element):
                         continue
                     info = self.end_index(owner, element["name"])
                     if info.refusal is not None or info.key is None:
@@ -1134,7 +1135,7 @@ class Operations:
         if element is None or "target" not in element:
             raise _invalid(f"{type_name!r} has no role {role!r}")
         value = _stored_step(record, role)
-        if _single(element):
+        if single_end(element):
             return self.version_of(value)
         info = self.schema.end_index(type_name, role)
         return Members(self.session, None if _unset(value) else value, info.ordered, info.entries)
@@ -1350,7 +1351,7 @@ class Operations:
             if element.get("kind") != "computed_stored":
                 continue
             over = self.schema.element(type_name, element["expression"]["ast"][1])
-            if self.schema.is_relationship(type_name) or over is None or _single(over):
+            if self.schema.is_relationship(type_name) or over is None or single_end(over):
                 raise ProtoNotSupportedError(f"{where}: the maintained aggregate {element['name']!r} of {type_name!r} "
                                              f"is maintained over a many end of an entity only")
             out[element["name"]] = 0       # the integer 0 of the format; a read gives it in its kind (D89)
@@ -1369,7 +1370,7 @@ class Operations:
         links = []
         for name, (element, value) in linked.items():
             element = self._role(type_name, name, where)
-            if not _single(element):
+            if not single_end(element):
                 raise _invalid(f"{where}: {name!r} is a many end; link its members after the creation")
             links.append((element, self._target(element, value, f"{where}, {name}")))
         for element, (handle, record, target_type) in links:
@@ -1442,7 +1443,7 @@ class Operations:
         """Refuse a link that would overwrite a ``one`` end, or that is already there; an unlink of what is
         not linked.  ``other`` ``None`` means the new entity being created (never linked yet)."""
         current = _stored_step(record, element["name"])
-        if _single(element):
+        if single_end(element):
             linked = _handle_of(current)
             if add and linked is not None:
                 raise _invalid(f"{where}: the end {element['name']!r} of {type_name!r} is linked to {linked.name!r}; "
@@ -1465,7 +1466,7 @@ class Operations:
         """Set (``add``) or clear one end ``element`` of ``handle`` to ``other``."""
         record, type_name = self.record(handle, "link")
         name = element["name"]
-        if not _single(element):
+        if not single_end(element):
             member, _ = self.record(other, "link")
             self._write(handle, record, self._with_member(record, type_name, name, other, member, add))
             return
@@ -2054,7 +2055,7 @@ class Operations:
             targets = {e["target"] for _, e in found if "target" in e}
             if len(targets) != 1 or len(targets) != len(found):
                 return                      # an attribute (or roles to different types): not followed further
-            if part != _FROM and index < len(steps) - 1 and not all(_single(e) for _, e in found):
+            if part != _FROM and index < len(steps) - 1 and not all(single_end(e) for _, e in found):
                 owner = base if self.schema.lookup(base, step) is not None else found[0][0]
                 raise _plain(_invalid(f"{part}: {many_step_refusal(owner, step)}"))
             [base] = targets
@@ -2154,7 +2155,7 @@ class Operations:
                 else:
                     owner_type = getattr(type(record), "__type_name__", None)
                     element = self.schema.element(owner_type, last) if self.schema.has(owner_type) else None
-                    if element is not None and "target" in element and not _single(element):
+                    if element is not None and "target" in element and not single_end(element):
                         info = self.schema.end_index(owner_type, last)
                         return (*self._indexed(None if _unset(collection) else collection, info, conjuncts,
                                                source, record, last),

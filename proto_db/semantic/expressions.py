@@ -46,7 +46,7 @@ import contextvars
 import keyword
 from collections.abc import Collection
 from decimal import ROUND_HALF_EVEN, Context, Decimal, DecimalException, Inexact, InvalidOperation, MAX_EMAX, MAX_PREC, MIN_EMIN, \
-    Overflow, Rounded
+    Overflow, Rounded, Underflow
 
 from ..collections.base import IndexedCollection
 from ..collections.lists import List
@@ -87,9 +87,10 @@ _QUERY_ORIGINS = frozenset({"root", "cell"})
 #: precision, and any signal that would lose a digit is trapped.
 _EXACT = Context(prec=MAX_PREC, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[InvalidOperation, Overflow, Inexact, Rounded])
 _DECIMAL_OPS = {"+": _EXACT.add, "-": _EXACT.subtract, "*": _EXACT.multiply}
-#: Division: the quotient at :data:`DIVISION_PRECISION` digits, rounded half-even (an inexact result is not an error).
+#: Division: the quotient at :data:`DIVISION_PRECISION` digits, rounded half-even (an inexact result is not an error);
+#: a quotient outside the range of decimals, too large or too small to keep its digits, is an error (never a silent 0).
 _DIVIDE = Context(prec=DIVISION_PRECISION, rounding=ROUND_HALF_EVEN, Emax=MAX_EMAX, Emin=MIN_EMIN,
-                  traps=[InvalidOperation, Overflow])
+                  traps=[InvalidOperation, Overflow, Underflow])
 
 
 # -- reading what the element does not hold ---------------------------------------------------------

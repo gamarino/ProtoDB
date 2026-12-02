@@ -86,7 +86,7 @@ from collections.abc import Mapping
 
 from ..errors import ProtoDBError, ProtoValidationError
 from .compose import values_enforced
-from .entities import _single as single_end, many_step_refusal
+from .entities import many_step_refusal, single_end
 
 __all__ = ["DIAGNOSTIC_CODES", "diagnose", "before_reading", "refuse_before_reading", "unit_findings"]
 

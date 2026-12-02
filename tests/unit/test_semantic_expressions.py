@@ -461,6 +461,14 @@ def test_division_by_zero_is_an_error_never_infinity():
         evaluate(["/", const(0), const(0)], {})
 
 
+def test_a_quotient_outside_the_range_of_decimals_is_an_error_both_ways():
+    """Task 5 review minor 1: an underflowing quotient is refused like an overflowing one, never a silent 0."""
+    for left, right in ((Decimal("1E-999999999999999999"), Decimal("1E+999999999999999999")),
+                        (Decimal("1E+999999999999999999"), Decimal("1E-999999999999999999"))):
+        with pytest.raises(ProtoValidationError, match="outside the range of decimals"):
+            evaluate(["/", const(left), const(right)], {})
+
+
 def test_division_checks_operands_and_propagates_missing():
     assert evaluate(["/", attr("absent"), const(2)], ELEMENT) is MISSING
     assert evaluate(["/", const(2), attr("absent")], ELEMENT) is MISSING

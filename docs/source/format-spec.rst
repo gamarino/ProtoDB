@@ -1989,7 +1989,9 @@ Arithmetic ``["+", a, b]``, ``["-", a, b]``, ``["*", a, b]``, ``["/", a, b]``
     (``29 / 3`` is ``9.666666666666666666666666667``, ``6 / 3`` is ``2``, ``1 / 8`` is ``0.125``), with the exponent that operation gives (the ideal exponent, the dividend's exponent minus the divisor's, when the quotient is exact); an
     inexact quotient is not an error. A divisor equal to zero (``0``, ``0.00``, ``-0``), the other
     operand being present, raises ``ProtoValidationError`` with the message ``division by zero in '/'``,
-    which names no operand value; the result is never an infinity or a NaN.
+    which names no operand value; the result is never an infinity or a NaN. A quotient outside the range of
+    decimals (an overflow, or an underflow: too small to keep its digits) raises ``ProtoValidationError``,
+    never a silent zero.
 
 Membership ``["in", a, b]``
     ``b`` evaluates to a list or a tuple; the result is true when some item of ``b`` equals ``a`` by
