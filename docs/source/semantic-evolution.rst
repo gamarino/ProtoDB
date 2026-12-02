@@ -167,7 +167,9 @@ every query over the catalog (a program's ``SemanticSession.query`` and the agen
 anything is read, whatever is stored (Task 22h, decision D93); D28's "false" stays where no kind is declared. A
 query that is not checked (a program's ``SemanticSession.query``, the agent's ``query`` without ``checked``) carries
 the ``mixed_units`` findings of its aggregate in ``diagnostics`` beside its rows, as ``check_query`` gives them, and
-never refuses on them; the experiment's baseline and raw mode carry none (decision D102). A live server follows a module another process installs, without a restart,
+never refuses on them; their probe reads through the query's own session, so in a transaction they judge its own
+writes as the rows do; the experiment's baseline and raw mode carry none (decision D102). A live server follows a
+module another process installs, without a restart,
 once the module's code is where it imports from (decision D94). ``describe(..., baseline=True)`` (the server's
 ``--baseline``) serves the 2026-11-18 interface, which the experiment's ``catalog`` mode keeps as its baseline. The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
 accepts), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference

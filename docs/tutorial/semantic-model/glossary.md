@@ -128,8 +128,8 @@ A query asked of the model before it runs: in a program, `check_declared` and `d
 `checked_query` of [1a](01a-your-first-model.md)); for an agent, *check_query*, or `query` with `checked=True` (the
 server's `--checked`). A plain `query` refuses only undeclared names, kinds that do not go together and a comparison
 that can never match; a value outside a described list and a unit finding (units that do not add up, or a unit
-that cannot be checked) it carries in its `diagnostics` beside the rows, without refusing. Taught in [1a](01a-your-first-model.md), [8](08-one-question-one-tree.md) and
-[15](15-agent-over-the-model.md).
+that cannot be checked) it carries in its `diagnostics` beside the rows, without refusing. Taught in
+[1a](01a-your-first-model.md), [8](08-one-question-one-tree.md) and [15](15-agent-over-the-model.md).
 
 ### checked read
 A read of an attribute that refuses a name the model does not declare, where `version.name` answers `None`: the

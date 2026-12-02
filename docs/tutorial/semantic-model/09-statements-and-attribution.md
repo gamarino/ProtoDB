@@ -358,7 +358,7 @@ tr.abort()
 Output:
 
 ```text
-Invalid statement: a defined concept takes no qualifiers: queries read the model without qualifiers, so no query would ever compute a definition scoped by them, while describe would show it as if it were in force. State the concept without qualifiers; when the computation differs by case, state one concept per case, each under its own name (for example amount_ar and amount_us); to scope what a concept means rather than how it is computed, write a definition or a scope note about it, which take qualifiers. A qualified defined concept already stored is retracted, then stated again without qualifiers
+Invalid statement: a defined concept takes no qualifiers: queries read the model without qualifiers, so no query would ever compute a definition scoped by them, while describe would show it as if it were in force. State the concept without qualifiers; when the computation differs by case, state one concept per case, each under its own name (for example amount_ar and amount_us); to scope what a concept means rather than how it is computed, write a definition or a scope note about it, which take qualifiers. A qualified defined concept already stored is retracted, then stated again without qualifiers.
 ```
 
 A qualified `definition` or `scope_note` about a concept is fine: it scopes what the concept *means* to a reader,

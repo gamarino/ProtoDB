@@ -415,7 +415,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without `checked` now carry, in `"diagnostics"` beside the rows, the `mixed_units` findings `diagnose` and
   `check_query` give for a `sum`, `min`, `max` or `avg` over an attribute with a `<dimension>:<path>` unit (an `error`
   when a group holds more than one unit, a `warning` when the unit cannot be checked): the same computation
-  (`diagnostics.unit_findings`, one probing query on a read-only snapshot), never a refusal, so a sum across
+  (`diagnostics.unit_findings`, one probing query read through the query's own session, so inside a transaction
+  the finding judges its own pending writes as the rows do, and the probe's reads join its read set), never a
+  refusal, so a sum across
   currencies is no longer a silent number. Nothing that answered before is refused. The experiment's baseline and raw
   mode answer as before; the non-baseline `query` tool description says so (the baseline tool texts are unchanged).
 - A module file that states a rule's level after a promotion (Task 22k, amendment to D87): the rule is unchanged (the

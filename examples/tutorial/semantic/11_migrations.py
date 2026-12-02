@@ -324,10 +324,10 @@ positive_amount warned, looser than both:
   refused: The module file declares erp.Opportunity.positive_amount at level 'warned', looser than the stored model, which holds it at level 'structural';
   its install stored it at level 'audited'.
   A module file never weakens the stored model: declare it at level 'structural' or at level 'audited' (as its install stored it);
-  to loosen the model, accept a 'relax' migration of erp.Opportunity.positive_amount to level 'warned' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it
+  to loosen the model, accept a 'relax' migration of erp.Opportunity.positive_amount to level 'warned' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it.
 amount_cap structural, never promoted:
   refused: The module file declares erp.Opportunity.amount_cap at level 'structural', stricter than the stored model, which holds it at level 'warned'.
-  Nothing stricter takes effect over stored data without an audit: declare it at level 'warned', or promote it (promote('erp.Opportunity.amount_cap', reason=...), audited over the stored data), and then the file may declare it
+  Nothing stricter takes effect over stored data without an audit: declare it at level 'warned', or promote it (promote('erp.Opportunity.amount_cap', reason=...), audited over the stored data), and then the file may declare it.
 """)
 
 # -- 11-migrations.md, line 594 ----------------------------------------
@@ -347,7 +347,7 @@ amount_cap audited, between the two:
   refused: The module file declares erp.Opportunity.amount_cap at level 'audited', which is neither how its install stored it (at level 'warned') nor how the stored model holds it now (at level 'structural').
   A module file restates one of these two exactly: the install's record (the file as it was installed, which loads as the model holds it now) or the model's level now.
   A level between them would be a change of the model that no promotion, relaxation or statement made: declare it at level 'structural' or at level 'warned';
-  to hold it at level 'audited', accept a 'relax' migration of erp.Opportunity.amount_cap to level 'audited' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it
+  to hold it at level 'audited', accept a 'relax' migration of erp.Opportunity.amount_cap to level 'audited' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it.
 """)
 
 # -- 11-migrations.md, line 633 ----------------------------------------

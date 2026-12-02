@@ -435,8 +435,8 @@ The euros and the per-currency sums come back clean: the check read each deal's 
 had nothing to add (and no operational rule governs `price`, so there is no caveat either). The sum of everything
 adds euros to dollars, and the checked query refuses it with the repair. A warning that appears on every sum is
 therefore not a property of `proto_db`: it is what this ERP's `currency:company` says, and the model is where it
-changes. A program's plain `query` runs the same unit check and carries its finding in `diagnostics` beside the
-rows (the last line): it answers the mixed sum, since only a checked query stops on an error, and says the number
+changes. A program's plain `query` runs the same unit check, over the same data as its rows (inside a transaction,
+its own writes included), and carries its finding in `diagnostics` beside the rows (the last line): it answers the mixed sum, since only a checked query stops on an error, and says the number
 adds two currencies. A program that reads only `rows` still misses it, so a program that sums money reads
 `diagnostics`, or asks `diagnose` first, as `checked_query` of chapter 1a does.
 
