@@ -48,6 +48,7 @@ MAPPING = {
     "acme_qty_base": f"{_PACKAGE}.acme_qty",
     "acme_migrate": f"{_PACKAGE}.acme_migrate",
     "acme_reclass": f"{_PACKAGE}.acme_reclass",
+    **{name: f"{_PACKAGE}.acme_idx" for name in ("acme_idx", "acme_idx_late")},
     **{name: f"{_PACKAGE}.acme_typed" for name in ("acme_typed", "acme_typed_weight")},
     **{name: f"{_PACKAGE}.acme_vip_rule" for name in ("acme_vip_rule", "acme_rel_small")},
     **{name: f"{_PACKAGE}.acme_lifecycle" for name in ("acme_lc", "acme_lc_key", "acme_lc_key_again", "acme_lc_flow")},

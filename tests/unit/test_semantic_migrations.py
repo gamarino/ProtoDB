@@ -431,6 +431,67 @@ def test_a_record_written_in_the_old_shape_after_the_migration_converts_on_read(
     assert semantic(db.new_transaction()).get(items[0]).title == "written late"
 
 
+
+# -- indexes over a renamed element (Task 15 follow-up, Task 24) ---------------------------------------------------
+
+def _rows(s, cell: str, end: str, name: str, value) -> list:
+    return s.query({"from": ["via", ["cell", cell], end], "where": ["==", ["attr", name], ["const", value]],
+                    "select": [name]})["rows"]
+
+
+def test_an_index_declared_after_a_rename_reads_every_record(space):
+    """A rename moves the storage key of ``slot`` to ``pos``; relationship atoms written before it keep ``slot`` (an
+    atom is never rewritten).  A later module declares ends indexed by the new name and by the alias.  A ``where``
+    on either name over the old end and over the new ends finds every record, converted or not: the planner, which
+    reads stored records by the query's name, never answers for a migrated element (it found the new atom only)."""
+    db = space.new_database("idx")
+    db.run(lambda tr: tr.install_module("acme_idx"))
+
+    def build(tr):
+        s = semantic(tr)
+        board, pin = s.create("acme.idx.Board", name="b"), s.create("acme.idx.Pin", colour="old")
+        for slot in range(4):
+            s.relate("acme.idx.Mark", board=board, pin=pin, slot=slot)
+        return board, pin
+    board, pin = db.run(build)
+    renamed(db, "acme.idx.Mark.slot", "pos")
+    db.run(lambda tr: tr.install_module("acme_idx_late"))
+    db.run(lambda tr: semantic(tr).relate("acme.idx.Mark", board=board, pin=pin, ranked_on=board, listed_on=board,
+                                          pos=1))
+    s = semantic(db.new_transaction())
+    assert s.get(board).ranked.collection.index_names() == ["by_pos"]
+    assert s.get(board).listed.collection.index_names() == ["by_slot"]       # filed by the storage key ``pos``
+    for name in ("pos", "slot"):
+        assert _rows(s, board.name, "marks", name, 1) == [{name: 1}, {name: 1}]
+        assert _rows(s, board.name, "ranked", name, 1) == [{name: 1}]
+        assert _rows(s, board.name, "listed", name, 1) == [{name: 1}]
+        assert _rows(s, board.name, "marks", name, 3) == [{name: 3}]
+
+
+def test_a_renamed_indexed_field_is_read_by_its_new_name(space):
+    """A rename of a field a persisted index files records by keeps its storage key (``slot``); a ``where`` on the
+    new name reads every record, before and after the backfill (it read none: the planner looked for ``pos``)."""
+    db = space.new_database("keyed")
+    db.run(lambda tr: tr.install_module("acme_keyed"))
+
+    def build(tr):
+        s = semantic(tr)
+        shelf, maker = s.create("acme.keyed.Shelf"), s.create("acme.keyed.Maker", name="m")
+        items = [s.create("acme.keyed.Item", weight=w, shelf=shelf, maker=maker) for w in range(4)]
+        for slot, item in enumerate(items):
+            s.relate("acme.keyed.Placement", shelf=shelf, item=item, slot=slot)
+        return shelf, items
+    shelf, items = db.run(build)
+    sid = renamed(db, "acme.keyed.Placement.slot", "pos")
+    db.run(lambda tr: semantic(tr).relate("acme.keyed.Placement", shelf=shelf, item=items[0], pos=3))
+    for backfilled in (False, True):
+        if backfilled:
+            assert complete(db, sid)["state"] == "complete"
+        s = semantic(db.new_transaction())
+        for name in ("pos", "slot"):
+            assert _rows(s, shelf.name, "placements", name, 3) == [{name: 3}, {name: 3}]
+
+
 # -- the format ------------------------------------------------------------------------------------------------------
 
 def test_a_migration_and_an_aliased_attribute_use_the_feature_semantic_evolution():

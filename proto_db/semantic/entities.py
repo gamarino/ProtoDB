@@ -596,11 +596,16 @@ class Schema:
 
     def plannable(self, type_name: str) -> frozenset:
         """The attribute names of ``type_name`` whose evaluation is their stored value in every subtype: fields
-        without a catalogued default, and maintained aggregates (preflight F16)."""
+        without a catalogued default, and maintained aggregates (preflight F16).  An element a migration renamed
+        or moved (it keeps an alias, or its storage key is not its name) is not plannable: the planner reads a
+        stored record by the name the query gives, and a record holds the element under its storage key, or under
+        the key it had before the migration while it is not converted (a relationship atom is never rewritten),
+        which only evaluation through the conversion reads (D78)."""
         names = None
         for sub in self.subtypes(type_name):
             here = {n for n, e in self.elements(sub).items()
-                    if e.get("kind") == "computed_stored" or _kind(e) == "field" and "default" not in e}
+                    if (e.get("kind") == "computed_stored" or _kind(e) == "field" and "default" not in e)
+                    and not e.get("aliases") and e.get("storage", n) == n}
             names = here if names is None else names & here
         return frozenset(names or ())
 
