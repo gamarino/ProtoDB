@@ -4,6 +4,11 @@ A complete, progressive tutorial of `proto_db` 2.0.0rc5, to read from start to f
 application chapter by chapter: a modelled ERP with **users, groups, persons and opportunities**. It is a
 model only, with no ERP features: enough to show every part of the database on data that means something.
 
+> **Looking for the ontology?** It has its own tutorial: [the semantic model tutorial](semantic-model/README.md)
+> (chapters 0 to 15 and a [glossary](semantic-model/glossary.md)). It teaches how to declare a model that the
+> database stores and checks, make it the source of truth for code, reports and AI agents, and evolve it. This
+> tutorial is about the database itself; its chapter 3 introduces the model.
+
 Every chapter is runnable. Its code blocks run in order, like the cells of a notebook, and every `Output` shown
 is what the code printed: the test suite runs each chapter (`tests/docs/test_markdown_tutorials.py`) and fails
 when a figure changes. Each chapter with code also has a script in [`examples/tutorial/`](../../examples/tutorial),
@@ -45,8 +50,10 @@ on `sys.path`. To run a chapter's code by hand, do the same.
 
 * [The queries tutorial](queries/README.md): every part of querying, from filters to the planner, pagination,
   custom indexes, queries under concurrency and the performance pitfalls.
-* [The semantic model tutorial](semantic-model/README.md): declaring a model that describes itself, relations
-  and roles, computed attributes, validation, modules, schema evolution and history.
+* [The semantic model tutorial](semantic-model/README.md): the ontology as the source of truth. Building the
+  model (declaring it, relations, computed attributes, validation, modules, schema evolution, history), evolving
+  it (statements and attribution, rules and reports, migrations, data modules), one definition followed by every
+  consumer, and AI agents over the model.
 
 The complete tutorial stays introductory where these two go deep, and links to them.
 

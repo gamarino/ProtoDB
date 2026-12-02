@@ -126,12 +126,20 @@ product, now named `proto_db` everywhere so that the name matches the import. Th
 spelling survives in `ProtoBaseException`, a deprecated alias of `ProtoDBError` (the base
 of the exception hierarchy) that is removed in 2.1.
 
-## Tutorial
+## Tutorials
 
-Start with the [complete tutorial](docs/tutorial/README.md): eleven chapters that build one modelled ERP
-(users, groups, persons and opportunities) from a first database to a cluster. Every code block runs in the test
-suite, every output shown is the one it printed, and each chapter is also a self-checking script in
-`examples/tutorial/`.
+There are two tutorials, both on the same small ERP (users, groups, persons, opportunities and quotes). Every code
+block runs in the test suite, and every output shown is the one it printed.
+
+- **[The database tutorial](#the-database-tutorial)**: how to store, query and operate data with `proto_db`, from a
+  first database to a cluster. Start here if you are new to `proto_db`.
+- **[The semantic model tutorial](#the-semantic-model-tutorial-the-ontology)**: the ontology. How to declare a
+  model that the database stores and checks, make it the source of truth for code, reports and AI agents, and
+  evolve it. Start here if you came for the model.
+
+### The database tutorial
+
+[Index](docs/tutorial/README.md). Eleven chapters, each also a self-checking script in `examples/tutorial/`:
 
 1. [Install and first database](docs/tutorial/01-first-database.md): memory and file storage, and the life of a
    transaction.
@@ -153,39 +161,51 @@ suite, every output shown is the one it printed, and each chapter is also a self
 10. [Cluster](docs/tutorial/10-cluster.md): the coordinator, local reads that may lag, linearizable reads.
 11. [Where to go next](docs/tutorial/11-where-next.md): the topic tutorials, the reference and the design guide.
 
-Two tutorials go deeper on the same ERP:
+Going deeper on querying: [the queries tutorial](docs/tutorial/queries/README.md), covering
+[building queries](docs/tutorial/queries/01-building-queries.md),
+[aggregates and joins](docs/tutorial/queries/02-aggregates-and-joins.md),
+[indexes and the planner](docs/tutorial/queries/03-indexes-and-the-planner.md),
+[pagination](docs/tutorial/queries/04-pagination.md),
+[range, vector and custom indexes](docs/tutorial/queries/05-range-vector-and-custom-indexes.md),
+[queries under concurrency](docs/tutorial/queries/06-queries-under-concurrency.md) (what each plan declares to a
+concurrent commit) and [performance pitfalls](docs/tutorial/queries/07-performance-pitfalls.md), measured.
 
-- [The queries tutorial](docs/tutorial/queries/README.md):
-  [building queries](docs/tutorial/queries/01-building-queries.md),
-  [aggregates and joins](docs/tutorial/queries/02-aggregates-and-joins.md),
-  [indexes and the planner](docs/tutorial/queries/03-indexes-and-the-planner.md),
-  [pagination](docs/tutorial/queries/04-pagination.md),
-  [range, vector and custom indexes](docs/tutorial/queries/05-range-vector-and-custom-indexes.md),
-  [queries under concurrency](docs/tutorial/queries/06-queries-under-concurrency.md) (what each plan declares to
-  a concurrent commit) and [performance pitfalls](docs/tutorial/queries/07-performance-pitfalls.md), measured.
-- [The semantic model tutorial](docs/tutorial/semantic-model/README.md), which starts with
-  [why a model](docs/tutorial/semantic-model/00-why-a-model.md) (the truth in copies, and what the model is and is
-  not authoritative for). Building the model:
-  [declaring a model](docs/tutorial/semantic-model/01-declaring-a-model.md) and, hands-on,
-  [your first model](docs/tutorial/semantic-model/01a-your-first-model.md),
-  [entities and relations](docs/tutorial/semantic-model/02-entities-and-relations.md) with the
-  [query reference](docs/tutorial/semantic-model/02a-query-reference.md),
-  [computed attributes and aggregates](docs/tutorial/semantic-model/03-computed-and-aggregates.md),
-  [validation and intents](docs/tutorial/semantic-model/04-validation-and-intents.md),
-  [modules and composition](docs/tutorial/semantic-model/05-modules-and-composition.md),
-  [schema evolution](docs/tutorial/semantic-model/06-schema-evolution.md) and
-  [history](docs/tutorial/semantic-model/07-history.md). Evolving it:
-  [one question, one tree](docs/tutorial/semantic-model/08-one-question-one-tree.md),
-  [statements and attribution](docs/tutorial/semantic-model/09-statements-and-attribution.md),
-  [rules and reports](docs/tutorial/semantic-model/10-rules-and-reports.md),
-  [migrations](docs/tutorial/semantic-model/11-migrations.md),
-  [data modules and notes](docs/tutorial/semantic-model/12-data-modules-and-notes.md) and
-  [richer models](docs/tutorial/semantic-model/13-richer-models.md). The capstone,
-  [one truth, many consumers](docs/tutorial/semantic-model/14-one-truth-many-consumers.md), with
-  [a model over a legacy system of record](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md);
-  then [an agent over the model](docs/tutorial/semantic-model/15-agent-over-the-model.md) and
-  [evaluating an agent](docs/tutorial/semantic-model/15a-evaluating-an-agent.md). The
-  [glossary](docs/tutorial/semantic-model/glossary.md) defines every term, with the chapter that teaches it.
+### The semantic model tutorial (the ontology)
+
+[Index](docs/tutorial/semantic-model/README.md). It teaches the model as the source of truth, and one habit
+throughout: to answer a question about the business, ask the model first. The
+[glossary](docs/tutorial/semantic-model/glossary.md) defines every term, with the chapter that teaches it.
+
+0. [Why a model](docs/tutorial/semantic-model/00-why-a-model.md): the truth in copies, and what the model is and
+   is not authoritative for.
+
+Building the model:
+
+1. [Declaring a model](docs/tutorial/semantic-model/01-declaring-a-model.md), and hands-on,
+   [your first model](docs/tutorial/semantic-model/01a-your-first-model.md).
+2. [Entities and relations](docs/tutorial/semantic-model/02-entities-and-relations.md), with the
+   [query reference](docs/tutorial/semantic-model/02a-query-reference.md).
+3. [Computed attributes and aggregates](docs/tutorial/semantic-model/03-computed-and-aggregates.md).
+4. [Validation and intents](docs/tutorial/semantic-model/04-validation-and-intents.md).
+5. [Modules and composition](docs/tutorial/semantic-model/05-modules-and-composition.md).
+6. [Schema evolution](docs/tutorial/semantic-model/06-schema-evolution.md).
+7. [History](docs/tutorial/semantic-model/07-history.md).
+
+Evolving the model:
+
+8. [One question, one tree](docs/tutorial/semantic-model/08-one-question-one-tree.md).
+9. [Statements and attribution](docs/tutorial/semantic-model/09-statements-and-attribution.md).
+10. [Rules and reports](docs/tutorial/semantic-model/10-rules-and-reports.md).
+11. [Migrations](docs/tutorial/semantic-model/11-migrations.md).
+12. [Data modules and notes](docs/tutorial/semantic-model/12-data-modules-and-notes.md).
+13. [Richer models](docs/tutorial/semantic-model/13-richer-models.md).
+
+The capstone and the agents:
+
+14. [One truth, many consumers](docs/tutorial/semantic-model/14-one-truth-many-consumers.md), with
+    [a model over a legacy system of record](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md).
+15. [An agent over the model](docs/tutorial/semantic-model/15-agent-over-the-model.md), with
+    [evaluating an agent](docs/tutorial/semantic-model/15a-evaluating-an-agent.md).
 
 ## Design principles
 
@@ -498,7 +518,7 @@ tutorials.
 The Sphinx site is under `docs/source` (build it with `python -m sphinx -W -b html docs/source docs/build/html`):
 
 - **The tutorials** under `docs/tutorial/` (Markdown, linked from the site's tutorials page): the complete
-  tutorial, the queries tutorial and the semantic model tutorial (see [Tutorial](#tutorial) above).
+  tutorial, the queries tutorial and the semantic model tutorial (see [Tutorials](#tutorials) above).
 - **Topic tutorials**, each executed by the test suite: getting started, modelling data, indexing and querying,
   concurrency and retries, vector search, writing a custom index, operations (durability, inspection,
   backup), an ERP example ("as of" queries, an audit with no audit table, stable paginated reports), a CAD
