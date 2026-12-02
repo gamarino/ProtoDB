@@ -735,7 +735,7 @@ class SemanticSession:
                 f"{error}; {', '.join(repr(name) for name in named)} is defined only by a defined concept stated "
                 f"under qualifiers, which no query computes: queries read the model without qualifiers (retract it "
                 f"and state it again without qualifiers)")
-            explained.semantic_plain = getattr(error, "semantic_plain", False)
+            explained.__dict__.update(error.__dict__)        # its marks (semantic_plain, the part it arose in) kept
             raise explained from None
 
     # -- statements (phase 3; :mod:`proto_db.semantic.statements`) -------------------------------------------
