@@ -415,6 +415,9 @@ with ObjectSpace(MemoryStorage()) as priced_space:
                   "| caveats:", answer.get("caveats", []))
         else:
             print(f"{label:12} refused |", answer["diagnostics"][0]["repair"])
+    plain = semantic(priced_db.new_transaction()).query(PRICES)
+    print(f"{'plain query':12}", plain["rows"], "| diagnostics:",
+          [(d["code"], d["severity"]) for d in plain["diagnostics"]])
 sys.path.remove(priced_code.name)
 priced_code.cleanup()
 ```
@@ -425,14 +428,17 @@ Output:
 in euros     [{'sum': '15000'}] | diagnostics: [] | caveats: []
 per currency [{'group': ['EUR'], 'sum': '15000'}, {'group': ['USD'], 'sum': '5000'}] | diagnostics: [] | caveats: []
 everything   refused | erp.Opportunity.price is in 'currency:currency', and a group holds more than one currency: group by currency (or filter to one)
+plain query  [{'sum': Decimal('20000')}] | diagnostics: [('mixed_units', 'error')]
 ```
 
 The euros and the per-currency sums come back clean: the check read each deal's currency, found one per group, and
 had nothing to add (and no operational rule governs `price`, so there is no caveat either). The sum of everything
 adds euros to dollars, and the checked query refuses it with the repair. A warning that appears on every sum is
 therefore not a property of `proto_db`: it is what this ERP's `currency:company` says, and the model is where it
-changes. (A program's plain `query` does not run this unit check, which reads data to decide; it is one of
-`diagnose`'s findings, so a program that sums money asks `diagnose` first, as `checked_query` of chapter 1a does.)
+changes. A program's plain `query` runs the same unit check and carries its finding in `diagnostics` beside the
+rows (the last line): it answers the mixed sum, since only a checked query stops on an error, and says the number
+adds two currencies. A program that reads only `rows` still misses it, so a program that sums money reads
+`diagnostics`, or asks `diagnose` first, as `checked_query` of chapter 1a does.
 
 **Why errors and warnings differ.** An error means the answer cannot mean what the question meant: summing
 two currencies has no value to be right about. The query is refused, and the diagnostics come back in place of
@@ -448,7 +454,8 @@ check judges the question against the model, and the model says the stages are t
 a sixth almost always means a word the asker invented ("closed", "open"); but the list is not a guarantee, so the
 answer still depends on what is stored, and the query runs. Where the finding reaches the asker matters, so here it
 is for each one: a program's plain `query` checks names and kinds before reading, refuses only a comparison that can
-never match (over an enforced list), and otherwise answers with the finding in its `diagnostics`; `diagnose`, run
+never match (over an enforced list), and otherwise answers with the finding in its `diagnostics` (as it does a unit
+finding); `diagnose`, run
 before the query, reports it in a program; `check_query`, and `query` with `checked=True`, report it to an agent.
 None of them answers a bare `0`, and a program that reads only `rows` misses it, which is why chapter 1a's
 `checked_query` asks `diagnose` first. The question an auditor really means, "which deals hold a stage outside the

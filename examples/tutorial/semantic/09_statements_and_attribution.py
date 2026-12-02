@@ -182,7 +182,19 @@ _expect("""
 ('The contract value of the sale, over its whole term', None)
 """)
 
-# -- 09-statements-and-attribution.md, line 357 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 348 ----------------------------------------
+tr = db.new_transaction()
+try:
+    semantic(tr).propose("defined_concept", "erp.Opportunity.retail_revenue", ["attr", "amount"],
+                         qualifiers={"business_unit": "retail"})
+except ProtoValidationError as error:
+    print(error)
+tr.abort()
+_expect("""
+Invalid statement: a defined concept takes no qualifiers: queries read the model without qualifiers, so no query would ever compute a definition scoped by them, while describe would show it as if it were in force. State the concept without qualifiers; when the computation differs by case, state one concept per case, each under its own name (for example amount_ar and amount_us); to scope what a concept means rather than how it is computed, write a definition or a scope note about it, which take qualifiers. A qualified defined concept already stored is retracted, then stated again without qualifiers
+""")
+
+# -- 09-statements-and-attribution.md, line 377 ----------------------------------------
 accepted("definition", "erp.Opportunity.amount", {"en": "The amount booked in Argentina"}, country="AR")
 tr = db.new_transaction()
 described = semantic(tr).describe("erp.Opportunity", qualifiers={"business_unit": "retail", "country": "AR"})
@@ -194,7 +206,7 @@ _expect("""
 The amount of the sale if it is won
 """)
 
-# -- 09-statements-and-attribution.md, line 400 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 420 ----------------------------------------
 from proto_db.agent import operations
 
 operations.propose(db, {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "prospect"},
@@ -214,7 +226,7 @@ proposed erp.Opportunity
 refused: the acceptance policy refuses this statement
 """)
 
-# -- 09-statements-and-attribution.md, line 431 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 451 ----------------------------------------
 MONDAY = {"question": "What is the amount of the ERP licences deal?",
           "tree": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "number"], ["const", 1]],
                    "aggregate": ["sum", ["attr", "amount"]]}}
@@ -228,7 +240,7 @@ What is the amount of the ERP licences deal?
 [{'sum': '12500'}]
 """)
 
-# -- 09-statements-and-attribution.md, line 454 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 474 ----------------------------------------
 import re
 
 BY_NUMBER = {"question": "What is the amount of a deal, by its number?", "parameters": {"number": "int"},
@@ -249,7 +261,7 @@ refused: The verified query <id> needs the parameters ['number']; it declares {'
 refused: The parameter 'number' takes a value of the kind 'int'; the value given is not one
 """)
 
-# -- 09-statements-and-attribution.md, line 505 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 525 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 described = s.describe("erp.Opportunity", qualifiers={"business_unit": "retail"})
@@ -267,7 +279,7 @@ proposed by ann at version 11
 accepted by carla at version 12
 """)
 
-# -- 09-statements-and-attribution.md, line 537 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 557 ----------------------------------------
 WIKI = {"erp.Opportunity.amount": "The amount of the sale if it is won"}       # copied once, never updated
 
 tr = db.new_transaction()
@@ -282,7 +294,7 @@ retail    the wiki agrees: False | the model: The invoiced amount of the sale, t
 projects  the wiki agrees: False | the model: The contract value of the sale, over its whole term
 """)
 
-# -- 09-statements-and-attribution.md, line 570 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 590 ----------------------------------------
 def synonyms():
     tr = db.new_transaction()
     found = semantic(tr).describe("erp.Opportunity")["synonyms"]
@@ -297,7 +309,7 @@ before: ['deal']
 after:  ['deal', 'prospect']
 """)
 
-# -- 09-statements-and-attribution.md, line 605 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 625 ----------------------------------------
 accepted("definition", "erp.Opportunity.amount", {"en": "The invoiced amount of a retail sale in Argentina"},
          business_unit="retail", country="AR")
 tr = db.new_transaction()
@@ -308,7 +320,7 @@ _expect("""
 None | The invoiced amount of a retail sale in Argentina
 """)
 
-# -- 09-statements-and-attribution.md, line 631 ----------------------------------------
+# -- 09-statements-and-attribution.md, line 651 ----------------------------------------
 print(next(entry.attribution for entry in db.history() if entry.version == 4))
 space.close()
 _expect("""

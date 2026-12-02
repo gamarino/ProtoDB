@@ -220,15 +220,19 @@ with ObjectSpace(MemoryStorage()) as priced_space:
                   "| caveats:", answer.get("caveats", []))
         else:
             print(f"{label:12} refused |", answer["diagnostics"][0]["repair"])
+    plain = semantic(priced_db.new_transaction()).query(PRICES)
+    print(f"{'plain query':12}", plain["rows"], "| diagnostics:",
+          [(d["code"], d["severity"]) for d in plain["diagnostics"]])
 sys.path.remove(priced_code.name)
 priced_code.cleanup()
 _expect("""
 in euros     [{'sum': '15000'}] | diagnostics: [] | caveats: []
 per currency [{'group': ['EUR'], 'sum': '15000'}, {'group': ['USD'], 'sum': '5000'}] | diagnostics: [] | caveats: []
 everything   refused | erp.Opportunity.price is in 'currency:currency', and a group holds more than one currency: group by currency (or filter to one)
+plain query  [{'sum': Decimal('20000')}] | diagnostics: [('mixed_units', 'error')]
 """)
 
-# -- 08-one-question-one-tree.md, line 457 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 464 ----------------------------------------
 OFF_LIST = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
                                              ["const", ["lead", "qualified", "proposal", "won", "lost"]]]],
             "aggregate": ["count"]}
@@ -240,7 +244,7 @@ _expect("""
 [] [{'count': 0}]
 """)
 
-# -- 08-one-question-one-tree.md, line 494 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 501 ----------------------------------------
 from proto_db.agent import operations
 
 answer = operations.query(db, LEADER, checked=True)
@@ -258,7 +262,7 @@ as answered: [{'group': ['ann'], 'sum': '23000'}]
 erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
 """)
 
-# -- 08-one-question-one-tree.md, line 527 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 534 ----------------------------------------
 tr = db.new_transaction()
 rows = semantic(tr).query({"from": DEALS, "select": ["owner.login", "amount"]})["rows"]
 tr.abort()
@@ -277,7 +281,7 @@ the copy:  {'ann': 23000.0, 'bob': 25500.0} (no version)
 the model: [{'group': ['ann'], 'sum': Decimal('29000')}, {'group': ['bob'], 'sum': Decimal('25500')}] at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 565 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 572 ----------------------------------------
 tr = db.new_transaction()
 print(semantic(tr).query({"from": DEALS,
                           "where": ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]],
@@ -288,7 +292,7 @@ _expect("""
 [{'group': ['ann'], 'sum': Decimal('8000.0')}, {'group': ['bob'], 'sum': Decimal('2000.00')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 600 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 607 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 [won] = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]],
@@ -301,7 +305,7 @@ _expect("""
 24000 / 54500 = 0.4403669724770642201834862385 at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 635 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 642 ----------------------------------------
 checked = operations.check_query(db, {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]],
                                       "aggregate": ["sum", ["attr", "amount"]]})
 print(checked["ok"], [d["code"] for d in checked["diagnostics"]])

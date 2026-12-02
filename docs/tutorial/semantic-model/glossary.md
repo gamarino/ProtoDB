@@ -126,8 +126,9 @@ relations), returning diagnostics with suggested repairs. Taught in [8](08-one-q
 ### checked query
 A query asked of the model before it runs: in a program, `check_declared` and `diagnose` first (the helper
 `checked_query` of [1a](01a-your-first-model.md)); for an agent, *check_query*, or `query` with `checked=True` (the
-server's `--checked`). A plain `query` checks names and kinds only, and carries a value outside a described list as a
-warning in its `diagnostics`. Taught in [1a](01a-your-first-model.md), [8](08-one-question-one-tree.md) and
+server's `--checked`). A plain `query` refuses only undeclared names, kinds that do not go together and a comparison
+that can never match; a value outside a described list and a unit finding (units that do not add up, or a unit
+that cannot be checked) it carries in its `diagnostics` beside the rows, without refusing. Taught in [1a](01a-your-first-model.md), [8](08-one-question-one-tree.md) and
 [15](15-agent-over-the-model.md).
 
 ### checked read
@@ -403,7 +404,8 @@ to "where does this come from?". Taught in [5](05-modules-and-composition.md).
 
 ### qualifier
 A map that scopes where a *statement* holds (`{"business_unit": "retail"}`); a read passes the qualifiers that
-apply to it. Taught in [9](09-statements-and-attribution.md).
+apply to it. Qualifiers scope words (definitions, labels, notes), never computations: queries read the model without
+qualifiers, so a *defined concept* with qualifiers is refused. Taught in [9](09-statements-and-attribution.md).
 
 ### query tree
 A query in the JSON form every language and agent uses: `from`, `where`, `select`, `aggregate`, `group_by`,

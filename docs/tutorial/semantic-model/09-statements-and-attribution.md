@@ -341,8 +341,28 @@ that unit's own process. They are not two computations over one number, and a su
 of figure. The model should then say which kind each deal holds, as a stored field a query can filter or group by
 (chapter 13's `BusinessUnit.sales_basis` is one), not leave it to the reader's scope. A metric whose *computation*
 differs per unit is two defined concepts, with two names (`invoiced_revenue`, `contract_revenue`), each with its own
-expression and meaning. The model accepts a qualified `defined_concept`, and `describe` in that scope shows its
-expression, but no query evaluates it: queries read the unqualified model. Do not use qualifiers for computations.
+expression and meaning. A `defined_concept` with qualifiers is therefore refused: no query would ever compute it,
+since queries read the unqualified model, and `describe` in that scope would show it as if it were in force. The
+refusal says why and what to write instead:
+
+```python
+tr = db.new_transaction()
+try:
+    semantic(tr).propose("defined_concept", "erp.Opportunity.retail_revenue", ["attr", "amount"],
+                         qualifiers={"business_unit": "retail"})
+except ProtoValidationError as error:
+    print(error)
+tr.abort()
+```
+
+Output:
+
+```text
+Invalid statement: a defined concept takes no qualifiers: queries read the model without qualifiers, so no query would ever compute a definition scoped by them, while describe would show it as if it were in force. State the concept without qualifiers; when the computation differs by case, state one concept per case, each under its own name (for example amount_ar and amount_us); to scope what a concept means rather than how it is computed, write a definition or a scope note about it, which take qualifiers. A qualified defined concept already stored is retracted, then stated again without qualifiers
+```
+
+A qualified `definition` or `scope_note` about a concept is fine: it scopes what the concept *means* to a reader,
+which `describe` applies; only *how it is computed* takes no qualifiers.
 
 What if two statements say different things in the same scope? The tempting rule is "last write wins", and it
 is the wrong one for meaning: it would let a later, careless statement silently overturn an earlier, careful

@@ -55,7 +55,11 @@ implemented, and so are the rule kinds ``rule_level`` and ``rule_exception`` (de
 ``migration`` (decision D78, `Migrations`_) and the kind ``data_extension`` (decision D76, `Data modules and
 notes`_). A statement that describes a ``defined_concept`` (a ``definition``, a label) is about the element, so
 the concept is replaced with one ``replace`` and the description stays in force on it; retracting the concept is
-refused while such a statement is in force, and names it (decision D74).
+refused while such a statement is in force, and names it (decision D74). A ``defined_concept`` takes no qualifiers:
+queries read the model without qualifiers, so no query would compute a qualified one, and it is refused when it is
+proposed, accepted or replaced, with a message that names the alternatives (one concept per case, or a qualified
+``definition`` about it); one a development build stored still reads, is described in its scope as
+``not_computed``, and is retracted as any statement (decision D101).
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which
@@ -160,7 +164,10 @@ measured yet). A ``from`` step, or an attribute a term reads, that the catalog d
 cannot check is a ``mixed_units`` warning, "unit not checked" (Task 22f). Terms of two declared kinds compared (a
 date with a text), and arithmetic, ``sum`` or ``avg`` over a kind they do not take, are the ``wrong_kind`` error, and
 every query over the catalog (a program's ``SemanticSession.query`` and the agent's) refuses such a tree before
-anything is read, whatever is stored (Task 22h, decision D93); D28's "false" stays where no kind is declared. A live server follows a module another process installs, without a restart,
+anything is read, whatever is stored (Task 22h, decision D93); D28's "false" stays where no kind is declared. A
+query that is not checked (a program's ``SemanticSession.query``, the agent's ``query`` without ``checked``) carries
+the ``mixed_units`` findings of its aggregate in ``diagnostics`` beside its rows, as ``check_query`` gives them, and
+never refuses on them; the experiment's baseline and raw mode carry none (decision D102). A live server follows a module another process installs, without a restart,
 once the module's code is where it imports from (decision D94). ``describe(..., baseline=True)`` (the server's
 ``--baseline``) serves the 2026-11-18 interface, which the experiment's ``catalog`` mode keeps as its baseline. The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
 accepts), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference
