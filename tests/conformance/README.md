@@ -206,7 +206,10 @@ A reader passes when, for every entry of `manifest.json`:
     `semantic_evolution`, no parents) of the commit report of version `commit_report.version`: the root
     `__commitReport` of that version is a List of them, whose fields are `commit_report.reports` (a report's
     `violators` is a tuple of cell names; read as a list here). The version `commit_report.dropped_at`, written by a
-    commit without a report, has no `__commitReport`. The root record is version 8. `constraint_level` is a file
+    commit without a report, has no `__commitReport`. Each of those records is also the entry of its rule in the root
+    `__semanticWriteReports` (a Dictionary from a rule name to the report of the latest commit that violated it since
+    its latest audit), whose fields are `write_reports.reports`, at the version `write_reports.version` and, unchanged,
+    at `write_reports.kept_at` (decision D99). The root record is version 8. `constraint_level` is a file
     holding the atom envelope of a `proto_db.catalog.Constraint` (alias 32) that carries `level`: its features are
     `features` (`catalog` and `semantic_evolution`, decided from the key `level` in its state), so its record is
     version `version` (8); decoding it gives `state`, and encoding that state gives its bytes.

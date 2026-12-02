@@ -1981,7 +1981,7 @@ class Operations:
         answer = {"rows": rows, "explain": explain, "version": version, "query": copy.deepcopy(dict(tree)),
                   "terms": terms}
         caveats = [] if self.schema is None or self.session is None else \
-            _rules.query_caveats(self.schema.model, types, tree, self.session.reports)
+            _rules.query_caveats(self.schema.model, types, tree, self.session.reports, self.session.write_reports)
         caveats += _skipped_caveats(tree, skipped)
         if caveats:
             answer["caveats"] = caveats

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- What a write found outlives the commit report (Task 22k, decision D99): a commit that violates a `warned` or
+  `audited` rule also stores its report under the rule in the new root `__semanticWriteReports`, where it stays until
+  the next commit that violates the rule or the next audit of it (`__commitReport` still describes only the commit of
+  its version). `SemanticSession.write_reports()`, `describe`'s `write_reports` and a query caveat's `write_report`
+  (absent when none) read it, so a caveat no longer reads `report: null` ("never audited") with nothing else while the
+  database recorded a violation at write time. Screened for agents as the audit reports; the experiment's baseline
+  `describe` leaves it out. `rules.query_caveats` takes the `write_reports` reader as a required argument. Format 8
+  (unreleased): the `rules/space` conformance vector changes.
 - Evaluation of an agent against the model's verified queries (Task 22j, decision D98): `python -m proto_db.agent.evaluate`
   (and `proto_db.agent.evaluate.evaluate`, `evaluate_files`, `verify`) scores an agent's recorded answers to an
   evaluation set (a JSON file of questions, each tied to a verified query with its parameters, or marked not

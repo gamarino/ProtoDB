@@ -196,8 +196,8 @@ from collections.abc import Mapping
 from typing import Any, Callable, Iterator, Optional
 
 from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT,
-                            Attribution, ValidationReport, attribution_problem, entity_notes, notes_value,
-                            reports_value)
+                            WRITE_REPORTS_ROOT, Attribution, ValidationReport, attribution_problem, entity_notes,
+                            notes_value, reports_value, write_reports_value)
 from .collections import diff as _diff
 from .collections.base import IntentionConflict, _Immutable
 from .collections.linking import (NOT_A_UNIT, Link, engine_reads, fine_grained, link_of, linked_copy, lookup_key,
@@ -4700,8 +4700,13 @@ class Transaction:
         notes = self._notes_table(current_objects) if self._notes_pending else None
         if notes is not None:
             objects = objects.set_at(NOTES_ROOT, notes)
-        if self._commit_reports:
-            objects = objects.set_at(COMMIT_REPORT_ROOT, self._commit_report(db_root.version + 1))
+        commit_records = self._commit_report(db_root.version + 1)
+        written = self._write_reports_table(current_objects, commit_records) \
+            if self._audit_reports or commit_records else None
+        if written is not None:
+            objects = objects.set_at(WRITE_REPORTS_ROOT, written)
+        if commit_records:
+            objects = objects.set_at(COMMIT_REPORT_ROOT, List.from_iterable(commit_records, context=self))
         elif COMMIT_REPORT_ROOT not in self._writes and current_objects.has(COMMIT_REPORT_ROOT):
             # D77: the commit report describes the commit that wrote the version; a commit without one drops it.
             objects = objects.remove_at(COMMIT_REPORT_ROOT)
@@ -4712,15 +4717,36 @@ class Transaction:
                 mutables = mutables.remove_at(name)
         return objects, mutables, replay
 
-    def _commit_report(self, version: int) -> List:
-        """Under the root lock: the value of ``__commitReport`` for the commit that produces ``version``, a ``List`` of
-        :class:`~proto_db.catalog.atoms.ValidationReport` records (kind ``commit``) built from the reports
-        :meth:`_check_semantic_commit` computed.  Engine code only (P-C): no rule is evaluated here."""
-        return List.from_iterable(
-            [ValidationReport(context=self, rule=report["rule"], kind="commit", version=version,
-                              checked=report["checked"], conforming=report["conforming"], exempted=report["exempted"],
-                              **({"violators": tuple(report["violators"])} if report["violators"] else {}))
-             for report in self._commit_reports], context=self)
+    def _commit_report(self, version: int) -> list:
+        """Under the root lock: the :class:`~proto_db.catalog.atoms.ValidationReport` records (kind ``commit``) of the
+        commit that produces ``version``, built from the reports :meth:`_check_semantic_commit` computed (empty when it
+        found no violation): the elements of ``__commitReport``, and each its rule's entry of
+        ``__semanticWriteReports`` (:meth:`_write_reports_table`).  Engine code only (P-C): no rule is evaluated here."""
+        return [ValidationReport(context=self, rule=report["rule"], kind="commit", version=version,
+                                 checked=report["checked"], conforming=report["conforming"],
+                                 exempted=report["exempted"],
+                                 **({"violators": tuple(report["violators"])} if report["violators"] else {}))
+                for report in self._commit_reports]
+
+    def _write_reports_table(self, current_objects: Dictionary, commit_records: list) -> Optional[Dictionary]:
+        """Under the root lock: the ``__semanticWriteReports`` table of ``current_objects`` after this commit (D99): the
+        entry of each rule this transaction audited removed (its audit checked every entity, at a version no earlier
+        than any write report the table holds), then each of ``commit_records`` (about the version this commit
+        produces, later than the one its audits read) set under its rule; ``None`` when nothing changes (the root is
+        then left as it is).  It records no precondition: the table is merged onto the current root, so two concurrent commits that
+        violate one rule never conflict over it, and the later version's report is the one kept.  An audit's commit
+        is never concurrent with a write report of its rule: that write changed an entity the audit read (a ``CELL``
+        or the ``CELL_NAMES`` precondition), so the audit conflicts and reruns.  Engine code only (P-C)."""
+        current = write_reports_value(current_objects.get_at(WRITE_REPORTS_ROOT, None))
+        table = current if current is not None else Dictionary(context=self)
+        removed = [rule for rule in sorted(self._audit_reports) if table.has(rule)]
+        if not removed and not commit_records:
+            return None
+        for rule in removed:
+            table = table.remove_at(rule)
+        for record in commit_records:
+            table = table.set_at(record._state()["rule"], record)
+        return table
 
     def _write_plan(self, current: Dictionary, snapshot_current: bool) -> dict:
         """How each written root is applied on the current root map ``current``: removed, set as

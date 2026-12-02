@@ -31,8 +31,10 @@ Commit reports
     report ``{"rule", "kind": "commit", "checked", "conforming", "exempted", "violators"}`` (the violators a sample
     of at most :data:`REPORT_SAMPLE` cell names, in code-point order); the commit stores them, with the version it
     produces, as the ``List`` of :class:`~proto_db.catalog.atoms.ValidationReport` records of the root
-    ``__commitReport``, under the root lock, and the next commit that has none removes it.  The commit proceeds
-    whatever the reports say.
+    ``__commitReport``, under the root lock, and the next commit that has none removes it.  Each is also stored
+    under its rule in ``__semanticWriteReports`` (D99), where it stays until the next commit that violates the rule or
+    the next audit of it: what a write found is not lost when the next commit replaces ``__commitReport``, so a caveat
+    never reads a rule a write found violated as unreported.  The commit proceeds whatever the reports say.
 
 Why a report computed before the lock is the report of the version the commit produces (P5)
     The report is a function of three inputs, each pinned without timing: (1) the records the commit writes for
@@ -61,7 +63,8 @@ Audits and reports (spec section 6.3)
     commit check: an audit never presents an unchecked rule as checked.
 
     :func:`query_caveats` names, for a query, the operational rules that read an attribute it reads, so the
-    answer carries the rule, its level and its latest report with the rows.  :func:`verify_model` evaluates the
+    answer carries the rule, its level, its latest audit report and the violation a write found since (D99) with
+    the rows.  :func:`verify_model` evaluates the
     examples a rule states about itself (``examples_conforming`` and ``examples_violating``) and reports the
     ones that do not behave as stated.
 
@@ -655,15 +658,18 @@ def term_reads(model: Mapping, type_name: str, term, path: str) -> list:
     return reads.found
 
 
-def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
+def query_caveats(model: Mapping, types, tree: Mapping, reports, write_reports) -> list:
     """The rule caveats of the query ``tree`` over members of ``types`` (type names): for each operational rule
     (``Type.constraint``) whose expression reads an attribute or role that the ``where``, ``aggregate``, ``group_by`` or
     ``order_by`` of the tree reads anywhere (through ``attr`` paths, ``via`` and aggregate operands, each step resolved
     to the type it is read on, and through the expression of every computed attribute, aggregate or defined concept a
     step reads, D88; a rule applies to reads on its type, its subtypes and its supertypes),
     ``{"kind": "rule", "rule", "level", "report": the rule's latest audit report or None, "paths": [the slash paths
-    of the terms that read it]}``, in rule-name order.  The level is :func:`reported_level`.  ``reports`` is a
-    callable giving ``{rule: latest report}``, called only when a rule is found."""
+    of the terms that read it]}``, plus ``"write_report"``, the report of the latest commit that found a violation of
+    the rule since that audit (D99), when there is one; in rule-name order.  ``report`` None with no ``write_report``
+    means: never audited, and no write has been found violating it.  The level is :func:`reported_level`.
+    ``reports`` and ``write_reports`` are callables giving ``{rule: report}`` (the session's :meth:`reports` and
+    :meth:`write_reports`), called only when a rule is found."""
     from .compose import subtypes
     from .expressions import dependencies
     parts: list = []
@@ -702,4 +708,6 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports) -> list:
     if not caveats:
         return []
     latest = reports()
-    return [{**caveats[rule], "report": latest.get(rule)} for rule in sorted(caveats)]
+    written = write_reports()
+    return [{**caveats[rule], "report": latest.get(rule),
+             **({"write_report": written[rule]} if rule in written else {})} for rule in sorted(caveats)]

@@ -301,6 +301,10 @@ def answer_text(answer, label, unanswered=()):
         else:
             lines.append(f"The rule '{rule}' ({caveat['level']}) had {len(report['violators'])} violation(s) "
                          f"at its last audit, version {report['version']}.")
+        found = caveat.get("write_report")
+        if found is not None:
+            lines.append(f"A write at version {found['version']} found {len(found['violators'])} violation(s) of "
+                         f"'{rule}'.")
     for diagnostic in payload.get("diagnostics", ()):
         if diagnostic["repair"].startswith("unit not checked: "):
             lines.append(f"The unit of {diagnostic['element']} ({diagnostic['catalog']['unit']}) is not checked.")

@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``4d867976caa6446fe5219c43e8f0392c32e18c46ac864509a86f381a781655b8``. ``test_conformance.py`` checks that the committed files
+of that list file is ``bd4ed2ec13cacbe8650ffc9c864eea1cab66ff691998b4df6fed95a9ccb97df2``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -2670,6 +2670,18 @@ its version, never a current compliance). A value of another type, or an entry t
 of the type, so a concurrent new or changed entity conflicts the audit's commit; two audits of one rule conflict, and
 audits of two rules do not.
 
+The root ``__semanticWriteReports`` (decision D99) holds what writes found since each rule's latest audit: a
+Dictionary from the rule name to the ``ValidationReport`` of kind ``commit`` of the latest commit that found a
+violation of the rule after its latest audit, stored under its own ``rule``. A commit with a commit report sets each
+of its reports there, under its rule, as well as in ``__commitReport``, and a commit without one leaves the root as
+it is, so what a write found outlives the commit report the next commit replaces. A commit that stores an audit
+report removes the rule's entry (the audit checked every entity at a version no earlier than the write report); when
+one transaction audits a rule and violates it, the audit's entry is removed first and the commit report set after,
+since it is about the later version. The commit merges the table onto the current root without a precondition: two
+concurrent commits that violate one rule never conflict over it, and the one that produces the later version is
+kept. Absent until the first commit report. A value of another type, or an entry that is not a ValidationReport of
+kind ``commit`` under its own rule, is ``ProtoCorruptionError``.
+
 The vector space ``reports/space`` (manifest key ``reports_database``) holds a format-4 segment, then the format-8
 segment opened by the first ValidationReport of ``__semanticReports`` at version 2 (a Dictionary of two audit
 reports); version 3 holds the next audit of one rule in its place. ``catalog/constraint-examples.msgpack`` is the
@@ -2677,8 +2689,9 @@ envelope of a Constraint that carries ``examples_conforming`` and ``examples_vio
 ``catalog`` and ``semantic_evolution`` (version 8).
 
 The vector space ``rules/space`` (manifest key ``rules_database``) holds a format-4 segment, then the
-format-8 segment opened by the first ValidationReport of the commit report of version 2; version 3, written by a
-commit without a report, holds no ``__commitReport``. ``catalog/constraint-level.msgpack`` is the envelope of a
+format-8 segment opened by the first ValidationReport of the commit report of version 2, whose records are also
+the entries of ``__semanticWriteReports``; version 3, written by a commit without a report, holds no
+``__commitReport`` and the same ``__semanticWriteReports``. ``catalog/constraint-level.msgpack`` is the envelope of a
 Constraint that carries ``level``: its features are ``catalog`` and ``semantic_evolution`` (version 8).
 
 Unknown and no value (format 8)
@@ -3136,7 +3149,7 @@ Every change since format 1 and how a reader of this revision treats data writte
      - The feature ``semantic_evolution``: built-in types from alias 35, for the optional
        ``DatabaseRoot.attribution`` (alias 35, ``Attribution``) and the root
        ``__semanticStatements`` (alias 36, ``Statement``; ``SemanticCatalog.code_entities``), the root
-       ``__commitReport`` and ``__semanticReports`` (alias 37, ``ValidationReport``), the value of a ``migration``
+       ``__commitReport``, ``__semanticReports`` and ``__semanticWriteReports`` (alias 37, ``ValidationReport``), the value of a ``migration``
        statement (alias 38, ``Migration``), a ``Constraint`` that carries
        ``level``, ``examples_conforming`` or ``examples_violating``, an ``Attribute`` or ``Role`` that carries
        ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML

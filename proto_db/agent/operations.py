@@ -781,7 +781,8 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
             return scrubbed("describe", lambda: _without_query_notes(_without_additions(
                 {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
-                 if k not in ("reports", "migrations")}, model, type_name), _Strictest(_Withholding(model))), log=_LOG)
+                 if k not in ("reports", "write_reports", "migrations")}, model, type_name),
+                _Strictest(_Withholding(model))), log=_LOG)
         current = None if as_of is None else _Withholding(_stored_model(_snapshot(db)))
         answer = scrubbed("describe", lambda: _described(session, model, type_name, qualifiers, current), log=_LOG)
     else:
@@ -814,17 +815,19 @@ def _described(session, model: Mapping, type_name: str, qualifiers, current: "_W
 
 
 def _screen_reports(answer: dict, policy: "_Strictest", type_name: str) -> None:
-    """Drop from the description ``answer`` the audit reports of the rules that read a withheld attribute: the sample
-    of a report names the entities whose values break a rule, which says something about those values."""
-    reports = answer.get("reports")
-    if reports is None:
-        return
+    """Drop from the description ``answer`` the reports (``reports``, the audits, and ``write_reports``, what writes
+    found since, D99) of the rules that read a withheld attribute: the sample of a report names the entities whose
+    values break a rule, which says something about those values."""
     names = {c["name"]: f"{c.get('inherited_from', type_name)}.{c['name']}" for c in answer.get("constraints", ())}
-    kept = {name: report for name, report in reports.items() if not policy.rule_withheld(names.get(name, name))}
-    if kept:
-        answer["reports"] = kept
-    else:
-        del answer["reports"]
+    for key in ("reports", "write_reports"):
+        reports = answer.get(key)
+        if reports is None:
+            continue
+        kept = {name: report for name, report in reports.items() if not policy.rule_withheld(names.get(name, name))}
+        if kept:
+            answer[key] = kept
+        else:
+            del answer[key]
 
 
 #: The description note kinds an agent is shown (fail closed: a kind not listed, such as one a later revision adds,

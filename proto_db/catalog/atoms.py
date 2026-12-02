@@ -69,7 +69,8 @@ __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Modul
            "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "Statement", "STATEMENTS_ROOT",
            "Migration", "MIGRATION_OPS", "MIGRATION_STATES", "migration_problem", "MIGRATED_FIELDS", "RECORD_TYPES",
            "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value",
-           "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports", "LEVELLED_CONSTRAINT_FIELDS", "UNKNOWN_ATTRIBUTE_FIELDS", "MAPS",
+           "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports",
+           "WRITE_REPORTS_ROOT", "write_reports_root", "write_reports_value", "write_reports", "LEVELLED_CONSTRAINT_FIELDS", "UNKNOWN_ATTRIBUTE_FIELDS", "MAPS",
            "validation_report_problem", "commit_report_root", "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES", "NOTES_ROOT", "notes_root", "notes_value", "entity_notes", "Enumeration",
@@ -90,6 +91,12 @@ COMMIT_REPORT_ROOT = "__commitReport"
 #: ``Type.constraint``, to its :class:`ValidationReport` of kind ``audit``; D77).  Each report is about the one version
 #: it names, so it never becomes stale; the next audit of the rule replaces it.
 REPORTS_ROOT = "__semanticReports"
+#: The root holding, for each operational rule, the report of the latest commit that found a violation of it since its
+#: latest audit (a ``Dictionary`` from the rule name to its :class:`ValidationReport` of kind ``commit``; D99): what a
+#: write found stays known after the next commit replaces :data:`COMMIT_REPORT_ROOT`.  The next commit that violates
+#: the rule replaces the entry, an audit of the rule removes it (the audit checked every entity at a later version), and
+#: a commit that violates no rule leaves it as it is.  Each report is about the version its commit produced.
+WRITE_REPORTS_ROOT = "__semanticWriteReports"
 #: The root holding the notes of entities (decision D82; spec section 10.2): a ``Dictionary`` from an entity's cell
 #: name to a ``Dictionary`` from note name to canonical value.  Absent until the first note; the unit of a note write
 #: is the entity's key.  Never in a catalog record's ``ext``.
@@ -816,6 +823,46 @@ def audit_reports(table: Dictionary | None) -> dict:
             problem = f"it is stored under {rule!r} but reports {state['rule']!r}"
         if problem is not None:
             raise _corrupt(REPORTS_ROOT, f"entry {rule!r}: {problem}")
+        report = {name: state[name] for name in ValidationReport._required_fields}
+        report["violators"] = list(state.get("violators", ()))
+        out[rule] = report
+    return out
+
+
+def write_reports_root(objects) -> Dictionary | None:
+    """The value of :data:`WRITE_REPORTS_ROOT` in the roots dictionary ``objects``, or ``None`` when absent; a value
+    that is not a ``Dictionary`` is ``ProtoCorruptionError``.  Its entries are checked when they are read
+    (:func:`write_reports`)."""
+    return write_reports_value(objects.get_at(WRITE_REPORTS_ROOT, None))
+
+
+def write_reports_value(value) -> Dictionary | None:
+    """``value``, the value of :data:`WRITE_REPORTS_ROOT` read from a version (``None``: absent), checked."""
+    if value is not None and type(value) is not Dictionary:
+        raise _corrupt(WRITE_REPORTS_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
+    return value
+
+
+def write_reports(table: Dictionary | None) -> dict:
+    """The write reports of ``table`` (``None``: none) as ``{rule: report}``, each the report of the latest commit
+    that found a violation of the rule since its latest audit, a dict of its fields (``violators`` a list, ``ext``
+    left out).  An entry that is not a :class:`ValidationReport` of kind ``commit`` stored under its own rule name, or
+    a malformed one, is ``ProtoCorruptionError`` naming the rule."""
+    if table is None:
+        return {}
+    out = {}
+    for rule, record in table.items():
+        if not isinstance(record, ValidationReport):
+            raise _corrupt(WRITE_REPORTS_ROOT, f"entry {rule!r} is a {type(record).__name__}, not a "
+                                               f"{ValidationReport.__type_name__}")
+        state = record._state()
+        problem = validation_report_problem(state)
+        if problem is None and state["kind"] != "commit":
+            problem = f"kind is {state['kind']!r}, not 'commit'"
+        if problem is None and state["rule"] != rule:
+            problem = f"it is stored under {rule!r} but reports {state['rule']!r}"
+        if problem is not None:
+            raise _corrupt(WRITE_REPORTS_ROOT, f"entry {rule!r}: {problem}")
         report = {name: state[name] for name in ValidationReport._required_fields}
         report["violators"] = list(state.get("violators", ()))
         out[rule] = report

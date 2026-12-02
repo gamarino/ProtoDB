@@ -1243,22 +1243,30 @@ def _fill_rules_first(tx):
 def _fill_rules_second(tx):
     """The commit report of :data:`RULES_REPORTS`, written through the transaction's internal write set (the engine
     writes it from the rules it evaluates; applications cannot write a ``__`` root)."""
-    from proto_db.catalog.atoms import COMMIT_REPORT_ROOT, ValidationReport
+    from proto_db.catalog.atoms import COMMIT_REPORT_ROOT, WRITE_REPORTS_ROOT, ValidationReport
     tx.set_root_object("plain", DBObject(n=2))
-    tx._writes[COMMIT_REPORT_ROOT] = List.from_iterable(
-        [ValidationReport(context=tx, **dict(report, violators=tuple(report["violators"]))) for report in RULES_REPORTS])
+    records = [ValidationReport(context=tx, **dict(report, violators=tuple(report["violators"])))
+               for report in RULES_REPORTS]
+    tx._writes[COMMIT_REPORT_ROOT] = List.from_iterable(records)
+    # D99: the engine also keeps each under its rule in __semanticWriteReports, which the next commit does not drop.
+    table = Dictionary(context=tx)
+    for report, record in zip(RULES_REPORTS, records):
+        table = table.set_at(report["rule"], record)
+    tx._writes[WRITE_REPORTS_ROOT] = table
 
 
 def _fill_rules_third(tx):
-    """A commit without a commit report: it removes ``__commitReport`` from the version it produces."""
+    """A commit without a commit report: it removes ``__commitReport`` from the version it produces and keeps
+    ``__semanticWriteReports`` (D99)."""
     tx.set_root_object("plain", DBObject(n=3))
 
 
 def gen_rules_database(manifest):
     """A space using the format-8 feature ``semantic_evolution`` for the rules of the evolving model (D77): a
     format-4 segment, then the format-8 segment the first ``ValidationReport`` record (alias 37) opened, holding the
-    commit report of version 2 (``__commitReport``, a List of two reports); version 3, a commit without a report,
-    has no ``__commitReport``.  ``vectors/catalog/constraint-level.msgpack`` is the atom envelope of a
+    commit report of version 2 (``__commitReport``, a List of two reports, each also the entry of its rule in
+    ``__semanticWriteReports``, D99); version 3, a commit without a report, has no ``__commitReport`` and the same
+    ``__semanticWriteReports``.  ``vectors/catalog/constraint-level.msgpack`` is the atom envelope of a
     ``proto_db.catalog.Constraint`` that carries ``level``: its features are ``catalog`` and
     ``semantic_evolution``, so its record is version 8."""
     from proto_db.catalog.atoms import Constraint
@@ -1267,6 +1275,8 @@ def gen_rules_database(manifest):
         entry = _write_space("rules/space", [_fill_rules_first, _fill_rules_second, _fill_rules_third],
                              segments_expected=2)
     entry["commit_report"] = {"version": 2, "reports": RULES_REPORTS, "dropped_at": 3}
+    entry["write_reports"] = {"version": 2, "reports": {report["rule"]: report for report in RULES_REPORTS},
+                              "kept_at": 3}
     expression = stub(AtomPointer(PTR_SEGMENT, CONSTRAINT_LEVEL_EXPRESSION_OFFSET), "proto_db.catalog.Expression")
     record = Constraint(name="limit_cap", scope="entity", expression=expression, enforced=False, level="warned",
                         meaning="A credit limit above 5000 needs a second approval")

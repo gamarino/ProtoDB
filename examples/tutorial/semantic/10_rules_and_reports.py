@@ -158,14 +158,18 @@ print(answer["rows"])
 for caveat in answer["caveats"]:
     report = caveat["report"]
     print(caveat["rule"], caveat["level"], caveat["paths"], "violators:", len(report["violators"]) if report else "no audit yet")
+    if "write_report" in caveat:
+        found = caveat["write_report"]
+        print("   a write found it violated since: version", found["version"], "violators:", len(found["violators"]))
 tr.abort()
 _expect("""
 [{'sum': Decimal('72000')}]
 erp.Opportunity.amount_cap audited ['/aggregate/1'] violators: no audit yet
+   a write found it violated since: version 5 violators: 1
 erp.Opportunity.positive_amount audited ['/aggregate/1'] violators: 2
 """)
 
-# -- 10-rules-and-reports.md, line 325 ----------------------------------------
+# -- 10-rules-and-reports.md, line 331 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["extent", "erp.User"], "aggregate": ["sum", ["attr", "pipeline"]]})
 print([(caveat["rule"], caveat["paths"]) for caveat in answer["caveats"]])
@@ -174,7 +178,7 @@ _expect("""
 [('erp.Opportunity.amount_cap', ['/aggregate/1']), ('erp.Opportunity.positive_amount', ['/aggregate/1'])]
 """)
 
-# -- 10-rules-and-reports.md, line 374 ----------------------------------------
+# -- 10-rules-and-reports.md, line 380 ----------------------------------------
 from proto_db import NO_VALUE, UNKNOWN
 
 db.run(lambda tr: tr.install_module("erp_unknown"))     # adds expected_close = Field(str, unknown_allowed=True)
@@ -193,7 +197,7 @@ _expect("""
 [{'count': 1}]
 """)
 
-# -- 10-rules-and-reports.md, line 409 ----------------------------------------
+# -- 10-rules-and-reports.md, line 415 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 for line in s.verbalization("erp.Opportunity"):
@@ -214,7 +218,7 @@ latest report of positive_amount: version 11, 2 violator(s)
 the last commit broke: ['erp.Opportunity.positive_amount']
 """)
 
-# -- 10-rules-and-reports.md, line 446 ----------------------------------------
+# -- 10-rules-and-reports.md, line 452 ----------------------------------------
 def form_validator(amount):                 # the copy: it guards one door
     if amount > 50000:
         raise ValueError("needs a second approval")
@@ -236,7 +240,7 @@ stored: 75000
 reported: [('erp.Opportunity.amount_cap', 1)]
 """)
 
-# -- 10-rules-and-reports.md, line 486 ----------------------------------------
+# -- 10-rules-and-reports.md, line 492 ----------------------------------------
 report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_cap"), attribution={"agent": "ann"})
 print(report["checked"], "checked,", report["conforming"], "conform,", report["exempted"], "exempted,",
       len(report["violators"]), "violate")
@@ -244,7 +248,7 @@ _expect("""
 3 checked, 2 conform, 1 exempted, 1 violate
 """)
 
-# -- 10-rules-and-reports.md, line 508 ----------------------------------------
+# -- 10-rules-and-reports.md, line 514 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 def promote(tr):
@@ -269,7 +273,7 @@ refused: at version 17, 1 violator(s) and 0 exception(s) in force
 refused: positive_amount
 """)
 
-# -- 10-rules-and-reports.md, line 549 ----------------------------------------
+# -- 10-rules-and-reports.md, line 555 ----------------------------------------
 OWNED = ["extent", "erp.Opportunity"]
 tr = db.new_transaction()
 s = semantic(tr)

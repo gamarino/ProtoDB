@@ -99,6 +99,9 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "A field that opts in may hold {\"unknown\": true} (exists, not known) or {\"no_value\": true} (known not to "
     "exist): every comparison with either is false, and an aggregate skips both and reports the unknown ones it "
     "skipped as a caveat {\"kind\": \"skipped_unknown\", \"skipped\": n, \"path\"}.  ") + (
+    "  A rule caveat {\"kind\": \"rule\", \"rule\", \"level\", \"report\", \"paths\"} names a rule over what "
+    "the query reads: 'report' is its latest audit (null: never audited), and 'write_report', when present, the "
+    "latest write that found it violated since that audit.") + (
     "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
     "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
     "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "

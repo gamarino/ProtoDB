@@ -85,7 +85,9 @@ Status: implemented (decisions D77, D78): rule levels (``Invariant(..., enforced
 ``rules.effective_level``), the statements ``rule_level`` and ``rule_exception``, ``enforced`` as a structural
 field, commit reports (``ValidationReport``, alias 37, in the root ``__commitReport``;
 ``SemanticSession.commit_report``), audit runs (``SemanticSession.audit``, ``rules.audit_at``, the root
-``__semanticReports``; ``describe`` shows the latest report of each rule in ``reports``), query ``caveats``, and the
+``__semanticReports``; ``describe`` shows the latest report of each rule in ``reports``), what writes found since
+each rule's latest audit (the root ``__semanticWriteReports``, ``SemanticSession.write_reports``, ``describe``'s
+``write_reports`` and a caveat's ``write_report``; D99), query ``caveats``, and the
 model examples of a rule (``examples_conforming``, ``examples_violating``, ``SemanticSession.verify_model``), and
 promotion (``SemanticSession.promote``: a ``tighten`` migration proposed and accepted in one commit after an audit
 in the accepting transaction).

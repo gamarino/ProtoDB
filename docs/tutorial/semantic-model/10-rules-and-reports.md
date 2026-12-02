@@ -300,6 +300,9 @@ print(answer["rows"])
 for caveat in answer["caveats"]:
     report = caveat["report"]
     print(caveat["rule"], caveat["level"], caveat["paths"], "violators:", len(report["violators"]) if report else "no audit yet")
+    if "write_report" in caveat:
+        found = caveat["write_report"]
+        print("   a write found it violated since: version", found["version"], "violators:", len(found["violators"]))
 tr.abort()
 ```
 
@@ -308,11 +311,14 @@ Output:
 ```text
 [{'sum': Decimal('72000')}]
 erp.Opportunity.amount_cap audited ['/aggregate/1'] violators: no audit yet
+   a write found it violated since: version 5 violators: 1
 erp.Opportunity.positive_amount audited ['/aggregate/1'] violators: 2
 ```
 
 The number is returned, because it is a correct sum of what is stored; it is returned *with* the sentence that
-says two of the rows it summed break a rule the model states. Whether that matters is for the reader to
+says two of the rows it summed break a rule the model states. The cap was never audited, but the commit of
+version 5 found deal 4 above it, and that finding stays with the rule (`write_report`) after later commits replace
+the commit report, until an audit or the next violating write replaces it. Whether that matters is for the reader to
 judge, and the engine does not judge on their behalf: the same reasoning as chapter 8's warnings, for the same
 reason.
 
@@ -342,7 +348,7 @@ what is known of it. "No audit yet" is not filler; it is the honest answer to "i
 the way to turn it into a better answer is to audit, after which the caveat carries a report with its version.
 **What should an agent say?** The figure, the version it is true of, and each caveat in a plain sentence: "Total
 72000, as of the version the answer names; two deals break 'an opportunity has a positive amount' at the audit of version 11; the
-50000 cap has never been audited." [Chapter 15](15-agent-over-the-model.md) builds that sentence from the JSON an
+50000 cap has never been audited, and a write found a deal above it at version 5." [Chapter 15](15-agent-over-the-model.md) builds that sentence from the JSON an
 agent receives.
 
 ## Unknown and no value, opt-in

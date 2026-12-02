@@ -48,9 +48,10 @@ import uuid
 from collections.abc import Mapping, Sequence
 
 from ..catalog.atoms import (COMMIT_REPORT_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT,
-                             audit_reports, commit_report_root, commit_report_value, commit_reports, entity_notes,
-                             notes_root, notes_value, reports_root, reports_value, semantic_catalog_value,
-                             statements_root, statements_value)
+                             WRITE_REPORTS_ROOT, audit_reports, commit_report_root, commit_report_value,
+                             commit_reports, entity_notes, notes_root, notes_value, reports_root, reports_value,
+                             semantic_catalog_value, statements_root, statements_value, write_reports,
+                             write_reports_root, write_reports_value)
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import canonical
 from . import compose as _compose
@@ -378,7 +379,9 @@ class SemanticSession:
         when there are any (``[{"id", "op", "state", "from", "to"}]``, the migrations in force about the type, a
         supertype or an element of one, in composition order; decision D78; a retired element or type is not
         described), ``key_level`` for a relationship with a key (``structural`` when it is enforced, ``key_enforced``;
-        ``not_enforced`` for a key a catalog stored before keys were enforced, until a promotion audits it; Task 21)
+        ``not_enforced`` for a key a catalog stored before keys were enforced, until a promotion audits it; Task 21),
+        ``reports`` and ``write_reports`` when there are any (constraint name -> the rule's latest audit report,
+        :meth:`reports`, and the report of the latest write that violated it since, :meth:`write_reports`; D77, D99)
         and, when there are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
         whose kinds do not compose, spec section 4.2; absent means none; a hidden label is never shown).  With ``qualifiers`` (a map from ``str``), the
         view of spec section 4.6: the statements whose qualifiers are a subset of those given compose after the
@@ -405,6 +408,12 @@ class SemanticSession:
                  if _rules.rule_name(type_name, constraint) in latest}
         if shown:
             described["reports"] = shown
+        written = self.write_reports()
+        shown = {constraint["name"]: written[_rules.rule_name(type_name, constraint)]
+                 for constraint in described.get("constraints", ())
+                 if _rules.rule_name(type_name, constraint) in written}
+        if shown:
+            described["write_reports"] = shown
         return described
 
     def describe_enumeration(self, name: str) -> dict:
@@ -497,6 +506,24 @@ class SemanticSession:
             source._check_active()
             objects = source._objects
         return audit_reports(reports_root(objects))
+
+    def write_reports(self) -> dict:
+        """What the writes found since each rule's latest audit, in the session's version (decision D99): ``{rule:
+        {"rule", "kind": "commit", "version", "checked", "conforming", "exempted", "violators"}}``, the report of the
+        latest commit that found a violation of the rule after its latest audit (:meth:`reports`), ``version`` the
+        version that commit produced, ``checked`` the entities of the rule's type it wrote.  It outlives the commit
+        report (:meth:`commit_report`, which the next commit replaces): a rule a write found violated is never read as
+        unreported.  An audit of the rule removes its entry; a rule absent from it has had no violation found by a
+        write since its latest audit (or ever, when it has none).  A transaction's session reads the version it started
+        from, without entering a read set."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return write_reports(write_reports_value(source.get_root_object(WRITE_REPORTS_ROOT)))
+        with source._lock:
+            source._check_active()
+            objects = source._objects
+        return write_reports(write_reports_root(objects))
 
     def audit(self, rule: str) -> dict:
         """Audit the operational rule ``rule`` (``Type.constraint``) over every stored entity of its type, in the

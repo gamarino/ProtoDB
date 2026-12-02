@@ -257,9 +257,9 @@ def _far(enforced_key: dict) -> dict:
 
 def test_caveats_never_present_an_unchecked_rule_as_checked():
     tree = {"from": ["root", "x"], "where": ["==", ["attr", "other"], ["const", None]]}
-    [caveat] = rules.query_caveats(_far({"enforced": False, "level": "warned"}), ["t.T"], tree, dict)
+    [caveat] = rules.query_caveats(_far({"enforced": False, "level": "warned"}), ["t.T"], tree, dict, dict)
     assert caveat["level"] == "described" and caveat["paths"] == ["/where/1"]
-    [caveat] = rules.query_caveats(_far({}), ["t.T"], tree, dict)       # enforced, yet this revision cannot enforce it
+    [caveat] = rules.query_caveats(_far({}), ["t.T"], tree, dict, dict)       # enforced, yet this revision cannot enforce it
     assert caveat["level"] == "described"
 
 
@@ -270,12 +270,13 @@ def test_caveats_follow_aggregates_and_roles_to_the_type_they_read(db, cells):
     assert [(c["rule"], c["paths"]) for c in lines["caveats"]] == [(RULE, ["/aggregate/1"])]
     model = semantic(db.new_transaction()).catalog()
     tree = {"from": ["root", "x"], "where": [">", ["sum", "products", ["attr", "list_price"]], ["const", 0]]}
-    [caveat] = rules.query_caveats(model, ["acme.core.Company"], tree, dict)
+    [caveat] = rules.query_caveats(model, ["acme.core.Company"], tree, dict, dict)
     assert (caveat["rule"], caveat["paths"]) == (RULE, ["/where/1/2"])
     via = {"from": ["root", "x"], "group_by": [["sum", ["via", ["self"], "products"], ["attr", "list_price"]]]}
-    assert [c["paths"] for c in rules.query_caveats(model, ["acme.core.Company"], via, dict)] == [["/group_by/0/2"]]
+    assert [c["paths"] for c in rules.query_caveats(model, ["acme.core.Company"], via, dict, dict)] == [["/group_by/0/2"]]
     assert rules.query_caveats(model, ["acme.core.Company"],
-                               {"from": ["root", "x"], "where": [">", ["attr", "name"], ["const", "a"]]}, dict) == []
+                               {"from": ["root", "x"], "where": [">", ["attr", "name"], ["const", "a"]]}, dict,
+                               dict) == []
 
 
 def test_an_agent_query_drops_the_caveat_of_a_rule_that_reads_a_withheld_attribute(space):
@@ -289,3 +290,90 @@ def test_an_agent_query_drops_the_caveat_of_a_rule_that_reads_a_withheld_attribu
     policy = operations._Strictest(operations._Withholding(semantic(database.new_transaction()).catalog()))
     assert policy.rule_withheld("acme.sales.Customer.limit_cap") and not policy.rule_withheld(RULE)
     assert operations._caveats([{"rule": "acme.sales.Customer.limit_cap"}, {"rule": RULE}], policy) == [{"rule": RULE}]
+
+
+# -- what a write found outlives the commit report (Task 22k, ruling 1, D99) --------------------------------------
+
+def _caveat(db, cells):
+    answer = operations.query(db, {"from": ["via", ["cell", cells["company"].name], "products"],
+                                   "aggregate": ["sum", ["attr", "list_price"]]})
+    [caveat] = answer["caveats"]
+    return caveat
+
+
+def _touch_customer(db, cells):
+    db.run(lambda tr: semantic(tr).update(cells["bob"], name="Bob B."))
+
+
+def _latest(db):
+    return semantic(db.snapshot_at(db.history()[0]))
+
+
+def zero_priced_in(tr, company):
+    """Create, in ``tr``, one product of ``company`` that breaks the rule (no read of the cell names)."""
+    semantic(tr).create("acme.catalog.Product", name="free", list_price=Decimal("0"), company=company)
+
+
+def test_a_caveat_carries_a_violation_a_write_recorded_after_later_commits(db, cells):
+    """The learner's scenario: a load commit violates a checked rule and later commits violate nothing; the caveat
+    must not read as "never audited, nothing known" while the database recorded the violation."""
+    names = zero_priced(db, 2)
+    written = db.history()[0].version
+    _touch_customer(db, cells)
+    _touch_customer(db, cells)
+    assert _latest(db).commit_report() == []                    # the per-commit report moved on
+    caveat = _caveat(db, cells)
+    assert caveat["report"] is None                             # never audited: still true
+    found = caveat["write_report"]
+    assert (found["kind"], found["version"], found["checked"], found["conforming"]) == ("commit", written, 2, 0)
+    assert found["violators"] == sorted(names)
+    assert _latest(db).write_reports() == {RULE: found}
+    described = semantic(db.new_transaction()).describe("acme.catalog.Product")
+    assert described["write_reports"] == {"positive_price": found} and "reports" not in described
+
+
+def test_an_audit_clears_the_write_report_and_a_later_violating_write_sets_it_again(db, cells):
+    zero_priced(db, 1)
+    audit = db.run(lambda tr: semantic(tr).audit(RULE))
+    caveat = _caveat(db, cells)
+    assert caveat["report"] == audit and "write_report" not in caveat   # the audit checked everything, later
+    assert _latest(db).write_reports() == {}
+    _touch_customer(db, cells)                                  # a commit that violates nothing changes nothing
+    zero_priced(db, 1)
+    caveat = _caveat(db, cells)
+    assert caveat["report"] == audit                            # the exhaustive audit is kept
+    assert caveat["write_report"]["version"] == db.history()[0].version > audit["version"]
+
+
+def test_a_transaction_that_audits_and_violates_keeps_both(db, cells):
+    def both(tr):
+        zero_priced_in(tr, cells["company"])
+        return semantic(tr).audit(RULE)
+    audit = db.run(both)
+    assert _latest(db).reports() == {RULE: audit}
+    found = _latest(db).write_reports()[RULE]
+    assert found["version"] == db.history()[0].version == audit["version"] + 1
+
+
+def test_two_concurrent_violating_writes_do_not_conflict_and_the_later_version_is_kept(db, cells):
+    other = db.run(lambda tr: semantic(tr).create("acme.core.Company", name="Other"))
+    a, b = db.new_transaction(), db.new_transaction()
+    zero_priced_in(a, cells["company"])
+    zero_priced_in(b, other)                    # another company: the two writes share no cell
+    a.commit()
+    b.commit()
+    found = _latest(db).write_reports()[RULE]
+    assert found["version"] == db.history()[0].version and found["checked"] == 1
+
+
+def test_an_agent_never_sees_the_write_report_of_a_rule_over_a_withheld_attribute(space):
+    database = space.new_database("secret3")
+    for module in ("acme_sales", "acme_rules"):
+        database.run(lambda tr, module=module: tr.install_module(module))
+    world = _load(database)
+    database.run(lambda tr: semantic(tr).update(world["bob"], credit_limit=Decimal("9000")))
+    assert semantic(database.new_transaction()).describe("acme.sales.Customer")["write_reports"]["limit_cap"]
+    database.run(lambda tr: tr.install_module("acme_tighten"))          # credit_limit becomes secret
+    answer = operations.describe(database, "acme.sales.Customer")
+    assert "write_reports" not in answer and "reports" not in answer
+    assert "write_reports" not in operations.describe(database, "acme.sales.Customer", baseline=True)

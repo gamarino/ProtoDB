@@ -736,7 +736,7 @@ def test_rules_database_segments():
 
 def test_rules_database_commit_reports_through_the_public_api(tmp_path):
     """README step 17: the version ``commit_report.version`` holds the commit report ``reports``; the next version,
-    written by a commit without a report, holds none."""
+    written by a commit without a report, holds none.  Both hold the write reports ``write_reports.reports`` (D99)."""
     from proto_db.semantic import semantic
     db = MANIFEST["rules_database"]
     work = tmp_path / "db"
@@ -749,6 +749,9 @@ def test_rules_database_commit_reports_through_the_public_api(tmp_path):
         expected = db["commit_report"]
         assert semantic(database.snapshot_at(history[expected["version"]])).commit_report() == expected["reports"]
         assert semantic(database.snapshot_at(history[expected["dropped_at"]])).commit_report() == []
+        written = db["write_reports"]
+        for version in (written["version"], written["kept_at"]):
+            assert semantic(database.snapshot_at(history[version])).write_reports() == written["reports"]
     finally:
         space.close()
 
