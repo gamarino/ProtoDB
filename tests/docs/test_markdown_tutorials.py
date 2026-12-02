@@ -22,6 +22,9 @@ How a chapter is read:
   ends what the next ``Output`` is compared with;
 * any other ``text`` block is prose (a diagram, a command, a file layout).
 
+README.md's five-minute example is read the same way, and may also show a shell command in a ``bash`` (or ``shell``,
+``sh``) block: it is displayed, never run (:data:`DISPLAY_ONLY`). A chapter shows python and text only.
+
 A chapter number may carry one letter (``01a-your-first-model.md``): a companion page of the chapter it follows (a
 hands-on exercise, a reference), run and checked like any chapter, whose script is ``01a_your_first_model.py``.
 
@@ -62,6 +65,8 @@ TUTORIALS = {
 CHAPTER = re.compile(r"^(\d\d[a-z]?)-([a-z0-9-]+)\.md$")
 FENCE_OPEN = re.compile(r"^```(\S*)\s*$")
 FENCE_CLOSE = re.compile(r"^```\s*$")
+#: The languages README.md's five-minute example may show without running them: a shell command (the clone line).
+DISPLAY_ONLY = ("bash", "shell", "sh")
 
 
 def chapters() -> list:
@@ -121,24 +126,26 @@ def normalise(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.strip().splitlines())
 
 
-def check_languages(path: str, blocks: list) -> None:
+def check_languages(path: str, blocks: list, display: tuple = ()) -> None:
+    """Refuse a block whose language is neither ``python`` (run) nor ``text``, nor one of ``display`` (shown, never
+    run); an ``Output`` is a ``text`` block."""
     for line, language, caption, _ in blocks:
         where = f"{path}:{line}"
-        assert language in ("python", "text"), \
+        assert language in ("python", "text", *display), \
             f"{where}: language {language!r}: a chapter shows only python (run) or text"
         if caption == "Output:":
             assert language == "text", f"{where}: an Output is a text block"
 
 
-def run_chapter(path: str, report=None, update: bool = False) -> int:
+def run_chapter(path: str, report=None, update: bool = False, display: tuple = ()) -> int:
     """Run the python blocks of the chapter at ``path`` in one namespace; return how many ran.
 
     ``report(line, output)`` is called after each block when given. With ``update``, Output blocks that differ
-    are rewritten with what the code printed."""
+    are rewritten with what the code printed. A block in one of the ``display`` languages is shown, never run."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
     blocks = parse_blocks(text)
-    check_languages(path, blocks)
+    check_languages(path, blocks, display)
     namespace = {"__name__": "__main__"}
     printed, ran, replacements = "", 0, []
     for line, language, caption, source in blocks:
@@ -375,8 +382,19 @@ def test_the_readme_five_minute_example_runs(tmp_path):
     assert any(b[2] == "Output:" for b in blocks), "the five-minute example shows no Output to check"
     page = tmp_path / "readme-hook.md"
     page.write_text(hook, encoding="utf-8")
-    out = _child([os.path.abspath(__file__), "--run", str(page)], str(tmp_path))
+    out = _child([os.path.abspath(__file__), "--run-readme", str(page)], str(tmp_path))
     assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_a_shell_block_is_shown_never_run_and_only_in_the_readme(tmp_path):
+    """The README's clone line is a ``bash`` block, shown and never run; a chapter still refuses one."""
+    assert any(b[1] in DISPLAY_ONLY and "git clone" in b[3] for b in parse_blocks(readme_hook()))
+    page = tmp_path / "page.md"
+    page.write_text("```bash\nexit 3\n```\n\n```python\nprint(1)\n```\n\nOutput:\n\n```text\n1\n```\n",
+                    encoding="utf-8")
+    assert run_chapter(str(page), display=DISPLAY_ONLY) == 1
+    with pytest.raises(AssertionError, match="language 'bash'"):
+        run_chapter(str(page))
 
 
 def test_the_readme_links_every_evolving_model_chapter():
@@ -405,6 +423,9 @@ def _main(argv: list) -> None:
     sys.path[:0] = [REPO, SHARED]
     if argv[:1] == ["--run"]:
         print(run_chapter(argv[1]))
+        return
+    if argv[:1] == ["--run-readme"]:
+        print(run_chapter(argv[1], display=DISPLAY_ONLY))
         return
     if argv[:1] == ["--write-scripts"]:
         for chapter in CODE_CHAPTERS:
@@ -435,3 +456,25 @@ def test_the_semantic_model_chapters_are_numbered_00_to_15():
     assert [n for n in numbers if n.isdigit()] == [f"{number:02d}" for number in range(16)]
     companions = [n for n in numbers if not n.isdigit()]
     assert companions == ["01a", "02a", "14a", "15a"], companions
+
+
+#: The marks of a pending sample (a sample of an API not yet built), removed with their machinery by 2cb2901.
+_PENDING_MARKS = ("```python-pending", "Output (pending):", "# pending: Task")
+
+
+def test_no_pending_samples_remain():
+    """Every landing task of the evolving-model plan turned its pending samples into running ``python`` blocks; no
+    chapter keeps a pending fence, a pending caption or a ``# pending: Task N`` header."""
+    left = []
+    for chapter in chapters():
+        with open(os.path.join(REPO, chapter), encoding="utf-8") as f:
+            left += [(chapter, number) for number, line in enumerate(f.read().splitlines(), 1)
+                     if any(mark in line for mark in _PENDING_MARKS)]
+    assert left == []
+
+
+def test_every_concept_section_is_implemented():
+    """Every section of the concept page states that it is implemented; none is still designed or partly built."""
+    with open(os.path.join(REPO, "docs", "source", "semantic-evolution.rst"), encoding="utf-8") as f:
+        page = f.read()
+    assert "Status: designed" not in page and "partly implemented" not in page

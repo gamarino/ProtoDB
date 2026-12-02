@@ -18,7 +18,7 @@ deals are *booked*. A program's query, a report and an AI agent's checked query 
 condition. Then finance changes the definition, once, by an ordinary commit that carries its author and its reason,
 and every consumer follows. The statements it uses are unreleased, so run it from a checkout, not from 2.0.0rc5:
 
-```text
+```bash
 git clone https://github.com/gamarino/ProtoDB && cd ProtoDB && pip install -e .
 ```
 
