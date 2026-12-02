@@ -254,6 +254,14 @@ price of a check that cannot be fooled is that it conflicts with every write to 
 on a type under a steady stream of writes, the completing commit retries like any commit that reads what others
 write.
 
+A conversion that cannot succeed blocks the backfill rather than writing something wrong. When an
+`attribute_to_role` migration turns a text field holding cell names into a role, a record whose field names a cell
+that was removed before the backfill reached it has no valid conversion: the migration never writes a dangling
+link, so every batch that picks that record is refused, and the migration cannot become `complete`. A
+[dry run](#dry-run) lists such records under `failures`. The way out is a repair of the data, not of the
+migration: rewrite the stored field of that record (to nothing, or to a cell that exists) or restore the cell,
+and run the backfill again.
+
 ## Ask the model: what is this field called, and is the data converted?
 
 A developer maintaining an old report finds `amount` in it and needs to know whether that is still right. The

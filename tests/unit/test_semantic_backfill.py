@@ -508,6 +508,24 @@ def test_a_conversion_never_creates_a_dangling_link(db, cells):
     assert [f["cell"] for f in migrations.dry_run(db, sid)["failures"]] == [bad.name]
 
 
+
+def test_a_target_removed_before_the_backfill_blocks_completion_until_the_record_is_repaired(db, cells):
+    """An ``attribute_to_role`` whose target cell is removed before the backfill converts its record: the record's
+    conversion fails, so every backfill (and the completion it would commit) is refused while it stays; a raw write
+    that repairs the stored field (here to nil) lets the backfill complete (D78; Task 24, from Task 16's review)."""
+    victim = db.run(lambda tr: semantic(tr).create("acme.sales.Customer", name="Gone",
+                                                           credit_limit=Decimal("100"), company=cells["company"]))
+    item = db.run(lambda tr: semantic(tr).create(ITEM, qty=1, owner_name=victim.name))
+    sid = role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
+                        conversion=["attr", "owner_name"])
+    db.run(lambda tr: tr.remove_mutable(victim.name))
+    for _ in range(2):
+        with pytest.raises(ProtoValidationError, match="does not exist"):
+            migrations.backfill(db, sid, attribution=ann)
+    db.run(lambda tr: tr.set_mutable(item.name, tr.get_mutable(item.name).with_(owner_name=None)))
+    assert migrations.backfill(db, sid, attribution=ann)["state"] == "complete"
+    assert semantic(db.new_transaction()).get(item).owner is None
+
 def test_a_removal_racing_a_converting_batch_conflicts_it(db, cells, items_with_owner_names):
     """The existence of the linked cell is read as a precondition: removing it before the batch commits conflicts
     the batch, so the link is never written dangling."""

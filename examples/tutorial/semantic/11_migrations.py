@@ -148,7 +148,7 @@ stored as amount: False
 ['complete', 'declared']
 """)
 
-# -- 11-migrations.md, line 264 ----------------------------------------
+# -- 11-migrations.md, line 272 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 described = s.describe("erp.Opportunity")
@@ -168,7 +168,7 @@ retire  title   -> title           declared  | by carla
 the old report's sum, by the old name: [{'sum': Decimal('6000')}]
 """)
 
-# -- 11-migrations.md, line 299 ----------------------------------------
+# -- 11-migrations.md, line 307 ----------------------------------------
 TICKETS = {"rename amount": "done", "retire title": "done"}        # the tracker's copy
 
 tr = db.new_transaction()
@@ -181,7 +181,7 @@ rename amount  ticket: done  | the model: complete
 retire title   ticket: done  | the model: declared
 """)
 
-# -- 11-migrations.md, line 332 ----------------------------------------
+# -- 11-migrations.md, line 340 ----------------------------------------
 from proto_db.semantic.migrations import dry_run
 
 def retype(tr):
@@ -198,7 +198,7 @@ _expect("""
 a value of the kind 'decimal', not a 'int'
 """)
 
-# -- 11-migrations.md, line 384 ----------------------------------------
+# -- 11-migrations.md, line 392 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_sales"))
 globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
 db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})
@@ -217,7 +217,7 @@ erp.KeyAccount True Rosa Vega
 refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes; 'erp.Party' is not one
 """)
 
-# -- 11-migrations.md, line 434 ----------------------------------------
+# -- 11-migrations.md, line 442 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 RULE = "erp.Opportunity.positive_amount"
@@ -257,7 +257,7 @@ proposed accepted True True 1
 refused: positive_amount
 """)
 
-# -- 11-migrations.md, line 506 ----------------------------------------
+# -- 11-migrations.md, line 514 ----------------------------------------
 import os
 import pathlib
 import subprocess
@@ -330,7 +330,7 @@ amount_cap structural, never promoted:
   Nothing stricter takes effect over stored data without an audit: declare it at level 'warned', or promote it (promote('erp.Opportunity.amount_cap', reason=...), audited over the stored data), and then the file may declare it.
 """)
 
-# -- 11-migrations.md, line 594 ----------------------------------------
+# -- 11-migrations.md, line 602 ----------------------------------------
 files_space = ObjectSpace(FileStorage(promoted.name))
 files_space.open_database("erp").run(
     lambda tr: semantic(tr).promote("erp.Opportunity.amount_cap", reason="large deals need two approvals, always"),
@@ -350,7 +350,7 @@ amount_cap audited, between the two:
   to hold it at level 'audited', accept a 'relax' migration of erp.Opportunity.amount_cap to level 'audited' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it.
 """)
 
-# -- 11-migrations.md, line 633 ----------------------------------------
+# -- 11-migrations.md, line 641 ----------------------------------------
 old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
 print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
 print(old.get(deals[0]).amount)
@@ -359,7 +359,7 @@ _expect("""
 1000
 """)
 
-# -- 11-migrations.md, line 657 ----------------------------------------
+# -- 11-migrations.md, line 665 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
 except ProtoValidationError as error:
@@ -368,7 +368,7 @@ _expect("""
 refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
 """)
 
-# -- 11-migrations.md, line 682 ----------------------------------------
+# -- 11-migrations.md, line 690 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
                                                      to={"name": "amount"}),
