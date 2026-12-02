@@ -199,13 +199,22 @@ _expect("""
 5 proposal
 """)
 
-# -- 07-history.md, line 288 ----------------------------------------
+# -- 07-history.md, line 291 ----------------------------------------
+from proto_db import ProtoValidationError
+
+def read(session, version, name):
+    """The value of name on version, or a refusal when the model declares no such attribute."""
+    type_name = type(version.record).__type_name__
+    if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
 def as_of_value(version, entity, name):
     s = semantic(as_of(version))
-    declared = {a["name"] for a in s.describe("erp.Opportunity")["attributes"]}
-    if name not in declared:
+    try:
+        return read(s, s.get(entity), name)
+    except ProtoValidationError:
         return f"not in the model at version {version}"
-    return getattr(s.get(entity), name)
 
 print(as_of_value(7, deal, "close_date"), "|", as_of_value(8, deal, "close_date"), "|", as_of_value(7, deal, "stage"))
 space.close()

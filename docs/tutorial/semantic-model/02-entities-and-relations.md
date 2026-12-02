@@ -102,24 +102,24 @@ state something, and a statement about a name the model lacks is a mistake. A **
 record written before a module added a field has no value for it, a program written against a newer model reads an
 older version, and `None` is the answer "there is no previous value" (chapter 10 calls it the evolution signal). A
 read cannot refuse a name without breaking that, so the name a program reads is its own to check, and the habit is
-to ask the model which names it declares:
+to ask the model which names it declares. The checked read is the helper of chapter 1a ([a checked
+read](01a-your-first-model.md#a-checked-read-a-name-the-model-does-not-declare)), repeated here word for word so that
+this chapter runs on its own:
 
 ```python
+def read(session, version, name):
+    """The value of name on version, or a refusal when the model declares no such attribute."""
+    type_name = type(version.record).__type_name__
+    if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
 tr = db.new_transaction()
 s = semantic(tr)
 deal = s.get(licences)
 print("amount:", deal.amount, "| amout (a typo):", deal.amout)
-
-declared = {a["name"] for a in s.describe("erp.Opportunity")["attributes"]}
-
-def read(version, name, type_name="erp.Opportunity"):
-    """A read that refuses a name the model does not declare: ask the model first."""
-    if name not in declared:
-        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
-    return version[name]
-
 try:
-    read(deal, "amout")
+    read(s, deal, "amout")
 except ProtoValidationError as error:
     print("refused:", error)
 tr.abort()

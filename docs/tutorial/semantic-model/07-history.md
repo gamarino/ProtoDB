@@ -283,15 +283,27 @@ instead of returning `None`.
 <details>
 <summary>Solution</summary>
 
-A version reads an undeclared attribute as `None`, so the safe as-of read asks that version's `describe` first:
+A version reads an undeclared attribute as `None`, so the safe as-of read is the checked read of chapter 1a ([a
+checked read](01a-your-first-model.md#a-checked-read-a-name-the-model-does-not-declare)), given a session over that
+version: its `describe` is the model of that version. The helper is repeated word for word so that this chapter runs
+on its own:
 
 ```python
+from proto_db import ProtoValidationError
+
+def read(session, version, name):
+    """The value of name on version, or a refusal when the model declares no such attribute."""
+    type_name = type(version.record).__type_name__
+    if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
+        raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
+    return version[name]
+
 def as_of_value(version, entity, name):
     s = semantic(as_of(version))
-    declared = {a["name"] for a in s.describe("erp.Opportunity")["attributes"]}
-    if name not in declared:
+    try:
+        return read(s, s.get(entity), name)
+    except ProtoValidationError:
         return f"not in the model at version {version}"
-    return getattr(s.get(entity), name)
 
 print(as_of_value(7, deal, "close_date"), "|", as_of_value(8, deal, "close_date"), "|", as_of_value(7, deal, "stage"))
 space.close()

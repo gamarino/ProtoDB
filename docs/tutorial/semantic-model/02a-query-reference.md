@@ -433,7 +433,11 @@ Three ways to look at a query without trusting its rows:
 * `check_query` (the agent interface; `diagnose` in a session) checks a well-formed tree against the meaning of
   the model before it runs, and answers diagnostics, each with a repair (chapter 8): units that do not add up,
   a value outside a declared list, a relation followed the wrong way, a path through a `many` end, a term with a
-  caveat, terms of two kinds compared or computed together;
+  caveat, terms of two kinds compared or computed together. A plain `query` runs part of this itself, before
+  reading: it refuses undeclared names, kinds compared or computed together, and a comparison that can never match,
+  and it carries a value outside a described list as a warning in its `diagnostics`. It does not check units, which
+  takes a probe of the data: that is `diagnose`'s (and `check_query`'s) alone, so a program asks it first (the
+  `checked_query` of [chapter 1a](01a-your-first-model.md));
 * a query whose answer depends on a rule that is not structural carries `caveats` beside its rows (chapter 10).
 
 ```python

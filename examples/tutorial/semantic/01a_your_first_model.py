@@ -149,7 +149,33 @@ def lend(tr):
 
 ada, ben, books = db.run(lend)
 
-# -- 01a-your-first-model.md, line 187 ----------------------------------------
+# -- 01a-your-first-model.md, line 199 ----------------------------------------
+from proto_db import ProtoValidationError
+from proto_db.semantic.diagnostics import diagnose
+
+LENT = {"from": ["extent", "library.Loan"],
+        "where": ["==", ["attr", "state"], ["const", "lent"]],
+        "select": ["book.title", "days"]}
+
+tr = db.new_transaction()
+s = semantic(tr)
+s.check_declared(LENT)                                    # every name is declared: nothing to say
+for finding in diagnose(s, LENT):
+    print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
+tr.abort()
+_expect("""
+undeclared_value warning /where | library.Loan.state takes only 'out', 'returned'; 'lent' is not one of them, but the values are described, not enforced, so a stored value may still be 'lent': the query runs; check the spelling, or compare with one of them
+""")
+
+# -- 01a-your-first-model.md, line 230 ----------------------------------------
+def checked_query(session, tree):
+    """Run tree only when the model has nothing to say against it: every name declared, and no diagnostic."""
+    session.check_declared(tree)
+    findings = diagnose(session, tree)
+    if findings:
+        raise ProtoValidationError("; ".join(f"{f['code']} at {f['path']}: {f['repair']}" for f in findings))
+    return session.query(tree)
+
 OUT = {"from": ["extent", "library.Loan"],
        "where": ["==", ["attr", "state"], ["const", "out"]],
        "select": ["book.title", "days"],
@@ -157,7 +183,7 @@ OUT = {"from": ["extent", "library.Loan"],
 
 tr = db.new_transaction()
 s = semantic(tr)
-print(s.query(OUT)["rows"])
+print(checked_query(s, OUT)["rows"])
 print("Ada has", s.get(ada).on_loan, "book(s) out; Ben has", s.get(ben).on_loan)
 tr.abort()
 _expect("""
@@ -165,12 +191,25 @@ _expect("""
 Ada has 1 book(s) out; Ben has 1
 """)
 
-# -- 01a-your-first-model.md, line 224 ----------------------------------------
-from proto_db import ProtoValidationError
+# -- 01a-your-first-model.md, line 266 ----------------------------------------
+tr = db.new_transaction()
+s = semantic(tr)
+plain = s.query(LENT)
+print("plain query:", plain["rows"], "| its diagnostics:", [d["code"] for d in plain["diagnostics"]])
+try:
+    checked_query(s, {**OUT, "where": ["==", ["attr", "stat"], ["const", "out"]]})
+except ProtoValidationError as error:
+    print("refused:", error)
+tr.abort()
+_expect("""
+plain query: [] | its diagnostics: ['undeclared_value']
+refused: the query's 'where': the type 'library.Loan' declares no attribute or role 'stat'
+""")
 
+# -- 01a-your-first-model.md, line 303 ----------------------------------------
 def read(session, version, name):
     """The value of name on version, or a refusal when the model declares no such attribute."""
-    type_name = version.entity.name.split("#")[0]
+    type_name = type(version.record).__type_name__
     if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
         raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
     return version[name]
@@ -190,7 +229,7 @@ read():               1
 read() of the typo:   library.Member declares no attribute 'on_laon'
 """)
 
-# -- 01a-your-first-model.md, line 260 ----------------------------------------
+# -- 01a-your-first-model.md, line 338 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 def long_loan(tr):
@@ -206,7 +245,40 @@ _expect("""
 refused: loan_length | A loan of 60 days is not between 1 and 28
 """)
 
-# -- 01a-your-first-model.md, line 298 ----------------------------------------
+# -- 01a-your-first-model.md, line 379 ----------------------------------------
+import tempfile
+
+from proto_db import FileStorage
+
+data = tempfile.TemporaryDirectory(prefix="library-data-")  # in production, a fixed directory of your application
+
+def start(path):
+    """What app.py does at every start: open the database (create it the first time) and install the model."""
+    app_space = ObjectSpace(FileStorage(path))
+    if "library" in app_space.list_databases():
+        app_db = app_space.open_database("library")
+    else:
+        app_db = app_space.new_database("library")
+    app_db.run(lambda tr: tr.install_module("library_model"))        # a no-op once installed
+    return app_space, app_db
+
+MEMBERS = {"from": ["extent", "library.Member"], "aggregate": ["count"]}
+for run in ("first run", "restart"):
+    app_space, app_db = start(data.name)
+    if run == "first run":
+        app_db.run(lambda tr: semantic(tr).create("library.Member", card=7, name="Cy Twombly"))
+    tr = app_db.new_transaction()
+    print(f"{run:9}", "| members:", checked_query(semantic(tr), MEMBERS)["rows"],
+          "| versions written:", len(app_db.history()) - 1)
+    tr.abort()
+    app_space.close()
+data.cleanup()
+_expect("""
+first run | members: [{'count': 1}] | versions written: 2
+restart   | members: [{'count': 1}] | versions written: 2
+""")
+
+# -- 01a-your-first-model.md, line 433 ----------------------------------------
 from proto_db.agent import operations
 
 known = operations.check_answerable(db, ["patron", "loan", "fine"])
@@ -223,7 +295,7 @@ out:  [{'book.title': 'Dune', 'days': 14}, {'book.title': 'Ulysses', 'days': 21}
 members: [{'card': 1, 'on_loan': 1}, {'card': 2, 'on_loan': 1}]
 """)
 
-# -- 01a-your-first-model.md, line 330 ----------------------------------------
+# -- 01a-your-first-model.md, line 465 ----------------------------------------
 FORM_LIMIT_TEXT = "Loans last up to 30 days."            # typed into the form's help text, once
 
 tr = db.new_transaction()
@@ -236,7 +308,7 @@ the form says:  Loans last up to 30 days.
 the model says: A loan lasts from 1 to 28 days | the form agrees: False
 """)
 
-# -- 01a-your-first-model.md, line 360 ----------------------------------------
+# -- 01a-your-first-model.md, line 495 ----------------------------------------
 tr = db.new_transaction()
 for attribute in semantic(tr).describe("library.Loan")["attributes"]:
     if "value_type" in attribute:
@@ -252,7 +324,7 @@ state  str  enforced: True
 refused: library.Loan.days.value_type
 """)
 
-# -- 01a-your-first-model.md, line 393 ----------------------------------------
+# -- 01a-your-first-model.md, line 528 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     [loan] = [loan for loan in s.get(ada).loans if loan.state == "out"]
@@ -261,13 +333,13 @@ def give_back(tr):
 db.run(give_back)
 tr = db.new_transaction()
 s = semantic(tr)
-print("Ada:", s.get(ada).on_loan, "| out:", s.query(OUT)["rows"])
+print("Ada:", s.get(ada).on_loan, "| out:", checked_query(s, OUT)["rows"])
 tr.abort()
 _expect("""
 Ada: 0 | out: [{'book.title': 'Ulysses', 'days': 21}]
 """)
 
-# -- 01a-your-first-model.md, line 428 ----------------------------------------
+# -- 01a-your-first-model.md, line 563 ----------------------------------------
 print(operations.check_answerable(db, ["fine"])["unmatched"])
 space.close()
 sys.path.remove(project.name)

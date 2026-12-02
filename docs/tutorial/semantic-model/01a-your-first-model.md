@@ -184,7 +184,58 @@ keep and what to return. "Which books are out, and for how long?" starts from ev
 one of them read through the `book` relation. The [query reference](02a-query-reference.md) lists every part of a
 tree, with an example of each.
 
+### Ask the model about the query before you run it
+
+A tree names attributes and values, and the model can say, before anything is read, whether they mean what you
+think they mean. Two checks read only the catalog:
+
+* `check_declared(tree)` refuses a name the model does not declare (an attribute, a relation, a type);
+* `diagnose(session, tree)` returns **diagnostics**, each with the path of the node in the tree and a repair: a
+  value the model does not list, units that do not add up, a relation followed the wrong way, two kinds compared.
+
+Make that your first habit, before your first query. Suppose your first attempt at "which books are out" says
+"lent", the word the librarian uses:
+
 ```python
+from proto_db import ProtoValidationError
+from proto_db.semantic.diagnostics import diagnose
+
+LENT = {"from": ["extent", "library.Loan"],
+        "where": ["==", ["attr", "state"], ["const", "lent"]],
+        "select": ["book.title", "days"]}
+
+tr = db.new_transaction()
+s = semantic(tr)
+s.check_declared(LENT)                                    # every name is declared: nothing to say
+for finding in diagnose(s, LENT):
+    print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
+tr.abort()
+```
+
+Output:
+
+```text
+undeclared_value warning /where | library.Loan.state takes only 'out', 'returned'; 'lent' is not one of them, but the values are described, not enforced, so a stored value may still be 'lent': the query runs; check the spelling, or compare with one of them
+```
+
+Every name is right, so `check_declared` says nothing. The value is wrong: the model lists the states `out` and
+`returned`, and "lent" is neither. The repair says what to write instead, and why this is a warning and not an
+error: `Enum("out", "returned")` describes the values without enforcing them (chapter 1), so a stored loan *could*
+hold "lent", and a query that asks for it can still run.
+
+The fix comes from the repair, and the helper below makes the two checks a habit: it runs a tree only when the model
+has nothing to say against it. It is strict on purpose (a warning refuses too), which suits a first model; chapter 8
+shows a model in which some warnings are expected, and how a program reads them from the answer instead:
+
+```python
+def checked_query(session, tree):
+    """Run tree only when the model has nothing to say against it: every name declared, and no diagnostic."""
+    session.check_declared(tree)
+    findings = diagnose(session, tree)
+    if findings:
+        raise ProtoValidationError("; ".join(f"{f['code']} at {f['path']}: {f['repair']}" for f in findings))
+    return session.query(tree)
+
 OUT = {"from": ["extent", "library.Loan"],
        "where": ["==", ["attr", "state"], ["const", "out"]],
        "select": ["book.title", "days"],
@@ -192,7 +243,7 @@ OUT = {"from": ["extent", "library.Loan"],
 
 tr = db.new_transaction()
 s = semantic(tr)
-print(s.query(OUT)["rows"])
+print(checked_query(s, OUT)["rows"])
 print("Ada has", s.get(ada).on_loan, "book(s) out; Ben has", s.get(ben).on_loan)
 tr.abort()
 ```
@@ -207,7 +258,34 @@ Ada has 1 book(s) out; Ben has 1
 `on_loan` was never written by the program: it is the `Aggregate` you declared, kept up to date by the database on
 every loan that is created or changes state.
 
-### Reading a name the model does not declare
+What the check spared you: a plain `query` of the first attempt runs, because nothing forbids it, and answers no
+rows. It is not silent (its answer carries the same finding under `diagnostics`), but a program that reads only
+`rows` sees an empty list and concludes that no book is out. A misspelt *name* is different: the model cannot
+answer a question about an attribute it does not have, so every query refuses it before reading anything:
+
+```python
+tr = db.new_transaction()
+s = semantic(tr)
+plain = s.query(LENT)
+print("plain query:", plain["rows"], "| its diagnostics:", [d["code"] for d in plain["diagnostics"]])
+try:
+    checked_query(s, {**OUT, "where": ["==", ["attr", "stat"], ["const", "out"]]})
+except ProtoValidationError as error:
+    print("refused:", error)
+tr.abort()
+```
+
+Output:
+
+```text
+plain query: [] | its diagnostics: ['undeclared_value']
+refused: the query's 'where': the type 'library.Loan' declares no attribute or role 'stat'
+```
+
+An AI agent gets the same two checks from the agent interface (`check_query`, and `query` with `checked=True`;
+chapters 8 and 15), so a program and an agent are held to the same model.
+
+### A checked read: a name the model does not declare
 
 One behaviour surprises every Python developer once, so meet it on your own model. A query refuses a name the model
 does not declare, and so do `create` and `update`; a **read** of a version does not. `s.get(ada).on_laon` (a typo)
@@ -219,14 +297,13 @@ chapter 10 calls it the evolution signal). A read cannot refuse an absent name w
 The other half of the feature is that the model knows which names it declares, so a program that reads names it
 did not take from the model checks them against `describe`. The helper below is the whole recipe; put it in your
 project beside the model, and read with it wherever a name comes from outside your code (a form, a configuration,
-a report definition, an agent):
+a report definition, an agent). It finds the entity's type through public API: `version.record` is the stored
+record, and its class's `__type_name__` is the type the model declares. Chapters 2, 7 and 14 use this same helper:
 
 ```python
-from proto_db import ProtoValidationError
-
 def read(session, version, name):
     """The value of name on version, or a refusal when the model declares no such attribute."""
-    type_name = version.entity.name.split("#")[0]
+    type_name = type(version.record).__type_name__
     if name not in {attribute["name"] for attribute in session.describe(type_name)["attributes"]}:
         raise ProtoValidationError(f"{type_name} declares no attribute {name!r}")
     return version[name]
@@ -250,8 +327,9 @@ read():               1
 read() of the typo:   library.Member declares no attribute 'on_laon'
 ```
 
-There is no strict reader built into `Version`; `read` is the recipe, and asking `describe` once per type (not once
-per read, as this short version does) keeps it cheap.
+This is a known gap, stated plainly: `proto_db` has no strict reader yet, so `version.some_name` never checks the
+name, and `read` is the recipe until one exists. Asking `describe` once per type (not once per read, as this short
+version does) keeps it cheap.
 
 ## A write the model refuses
 
@@ -280,6 +358,63 @@ refused: loan_length | A loan of 60 days is not between 1 and 28
 The commit is refused, so nothing of it is stored, not even the new book. The program that wrote it never checked
 the rule. It did not need to: the rule is in the model, and the database applies it to every write, whoever wrote
 the program.
+
+## Your application, for real
+
+This page keeps its database in memory, so that it runs anywhere. Your `app.py` keeps it in files, and it starts
+many times. Four facts are all it needs on day one:
+
+* **`FileStorage(directory)`** keeps the database in a directory (chapter 7 of the [complete
+  tutorial](../07-durability-and-operations.md) covers durability and operations).
+* **`new_database` on the first run, `open_database` afterwards.** `new_database` refuses a name that exists, and
+  `open_database` refuses one that does not; `list_databases()` says which case you are in.
+* **`install_module` on every start is safe.** Installing a module that is installed, unchanged, adds nothing and
+  writes no version, so the same start-up code serves the first run and every restart.
+* **Every process that opens the database must be able to import the model.** The database stores the module's name,
+  `library_model`, and each process that opens it imports that module and checks it against the stored model
+  (chapter 5, "The rules of composition"; chapter 12 calls it the loading rule). Put the module's folder on
+  `sys.path` (running `app.py` from its own folder does that), or install your project as a package. A tool server
+  for an agent (chapter 15) is such a process too.
+
+```python
+import tempfile
+
+from proto_db import FileStorage
+
+data = tempfile.TemporaryDirectory(prefix="library-data-")  # in production, a fixed directory of your application
+
+def start(path):
+    """What app.py does at every start: open the database (create it the first time) and install the model."""
+    app_space = ObjectSpace(FileStorage(path))
+    if "library" in app_space.list_databases():
+        app_db = app_space.open_database("library")
+    else:
+        app_db = app_space.new_database("library")
+    app_db.run(lambda tr: tr.install_module("library_model"))        # a no-op once installed
+    return app_space, app_db
+
+MEMBERS = {"from": ["extent", "library.Member"], "aggregate": ["count"]}
+for run in ("first run", "restart"):
+    app_space, app_db = start(data.name)
+    if run == "first run":
+        app_db.run(lambda tr: semantic(tr).create("library.Member", card=7, name="Cy Twombly"))
+    tr = app_db.new_transaction()
+    print(f"{run:9}", "| members:", checked_query(semantic(tr), MEMBERS)["rows"],
+          "| versions written:", len(app_db.history()) - 1)
+    tr.abort()
+    app_space.close()
+data.cleanup()
+```
+
+Output:
+
+```text
+first run | members: [{'count': 1}] | versions written: 2
+restart   | members: [{'count': 1}] | versions written: 2
+```
+
+The restart found the member the first run wrote, and its `install_module` wrote nothing: two versions in all, the
+installation and the member.
 
 ## The same answers, from the model
 
@@ -399,7 +534,7 @@ def give_back(tr):
 db.run(give_back)
 tr = db.new_transaction()
 s = semantic(tr)
-print("Ada:", s.get(ada).on_loan, "| out:", s.query(OUT)["rows"])
+print("Ada:", s.get(ada).on_loan, "| out:", checked_query(s, OUT)["rows"])
 tr.abort()
 ```
 
