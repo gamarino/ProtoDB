@@ -402,6 +402,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `defined_concept` statement that states qualifiers is refused (Task 22m, decision D101): queries read the model
+  without qualifiers, so no query would ever compute it, while `describe` in its scope showed it as if it were in
+  force. `propose`, `accept` and `replace` refuse it (the agent's `propose` too), with a message that says why and
+  what to state instead: the concept without qualifiers, one concept per case under its own name when the computation
+  differs, or a qualified `definition` or `scope_note` about it to scope what it means. Statements are unreleased
+  (format 8), so no released catalog holds one; one written by a development build still reads, is withdrawn or
+  retracted as any statement, is described in a qualified view with `not_computed` (the plain reason), and a query
+  that names it is refused saying that no query computes it. The experiment's baseline `describe` leaves the field
+  out.
+- A plain query carries the unit findings (Task 22m, decision D102): `SemanticSession.query` and `operations.query`
+  without `checked` now carry, in `"diagnostics"` beside the rows, the `mixed_units` findings `diagnose` and
+  `check_query` give for a `sum`, `min`, `max` or `avg` over an attribute with a `<dimension>:<path>` unit (an `error`
+  when a group holds more than one unit, a `warning` when the unit cannot be checked): the same computation
+  (`diagnostics.unit_findings`, one probing query on a read-only snapshot), never a refusal, so a sum across
+  currencies is no longer a silent number. Nothing that answered before is refused. The experiment's baseline and raw
+  mode answer as before; the non-baseline `query` tool description says so (the baseline tool texts are unchanged).
 - A module file that states a rule's level after a promotion (Task 22k, amendment to D87): the rule is unchanged (the
   file restates the install's level or the model's level now, exactly), and the refusals now say so. A level between
   the two (`audited` over an install `warned` promoted to structural) has its own message, naming both acceptable
