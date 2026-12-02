@@ -2233,14 +2233,29 @@ def audit_transaction(session) -> list:
             f"without an audit.  First {_rewrite(element)}, then accept it")
     if refusal is not None:
         rule, constraint, report, violators, exceptions = refusal
+        meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
+        sample = ", ".join(report["violators"][:5]) + (", ..." if violators > 5 else "")
+        tightened = set()                   # the rules a promotion of this transaction makes structural
+        for item in own:
+            if item["kind"] == "migration" and item["status"] == "accepted" and item["value"]["op"] == "tighten":
+                located = _element(final["entities"], item["subject"], constraints=True)
+                tightened.add(item["subject"] if located is None or located[1] != "constraints"
+                              else rule_name(located[0], located[2]))
+        if rule in promoted and rule not in tightened:
+            # Newly structural, and no promotion of this transaction made it so: an install of this transaction added
+            # it, and the statement changes of the same transaction make the stored data break it.
+            raise ProtoValidationError(
+                f"The structural rule {rule!r}{meaning}, which this transaction adds, does not hold over the stored "
+                f"data under the composition the transaction commits: at version {report['version']}, {violators} "
+                f"violator(s) ({sample}) and {exceptions} exception(s) in force: nothing stricter takes effect over "
+                f"stored data without an audit.  Give those entities conforming values first, or add the rule without "
+                f"the statement changes that it does not hold under.")
         if rule in promoted:
             raise ProtoValidationError(
                 f"The rule {rule!r} cannot be promoted: at version {report['version']}, {violators} violator(s) and "
                 f"{exceptions} exception(s) in force; a promotion needs none of either (an exempted entity counts as a "
                 f"violator, and an exception is resolved first, in an earlier committed transaction), so that every "
                 f"stored entity satisfies what becomes structural")
-        meaning = f" ({constraint['meaning']})" if constraint.get("meaning") else ""
-        sample = ", ".join(report["violators"][:5]) + (", ..." if violators > 5 else "")
         raise ProtoValidationError(
             f"The statements this transaction changes alter what the structural rule {rule!r}{meaning} evaluates, "
             f"which {violators} stored entit{'y does' if violators == 1 else 'ies do'} not satisfy under the new "

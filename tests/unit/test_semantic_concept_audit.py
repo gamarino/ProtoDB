@@ -280,7 +280,9 @@ def test_an_install_adding_a_structural_rule_and_a_change_of_the_concept_it_read
                  lambda: s.replace(world["vip"], limit_above(500), reason="new threshold")]
         for step in steps if install_first else reversed(steps):
             step()
-    with pytest.raises(ProtoValidationError, match=r"installed_no_vip.*1 violator"):
+    with pytest.raises(ProtoValidationError, match=r"installed_no_vip.*1 violator") as refused:
         db.run(both, attribution=ann)
+    message = str(refused.value)               # an install added the rule; nothing was promoted (Task 22d minor)
+    assert "which this transaction adds" in message and "promot" not in message
     assert expression(db) == limit_above(5000)
     db.run(lambda tr: tr.install_module("acme_vip_rule"), attribution=ann)     # alone, it holds
