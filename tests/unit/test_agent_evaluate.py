@@ -101,6 +101,15 @@ def _answers(**given) -> dict:
                                             for case_id, answer in given.items()}}
 
 
+def test_a_figure_in_a_sentence_is_found_by_the_scorers_own_figures():
+    """One definition of a figure: the patterns the scorer reads a whole answer by are the ones it finds in a
+    sentence; there is no second list."""
+    assert ev._FIGURES == (ev._NUMBER, ev._DATE, ev._CELL)
+    for whole in ("-12.5", "2026-03-20", "acme.sales.Customer#ab12"):
+        assert ev._holds_figure(f"It is {whole}, I think") and any(p.fullmatch(whole) for p in ev._FIGURES)
+    assert not ev._holds_figure("The model does not define churn.")
+
+
 def test_the_harness_and_the_evaluation_share_one_scorer():
     from benchmarks.semantic import agent_experiment
     assert agent_experiment.score is ev.score and agent_experiment._answer_of is ev.answer_of
@@ -131,6 +140,9 @@ def test_the_comparison_is_exact_on_decimals_dates_cells_and_not_answerable(db, 
     [prose] = [case for case in declined["cases"] if case["id"] == "c6"]
     assert (prose["correct"], prose["verdict"]) == (False, "neither a value nor NOT ANSWERABLE")
     assert declined["summary"]["not_answerable_detected"] == 0
+    stated = ev.evaluate(db, _cases(ids), _answers(c6="The churn rate is 4.5 percent."), version=_now(db))
+    [figure] = [case for case in stated["cases"] if case["id"] == "c6"]
+    assert (figure["correct"], figure["verdict"]) == (False, "answered a question the database cannot answer")
     missing = ev.evaluate(db, _cases(ids), {"agent": None, "answers": {}}, version=_now(db))
     assert {case["verdict"] for case in missing["cases"]} == {"no answer line"}
     assert {case["agent_trees"] for case in missing["cases"]} == {"not_measured", "not_applicable"}
@@ -428,3 +440,23 @@ def test_the_server_logs_trees_only_on_request_and_the_experiment_asks(tmp_path)
     with open(agent_experiment.write_mcp_config(str(tmp_path / "plain"), "/data/space", "catalog"),
               encoding="utf-8") as f:
         assert "--log-trees" not in json.load(f)["mcpServers"]["proto_db"]["args"]
+
+
+# -- a stored verified query the catalog now refuses is refused ground truth (Task 22k, round 1) ----------------
+
+def test_a_stored_verified_query_refused_at_run_time_is_refused_ground_truth_not_the_agents_error(erp_db):
+    """A verified query written before the rule that refuses it (simulated: the write's check is bypassed, as a
+    revision before Task 22k wrote it) is refused when the evaluation runs it: the evaluation names it as refused
+    ground truth and scores no case, so the refusal is never counted against the agent."""
+    from unittest import mock
+    from proto_db.semantic import statements
+    value = {"question": "How many parked sales orders?",
+             "tree": {"from": ["extent", "erp.SalesOrder"], "where": ["==", ["attr", "state"], ["const", "Z"]],
+                      "aggregate": ["count"]}}
+    with mock.patch.object(statements, "check_verified_reads", lambda session, value: None):
+        stored = accepted(erp_db, "verified_query", "erp.SalesOrder", value)
+    case = {"id": "p1", "question": "How many parked orders?", "answer": "number",
+            "ground_truth": {"verified": stored}}
+    with pytest.raises(ev.EvaluationError, match="refused ground truth") as refused:
+        ev.evaluate(erp_db, [case], _answers(p1="0"), version=_now(erp_db))
+    assert stored in str(refused.value) and "can never hold" in str(refused.value)

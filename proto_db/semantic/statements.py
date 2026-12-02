@@ -88,7 +88,7 @@ __all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
            "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL", "DATA_MODULE_PREFIX",
            "is_data_declared", "is_catalog_computed", "extension_item", "DataLayerRefusal", "query_parameters",
-           "without_parameters", "bind_parameters", "resolve_subject"]
+           "without_parameters", "bind_parameters", "check_verified_reads", "resolve_subject"]
 
 #: The statuses of a statement, in lifecycle order.
 STATUSES = STATEMENT_STATUSES
@@ -436,6 +436,21 @@ def _check_verified_query(model: Mapping, kind: str, value) -> None:
         check_query(without_parameters(plain(value["tree"])))
     except (ProtoValidationError, ProtoNotSupportedError) as error:
         raise _invalid(f"the tree of a 'verified_query' statement is a query: {error}") from None
+
+
+def check_verified_reads(session, value: Mapping) -> None:
+    """Refuse a ``verified_query`` statement's value whose tree every query over the catalog of ``session``'s version
+    refuses before reading (:func:`~proto_db.semantic.diagnostics.refuse_before_reading`: an operator over kinds it
+    cannot take, a comparison that can never hold over enforced values): the same rule, at the write, with the query's
+    own message, so a verified query in force never states a question whose run is refused at that version.  A
+    parameter is judged when it is bound, at the run (its placeholder is nil, never outside the values).  The value
+    is assumed well formed (:func:`_check_verified_query`).  Task 22k (round 1)."""
+    from .diagnostics import refuse_before_reading
+    try:
+        refuse_before_reading(session, without_parameters(plain(value["tree"])))
+    except ProtoValidationError as error:
+        raise _invalid(f"the tree of a 'verified_query' statement is refused as every query over the catalog "
+                       f"refuses it: {error}") from None
 
 
 def bind_parameters(query: Mapping, values) -> dict:

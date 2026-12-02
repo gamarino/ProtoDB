@@ -44,8 +44,8 @@ model and the commit.
   equal character for character. A question the database cannot answer is correct only when the agent declares
   `NOT ANSWERABLE`, and that declaration is incorrect for any other question; one not written exactly
   (`NOT ANSWERABLE.`) is a malformed declaration, incorrect everywhere. To a question the database cannot answer, a
-  value (a number, a date, a cell name) "answered a question the database cannot answer"; a line that is no value
-  and not the declaration (a decline in prose such as "The model does not define churn.", `N/A`) is "neither a value
+  line holding a figure the scorer reads (a number, a date, a cell name, alone or in a sentence) "answered a question
+  the database cannot answer"; a line holding none and not the declaration (a decline in prose such as "The model does not define churn.", `N/A`) is "neither a value
   nor NOT ANSWERABLE", incorrect too: the scorer does not read prose. A run whose agent exits with an error or
   times out is never correct. The summary counts the runs per verdict (correct, wrong, unparsable, no answer
   line, malformed declaration, neither a value nor NOT ANSWERABLE, agent failed, timed out...). These rules are defined once, in

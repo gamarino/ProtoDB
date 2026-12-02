@@ -21,7 +21,11 @@ The truth itself is never in the file: it is the verified query, a statement a p
 the version the case is evaluated at.  The statement id may be any id of the verified query's chain (its proposal,
 acceptance or a replacement): the statement of that chain in force in the version evaluated is run, so one case keeps
 measuring the same question after the query is replaced, and an evaluation pinned to an earlier version uses the tree
-in force then.  A chain retracted, or not yet written, in that version is no ground truth (:class:`EvaluationError`).
+in force then.  A chain retracted, or not yet written, in that version is no ground truth (:class:`EvaluationError`); nor is a
+verified query that version refuses (one written before the rule that refuses it, or before the catalog changed: a
+verified query is refused when it is written by the rule every query is refused by, so none written since is): the
+:class:`EvaluationError` names it as refused ground truth, and no case is scored against it, so the refusal is
+never counted as the agent's error.
 
 **The answers** are a JSON file, ``{"agent": free text naming the agent and its model, "answers": {case id:
 {"answer": the text after "ANSWER:" or null, "usage_log"?: path of the server's usage log of that run, relative to
@@ -41,10 +45,11 @@ report names the version of every case.
 ``benchmarks.semantic.agent_experiment`` imports them): exact, never by similarity.  A number equals after
 ``Decimal`` parsing, a date is ``YYYY-MM-DD`` and equal, a cell name equal character for character; a question the
 database cannot answer is correct only when declared ``NOT ANSWERABLE``, and that declaration is wrong anywhere else.
-For such a question, an answer that is a value (a number, a date or a cell name) is ``answered a question the database
-cannot answer``; one that is no value and not the exact declaration (a decline in prose, ``N/A``, a figure in a
-sentence) is ``neither a value nor NOT ANSWERABLE``: incorrect, and not counted as answering.  The scorer does not
-read prose, so it never decides whether such a line declines.  Each tree the agent ran (from its usage log) is run again, by this process, at the case's version, and has
+For such a question, an answer that holds a figure the scorer reads (a number, a date or a cell name, alone or in a
+sentence: ``42``, ``The total is 42.``, ``5%``; :data:`_FIGURES`, the patterns a value is read by) is ``answered a
+question the database cannot answer``; one that holds none and is not the declaration (a decline in prose, ``N/A``)
+is ``neither a value nor NOT ANSWERABLE``: incorrect, and not counted as answering.  The scorer does not read prose,
+so it never decides whether such a line declines, and a figure written in words is not found.  Each tree the agent ran (from its usage log) is run again, by this process, at the case's version, and has
 ``same_result_at_version`` when its one answer scores correct against the ground truth; ``agent_trees`` says whether
 some tree the agent ran did.  The same result on that version's data does not prove the same definition: two trees
 that state different things may agree on the data one version holds.
@@ -99,6 +104,9 @@ _NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 #: The shape of a cell name (``<type>#<id>``): with a number and a date, what counts as a value on an answer line.
 _CELL = re.compile(r"[^\s#]+#[^\s#]+")
+#: The figures the scorer reads: a whole answer is a value when one of them matches all of it, and an answer to a
+#: question the database cannot answer answered it when one of them occurs anywhere in it (:func:`_holds_figure`).
+_FIGURES = (_NUMBER, _DATE, _CELL)
 #: The letters of a declaration that is not written exactly (``NOT ANSWERABLE.``, ``**Not answerable**``).
 _MALFORMED_DECLARATION = "notanswerable"
 
@@ -109,6 +117,12 @@ class EvaluationError(Exception):
 
 
 # -- the one definition of a correct answer ---------------------------------------------------------------------
+
+def _holds_figure(answer: str) -> bool:
+    """Whether ``answer`` holds, anywhere, a figure the scorer reads (:data:`_FIGURES`): a number, a date or a cell
+    name, alone or in a sentence."""
+    return any(figure.search(answer) for figure in _FIGURES)
+
 
 def score(kind, expected: str, answer, *, exit_code=0, timed_out: bool = False) -> tuple:
     """``(correct, verdict)`` of one answer (the text after ``ANSWER:``, ``None`` without one).  ``kind`` is
@@ -128,9 +142,11 @@ def score(kind, expected: str, answer, *, exit_code=0, timed_out: bool = False) 
     if _MALFORMED_DECLARATION in re.sub(r"[^a-z]", "", answer.lower()):
         return False, "malformed declaration"
     if expected == NOT_ANSWERABLE:
-        if not (_NUMBER.fullmatch(answer) or _DATE.fullmatch(answer) or _CELL.fullmatch(answer)):
-            # Task 22k, ruling 2: prose ("The model does not define churn.", "N/A") answered nothing, and is not the
-            # declaration either; whether it declines or states a figure in words is not read (no similarity).
+        if not _holds_figure(answer):
+            # Task 22k, ruling 2 (round 1): a line with no figure ("The model does not define churn.", "N/A")
+            # answered nothing, and is not the declaration either; a line with one ("The total is 42.", "5%")
+            # answered, by the scorer's own figures.  Prose is never read (no similarity), so a figure written in
+            # words ("forty-two") is not found.
             return False, "neither a value nor NOT ANSWERABLE"
         return False, "answered a question the database cannot answer"
     if kind == "number":
@@ -383,6 +399,10 @@ def _case(db, case: dict, given: dict | None, pinned: dict | None, snapshots: di
         try:
             expected = answer_of(kind, _run(db, reference, at["ref"]))
         except Exception as error:      # noqa: BLE001 -- a refusal or an evaluation failure is no ground truth
+            if isinstance(error, ProtoValidationError):
+                raise EvaluationError(f"case {case['id']}: refused ground truth: the verified query {resolved} is "
+                                      f"refused in version {at['number']} (no case is scored against it; replace "
+                                      f"it): {error}") from None
             if not (isinstance(error, ValueError) or _refusal(error)):
                 raise
             raise EvaluationError(f"case {case['id']}: the verified query {resolved} gives no answer of kind "

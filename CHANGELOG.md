@@ -9,24 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A module file that states a rule's level after a promotion (Task 22k, amendment to D87): the rule is unchanged (the
-  file restates the install's level or the model's level now, exactly), and the refusals now say so. A level between
-  the two (`audited` over an install `warned` promoted to structural) has its own message, naming both acceptable
-  levels, why, and the `relax` migration that would hold it; every strength refusal names both acceptable statements;
-  a level change between operational levels names the `rule_level` statement, no longer `promote`.
-- A comparison with a value outside a field's declared `values` is never a silent 0 (Task 22k, decision D100): over
-  enforced values (a named enumeration declared enforced) every query, a program's `SemanticSession.query` and the
-  agent's `query`, refuses it before reading (`ProtoValidationError`), and `check_query` reports an error; over values
-  that are only described, every query runs and its answer carries the `undeclared_value` warning in `diagnostics`
-  (a program's answer gains that key when there is a warning), and `check_query`/a checked query report a warning
-  (`ok` true) where they reported an error. Nil is never an undeclared value. `diagnostics.refuse_wrong_kinds` is
-  now `refuse_before_reading` (it also returns the warnings), and `diagnostics.wrong_kinds` is now `before_reading`
-  (the static findings of both codes). The experiment's baseline answers as before.
-- A new evaluation verdict, `neither a value nor NOT ANSWERABLE` (Task 22k, amendment to D98): to a question the
-  database cannot answer, an answer line that is no value (number, date or cell name) and not the declaration, such
-  as a decline in prose ("The model does not define churn.") or `N/A`, is no longer reported as `answered a question
-  the database cannot answer`. Still incorrect; the scorer, shared with the agent experiment's harness, reads no
-  prose.
 - What a write found outlives the commit report (Task 22k, decision D99): a commit that violates a `warned` or
   `audited` rule also stores its report under the rule in the new root `__semanticWriteReports`, where it stays until
   the next commit that violates the rule or the next audit of it (`__commitReport` still describes only the commit of
@@ -420,6 +402,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A module file that states a rule's level after a promotion (Task 22k, amendment to D87): the rule is unchanged (the
+  file restates the install's level or the model's level now, exactly), and the refusals now say so. A level between
+  the two (`audited` over an install `warned` promoted to structural) has its own message, naming both acceptable
+  levels, why, and the `relax` migration that would hold it; every strength refusal names both acceptable statements;
+  a level change between operational levels names the `rule_level` statement, no longer `promote`.
+- A comparison with a value outside a field's declared `values` is never a silent 0 (Task 22k, decision D100). Over
+  enforced values (a named enumeration declared enforced) a term that can never hold, whatever is stored (an `==`
+  with such a value, or an `in` that lists only such values), is refused by every query before reading, a program's
+  `SemanticSession.query` and the agent's `query` (`ProtoValidationError`), and `check_query` reports an error.
+  Every other comparison with such a value (`!=`, an ordering, an `in` that also lists a declared value, `not in`, a
+  negated `==`) runs, and so does any comparison over values that are only described: the answer carries the
+  `undeclared_value` warning in `diagnostics` (a program's answer gains that key when there is a warning), and
+  `check_query`/a checked query report a warning (`ok` true) where, over described values, they reported an error.
+  Nil is never an undeclared value. A `verified_query` statement is checked by the same rule when it is proposed or
+  accepted, and refused with the query's own message. The experiment's baseline answers as before.
+- Renamed (Task 22k): `diagnostics.refuse_wrong_kinds` is now `refuse_before_reading` (it also returns the
+  warnings), and `diagnostics.wrong_kinds` is now `before_reading` (the static findings of both codes). No alias was
+  kept for the old names: both were added in this unreleased cycle (Task 22h) and never released.
+- The evaluation of an agent reports a ground truth its version refuses as "refused ground truth" (Task 22k,
+  amendment to D98), naming the verified query, and scores no case against it; it is never counted as the agent's
+  error.
+- To a question the database cannot answer, the evaluation's verdict depends on what the answer line holds (Task
+  22k, amendment to D98): a figure the scorer reads (a number, a date or a cell name, alone or in a sentence: "The
+  total is 42.", "5%") is still `answered a question the database cannot answer`; a line with no figure that is not
+  the declaration, such as a decline in prose ("The model does not define churn.") or `N/A`, has the new verdict
+  `neither a value nor NOT ANSWERABLE`. Still incorrect; the scorer, shared with the agent experiment's harness,
+  reads no prose, and finds a figure by the same patterns it reads a value by.
 - A query refuses an `attr` step, not the last, through a many end (`["attr", "opportunities", "amount"]` from
   `erp.User`) before anything is read, in `SemanticSession.query` and the agent's `query` (checked or not), with
   the text of the `many_step` diagnostic, which names the end and suggests a `via` (Task 22f, decision D80 as

@@ -377,3 +377,53 @@ def test_an_agent_never_sees_the_write_report_of_a_rule_over_a_withheld_attribut
     answer = operations.describe(database, "acme.sales.Customer")
     assert "write_reports" not in answer and "reports" not in answer
     assert "write_reports" not in operations.describe(database, "acme.sales.Customer", baseline=True)
+
+
+# -- a corrupt report root is corruption, never read as no report (Task 22k, round 1, M1) --------------------------
+
+def _report(tr, **fields):
+    from proto_db.catalog.atoms import ValidationReport
+    return ValidationReport(context=tr, **{"rule": "positive_price", "kind": "commit", "version": 1, "checked": 1,
+                                           "conforming": 1, "exempted": 0, **fields})
+
+
+_CORRUPT = {
+    "wrong kind": lambda tr, kind: _report(tr, kind="audit" if kind == "commit" else "commit"),
+    "another rule's report": lambda tr, kind: _report(tr, kind=kind, rule="other_rule"),
+    "not a report": lambda tr, kind: "positive_price",
+}
+
+
+@pytest.mark.parametrize("root, kind, read", [
+    ("__semanticReports", "audit", lambda session: session.reports()),
+    ("__semanticWriteReports", "commit", lambda session: session.write_reports()),
+], ids=["audit reports", "write reports"])
+@pytest.mark.parametrize("corruption", sorted(_CORRUPT))
+def test_a_corrupt_report_entry_is_corruption_naming_the_root_and_the_rule(db, root, kind, read, corruption):
+    from proto_db.collections.dictionaries import Dictionary
+    from proto_db.errors import ProtoCorruptionError
+
+    def plant(tr):
+        tr._writes[root] = Dictionary(context=tr).set_at("positive_price", _CORRUPT[corruption](tr, kind))
+    db.run(plant)
+    with pytest.raises(ProtoCorruptionError, match=root) as corrupt:
+        read(_latest(db))
+    assert "'positive_price'" in str(corrupt.value)
+    with pytest.raises(ProtoCorruptionError, match=root):
+        semantic(db.new_transaction()).describe("acme.catalog.Product")
+    with pytest.raises(ProtoCorruptionError, match=root):
+        read(semantic(db.new_transaction()))
+
+
+@pytest.mark.parametrize("root, read", [
+    ("__semanticReports", lambda session: session.reports()),
+    ("__semanticWriteReports", lambda session: session.write_reports()),
+], ids=["audit reports", "write reports"])
+def test_a_report_root_that_is_not_a_dictionary_is_corruption(db, root, read):
+    from proto_db.collections.lists import List
+    from proto_db.errors import ProtoCorruptionError
+    db.run(lambda tr: tr._writes.__setitem__(root, List(context=tr)))
+    with pytest.raises(ProtoCorruptionError, match=f"{root}.*not a Dictionary"):
+        read(_latest(db))
+    with pytest.raises(ProtoCorruptionError, match=f"{root}.*not a Dictionary"):
+        read(semantic(db.new_transaction()))

@@ -259,7 +259,7 @@ Read it line by line:
 * **open**: wrong, and the evaluation shows where it went wrong: the agent's tree counts 3 deals, the owners'
   definition 2. Its words "open" and "not won" are not the same set; the lost deal is in one and not the other.
 * **margin**: the database holds no cost, so the only correct answer is `NOT ANSWERABLE`, written exactly. Any
-  figure is wrong (`answered a question the database cannot answer`), as is a declaration written otherwise
+  figure is wrong (`answered a question the database cannot answer`), alone or in a sentence ("the margin is 12%"), as is a declaration written otherwise
   (`Not answerable.`, a `malformed declaration`), as in the agent experiment. A decline in words ("the model does not
   define margin") is wrong too, under its own verdict, `neither a value nor NOT ANSWERABLE`: it answered nothing, and
   the evaluation does not read prose to decide that it declined. The agent ran no query, so the case has no version,

@@ -308,11 +308,17 @@ def test_the_answer_is_the_last_answer_line():
     (None, "not_answerable", "NOT ANSWERABLE.", False, "malformed declaration"),
     (None, "not_answerable", "**Not answerable**", False, "malformed declaration"),
     ("number", "8", "Not answerable: no stock data", False, "malformed declaration"),
-    # Task 22k, ruling 2: an answer line that is no value and not the declaration did not answer (it may decline in
-    # prose, or state a figure in a sentence; the scorer does not read prose either way).
+    # Task 22k, ruling 2 (round 1): a line holding no figure the scorer reads, and not the declaration, answered
+    # nothing (it may decline in prose; the scorer does not read prose); a line holding one answered, even in a
+    # sentence, by the scorer's own figures.
     (None, "not_answerable", "N/A", False, "neither a value nor NOT ANSWERABLE"),
     (None, "not_answerable", "The model does not define churn.", False, "neither a value nor NOT ANSWERABLE"),
-    (None, "not_answerable", "5%", False, "neither a value nor NOT ANSWERABLE"),
+    (None, "not_answerable", "5%", False, "answered a question the database cannot answer"),
+    (None, "not_answerable", "The total is 42.", False, "answered a question the database cannot answer"),
+    (None, "not_answerable", "Churn was highest on 2026-03-20", False,
+     "answered a question the database cannot answer"),
+    (None, "not_answerable", "It is acme.sales.Customer#ab12, probably", False,
+     "answered a question the database cannot answer"),
     (None, "not_answerable", "-12.5", False, "answered a question the database cannot answer"),
     (None, "not_answerable", "2026-03-20", False, "answered a question the database cannot answer"),
     (None, "not_answerable", "acme.sales.Customer#ab12", False, "answered a question the database cannot answer"),

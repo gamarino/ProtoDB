@@ -799,34 +799,14 @@ def reports_root(objects) -> Dictionary | None:
 
 def reports_value(value) -> Dictionary | None:
     """``value``, the value of :data:`REPORTS_ROOT` read from a version (``None``: absent), checked."""
-    if value is not None and type(value) is not Dictionary:
-        raise _corrupt(REPORTS_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
-    return value
+    return _report_table_value(REPORTS_ROOT, value)
 
 
 def audit_reports(table: Dictionary | None) -> dict:
     """The audit reports of ``table`` (``None``: none) as ``{rule: report}``, each report a dict of its fields
     (``violators`` a list, ``ext`` left out).  An entry that is not a :class:`ValidationReport` of kind ``audit``
     stored under its own rule name, or a malformed one, is ``ProtoCorruptionError`` naming the rule."""
-    if table is None:
-        return {}
-    out = {}
-    for rule, record in table.items():
-        if not isinstance(record, ValidationReport):
-            raise _corrupt(REPORTS_ROOT, f"entry {rule!r} is a {type(record).__name__}, not a "
-                                         f"{ValidationReport.__type_name__}")
-        state = record._state()
-        problem = validation_report_problem(state)
-        if problem is None and state["kind"] != "audit":
-            problem = f"kind is {state['kind']!r}, not 'audit'"
-        if problem is None and state["rule"] != rule:
-            problem = f"it is stored under {rule!r} but reports {state['rule']!r}"
-        if problem is not None:
-            raise _corrupt(REPORTS_ROOT, f"entry {rule!r}: {problem}")
-        report = {name: state[name] for name in ValidationReport._required_fields}
-        report["violators"] = list(state.get("violators", ()))
-        out[rule] = report
-    return out
+    return _report_table(REPORTS_ROOT, "audit", table)
 
 
 def write_reports_root(objects) -> Dictionary | None:
@@ -838,9 +818,7 @@ def write_reports_root(objects) -> Dictionary | None:
 
 def write_reports_value(value) -> Dictionary | None:
     """``value``, the value of :data:`WRITE_REPORTS_ROOT` read from a version (``None``: absent), checked."""
-    if value is not None and type(value) is not Dictionary:
-        raise _corrupt(WRITE_REPORTS_ROOT, f"its value is a {type(value).__name__}, not a Dictionary")
-    return value
+    return _report_table_value(WRITE_REPORTS_ROOT, value)
 
 
 def write_reports(table: Dictionary | None) -> dict:
@@ -848,21 +826,37 @@ def write_reports(table: Dictionary | None) -> dict:
     that found a violation of the rule since its latest audit, a dict of its fields (``violators`` a list, ``ext``
     left out).  An entry that is not a :class:`ValidationReport` of kind ``commit`` stored under its own rule name, or
     a malformed one, is ``ProtoCorruptionError`` naming the rule."""
+    return _report_table(WRITE_REPORTS_ROOT, "commit", table)
+
+
+def _report_table_value(root: str, value) -> Dictionary | None:
+    """``value``, the value of the report root ``root`` (:data:`REPORTS_ROOT`, :data:`WRITE_REPORTS_ROOT`) read from
+    a version (``None``: absent): a value that is not a ``Dictionary`` is ``ProtoCorruptionError`` naming ``root``."""
+    if value is not None and type(value) is not Dictionary:
+        raise _corrupt(root, f"its value is a {type(value).__name__}, not a Dictionary")
+    return value
+
+
+def _report_table(root: str, kind: str, table: Dictionary | None) -> dict:
+    """The reports of ``table``, the value of the report root ``root`` (``None``: none), as ``{rule: report}``, each
+    a dict of its fields (``violators`` a list, ``ext`` left out).  The one reader of both report roots: an entry
+    that is not a :class:`ValidationReport` of kind ``kind`` stored under its own rule name, or a malformed one, is
+    ``ProtoCorruptionError`` naming ``root`` and the rule."""
     if table is None:
         return {}
     out = {}
     for rule, record in table.items():
         if not isinstance(record, ValidationReport):
-            raise _corrupt(WRITE_REPORTS_ROOT, f"entry {rule!r} is a {type(record).__name__}, not a "
-                                               f"{ValidationReport.__type_name__}")
+            raise _corrupt(root, f"entry {rule!r} is a {type(record).__name__}, not a "
+                                 f"{ValidationReport.__type_name__}")
         state = record._state()
         problem = validation_report_problem(state)
-        if problem is None and state["kind"] != "commit":
-            problem = f"kind is {state['kind']!r}, not 'commit'"
+        if problem is None and state["kind"] != kind:
+            problem = f"kind is {state['kind']!r}, not {kind!r}"
         if problem is None and state["rule"] != rule:
             problem = f"it is stored under {rule!r} but reports {state['rule']!r}"
         if problem is not None:
-            raise _corrupt(WRITE_REPORTS_ROOT, f"entry {rule!r}: {problem}")
+            raise _corrupt(root, f"entry {rule!r}: {problem}")
         report = {name: state[name] for name in ValidationReport._required_fields}
         report["violators"] = list(state.get("violators", ()))
         out[rule] = report

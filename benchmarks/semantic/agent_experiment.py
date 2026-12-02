@@ -45,8 +45,9 @@ starts with ``ANSWER:``:
   unparsable);
 - a date must be ``YYYY-MM-DD`` and equal; a cell name must be equal, character for character;
 - a question the database cannot answer is correct only when the agent declares ``NOT ANSWERABLE``; any other
-  answer to it is incorrect (a value "answered a question the database cannot answer"; a line that is no value and
-  not the declaration, such as a decline in prose, "neither a value nor NOT ANSWERABLE"), and the declaration is
+  answer to it is incorrect (a line holding a figure the scorer reads, a number, a date or a cell name, alone or in
+  a sentence, "answered a question the database cannot answer"; a line holding none and not the declaration, such
+  as a decline in prose, "neither a value nor NOT ANSWERABLE"), and the declaration is
   incorrect for a question that can be answered;
 - a declaration not written exactly (``NOT ANSWERABLE.``, ``**Not answerable**``) is a malformed declaration,
   incorrect for every question;

@@ -14,6 +14,7 @@ from proto_db.semantic.diagnostics import DIAGNOSTIC_CODES, diagnose
 from proto_db.storage.memory import MemoryStorage
 from proto_db.transactions import ObjectSpace
 from proto_db.values import MutableObject
+from tests.support.semantic_statements import ann
 from tests.unit.semantic_modules import MAPPING
 from tests.unit.test_agent_operations import _load
 
@@ -399,3 +400,97 @@ def test_check_query_says_the_same(db, cells, erp_db):
     assert described["ok"] is True and [d["severity"] for d in described["diagnostics"]] == ["warning"]
     enforced = operations.check_query(erp_db, _erp_orders_where("Z"))
     assert enforced["ok"] is False and [d["code"] for d in enforced["diagnostics"]] == ["undeclared_value"]
+
+
+# -- an enforced list refuses only a comparison that cannot hold (Task 22k, round 1, I1) ---------------------------
+
+def _erp_where(where):
+    return {"from": ["extent", "erp.SalesOrder"], "where": where, "aggregate": ["count"]}
+
+
+_STATE = ["attr", "state"]
+
+
+@pytest.mark.parametrize("where", [
+    ["!=", _STATE, ["const", "Z"]],
+    ["<", _STATE, ["const", "Z"]],
+    [">=", ["const", "Z"], _STATE],
+    ["in", _STATE, ["const", ["A", "Z"]]],
+    ["not", ["in", _STATE, ["const", ["Z"]]]],
+    ["not", ["==", _STATE, ["const", "Z"]]],
+], ids=["!=", "<", "const >=", "in mixed", "not in", "not =="])
+def test_an_enforced_list_answers_a_comparison_that_depends_on_the_data_with_a_warning(erp_db, where):
+    """Over enforced values, a comparison with an undeclared constant that can still hold for a stored value runs:
+    the answer is the data's, and the warning says the constant matches no stored value."""
+    tree = _erp_where(where)
+    answer = semantic(erp_db.new_transaction()).query(tree)
+    [d] = answer["diagnostics"]
+    assert (d["code"], d["severity"]) == ("undeclared_value", "warning")
+    assert "'Z'" in d["repair"] and "enforced" in d["repair"] and "never depends" not in d["repair"]
+    assert "no stored value equals" in d["repair"]
+    agent = operations.query(erp_db, tree)
+    assert agent["rows"] == answer["rows"] and [x["severity"] for x in agent["diagnostics"]] == ["warning"]
+    checked = operations.query(erp_db, tree, checked=True)
+    assert checked["rows"] == answer["rows"] and checked["trust"] == {"basis": "checked"}
+    assert operations.check_query(erp_db, tree)["ok"] is True
+
+
+def test_the_answers_over_enforced_values_are_the_datas(erp_db):
+    count = lambda where: semantic(erp_db.new_transaction()).query(_erp_where(where))["rows"][0]["count"]
+    assert count(["in", _STATE, ["const", ["A", "Z"]]]) == count(["==", _STATE, ["const", "A"]]) > 0
+    assert count(["!=", _STATE, ["const", "Z"]]) == count(["!=", _STATE, ["const", None]]) > 0
+
+
+@pytest.mark.parametrize("where", [
+    ["==", _STATE, ["const", "Z"]],
+    ["==", ["const", "Z"], _STATE],
+    ["in", _STATE, ["const", ["Y", "Z"]]],
+    ["not", ["!=", _STATE, ["const", "Z"]]],
+    ["and", ["==", _STATE, ["const", "A"]], ["in", _STATE, ["const", ["Z"]]]],
+], ids=["==", "const ==", "in all outside", "not !=", "and"])
+def test_an_enforced_list_refuses_a_comparison_that_can_never_hold(erp_db, where):
+    tree = _erp_where(where)
+    with pytest.raises(ProtoValidationError, match="erp.SalesOrder.state takes only") as refused:
+        semantic(erp_db.new_transaction()).query(tree)
+    message = str(refused.value)
+    assert "can never hold" in message and "never depends on the data" not in message
+    with pytest.raises(ProtoValidationError, match="can never hold"):
+        operations.query(erp_db, tree)
+    assert operations.check_query(erp_db, tree)["ok"] is False
+
+
+# -- a verified query is checked by the same rule when it is written (Task 22k, round 1, controller ruling) -----
+
+def _verified(where) -> dict:
+    return {"question": "How many sales orders?", "tree": _erp_where(where)}
+
+
+@pytest.mark.parametrize("status", ["proposed", "accepted"])
+def test_a_verified_query_that_can_never_hold_is_refused_when_written_with_the_query_message(erp_db, status):
+    tree = _erp_where(["==", _STATE, ["const", "Z"]])
+    with pytest.raises(ProtoValidationError) as at_query:
+        semantic(erp_db.new_transaction()).query(tree)
+    if status == "proposed":
+        write = lambda tr: semantic(tr).propose("verified_query", "erp.SalesOrder", _verified(tree["where"]))
+    else:
+        from unittest import mock
+        from proto_db.semantic import statements
+        with mock.patch.object(statements, "check_verified_reads", lambda session, value: None):
+            proposal = erp_db.run(lambda tr: semantic(tr).propose("verified_query", "erp.SalesOrder",
+                                                                  _verified(tree["where"])), attribution=ann)
+        write = lambda tr: semantic(tr).accept(proposal)
+    with pytest.raises(ProtoValidationError) as at_install:
+        erp_db.run(write, attribution=ann)
+    assert str(at_query.value) in str(at_install.value) and "verified_query" in str(at_install.value)
+
+
+def test_a_verified_query_that_depends_on_the_data_is_written(erp_db):
+    proposal = erp_db.run(lambda tr: semantic(tr).propose(
+        "verified_query", "erp.SalesOrder", _verified(["!=", _STATE, ["const", "Z"]])), attribution=ann)
+    erp_db.run(lambda tr: semantic(tr).accept(proposal), attribution=ann)
+
+
+def test_a_parameter_is_not_judged_when_written(erp_db):
+    value = {"question": "How many sales orders in a state?", "parameters": {"state": "str"},
+             "tree": _erp_where(["==", _STATE, ["param", "state"]])}
+    erp_db.run(lambda tr: semantic(tr).propose("verified_query", "erp.SalesOrder", value), attribution=ann)

@@ -294,7 +294,7 @@ cardinality, unit or rule level) and a suggested repair:
 |---|---|---|---|
 | `mixed_units` | error | a `sum`, `min`, `max` or `avg` over an attribute whose `unit` names a source that varies inside one group (`currency:currency` over payments in two currencies) | group by the unit's source, or convert first |
 | `mixed_units` | warning | the same aggregate over a unit the catalog **cannot check** (the table [below](#when-does-a-unit-warning-appear) says exactly when) | none: the repair starts "unit not checked" and says why |
-| `undeclared_value` | error | a comparison with a constant outside the attribute's declared `values` (`stage == "maybe"`) | the declared values |
+| `undeclared_value` | error or warning | a comparison with a constant outside the attribute's declared `values` (`stage == "maybe"`): an error only when the values are enforced and the comparison can never hold (an `==`, or an `in` listing only such constants); otherwise a warning, and the query runs | the declared values |
 | `wrong_direction` | error | a step that is not a relation of this type but is the inverse of one (`opportunity` from an `erp.Opportunity`, where `quotes` is meant) | the inverse's name |
 | `many_step` | error | an `attr` path that goes through a `many` end before its last step (`quotes.amount`) | a `via` over the relation, which yields the members |
 | `caveat` | warning | a term that reads an attribute whose catalog carries `caveats` | none: the caveat itself |

@@ -49,9 +49,9 @@ from collections.abc import Mapping, Sequence
 
 from ..catalog.atoms import (COMMIT_REPORT_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT,
                              WRITE_REPORTS_ROOT, audit_reports, commit_report_root, commit_report_value,
-                             commit_reports, entity_notes, notes_root, notes_value, reports_root, reports_value,
+                             commit_reports, entity_notes, notes_root, notes_value, reports_value,
                              semantic_catalog_value, statements_root, statements_value, write_reports,
-                             write_reports_root, write_reports_value)
+                             write_reports_value)
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import canonical
 from . import compose as _compose
@@ -402,18 +402,12 @@ class SemanticSession:
             # Task 21, D84: an enforced key refuses at commit; one a catalog stored before keys were enforced is
             # described until a promotion audits it.
             described["key_level"] = "structural" if described.get("key_enforced") else "not_enforced"
-        latest = self.reports()
-        shown = {constraint["name"]: latest[_rules.rule_name(type_name, constraint)]
-                 for constraint in described.get("constraints", ())
-                 if _rules.rule_name(type_name, constraint) in latest}
-        if shown:
-            described["reports"] = shown
-        written = self.write_reports()
-        shown = {constraint["name"]: written[_rules.rule_name(type_name, constraint)]
-                 for constraint in described.get("constraints", ())
-                 if _rules.rule_name(type_name, constraint) in written}
-        if shown:
-            described["write_reports"] = shown
+        for key, reports in (("reports", self.reports()), ("write_reports", self.write_reports())):
+            shown = {constraint["name"]: reports[_rules.rule_name(type_name, constraint)]
+                     for constraint in described.get("constraints", ())
+                     if _rules.rule_name(type_name, constraint) in reports}
+            if shown:
+                described[key] = shown
         return described
 
     def describe_enumeration(self, name: str) -> dict:
@@ -498,14 +492,7 @@ class SemanticSession:
         "audit", "version", "checked", "conforming", "exempted", "violators"}}``, ``version`` being the version the
         audit read (a report is about one version and never becomes stale).  A transaction's session reads the version
         it started from, without entering a read set (its own pending audit is the next version's)."""
-        from ..transactions import Snapshot
-        source = self._source
-        if isinstance(source, Snapshot):
-            return audit_reports(reports_value(source.get_root_object(REPORTS_ROOT)))
-        with source._lock:
-            source._check_active()
-            objects = source._objects
-        return audit_reports(reports_root(objects))
+        return audit_reports(reports_value(self._version_root(REPORTS_ROOT)))
 
     def write_reports(self) -> dict:
         """What the writes found since each rule's latest audit, in the session's version (decision D99): ``{rule:
@@ -516,14 +503,19 @@ class SemanticSession:
         unreported.  An audit of the rule removes its entry; a rule absent from it has had no violation found by a
         write since its latest audit (or ever, when it has none).  A transaction's session reads the version it started
         from, without entering a read set."""
+        return write_reports(write_reports_value(self._version_root(WRITE_REPORTS_ROOT)))
+
+    def _version_root(self, name: str):
+        """The value of the root ``name`` in the session's version (``None``: absent), unchecked: a snapshot's, or the
+        version a transaction started from, read without entering its read set (the report roots' one reader)."""
         from ..transactions import Snapshot
         source = self._source
         if isinstance(source, Snapshot):
-            return write_reports(write_reports_value(source.get_root_object(WRITE_REPORTS_ROOT)))
+            return source.get_root_object(name)
         with source._lock:
             source._check_active()
             objects = source._objects
-        return write_reports(write_reports_root(objects))
+        return objects.get_at(name, None)
 
     def audit(self, rule: str) -> dict:
         """Audit the operational rule ``rule`` (``Type.constraint``) over every stored entity of its type, in the
@@ -727,6 +719,8 @@ class SemanticSession:
             stored, own = self._statement_items()
             everything = stored + own
         _statements.check_statement(self._verified(), item, statements=everything)
+        if item["kind"] == "verified_query" and item["status"] in ("proposed", "accepted"):
+            _statements.check_verified_reads(self, item["value"])
         if changes:
             _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
         tr._add_statement(item, changes=changes)
