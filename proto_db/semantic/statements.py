@@ -72,7 +72,9 @@ is made, outside every lock.
 from __future__ import annotations
 
 import copy
+import threading
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 
 from ..catalog.atoms import (LEGACY_CARDINALITIES, STATEMENT_ID, STATEMENT_STATUSES, STATEMENTS_ROOT, Statement,
@@ -85,7 +87,7 @@ from ..purity import check_not_holding_root
 __all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS", "ORIGINS", "COMPOSED_KINDS",
            "NOTE_KINDS", "MULTI_VALUED_KINDS", "STATEMENT_FIELDS", "new_statement_id", "check_statement", "in_force",
            "applicable", "view", "same_value", "is_defined_concept", "plain", "coverage",
-           "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items",
+           "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items", "stored_migrations",
            "statement_record", "statement_view", "is_statement_id", "POLICY_REFUSAL", "DATA_MODULE_PREFIX",
            "is_data_declared", "is_catalog_computed", "extension_item", "DataLayerRefusal", "query_parameters",
            "without_parameters", "bind_parameters", "check_verified_reads", "resolve_subject", "QUALIFIED_CONCEPT_REFUSAL",
@@ -1224,7 +1226,9 @@ def _compose_defined_concept(entities: dict, statement: Mapping, precedence: _Pr
     """A ``defined_concept`` of ``Type.name`` adds the computed attribute ``name``, its expression the statement's
     value, to ``Type`` and its subtypes (``inherited_from`` ``Type`` on a subtype), replacing a defined concept of
     that name.  A type where a module has since declared the name keeps the module's element: the code layer is
-    never overwritten.  Evaluated on read, never here (P-C)."""
+    never overwritten.  A writer refuses such an install or data extension (D103,
+    :func:`~proto_db.semantic.migrations.concept_names`), so only a catalog a development build wrote composes that
+    case.  Evaluated on read, never here (P-C)."""
     from .compose import subtypes
     type_name, _, name = statement["subject"].rpartition(".")
     if type_name not in entities:
@@ -1445,13 +1449,71 @@ def _corrupt(detail: str) -> ProtoCorruptionError:
     return ProtoCorruptionError(f"Semantic root {STATEMENTS_ROOT!r}: {detail}")
 
 
+#: The capacity of the decoded-statements cache (:func:`statement_items`): statements roots, the oldest used goes
+#: first.  A reader needs the root of the version it reads; a few recent versions cover concurrent readers.
+STATEMENTS_CACHE_SIZE = 16
+_DECODED: OrderedDict = OrderedDict()
+_DECODED_LOCK = threading.Lock()
+
+
 def statement_items(root) -> list:
     """The statements of the ``__semanticStatements`` value ``root`` (``None``: none) as items: dicts of the
     fields each record holds (``evidence`` a list, ``qualifiers`` a dict, a record ``value`` its model item;
     ``ext`` is kept in the record, never returned), unordered.  An entry that is not a Statement, a key that is
-    not its id, or a malformed record is ``ProtoCorruptionError``."""
+    not its id, or a malformed record is ``ProtoCorruptionError``.
+
+    A saved root is decoded once (final review I1, D104): its items are kept by its ``atom_pointer``, which names
+    immutable stored content, so a cached entry is never stale, in a bounded cache (:data:`STATEMENTS_CACHE_SIZE`
+    roots, least recently used first out).  Each call returns a new list of new item dicts, so a caller may change
+    what it gets; the values inside an item (a statement's ``value``, ``evidence``, ``qualifiers``,
+    ``attribution``) are shared with the cache and are never changed in place.  A root not yet saved (a
+    transaction's own) is decoded on every call."""
     if root is None:
         return []
+    if root.atom_pointer is None:
+        return _decoded_items(root)
+    return [dict(item) for item in _cached(root)[0]]
+
+
+def stored_migrations(root) -> list:
+    """The ``migration`` statements in force among the stored statements of the ``__semanticStatements`` value
+    ``root`` (``None``: none), in composition order (:func:`applicable`), as new item dicts (see
+    :func:`statement_items`).  Computed once per saved root, as its items are decoded once (D104)."""
+    if root is None:
+        return []
+    if root.atom_pointer is None:
+        return _migrations_of(_decoded_items(root))
+    entry = _cached(root)
+    if entry[1] is None:
+        migrations = tuple(_migrations_of(list(entry[0])))
+        with _DECODED_LOCK:
+            entry[1] = migrations
+    return [dict(item) for item in entry[1]]
+
+
+def _migrations_of(items: list) -> list:
+    return [item for item in applicable(items)[0] if item["kind"] == "migration"]
+
+
+def _cached(root) -> list:
+    """The cache entry of the saved root ``root``: ``[items (a tuple), migrations in force (a tuple, or None until
+    first asked)]``, decoding the root on a miss."""
+    pointer = root.atom_pointer
+    with _DECODED_LOCK:
+        found = _DECODED.get(pointer)
+        if found is not None:
+            _DECODED.move_to_end(pointer)
+            return found
+    found = [tuple(_decoded_items(root)), None]
+    with _DECODED_LOCK:
+        found = _DECODED.setdefault(pointer, found)
+        while len(_DECODED) > STATEMENTS_CACHE_SIZE:
+            _DECODED.popitem(last=False)
+    return found
+
+
+def _decoded_items(root) -> list:
+    """The items of the ``__semanticStatements`` value ``root``, decoded and checked (see :func:`statement_items`)."""
     out = []
     for key, record in root.items():
         if not isinstance(record, Statement):

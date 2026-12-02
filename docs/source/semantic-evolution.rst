@@ -60,7 +60,13 @@ queries read the model without qualifiers, so no query would compute a qualified
 proposed, accepted or replaced, with a message that names the alternatives (one concept per case, or a qualified
 ``definition`` about it); one a development build stored still reads, is described in its scope as
 ``not_computed``, is the ``not_computed`` error finding of ``diagnose`` and ``check_query`` for a tree that reads it,
-and is retracted as any statement (decision D101).
+and is retracted as any statement (decision D101). An install or a data extension that declares an element named
+like a defined concept in force on the type or a type of its hierarchy is refused, naming both and the ways out
+(decision D103). The stored statements are decoded once per statements root, in a bounded cache keyed by the root's
+stored identity, so a reader never sees another version's statements and a version read again costs no decoding
+(decision D104). Every write of a statement (``propose`` included) holds the whole ``__semanticStatements`` root as
+a precondition, so two concurrent writers of statements conflict and one retries: safe, and the reason one
+attribution's count of open proposals is exact.
 
 Six mechanisms look separate: a refined definition, an exception to a rule, a migration, a data-defined module,
 an agent's suggestion and a saved query. Each is a statement somebody made about the model at some time, which
@@ -173,7 +179,7 @@ writes as the rows do; the experiment's baseline and raw mode carry none (decisi
 module another process installs, without a restart,
 once the module's code is where it imports from (decision D94). ``describe(..., baseline=True)`` (the server's
 ``--baseline``) serves the 2026-11-18 interface, which the experiment's ``catalog`` mode keeps as its baseline. The agent's only write is ``propose`` (a statement ``proposed``, attributed by the server; no tool
-accepts), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference
+accepts; at most ``--max-open-proposals`` open proposals per attribution, default 100, decision D104), ``verified_queries`` lists the questions a person verified and ``query`` runs one by reference
 (``{"verified": id, "parameters": {name: value}}``: a verified query may declare named parameters, each with a value
 kind, which a reference binds; Task 22f, decision D86), and ``describe`` adds a ``verbalization`` of each role and rule, derived from the catalog on
 every call (Task 11, decision D81). In an ``order_by`` a

@@ -239,7 +239,7 @@ def _stated(answer: str) -> dict:
 
 def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
                  agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
-                 log_trees: bool = False):
+                 log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT):
     """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``,
     ``history`` (the statements about an element over time, Task 22i; ``describe`` then also takes ``as_of``) and
     ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
@@ -251,8 +251,12 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     only) ``query`` runs :func:`~proto_db.agent.operations.check_query` first and ``check_query``, one more tool,
     says what it found without running the query (mode C of the agent experiment).  ``usage_log`` names a file
     each tool call appends its usage line to, with each query's tree, trust and version when ``log_trees`` (see
-    :func:`_usage_recorder`); ``None``: not measured."""
+    :func:`_usage_recorder`); ``None``: not measured.  ``max_open_proposals`` bounds the open proposals the server's
+    attribution may hold (:func:`~proto_db.agent.operations.propose`, D104); a positive int, checked here."""
     from mcp.server.fastmcp import FastMCP
+
+    if type(max_open_proposals) is not int or max_open_proposals < 1:
+        raise ValueError(f"max_open_proposals is a positive int, not {max_open_proposals!r}")
 
     recorded = _usage_recorder(usage_log, log_trees)
     # Raw mode reads the stored structure without the modules' code, so it has no registry to follow.
@@ -307,7 +311,8 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
         @recorded
         def propose(statement: dict) -> str:
             return _dump(follow(lambda: operations.propose(db, operations.from_json(statement), raw=raw, attribution={
-                "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"})))
+                "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"},
+                max_open=max_open_proposals)))
 
     @server.tool(name="check_answerable",
                  description=_BASELINE_CHECK_ANSWERABLE_HELP if baseline else _CHECK_ANSWERABLE_HELP)
@@ -356,13 +361,14 @@ def _operator_log(log: str | None):
 def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None, raw: bool = False,
           checked: bool = False, log: str | None = None, usage_log: str | None = None,
           agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
-          log_trees: bool = False) -> None:
+          log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT) -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
     the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
     ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured), with each
     query's tree, trust and version when ``log_trees``;
-    ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`); ``baseline`` serves the 2026-11-18 interface only."""
+    ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`); ``baseline`` serves the 2026-11-18 interface only;
+    ``max_open_proposals`` the open proposals that attribution may hold (D104)."""
     from ..storage.file import FileStorage
     from ..transactions import ObjectSpace
 
@@ -371,7 +377,7 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
         try:
             server = build_server(space.open_database(database), raw=raw, checked=checked,
                                   usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of, baseline=baseline,
-                                  log_trees=log_trees)
+                                  log_trees=log_trees, max_open_proposals=max_open_proposals)
             server.run("stdio")
         finally:
             space.close()

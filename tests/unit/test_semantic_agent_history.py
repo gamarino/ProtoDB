@@ -136,6 +136,25 @@ def test_a_statement_about_a_withheld_attribute_is_redacted(db):
     assert entries[0]["attribution"] == AGENT and entries[1]["attribution"] == ann
 
 
+def test_describe_redacts_the_notes_on_a_withheld_attribute_as_history_does(db):
+    """Final review M1 (amends D95): a free-text note is where personal data gets typed; ``describe`` keeps the
+    note's kind and says why it is redacted, exactly as ``history`` judges the statement, in every mode."""
+    accepted(db, "example", f"{CUSTOMER}.name", {"en": "Bob Marley, 12 Main St"})
+    accepted(db, "scope_note", f"{CUSTOMER}.name", {"en": "Bob's legal name"})
+    accepted(db, "example", f"{ORDER}.number", {"en": "1042"})                     # not withheld: shown
+    reads = {"redacted": {"reads": {"type_name": CUSTOMER, "name": "name", "sensitivity": "personal"}}}
+    for answer in (operations.describe(db, CUSTOMER), operations.describe(db, CUSTOMER, baseline=True)):
+        assert "Bob" not in json.dumps(answer)
+        assert answer["notes"][f"{CUSTOMER}.name"] == {"example": reads, "scope_note": reads}
+    assert operations.describe(db, ORDER)["notes"][f"{ORDER}.number"] == {"example": [{"en": "1042"}]}
+    tr = db.new_transaction()
+    try:          # a program reads its own database: the semantic session is not screened
+        assert semantic(tr).describe(CUSTOMER)["notes"][f"{CUSTOMER}.name"]["example"] == \
+            [{"en": "Bob Marley, 12 Main St"}]
+    finally:
+        tr.abort()
+
+
 def test_a_hidden_label_is_never_shown(db):
     accepted(db, "hidden_label", ORDER, {"en": "purchase thingy"})
     entries = operations.history(db, ORDER)["statements"]

@@ -190,8 +190,12 @@ class SemanticSession:
     # -- migrations (phase 5; :mod:`proto_db.semantic.migrations`) ---------------------------------------------
 
     def _migration_items(self) -> list:
-        """The migration statements in force, in composition order (the place of their first acceptance)."""
-        stored, own = self._statement_items()
+        """The migration statements in force, in composition order (the place of their first acceptance).  Without
+        statements of this transaction's own, the stored root's view, computed once per root (D104)."""
+        root, own = self._statements_source()
+        if not own:
+            return _statements.stored_migrations(root)
+        stored = _statements.statement_items(root)
         return [item for item in _statements.applicable(stored + own)[0] if item["kind"] == "migration"]
 
     def _migrations(self, type_name: str, model: Mapping | None = None) -> list:
@@ -751,14 +755,20 @@ class SemanticSession:
     def _statement_items(self) -> tuple:
         """``(stored items, this transaction's pending items)`` of the source's version, read without entering a
         read set; a snapshot has no pending ones."""
+        root, own = self._statements_source()
+        return _statements.statement_items(root), own
+
+    def _statements_source(self) -> tuple:
+        """``(the __semanticStatements value or None, this transaction's pending items)`` of the source's version,
+        read without entering a read set; a snapshot has no pending ones."""
         from ..transactions import Snapshot
         source = self._source
         if isinstance(source, Snapshot):
-            return _statements.statement_items(statements_root_value(source)), []
+            return statements_root_value(source), []
         with source._lock:
             source._check_active()
             objects, own = source._objects, list(source._statements_pending)
-        return _statements.statement_items(statements_root(objects)), _pending_items(own)
+        return statements_root(objects), _pending_items(own)
 
     def _target(self, statement_id: str, wanted: str) -> dict:
         """The statement ``statement_id`` (stored or pending), which must be an open proposal (``wanted``

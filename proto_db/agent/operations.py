@@ -779,10 +779,11 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
             raise ProtoValidationError(f"The semantic catalog{where} describes no type {type_name!r}; list_entities "
                                        f"gives the types the current one describes")
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
-            return scrubbed("describe", lambda: _without_query_notes(_without_additions(
+            policy = _Strictest(_Withholding(model))
+            return scrubbed("describe", lambda: _redacted_notes(_without_query_notes(_without_additions(
                 {k: v for k, v in to_json(session.describe(type_name, qualifiers=qualifiers)).items()
-                 if k not in ("reports", "write_reports", "migrations")}, model, type_name),
-                _Strictest(_Withholding(model))), log=_LOG)
+                 if k not in ("reports", "write_reports", "migrations")}, model, type_name), policy), policy),
+                log=_LOG)
         current = None if as_of is None else _Withholding(_stored_model(_snapshot(db)))
         answer = scrubbed("describe", lambda: _described(session, model, type_name, qualifiers, current), log=_LOG)
     else:
@@ -807,7 +808,7 @@ def _described(session, model: Mapping, type_name: str, qualifiers, current: "_W
             element["sensitivity"] = today.get("sensitivity", "internal")
     _screen_reports(answer, policy, type_name)
     answer["verbalization"] = session.verbalization(type_name, qualifiers=qualifiers)
-    answer = _without_query_notes(answer, policy)
+    answer = _redacted_notes(_without_query_notes(answer, policy), policy)
     found = _readable(session.verified_queries(type_name), policy)
     if found:
         answer["verified_queries"] = found
@@ -932,18 +933,32 @@ def verified_queries(db, type_name: str, *, raw: bool = False) -> list:
 _PROPOSAL_FIELDS = frozenset({"kind", "subject", "value", "qualifiers", "evidence", "reason"})
 _REQUIRED_PROPOSAL_FIELDS = frozenset({"kind", "subject", "value"})
 
+#: The default number of open proposals (``proposed``, not yet accepted, withdrawn or replaced) one attribution may
+#: hold through the agent interface (D104): statements are permanent (E3), so an agent loop that proposes without
+#: bound slows every later reader of the database.  The MCP server takes another (``--max-open-proposals``).
+OPEN_PROPOSALS_LIMIT = 100
+
 
 @_boundary("propose")
-def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False) -> dict:
+def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
+            max_open: int = OPEN_PROPOSALS_LIMIT) -> dict:
     """Write ``statement`` (``kind``, ``subject``, ``value`` and optionally ``qualifiers``, ``evidence`` and
     ``reason``; typed values as :func:`from_json` reads them) as a statement ``proposed`` under ``attribution``,
     and answer ``{"id"}``.  The only write of the agent interface: a status, a ``supersedes`` or any other field
     is refused, naming the fields it does not take (Task 22h), so a proposal changes nothing anyone reads until a
     person accepts it (spec section 4.8).  The
     caller gives the attribution; the MCP server always gives its own.  Raw mode has no catalog to state anything
-    about."""
+    about.
+
+    ``attribution`` may hold at most ``max_open`` open proposals (default :data:`OPEN_PROPOSALS_LIMIT`; D104): one
+    more is refused, saying that a person makes room by accepting or withdrawing one.  The count reads the
+    statements of the version the proposal commits on, and a proposal's commit conflicts with any concurrent
+    statement write (it holds the statements root), so two proposals of one attribution never both pass the
+    count.  A program writing through :class:`~proto_db.semantic.session.SemanticSession` is not capped."""
     if raw:
         raise ProtoValidationError("Raw mode has no semantic catalog: there is nothing to propose a statement about")
+    if type(max_open) is not int or max_open < 1:
+        raise ProtoValidationError(f"max_open is a positive int, not {max_open!r}")
     if not isinstance(statement, Mapping):
         raise ProtoValidationError(f"A proposal is a map with a kind, a subject and a value, and optionally "
                                    f"{sorted(_PROPOSAL_FIELDS - _REQUIRED_PROPOSAL_FIELDS)}, not a "
@@ -958,9 +973,31 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False) 
             f"{'is' if len(unexpected) == 1 else 'are'} not one of them (a proposal's status and attribution are "
             f"never the proposer's to state)")
     fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
-    written = db.run(lambda tr: semantic(tr).propose(statement["kind"], statement["subject"],
-                                                      statement["value"], **fields), attribution=attribution)
-    return {"id": written}
+
+    def write(tr):
+        session = semantic(tr)
+        _check_open_proposals(session, attribution, max_open)
+        return session.propose(statement["kind"], statement["subject"], statement["value"], **fields)
+    return {"id": db.run(write, attribution=attribution)}
+
+
+def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
+    """Refuse (``ProtoValidationError``) a proposal of ``attribution`` when it already holds ``max_open`` open
+    proposals among the statements ``session`` reads (stored and its own)."""
+    stored, own = session._statement_items()
+    everything = stored + own
+    closed = {item["supersedes"] for item in everything if item.get("supersedes") is not None}
+    wanted = dict(attribution)
+    held = sum(1 for item in stored if item["status"] == "proposed" and item["id"] not in closed
+               and dict(item.get("attribution") or {}) == wanted)
+    held += sum(1 for item in own if item["status"] == "proposed" and item["id"] not in closed)
+    if held >= max_open:
+        who = wanted.get("agent", "this agent")
+        raise ProtoValidationError(
+            f"{who} already holds {held} open proposals, the limit this server allows one attribution "
+            f"(--max-open-proposals, default {OPEN_PROPOSALS_LIMIT}): a person makes room by accepting a proposal "
+            f"or withdrawing it (semantic(tr).withdraw(id, reason=...)); history lists them.  Propose again after "
+            f"that, or ask the person to review the queue.")
 
 
 # -- history -------------------------------------------------------------------------------------------------
@@ -1131,8 +1168,11 @@ def _redaction(policy: _Withholding, item: Mapping, concepts: Mapping):
     finding = _subject_finding(policy, path, concepts)
     if finding is None:
         finding = _value_finding(policy, item, path)
-    if finding is None:
-        return None
+    return None if finding is None else _redaction_reason(finding)
+
+
+def _redaction_reason(finding) -> dict:
+    """What ``redacted`` says of a finding of :func:`_subject_finding` or :func:`_value_finding`."""
     if finding is _NOT_JUDGED:
         return {"not_judged": True}
     if isinstance(finding, dict):
@@ -1140,6 +1180,33 @@ def _redaction(policy: _Withholding, item: Mapping, concepts: Mapping):
     type_name, name, sensitivity = finding
     return {"python_only": True} if sensitivity is None else \
         {"reads": {"type_name": type_name, "name": name, "sensitivity": sensitivity}}
+
+
+def _redacted_notes(answer: dict, policy: "_Strictest") -> dict:
+    """``answer`` (a description) with the notes about an element :func:`history` redacts redacted the same way
+    (final review M1, amending D95: one behaviour on every agent path, fail closed): a note whose subject is a
+    withheld attribute or role, a value of one, or an element that reads one keeps its kind, and its value becomes
+    ``{"redacted": why}``, as a redacted statement says why; a ``Type.attr=value`` subject is cut to ``Type.attr``
+    (a value of a free-text attribute is itself withheld).  Judged by the policy of the version read (an element it
+    cannot resolve is redacted) and by today's (a finding only)."""
+    notes = answer.get("notes")
+    if not notes:
+        return answer
+    out: dict = {}
+    for subject, kinds in notes.items():
+        path = subject.partition("=")[0]
+        finding = _subject_finding(policy.read, path, {})
+        for current in policy.policies[1:]:
+            if finding is None:
+                found = _subject_finding(current, path, {})
+                finding = None if found is _NOT_JUDGED else found
+        if finding is None:
+            out.setdefault(subject, {}).update(kinds)
+        else:
+            reason = _redaction_reason(finding)
+            out.setdefault(path, {}).update({kind: {"redacted": reason} for kind in kinds})
+    answer["notes"] = out
+    return answer
 
 
 def _subject_finding(policy: _Withholding, path: str, concepts: Mapping):

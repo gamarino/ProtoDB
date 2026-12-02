@@ -744,9 +744,12 @@ withdrawn by carla | {'reads': {'type_name': 'erp.User', 'name': 'name', 'sensit
 the name is in the answer: False
 ```
 
-The redaction is stricter than `describe`, which still shows the meaning of a personal attribute: history also
-holds proposals and texts nobody accepted, so one rule covers every statement about such an element. And the
-policy is today's: an attribute marked personal later redacts the statements written about it before.
+`describe` redacts the notes it shows by the same rule: an example, a scope note or any other note about such an
+element keeps its kind and becomes `{"redacted": ...}`, because a free-text note is exactly where personal data gets
+typed. `describe` still shows the meaning and the labels of a personal attribute (the words an agent needs to name
+it); history is stricter there, because it also holds proposals and texts nobody accepted, so one rule covers
+every statement about such an element. And the policy is today's: an attribute marked personal later redacts the
+statements written about it before.
 
 ## Verified queries and their parameters
 
@@ -1000,6 +1003,11 @@ installation:
   file, never in the host; `--usage-log` appends the size of every call, which is the cost of a conversation.
 * The space directory must be readable and writable by the user the host runs the server as, because proposals
   are commits.
+* `--max-open-proposals N` (default 100) bounds the proposals this attribution may have waiting for a decision.
+  Statements are never deleted, so an agent stuck in a loop would otherwise make every later read of the database
+  pay for its proposals. At the limit, `propose` answers an error saying so; the agent tells its user, and a
+  person makes room by accepting or withdrawing proposals (`semantic(tr).withdraw(id, reason=...)`), which the
+  queue below lists.
 
 ### A reviewer's queue and a stricter acceptance policy
 

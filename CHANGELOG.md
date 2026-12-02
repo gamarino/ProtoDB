@@ -399,6 +399,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The stored statements are decoded once per statements root (final review I1, decision D104): a bounded cache
+  (`proto_db.semantic.statements.STATEMENTS_CACHE_SIZE`, 16 roots) keyed by the root's stored identity, so it is
+  never stale; the migrations in force of a stored root are derived once as well. With 6000 proposals a program
+  query went from 277 ms to 2.6 ms and an ordinary `create` commit from 566 ms to 9.6 ms on the reviewer's probe.
+- The agent interface bounds the open proposals of one attribution (decision D104): `operations.propose` takes
+  `max_open` (default `operations.OPEN_PROPOSALS_LIMIT`, 100), the MCP server `max_open_proposals` and its command
+  line `--max-open-proposals N`. One more proposal is refused with a message that says a person makes room by
+  accepting or withdrawing one. A program writing through the semantic session is not bounded.
+- An agent's `describe` (the baseline's included) redacts the notes about an element `history` redacts (final
+  review M1, amending D95): a note on a personal or secret attribute, a value of one or an element that reads one
+  keeps its kind and becomes `{"redacted": why}`; a `Type.attr=value` subject is cut to `Type.attr`. The composed
+  meaning and labels stay.
+- A division in a catalog expression or a query whose quotient underflows (too small to keep its digits) is
+  refused with the overflow's message, never answered as a silent zero (Task 5 review minor, final review M5).
+- The package version is `2.0.0rc6.dev0` (final review M2): this tree writes format 8 and protocol 17, which the
+  published 2.0.0rc5 refuses, so it no longer reports that version.
 - An install or a data extension that declares an element named like a defined concept in force on the type, a
   supertype or a subtype is refused (final review C1, decision D103). Before, the module's element silently replaced
   the accepted definition for every consumer, and a structural rule reading the name became stricter over stored data
