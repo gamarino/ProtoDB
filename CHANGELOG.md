@@ -371,9 +371,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declared origin, how many entities have a value and the source of each entity's current version (a history
   walk). No format change. The ERP experiment's database states what "sales" means per business unit and what each
   order state code means.
-
-### Added
-
 - Verified queries take parameters (Task 22f, decision D86): a `verified_query` statement may declare
   `parameters` (`{name: value kind}`, the kinds of a `Field`'s `value_type`), and its tree reads each as
   `["param", name]`. A reference binds them, `{"verified": id, "parameters": {"since": {"date": "2026-06-15"}}}`:
@@ -442,7 +439,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kept for the old names: both were added in this unreleased cycle (Task 22h) and never released.
 - The evaluation of an agent reports a ground truth its version refuses as "refused ground truth" (Task 22k,
   amendment to D98), naming the verified query, and scores no case against it; it is never counted as the agent's
-  error.
+  error. A case whose `parameters` do not bind to its verified query (a value of
+  another kind, a parameter missing or undeclared) is reported as the case's error, naming its parameters (Task 24).
+- A query over the end of a relationship answers a condition on a field a migration renamed or retyped through the
+  conversion, never from an index (Task 24, D78): the planner read stored records by the query's name, so atoms
+  written before the rename (an atom is never rewritten) or a field an index keeps filed under its old key were
+  missed.
 - To a question the database cannot answer, the evaluation's verdict depends on what the answer line holds (Task
   22k, amendment to D98): a figure the scorer reads (a number, a date or a cell name, alone or in a sentence: "The
   total is 42.", "5%") is still `answered a question the database cannot answer`; a line with no figure that is not
