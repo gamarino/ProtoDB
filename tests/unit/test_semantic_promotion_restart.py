@@ -279,3 +279,90 @@ def test_a_file_with_another_difference_is_refused_for_that_difference_first(uml
     monkeypatch.setattr(store, "module_contributions", contributions)
     with pytest.raises(ProtoValidationError, match=r"element 'name', field 'meaning'.*module evolution is designed"):
         _uml_strengths(uml)
+
+
+# -- the rule's level as the file states it (Task 22k, ruling 4): exactly the install's record or the model's now ----
+
+def _rule_level_file(level: str | None):
+    """``module_contributions`` as a file of ``acme_promo`` edited to declare ``promo_cap`` at ``level`` (``None``:
+    enforced, the structural form a promotion gives)."""
+    real = store.module_contributions
+
+    def contributions(registry, name):
+        item = copy.deepcopy(real(registry, name))
+        if name == "acme_promo":
+            for extension in item["extensions"]:
+                for constraint in extension.get("elements", []):
+                    if constraint.get("name") == "promo_cap":
+                        constraint.pop("level", None)
+                        constraint.pop("enforced", None)
+                        if level is not None:
+                            constraint.update(enforced=False, level=level)
+        return item
+    return contributions
+
+
+@pytest.fixture
+def promo():
+    """``acme_promo`` installed (its rule ``warned``) and one conforming customer, in memory; not promoted."""
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        db = space.new_database("db")
+        db.run(lambda tr: tr.install_module("acme_sales"))
+        db.run(lambda tr: tr.install_module("acme_promo"))
+
+        def load(tr):
+            s = semantic(tr)
+            company = s.create("acme.core.Company", name="ACME")
+            s.create(CUSTOMER, name="Bob", credit_limit=Decimal("1000"), company=company, region="north")
+        db.run(load)
+        yield db
+    finally:
+        space.close()
+
+
+def _opened_with(db, monkeypatch, level):
+    monkeypatch.setattr(store, "_VERIFIED", OrderedDict())
+    monkeypatch.setattr(store, "module_contributions", _rule_level_file(level))
+    return _levels(db)["level"]
+
+
+def test_the_file_restates_the_install_record_or_the_level_now_and_nothing_between(promo, monkeypatch):
+    promo.run(lambda tr: semantic(tr).promote(RULE, reason="the cap is a hard limit"), attribution=PERSON)
+    assert _opened_with(promo, monkeypatch, "warned") == "structural"       # the install's record, unchanged
+    assert _opened_with(promo, monkeypatch, None) == "structural"           # the model's level now
+    with pytest.raises(ProtoValidationError) as between:
+        _opened_with(promo, monkeypatch, "audited")
+    message = str(between.value)
+    assert "acme.sales.Customer.promo_cap at level 'audited'" in message
+    assert "neither" in message and "at level 'warned'" in message and "at level 'structural'" in message
+    assert "between" in message and "relax" in message
+    assert "declare it at level 'structural' or at level 'warned'" in message
+    assert "'relax' migration of acme.sales.Customer.promo_cap to level 'audited'" in message
+    monkeypatch.undo()                                  # the path the message names, then the edited file opens
+    proposal = promo.run(lambda tr: semantic(tr).declare_migration(
+        "relax", RULE, to={"enforced": False, "level": "audited"}), attribution=PERSON)
+    promo.run(lambda tr: semantic(tr).accept(proposal), attribution=PERSON)
+    assert _opened_with(promo, monkeypatch, "audited") == "audited"
+
+
+def test_a_level_below_both_names_both_levels_and_the_relax(promo, monkeypatch):
+    promo.run(lambda tr: semantic(tr).promote(RULE, reason="the cap is a hard limit"), attribution=PERSON)
+    with pytest.raises(ProtoValidationError) as below:
+        _opened_with(promo, monkeypatch, "described")
+    message = str(below.value)
+    assert "looser than the stored model" in message and "at level 'warned'" in message
+    assert "declare it at level 'structural' or at level 'warned'" in message and "relax" in message
+
+
+def test_an_operational_level_of_its_own_names_the_rule_level_statement(promo, monkeypatch):
+    """Not promoted: the file states 'audited' over the stored 'warned'.  The path is a rule_level statement, not a
+    promotion (which would make the rule structural)."""
+    with pytest.raises(ProtoValidationError) as higher:
+        _opened_with(promo, monkeypatch, "audited")
+    message = str(higher.value)
+    assert "stricter than the stored model" in message and "rule_level" in message and "promote(" not in message
+    monkeypatch.undo()                                  # the installed file again, to state the level in the database
+    proposal = promo.run(lambda tr: semantic(tr).propose("rule_level", RULE, "audited"), attribution=PERSON)
+    promo.run(lambda tr: semantic(tr).accept(proposal), attribution=PERSON)
+    assert _opened_with(promo, monkeypatch, "audited") == "audited"

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A module file that states a rule's level after a promotion (Task 22k, amendment to D87): the rule is unchanged (the
+  file restates the install's level or the model's level now, exactly), and the refusals now say so. A level between
+  the two (`audited` over an install `warned` promoted to structural) has its own message, naming both acceptable
+  levels, why, and the `relax` migration that would hold it; every strength refusal names both acceptable statements;
+  a level change between operational levels names the `rule_level` statement, no longer `promote`.
 - A comparison with a value outside a field's declared `values` is never a silent 0 (Task 22k, decision D100): over
   enforced values (a named enumeration declared enforced) every query, a program's `SemanticSession.query` and the
   agent's `query`, refuses it before reading (`ProtoValidationError`), and `check_query` reports an error; over values

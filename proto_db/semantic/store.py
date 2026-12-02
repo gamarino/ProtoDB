@@ -379,11 +379,38 @@ def _direction(group: tuple, code: dict, held: dict) -> int:
     return 1 if code.get(group[0]) else -1
 
 
+def _rule_levels(group: tuple, *parts: dict):
+    """The effective levels of ``parts`` (rule items) when ``group`` is a rule's level, else ``None``."""
+    if group != ("enforced", "level") or not all("scope" in part for part in parts):
+        return None
+    from .rules import effective_level
+    return [effective_level(part) for part in parts]
+
+
+def _strength_path(group: tuple, subject: str, code: dict, held: dict, direction: int) -> str:
+    """How the database comes to hold ``subject`` as ``code`` states it, from ``held``: what a person does, named."""
+    levels = _rule_levels(group, code, held)
+    if levels is not None:
+        stated, holds = levels
+        if stated != "structural" and holds != "structural":
+            return (f"accept a 'rule_level' statement of {subject} (propose(\"rule_level\", {subject!r}, {stated!r}) "
+                    f"and accept), which records who changed it and why")
+        if holds == "structural":
+            return (f"accept a 'relax' migration of {subject} to level {stated!r} (declare_migration(\"relax\", ...) "
+                    f"and accept), which records who loosened it and why")
+    if direction < 0:
+        return (f"accept a 'relax' migration of {subject} (declare_migration(\"relax\", ...) and accept), which "
+                f"records who loosened it and why")
+    return f"promote it (promote({subject!r}, reason=...), audited over the stored data)"
+
+
 def _strength_refusal(stored_item: dict, code_item: dict, model: dict) -> str | None:
     """The refusal of a module file that states the strength of an element (a rule's level, a field's requirement, a
     bound, a type's abstraction) as neither its install stored it nor the composed ``model`` holds it now, or
     ``None`` (D87).  A looser statement would weaken the stored model in silence, a stricter one would make stored
-    data stricter with no audit; each message names the path that does it in the database."""
+    data stricter with no audit, and a rule level between the install's and the model's now (Task 22k) would be a
+    change of the model nobody made; each message says which two statements the file may make, and names the path
+    that changes the strength in the database (``promote``, a ``relax`` migration, a ``rule_level`` statement)."""
     for subject, stored, code, held in _strength_pairs(stored_item, code_item, model):
         if held is None:
             continue
@@ -393,21 +420,36 @@ def _strength_refusal(stored_item: dict, code_item: dict, model: dict) -> str | 
             stated, holds = _strength(group, code), _strength(group, held)
             installed = _strength(group, stored)
             since = "" if installed == holds else f"; its install stored it {installed}"
+            either = holds if installed == holds else f"{holds} or {installed} (as its install stored it)"
             direction = _direction(group, code, held)
+            path = _strength_path(group, subject, code, held, direction)
+            levels = _rule_levels(group, code, held, stored)
+            if levels is not None and levels[2] != levels[1]:
+                order = sorted((_LEVEL_ORDER.index(levels[1]), _LEVEL_ORDER.index(levels[2])))
+                if order[0] < _LEVEL_ORDER.index(levels[0]) < order[1]:
+                    return (f"The module file declares {subject} {stated}, which is neither how its install stored "
+                            f"it ({installed}) nor how the stored model holds it now ({holds}).  A module file "
+                            f"restates one of these two exactly: the install's record (the file as it was installed, "
+                            f"which loads as the model holds it now) or the model's level now.  A level between "
+                            f"them would be a change of the model that no promotion, relaxation or statement made: "
+                            f"declare it {holds} or {installed}; to hold it {stated}, {path}, and then the file may "
+                            f"declare it")
             if direction < 0:
                 return (f"The module file declares {subject} {stated}, looser than the stored model, which holds it "
-                        f"{holds}{since}.  A module file never weakens the stored model: declare it {holds}, or as "
-                        f"its install stored it; to loosen the model, accept a 'relax' migration of {subject} "
-                        f"(declare_migration(\"relax\", ...) and accept), which records who loosened it and why, and "
-                        f"then the file may declare it")
+                        f"{holds}{since}.  A module file never weakens the stored model: declare it {either}; to "
+                        f"loosen the model, {path}, and then the file may declare it")
             if direction > 0:
+                if levels is not None and "structural" not in levels[:2]:
+                    return (f"The module file declares {subject} {stated}, stricter than the stored model, which "
+                            f"holds it {holds}{since}.  A rule's level is the model's, changed in the database: "
+                            f"declare it {either}; to hold it {stated}, {path}, and then the file may declare it")
                 return (f"The module file declares {subject} {stated}, stricter than the stored model, which holds it "
-                        f"{holds}{since}.  Nothing stricter takes effect over stored data without an audit: promote "
-                        f"it (promote({subject!r}, reason=...), audited over the stored data), and then the file "
-                        f"may declare it")
+                        f"{holds}{since}.  Nothing stricter takes effect over stored data without an audit: declare "
+                        f"it {either}, or {path}, and then the file may declare it")
             return (f"The module file declares {subject} {stated}, while the stored model holds it {holds}{since}.  "
-                    f"A module file states the shape of the model, not a new strength: change it in the database "
-                    f"(promote, audited, or an accepted 'relax' migration), and then the file may declare it")
+                    f"A module file states the shape of the model, not a new strength: declare it {either}, or "
+                    f"change it in the database (promote, audited, or an accepted 'relax' migration), and then the "
+                    f"file may declare it")
     return None
 
 
