@@ -1,9 +1,9 @@
 """The registry modules ``acme_idx`` (no dependencies) and ``acme_idx_late`` (depends on ``acme_idx``), for the test
 of an index declared after a rename moved the key it files by (phase 5; spec section 7.3; Task 15; D78):
 
-- ``acme_idx``: ``acme.idx.Board``, ``acme.idx.Pin`` and the relationship ``acme.idx.Mark``, whose role ``board``
-  (inverse ``marks``, no index) and ``pin`` place a pin on a board, with the field ``slot`` that no expression, key or index reads, so
-  a rename moves its storage key;
+- ``acme_idx``: ``acme.idx.Board``, ``acme.idx.Pin`` and the relationship ``acme.idx.Mark``, whose roles
+  ``board`` (inverse ``marks``, no index) and ``pin`` place a pin on a board, with the field ``slot`` that no
+  expression, key or index reads, so a rename moves its storage key;
 - ``acme_idx_late``: extends ``acme.idx.Mark`` with the role ``ranked_on`` (inverse ``ranked``), whose end
   indexes its members by ``pos``, the name a rename gave ``slot``, and with the role ``listed_on`` (inverse
   ``listed``), indexed by the alias ``slot``.

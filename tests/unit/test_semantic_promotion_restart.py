@@ -258,8 +258,15 @@ def test_a_module_file_may_restate_one_promotion_and_keep_the_installed_other(um
 def test_a_module_file_that_states_a_bound_of_its_own_is_refused(uml, monkeypatch):
     monkeypatch.setattr(store, "_VERIFIED", OrderedDict())
     monkeypatch.setattr(store, "module_contributions", _restating(True, "2..4"))
-    with pytest.raises(ProtoValidationError, match=r"acme\.uml\.Team\.members with cardinality '2\.\.4'.*'3\.\.5'"):
+    with pytest.raises(ProtoValidationError,
+                       match=r"acme\.uml\.Team\.members with cardinality '2\.\.4'.*'3\.\.5'") as refused:
         _uml_strengths(uml)
+    # A bound is neither stricter nor looser than another (they cannot be ordered): the message says so, not a
+    # direction, and names both ways to hold it in the database (Task 22g review M7, Task 24).
+    message = str(refused.value)
+    assert "stricter" not in message and "looser" not in message
+    assert "A module file states the shape of the model, not a new strength" in message
+    assert "promote, audited, or an accepted 'relax' migration" in message and message.endswith(".")
 
 
 def test_a_file_with_another_difference_is_refused_for_that_difference_first(uml, monkeypatch):
