@@ -168,7 +168,7 @@ erp.KeyContact   type from ['erp_forecast'], erp_forecast elements: ['tier']
 erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements: ['title', 'close_date']
 """)
 
-# -- 05-modules-and-composition.md, line 252 ----------------------------------------
+# -- 05-modules-and-composition.md, line 258 ----------------------------------------
 other = space.new_database("erp-2")
 other.run(lambda tr: tr.install_module("erp_model"))
 other.run(lambda tr: tr.install_module("erp_crm"))
@@ -179,7 +179,7 @@ _expect("""
 ('base', 'erp_model', 'erp_labels', 'erp_crm')
 """)
 
-# -- 05-modules-and-composition.md, line 278 ----------------------------------------
+# -- 05-modules-and-composition.md, line 284 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 rows = s.query({"from": ["via", ["cell", ann.name], "opportunities"], "select": ["number", "contact.tier"]})["rows"]
@@ -189,7 +189,7 @@ _expect("""
 [{'number': 1}, {'number': 2, 'contact.tier': 'gold'}]
 """)
 
-# -- 05-modules-and-composition.md, line 304 ----------------------------------------
+# -- 05-modules-and-composition.md, line 311 ----------------------------------------
 tr = db.new_transaction()
 title = next(a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "title")
 print(title["label"], title["provenance"])

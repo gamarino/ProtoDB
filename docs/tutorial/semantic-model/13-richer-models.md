@@ -379,8 +379,12 @@ refused: erp.Delivery.carrier.enumeration {'carrier': 'ship'}
 
 `erp_sales.py` still declares `1..20` packages and a described carrier list, and nothing about it needs to change:
 as in chapter 6 ("After the promotion: the module file and a restart"), the promoted bound and the enforced list
-are stored state of the model, kept across restarts. The file may restate them (`1..10`, `enforced=True`); it may
-never declare them looser than the stored model holds them.
+are stored state of the model, kept across restarts. The rule is the one sentence of chapters 6 and 11: *a module
+file states each level exactly as its install stored it, or exactly as the model holds it now; any other level is
+refused when a process opens the database, and the refusal names the path that gives that level in the database:
+`promote` for a stricter one, a `relax` migration for a looser one (between two operational levels of a rule, a
+`rule_level` statement).* So the file may keep `1..20` (its install's record) or say `1..10` (the model now), and
+a described or an enforced carrier list; a bound of its own, `1..15` or `1..5`, is refused.
 
 ## Relationship keys
 

@@ -77,8 +77,8 @@ close_date  before None                               after (None, ['erp_forecas
 
 The installation wrote a new catalog into the database, composed from both modules. `title` keeps the type
 and the requirement `erp_model` declared, takes the label `erp_forecast` gives it, and lists both modules in
-its provenance; `close_date` is new. A later module may change an element's presentation and meaning, and add
-elements; it may not change what an element *is* (its kind, its value type, a relation's target or
+its provenance; `close_date` is new. A module that builds on another (it names it in `depends=`) may change an
+element's presentation and meaning, and add elements; it may not change what an element *is* (its kind, its value type, a relation's target or
 cardinality): a module that redeclares `title` as an `int` is refused at installation with
 `ProtoValidationError` ("a structural field is refused without a declared migration").
 
@@ -226,7 +226,13 @@ erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements:
   not installed yet. The database stores the module names in installation order; the code lives in the
   Python modules.
 * The composed catalog depends on the set of modules, not on the order they were installed in
-  (`tests/unit/test_semantic_compose.py` checks it).
+  (`tests/unit/test_semantic_compose.py` checks it). When two modules both set a free field of one element (its
+  label, its meaning), the module later in the **load order** wins, and the load order comes from the modules
+  themselves: a module comes after the modules it depends on, and two modules that do not depend on each other are
+  ordered by name. That is how `erp_forecast`'s label of `title` wins over `erp_model`'s. Two *unrelated* modules
+  that label one field differently are therefore not a conflict to be reported, as two statements are in chapter 9:
+  the name order decides, which is rarely what anyone meant. Avoid it: let one module depend on the other, or let
+  only one of them state the label.
 * Every process that opens the database must be able to import the modules it lists, and their code must
   match the stored catalog: a process whose code declares an element differently is refused with
   `ProtoValidationError`, naming the module and the element (chapter 6 explains what follows for a deployment).
@@ -299,7 +305,8 @@ model also knows (`type(version.record).__type_name__`).
 <details>
 <summary>Solution</summary>
 
-The label is a declaration with a provenance; the later module's presentation wins, and both are listed:
+The label is a declaration with a provenance; the module later in the load order wins (`erp_forecast` depends on
+`erp_model`), and both are listed:
 
 ```python
 tr = db.new_transaction()

@@ -153,7 +153,8 @@ import tempfile
 
 from proto_db import FileStorage
 
-folder = tempfile.mkdtemp()
+files_home = tempfile.TemporaryDirectory()
+folder = files_home.name
 with ObjectSpace(FileStorage(folder)) as before:
     files = before.new_database("erp")
     files.run(lambda tr: tr.install_module("erp_model"))
@@ -175,22 +176,22 @@ with ObjectSpace(FileStorage(folder)) as after:            # the restart: same f
     [region] = [a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "region"]
     print("after the restart, region required:", region["required"])
     tr.abort()
+files_home.cleanup()
 _expect("""
 after the restart, region required: True
 """)
 
-# -- 06-schema-evolution.md, line 307 ----------------------------------------
+# -- 06-schema-evolution.md, line 312 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 [tighten] = [st for st in s.statements(kind="migration", status="accepted") if st["value"]["op"] == "tighten"]
-by = next(entry.attribution for entry in db.history() if entry.version == tighten["transaction"])
-print(tighten["subject"], "| by", by["agent"], "at version", tighten["transaction"], "|", tighten["reason"])
+print(tighten["subject"], "| by", tighten["attribution"]["agent"], "at version", tighten["transaction"], "|", tighten["reason"])
 tr.abort()
 _expect("""
 erp.Opportunity.region | by carla at version 6 | Every deal has a region
 """)
 
-# -- 06-schema-evolution.md, line 331 ----------------------------------------
+# -- 06-schema-evolution.md, line 335 ----------------------------------------
 def deal_4(tr):
     s = semantic(tr)
     return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("4000"), region="north",
@@ -205,7 +206,7 @@ _expect("""
 ann won: 12500
 """)
 
-# -- 06-schema-evolution.md, line 360 ----------------------------------------
+# -- 06-schema-evolution.md, line 364 ----------------------------------------
 db.run(lambda tr: semantic(tr).create("erp.Person", name="Lou Kim"))
 try:
     db.run(lambda tr: semantic(tr).promote("erp.Person.company", reason="Every contact has a company"),

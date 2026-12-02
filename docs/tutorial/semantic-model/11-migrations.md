@@ -268,8 +268,7 @@ described = s.describe("erp.Opportunity")
 value = next(a for a in described["attributes"] if a["name"] == "contract_value")
 print("contract_value, also read as", value["aliases"])
 for item in described["migrations"]:
-    accepted_at = next(st["transaction"] for st in s.statements(kind="migration") if st["id"] == item["id"])
-    by = next(entry.attribution for entry in db.history() if entry.version == accepted_at)
+    by = next(st["attribution"] for st in s.statements(kind="migration") if st["id"] == item["id"])
     print(f"{item['op']:7} {item['from']['name']:7} -> {item['to'].get('name', '-'):15} {item['state']:9}",
           "| by", by["agent"])
 answer = s.query({"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]})
@@ -487,9 +486,96 @@ so the promotion conflicts and audits again. A write that commits after it read 
 operational, and every semantic write holds the catalog as a precondition, so it conflicts and its retry meets the
 structural rule. A write of the promoting transaction itself is checked by that transaction's commit. A field is
 promoted the same way: `promote("Type.attr", reason=...)` makes a stored field required, once every entity of the
-type holds a value for it. `erp_rules.py`, which declares the rule `audited`, need not change (chapter 6, "After the
-promotion: the module file and a restart"): the structural level is stored state of the model; the file may
-restate the rule as structural, and is refused if it declares it lower than the stored model holds it.
+type holds a value for it.
+
+### What the module file may say after a promotion
+
+`erp_rules.py`, which declares the rule `audited`, need not change (chapter 6, "After the promotion: the module file
+and a restart"): the structural level is stored state of the model. The rule is one sentence, the same in chapters
+6, 11 and 13: *a module file states each level exactly as its install stored it, or exactly as the model holds it
+now; any other level is refused when a process opens the database, and the refusal names the path that gives that
+level in the database: `promote` for a stricter one, a `relax` migration for a looser one (between two operational
+levels of a rule, a `rule_level` statement).*
+
+A module file is read when a process opens the database, so the only honest demonstration is a restart. The block
+below promotes `positive_amount` in a database on files, then edits a copy of `erp_rules.py` three ways and opens the
+database from a **new process** each time, with the edited copy first on its import path, as a deployment of the
+edited file would:
+
+```python
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+import erp_rules
+from proto_db import FileStorage
+
+promoted = tempfile.TemporaryDirectory(prefix="promoted-")
+with ObjectSpace(FileStorage(promoted.name)) as files_space:
+    files_db = files_space.new_database("erp")
+    files_db.run(lambda tr: tr.install_module("erp_model"))
+    files_db.run(lambda tr: tr.install_module("erp_rules"))
+
+    def one_deal(tr):
+        s = semantic(tr)
+        lee = s.create("erp.User", login="lee", name="Lee Park")
+        sam = s.create("erp.Person", name="Sam Roe")
+        s.create("erp.Opportunity", number=1, title="deal 1", amount=Decimal("10"), owner=lee, contact=sam)
+    files_db.run(one_deal)
+    files_db.run(lambda tr: semantic(tr).promote(RULE, reason="every deal carries its value"),
+                 attribution={"agent": "carla"})
+
+RESTART = """
+import sys
+from proto_db import FileStorage, ObjectSpace, ProtoValidationError
+from proto_db.semantic import semantic
+with ObjectSpace(FileStorage(sys.argv[1])) as space:
+    tr = space.open_database("erp").new_transaction()
+    try:
+        [rule] = [c for c in semantic(tr).describe("erp.Opportunity")["constraints"] if c["name"] == "positive_amount"]
+        print("opens, and the model holds the rule", rule["level"])
+    except ProtoValidationError as error:
+        print("refused:", error)
+"""
+INSTALLED = 'name="positive_amount", enforced=False, level="audited"'
+
+def restart_with(declared):
+    """Open the database from a new process whose erp_rules.py declares positive_amount as `declared`."""
+    with tempfile.TemporaryDirectory(prefix="erp-rules-edited-") as edited:
+        source = pathlib.Path(erp_rules.__file__).read_text(encoding="utf-8")
+        pathlib.Path(edited, "erp_rules.py").write_text(source.replace(INSTALLED, declared), encoding="utf-8")
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([edited, *sys.path]))
+        return subprocess.run([sys.executable, "-c", RESTART, promoted.name], env=env, capture_output=True,
+                              text=True).stdout.strip()
+
+for stated, declared in (("audited, as installed", INSTALLED),
+                         ("structural, as now", 'name="positive_amount"'),
+                         ("warned, looser than both", 'name="positive_amount", enforced=False, level="warned"')):
+    print(f"{stated}:\n  " + restart_with(declared).replace(".  ", ".\n  ").replace("; ", ";\n  "))
+promoted.cleanup()
+```
+
+Output:
+
+```text
+audited, as installed:
+  opens, and the model holds the rule structural
+structural, as now:
+  opens, and the model holds the rule structural
+warned, looser than both:
+  refused: The module file declares erp.Opportunity.positive_amount at level 'warned', looser than the stored model, which holds it at level 'structural';
+  its install stored it at level 'audited'.
+  A module file never weakens the stored model: declare it at level 'structural' or at level 'audited' (as its install stored it);
+  to loosen the model, accept a 'relax' migration of erp.Opportunity.positive_amount to level 'warned' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it
+```
+
+The first two open, and the model holds the rule structural whichever of the two the file states: the install's
+record or the level now. The third is refused before the process reads anything, and the message is the path: say
+one of the two levels, or record the decision to loosen the rule, a `relax` migration a person accepts with a reason,
+after which the file may say `warned`. A level between the two, `audited` over a rule installed `warned` and promoted,
+is refused the same way: the file would claim a change of the model that no promotion, relaxation or statement made.
 
 
 ## Exercises

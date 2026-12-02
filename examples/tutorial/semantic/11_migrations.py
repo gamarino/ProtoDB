@@ -155,8 +155,7 @@ described = s.describe("erp.Opportunity")
 value = next(a for a in described["attributes"] if a["name"] == "contract_value")
 print("contract_value, also read as", value["aliases"])
 for item in described["migrations"]:
-    accepted_at = next(st["transaction"] for st in s.statements(kind="migration") if st["id"] == item["id"])
-    by = next(entry.attribution for entry in db.history() if entry.version == accepted_at)
+    by = next(st["attribution"] for st in s.statements(kind="migration") if st["id"] == item["id"])
     print(f"{item['op']:7} {item['from']['name']:7} -> {item['to'].get('name', '-'):15} {item['state']:9}",
           "| by", by["agent"])
 answer = s.query({"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]})
@@ -169,7 +168,7 @@ retire  title   -> title           declared  | by carla
 the old report's sum, by the old name: [{'sum': Decimal('6000')}]
 """)
 
-# -- 11-migrations.md, line 300 ----------------------------------------
+# -- 11-migrations.md, line 299 ----------------------------------------
 TICKETS = {"rename amount": "done", "retire title": "done"}        # the tracker's copy
 
 tr = db.new_transaction()
@@ -182,7 +181,7 @@ rename amount  ticket: done  | the model: complete
 retire title   ticket: done  | the model: declared
 """)
 
-# -- 11-migrations.md, line 333 ----------------------------------------
+# -- 11-migrations.md, line 332 ----------------------------------------
 from proto_db.semantic.migrations import dry_run
 
 def retype(tr):
@@ -199,7 +198,7 @@ _expect("""
 a value of the kind 'decimal', not a 'int'
 """)
 
-# -- 11-migrations.md, line 385 ----------------------------------------
+# -- 11-migrations.md, line 384 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_sales"))
 globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
 db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})
@@ -218,7 +217,7 @@ erp.KeyAccount True Rosa Vega
 refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes; 'erp.Party' is not one
 """)
 
-# -- 11-migrations.md, line 435 ----------------------------------------
+# -- 11-migrations.md, line 434 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 RULE = "erp.Opportunity.positive_amount"
@@ -258,7 +257,72 @@ proposed accepted True True 1
 refused: positive_amount
 """)
 
-# -- 11-migrations.md, line 506 ----------------------------------------
+# -- 11-migrations.md, line 505 ----------------------------------------
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+import erp_rules
+from proto_db import FileStorage
+
+promoted = tempfile.TemporaryDirectory(prefix="promoted-")
+with ObjectSpace(FileStorage(promoted.name)) as files_space:
+    files_db = files_space.new_database("erp")
+    files_db.run(lambda tr: tr.install_module("erp_model"))
+    files_db.run(lambda tr: tr.install_module("erp_rules"))
+
+    def one_deal(tr):
+        s = semantic(tr)
+        lee = s.create("erp.User", login="lee", name="Lee Park")
+        sam = s.create("erp.Person", name="Sam Roe")
+        s.create("erp.Opportunity", number=1, title="deal 1", amount=Decimal("10"), owner=lee, contact=sam)
+    files_db.run(one_deal)
+    files_db.run(lambda tr: semantic(tr).promote(RULE, reason="every deal carries its value"),
+                 attribution={"agent": "carla"})
+
+RESTART = """
+import sys
+from proto_db import FileStorage, ObjectSpace, ProtoValidationError
+from proto_db.semantic import semantic
+with ObjectSpace(FileStorage(sys.argv[1])) as space:
+    tr = space.open_database("erp").new_transaction()
+    try:
+        [rule] = [c for c in semantic(tr).describe("erp.Opportunity")["constraints"] if c["name"] == "positive_amount"]
+        print("opens, and the model holds the rule", rule["level"])
+    except ProtoValidationError as error:
+        print("refused:", error)
+"""
+INSTALLED = 'name="positive_amount", enforced=False, level="audited"'
+
+def restart_with(declared):
+    """Open the database from a new process whose erp_rules.py declares positive_amount as `declared`."""
+    with tempfile.TemporaryDirectory(prefix="erp-rules-edited-") as edited:
+        source = pathlib.Path(erp_rules.__file__).read_text(encoding="utf-8")
+        pathlib.Path(edited, "erp_rules.py").write_text(source.replace(INSTALLED, declared), encoding="utf-8")
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([edited, *sys.path]))
+        return subprocess.run([sys.executable, "-c", RESTART, promoted.name], env=env, capture_output=True,
+                              text=True).stdout.strip()
+
+for stated, declared in (("audited, as installed", INSTALLED),
+                         ("structural, as now", 'name="positive_amount"'),
+                         ("warned, looser than both", 'name="positive_amount", enforced=False, level="warned"')):
+    print(f"{stated}:\n  " + restart_with(declared).replace(".  ", ".\n  ").replace("; ", ";\n  "))
+promoted.cleanup()
+_expect("""
+audited, as installed:
+  opens, and the model holds the rule structural
+structural, as now:
+  opens, and the model holds the rule structural
+warned, looser than both:
+  refused: The module file declares erp.Opportunity.positive_amount at level 'warned', looser than the stored model, which holds it at level 'structural';
+  its install stored it at level 'audited'.
+  A module file never weakens the stored model: declare it at level 'structural' or at level 'audited' (as its install stored it);
+  to loosen the model, accept a 'relax' migration of erp.Opportunity.positive_amount to level 'warned' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it
+""")
+
+# -- 11-migrations.md, line 592 ----------------------------------------
 old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
 print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
 print(old.get(deals[0]).amount)
@@ -267,7 +331,7 @@ _expect("""
 1000
 """)
 
-# -- 11-migrations.md, line 530 ----------------------------------------
+# -- 11-migrations.md, line 616 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
 except ProtoValidationError as error:
@@ -276,7 +340,7 @@ _expect("""
 refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
 """)
 
-# -- 11-migrations.md, line 555 ----------------------------------------
+# -- 11-migrations.md, line 641 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
                                                      to={"name": "amount"}),

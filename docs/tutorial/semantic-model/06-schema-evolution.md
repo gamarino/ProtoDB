@@ -224,7 +224,8 @@ import tempfile
 
 from proto_db import FileStorage
 
-folder = tempfile.mkdtemp()
+files_home = tempfile.TemporaryDirectory()
+folder = files_home.name
 with ObjectSpace(FileStorage(folder)) as before:
     files = before.new_database("erp")
     files.run(lambda tr: tr.install_module("erp_model"))
@@ -246,6 +247,7 @@ with ObjectSpace(FileStorage(folder)) as after:            # the restart: same f
     [region] = [a for a in semantic(tr).describe("erp.Opportunity")["attributes"] if a["name"] == "region"]
     print("after the restart, region required:", region["required"])
     tr.abort()
+files_home.cleanup()
 ```
 
 Output:
@@ -262,13 +264,16 @@ promotion:
   strongly the model holds its data; `describe`, every write path, the agent interface and every process read the
   promoted level from it, whatever the file says.
 * **You may restate it.** Editing the file to `region = Field(str, required=True, ...)`, so that a reader of the
-  code sees the level too, loads the same model. A file may state a level either as its install stored it or as
-  the model holds it now; the stored catalog is never rewritten from the file.
-* **A file never changes the level.** A file that declares a lower level than the stored one (the field optional
-  again after a restatement, or a promoted rule back at `warned`) is refused when the process opens the database,
-  with a message that names the path that does it in the database: a `relax` migration (chapter 11), accepted by a
-  person, with a reason. A file that declares a higher level than the stored one, with no promotion, is refused
-  too, naming `promote`: nothing stricter takes effect over stored data without an audit.
+  code sees the level too, loads the same model. The stored catalog is never rewritten from the file.
+* **A file never changes the level.** The rule is one sentence, the same in chapters 6, 11 and 13: *a module file
+  states each level exactly as its install stored it, or exactly as the model holds it now; any other level is
+  refused when a process opens the database, and the refusal names the path that gives that level in the
+  database: `promote` for a stricter one, a `relax` migration for a looser one (between two operational levels of
+  a rule, a `rule_level` statement).* "Any other" includes a level between the two: a rule installed `warned` and
+  promoted to structural may be stated `warned` or structural, and a file that states it `audited` is refused.
+  Each path is a decision in the database, accepted by a person with a reason, and nothing stricter takes effect
+  over stored data without an audit. Chapter 11 runs the three cases, a restart each, on a promoted rule
+  ("[What the module file may say after a promotion](11-migrations.md#what-the-module-file-may-say-after-a-promotion)").
 
 ## What a module cannot change
 
@@ -300,16 +305,15 @@ promotion:
 
 A promotion is recorded the way every change of meaning is: as a **statement**, a record of the model that says
 what changed, with a reason, written by an attributed commit. Chapter 9 teaches statements, and chapter 11 the
-`migration` kind a promotion belongs to; to read this one you need only three of its fields: `value["op"]` is
-`"tighten"` for a promotion, `reason` is why, and `transaction` is the version its commit wrote, whose attribution
-`history` keeps:
+`migration` kind a promotion belongs to; to read this one you need only four of its fields: `value["op"]` is
+`"tighten"` for a promotion, `reason` is why, `transaction` is the version its commit wrote, and `attribution` is
+who that commit declared it was:
 
 ```python
 tr = db.new_transaction()
 s = semantic(tr)
 [tighten] = [st for st in s.statements(kind="migration", status="accepted") if st["value"]["op"] == "tighten"]
-by = next(entry.attribution for entry in db.history() if entry.version == tighten["transaction"])
-print(tighten["subject"], "| by", by["agent"], "at version", tighten["transaction"], "|", tighten["reason"])
+print(tighten["subject"], "| by", tighten["attribution"]["agent"], "at version", tighten["transaction"], "|", tighten["reason"])
 tr.abort()
 ```
 
