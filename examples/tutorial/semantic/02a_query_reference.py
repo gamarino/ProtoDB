@@ -119,7 +119,7 @@ _expect("""
 [{'login': 'ann'}, {'login': 'bob'}]
 """)
 
-# -- 02a-query-reference.md, line 151 ----------------------------------------
+# -- 02a-query-reference.md, line 154 ----------------------------------------
 db.run(lambda tr: semantic(tr).reclassify(semantic(tr).create("erp.Person", name="Kim Ito"), "erp.KeyContact"))
 tr.abort()
 tr = db.new_transaction()
@@ -130,7 +130,7 @@ _expect("""
 [{'count': 2}] [{'count': 1}]
 """)
 
-# -- 02a-query-reference.md, line 184 ----------------------------------------
+# -- 02a-query-reference.md, line 187 ----------------------------------------
 from proto_db.agent import operations
 from proto_db.semantic.diagnostics import diagnose
 
@@ -156,7 +156,7 @@ a model's term:      [1, 5]
 no close date:       [3, 4, 5]
 """)
 
-# -- 02a-query-reference.md, line 221 ----------------------------------------
+# -- 02a-query-reference.md, line 224 ----------------------------------------
 for tree in ({"from": DEALS, "where": ["==", ["attr", "stagee"], ["const", "won"]]},
              {"from": ["extent", "erp.User"], "where": [">", ["attr", "opportunities", "amount"], ["const", 0]]}):
     try:
@@ -170,7 +170,7 @@ refused: the query's 'where': erp.User.opportunities is a many end, so the path 
 ["erp.User.opportunities is a many end, so the path does not name one value: use a via over 'opportunities' (and read the attribute of its members)"]
 """)
 
-# -- 02a-query-reference.md, line 247 ----------------------------------------
+# -- 02a-query-reference.md, line 250 ----------------------------------------
 deals_per_owner = {"from": DEALS, "where": [">", ["attr", "amount"], ["const", 0]], "aggregate": ["count"],
                    "group_by": [["attr", "owner", "login"]], "order_by": [[["attr", "owner", "login"], "asc"]]}
 print(s.query(deals_per_owner)["rows"])
@@ -178,7 +178,7 @@ _expect("""
 [{'group': ['ann'], 'count': 2}, {'group': ['bob'], 'count': 3}]
 """)
 
-# -- 02a-query-reference.md, line 273 ----------------------------------------
+# -- 02a-query-reference.md, line 276 ----------------------------------------
 print("closes after Nov 1: ", numbers([">", ["attr", "close_date"], ["const", date(2026, 11, 1)]]))
 print("not that:           ", numbers(["not", [">", ["attr", "close_date"], ["const", date(2026, 11, 1)]]]))
 print("earliest close:     ", s.query({"from": DEALS, "aggregate": ["min", ["attr", "close_date"]]})["rows"])
@@ -194,7 +194,7 @@ by close date:       [2, 1, 3, 4, 5]
 grouped:             [{'group': [datetime.date(2026, 10, 2)], 'count': 1}, {'group': [datetime.date(2026, 12, 20)], 'count': 1}, {'group': [None], 'count': 3}]
 """)
 
-# -- 02a-query-reference.md, line 303 ----------------------------------------
+# -- 02a-query-reference.md, line 306 ----------------------------------------
 print(s.query({"from": DEALS, "where": ["==", ["attr", "number"], ["const", 1]],
                "select": ["title", "owner.login", "contact.company", "expected"]})["rows"])
 ANN = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "ann"]]}
@@ -207,7 +207,7 @@ Version ann 15000
 ['login', 'pipeline']
 """)
 
-# -- 02a-query-reference.md, line 324 ----------------------------------------
+# -- 02a-query-reference.md, line 327 ----------------------------------------
 print(s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})["rows"])
 for op in ("min", "max", "avg"):
     print(op, s.query({"from": DEALS, "aggregate": [op, ["attr", "amount"]]})["rows"])
@@ -227,7 +227,7 @@ avg [{'avg': Decimal('7400')}]
 [{'number': 1, 'amount': Decimal('12000')}, {'number': 5, 'amount': Decimal('9000')}]
 """)
 
-# -- 02a-query-reference.md, line 356 ----------------------------------------
+# -- 02a-query-reference.md, line 359 ----------------------------------------
 [won] = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]],
                  "aggregate": ["sum", ["attr", "amount"]]})["rows"]
 total = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})
@@ -240,7 +240,7 @@ _expect("""
 [{'sum': Decimal('0.32432432432432432432432432428')}]
 """)
 
-# -- 02a-query-reference.md, line 384 ----------------------------------------
+# -- 02a-query-reference.md, line 387 ----------------------------------------
 first = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})
 tr.abort()
 db.run(lambda tr: semantic(tr).update(deals[3], amount=Decimal("50000")))
@@ -258,7 +258,7 @@ as before:  [{'sum': Decimal('37000')}] at version 4
 as_of:      [{'sum': '37000'}]
 """)
 
-# -- 02a-query-reference.md, line 412 ----------------------------------------
+# -- 02a-query-reference.md, line 415 ----------------------------------------
 answer = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "lead"]], "select": ["number"]},
                  members=True)
 [lead] = answer["members"]
@@ -267,7 +267,7 @@ _expect("""
 [{'number': 4}] deal 4 True
 """)
 
-# -- 02a-query-reference.md, line 444 ----------------------------------------
+# -- 02a-query-reference.md, line 447 ----------------------------------------
 closed = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]], "aggregate": ["count"]}
 for finding in diagnose(s, closed):
     print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
@@ -279,7 +279,7 @@ True
 {'from': ['extent', 'erp.Opportunity'], 'plan': None, 'indexed': [], 'residual': [['==', ['attr', 'stage'], ['const', 'won']]]}
 """)
 
-# -- 02a-query-reference.md, line 470 ----------------------------------------
+# -- 02a-query-reference.md, line 473 ----------------------------------------
 tr.abort()
 db.run(lambda tr: semantic(tr).update(deals[4], stage="invoiced"))      # a stage the list does not have
 tr = db.new_transaction()
@@ -292,7 +292,7 @@ _expect("""
 True [{'number': 5, 'stage': 'invoiced'}]
 """)
 
-# -- 02a-query-reference.md, line 504 ----------------------------------------
+# -- 02a-query-reference.md, line 507 ----------------------------------------
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
                              "where": [">", ["attr", "close_date"], ["const", {"date": "2026-11-01"}]],
                              "select": ["number", "amount", "close_date"]})

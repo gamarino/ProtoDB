@@ -144,6 +144,9 @@ Output:
 Which origin to choose follows from the question. "All deals" is an extent. "Ann's deals" is a `via` from Ann: it
 reads only her deals, so it conflicts only with writes to them (chapter 8, "What the reads record"), where the
 extent with a `where` on the owner would read every deal. A root is for a collection your application curates.
+Inside a transaction, an extent is a read of the whole table of cell names: a transaction that queried one and
+writes conflicts with any concurrent creation of a cell, of any type, and retries (correct, and coarse; decision
+D79).
 An extent is an origin of `from` only: it cannot start a `via` or appear inside an expression.
 
 **`of_type`** keeps the members of one type (and its subtypes), for an origin that may hold several:
