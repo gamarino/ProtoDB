@@ -1,0 +1,220 @@
+{
+  "id": "e02",
+  "mode": "checked",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many of Northgate Trading's orders are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/-home-gamarino-Documentos-proyectos/b40ef28a-2aa1-4389-b1d8-659e4feab2fc/scratchpad/measure-work-claude-sonnet-5-5/usage/run-88/server-3/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many of Northgate Trading's orders are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6909
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 90,
+      "response_bytes": 693
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 836
+    },
+    {
+      "tool": "query",
+      "request_bytes": 107,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#5aef2a1088d84a14bc9d0b2a8f8a2543"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 107,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#b01a1b46678f4468a2b1e7f18042065c"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 111,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Distributor#ddd8608bc02c434ab0cdaeb759ddfbd4"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 98,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Company#5aef2a1088d84a14bc9d0b2a8f8a2543"
+        ],
+        "select": [
+          [
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 98,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Company#b01a1b46678f4468a2b1e7f18042065c"
+        ],
+        "select": [
+          [
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 102,
+      "response_bytes": 134,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Distributor#ddd8608bc02c434ab0cdaeb759ddfbd4"
+        ],
+        "select": [
+          [
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 98,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          [
+            "number"
+          ],
+          [
+            "state"
+          ],
+          [
+            "customer",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 3369,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "number",
+          "state",
+          "customer.name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    }
+  ],
+  "stdout": "Northgate Trading has **2 orders on hold for credit**: orders number 2 and 3. The database records this as sales order state `H`, which it defines as \"On hold for credit\".\n\nI checked this against a list of all the sales orders with their state and customer name (data version 4).\n\nANSWER: 2\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 13.761
+}

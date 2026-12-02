@@ -656,6 +656,19 @@ def test_combine_refuses_a_report_that_does_not_verify(world, tmp_path):
         experiment.combine([a["path"]], str(tmp_path / "c.json"))
 
 
+def test_verify_names_a_combined_report_instead_of_failing_on_it(world, tmp_path, capsys):
+    a = _run(world, tmp_path / "a", "echo", ids=["q04"], repetitions=1, model="model-a")
+    combined = str(tmp_path / "c.json")
+    experiment.combine([a["path"]], combined)
+    problems = experiment.verify(combined)
+    assert len(problems) == 1 and "combined report" in problems[0] and a["path"] in problems[0]
+    assert experiment.main(["--verify", combined]) == 1
+    assert "combined report" in capsys.readouterr().out
+    other = tmp_path / "other.json"
+    other.write_text("[1, 2]", encoding="utf-8")
+    assert experiment.verify(str(other)) == [f"{other} is not a report of this experiment"]
+
+
 def test_verify_refuses_a_missing_repetition(world, tmp_path):
     report = _run(world, tmp_path, "echo", ids=["q04"], repetitions=2)
     drop_one_run(report["path"])

@@ -1,0 +1,394 @@
+{
+  "id": "e05",
+  "mode": "raw",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the current price of the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/-home-gamarino-Documentos-proyectos/b40ef28a-2aa1-4389-b1d8-659e4feab2fc/scratchpad/measure-work-claude-haiku-5-5/usage/run-52/server-2/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the current price of the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 30,
+      "response_bytes": 206
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 49,
+      "response_bytes": 40
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 230
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 34,
+      "response_bytes": 169
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#0c4d568861d44cefb5450c23f8f947cc"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#38df8883855043bc83403ded6d9d06ac"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#60b336647f1b449196b58673358fcc71"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#f645853c685841c7a13be11ab691f38e"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#0c4d568861d44cefb5450c23f8f947cc"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#38df8883855043bc83403ded6d9d06ac"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#60b336647f1b449196b58673358fcc71"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#f645853c685841c7a13be11ab691f38e"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#0c4d568861d44cefb5450c23f8f947cc"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 53,
+      "response_bytes": 87,
+      "tree": {
+        "from": "erp.Product",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 73,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via"
+        ],
+        "of_type": "erp.Product",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 203
+    },
+    {
+      "tool": "query",
+      "request_bytes": 63,
+      "response_bytes": 151,
+      "tree": {
+        "from": [
+          "root",
+          "erp.Product"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 91,
+      "response_bytes": 159,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceListItem#x"
+          ],
+          "product"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 88
+    },
+    {
+      "tool": "query",
+      "request_bytes": 154,
+      "response_bytes": 475,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#fa76d5d5c6bc4225a86a460237e76c8e"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price",
+          "product.name",
+          "product.sku"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEPUxhyFq4kp0kMXakpT7yRCkcm9vdJLEEI+ABXUmcE5Zi/i24Pb+4WzOAANXFQ=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 170
+    },
+    {
+      "tool": "query",
+      "request_bytes": 140,
+      "response_bytes": 695,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#0c4d568861d44cefb5450c23f8f947cc"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price",
+          "price_list.name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEPUxhyFq4kp0kMXakpT7yRCkcm9vdJLEEI+ABXUmcE5Zi/i24Pb+4WzOAANXFQ=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 167,
+      "response_bytes": 1261,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#fa76d5d5c6bc4225a86a460237e76c8e"
+          ],
+          "items"
+        ],
+        "select": [
+          "price",
+          "product.name",
+          "product.sku",
+          "price_list.name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEPUxhyFq4kp0kMXakpT7yRCkcm9vdJLEEI+ABXUmcE5Zi/i24Pb+4WzOAANXFQ=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 121,
+      "response_bytes": 645,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#0c4d568861d44cefb5450c23f8f947cc"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEPUxhyFq4kp0kMXakpT7yRCkcm9vdJLEEI+ABXUmcE5Zi/i24Pb+4WzOAANXFQ=="
+      }
+    }
+  ],
+  "stdout": "The widget's current price is **24.67** (USD).\n\nThe database has one price list, \"2026 USD\", with one item per product. The widget row there is SKU WID-01 at 24.67. There is no separate date or effective-period field on price list items, so I took this as the current price. The database's current version is number 4.\n\nANSWER: 24.67\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 22.076
+}
