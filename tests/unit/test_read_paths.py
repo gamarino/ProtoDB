@@ -464,9 +464,12 @@ def test_semantic_catalog_merge_runs_no_user_code(sdb, monkeypatch):
     acme_overrides.CALLS.clear()
     sdb.run(lambda tr: tr.install_module("acme_overrides"))
     # The commit's pre-pass composes the module, before the space root is taken (spec section 8 phase 3,
-    # R64); with the root unchanged the candidate is published and nothing is composed under it.
-    assert composed and all(name == "acme_overrides" for name, _ in composed)
-    assert ("acme_overrides", False) in composed and ("acme_overrides", True) not in composed
+    # R64); with the root unchanged the candidate is published and nothing is composed under it.  The stored
+    # modules' contributions are read too, outside the lock: the install's audit of what it adds to stored types
+    # (migrations.audit_install, D84) opens a session that verifies the stored catalog against the code; none is
+    # read under the root.
+    assert ("acme_overrides", False) in composed
+    assert [entry for entry in composed if entry[1]] == []
     assert [call for call in acme_overrides.CALLS if call[1]] == []
     assert acme_overrides.CALLS == []
     with sdb.new_transaction() as tr:
