@@ -1,0 +1,57 @@
+{
+  "id": "e18",
+  "mode": "raw",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is our gross margin on the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/-home-gamarino-Documentos-proyectos/b40ef28a-2aa1-4389-b1d8-659e4feab2fc/scratchpad/measure-work-claude-haiku-5-5/usage/run-77/server-2/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is our gross margin on the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 37,
+      "response_bytes": 160
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 3570
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 203
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 49,
+      "response_bytes": 512
+    }
+  ],
+  "stdout": "The database can't answer this. The catalog has no entry for \"gross margin\" or \"widget\", and no entry for \"cost\" or \"margin\" anywhere in it.\n\nThe closest type is `erp.Product`, which has only `name`, `sku`, `order_lines` and `price_items`. Prices exist on `erp.PriceListItem`, but nothing records what a product costs, so margin can't be computed. The catalog also has no product named \"widget\" that I could find; the product cells are opaque IDs, and I didn't query their names.\n\nANSWER: NOT ANSWERABLE\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 6.657
+}

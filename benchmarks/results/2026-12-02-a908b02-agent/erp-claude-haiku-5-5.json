@@ -1,0 +1,2999 @@
+{
+  "model": "claude-haiku-5-5",
+  "commit": {
+    "sha": "a908b026bc42957a4c2faae2d3c681d700630452",
+    "dirty": false
+  },
+  "agent_command": "claude -p {question} --mcp-config {mcp_config} --strict-mcp-config --tools \"\" --allowedTools mcp__proto_db__list_entities mcp__proto_db__describe mcp__proto_db__history mcp__proto_db__verified_queries mcp__proto_db__check_answerable mcp__proto_db__query mcp__proto_db__check_query --setting-sources \"\" --disable-slash-commands --no-session-persistence --model claude-haiku-5-5",
+  "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
+  "started": "2026-12-02T09:07:51+00:00",
+  "finished": "2026-12-02T09:51:54+00:00",
+  "database": {
+    "workdir": "/tmp/claude-1000/-home-gamarino-Documentos-proyectos/b40ef28a-2aa1-4389-b1d8-659e4feab2fc/scratchpad/measure-work-claude-haiku-5-5",
+    "version": 4
+  },
+  "schema": "erp",
+  "repetitions": 2,
+  "modes": [
+    "catalog",
+    "raw",
+    "checked"
+  ],
+  "question_ids": [
+    "e01",
+    "e02",
+    "e03",
+    "e04",
+    "e05",
+    "e06",
+    "e07",
+    "e08",
+    "e09",
+    "e10",
+    "e11",
+    "e12",
+    "e13",
+    "e14",
+    "e15",
+    "e16",
+    "e17",
+    "e18",
+    "e19",
+    "e20",
+    "e21"
+  ],
+  "ground_truth": {
+    "e01": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#72ad4c00c27043809b0e529588505955"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      }
+    },
+    "e02": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#72ad4c00c27043809b0e529588505955"
+          ],
+          "orders"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "state"
+          ],
+          [
+            "const",
+            "H"
+          ]
+        ],
+        "aggregate": [
+          "count"
+        ]
+      }
+    },
+    "e03": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#af085db96266430db693f014f9efb274"
+          ],
+          "orders"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "state"
+          ],
+          [
+            "const",
+            "C"
+          ]
+        ],
+        "aggregate": [
+          "count"
+        ]
+      }
+    },
+    "e04": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#ba9342d63b924a57ae5c54411cbb5cc7"
+          ],
+          "orders"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "state"
+          ],
+          [
+            "const",
+            "X"
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      }
+    },
+    "e05": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#f645853c685841c7a13be11ab691f38e"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price"
+        ]
+      }
+    },
+    "e06": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#018bf8a8d23c451b978e58c7d43e0ff7"
+          ],
+          "lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "product",
+            "name"
+          ],
+          [
+            "const",
+            "gadget"
+          ]
+        ],
+        "select": [
+          "agreed_price"
+        ]
+      }
+    },
+    "e07": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#f645853c685841c7a13be11ab691f38e"
+          ],
+          "order_lines"
+        ],
+        "aggregate": [
+          "max",
+          [
+            "attr",
+            "agreed_price"
+          ]
+        ]
+      }
+    },
+    "e08": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#f645853c685841c7a13be11ab691f38e"
+          ],
+          "order_lines"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "amount"
+          ]
+        ]
+      }
+    },
+    "e09": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#af085db96266430db693f014f9efb274"
+          ],
+          "invoices"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "amount"
+          ]
+        ]
+      }
+    },
+    "e10": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#ba9342d63b924a57ae5c54411cbb5cc7"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      }
+    },
+    "e11": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#72ad4c00c27043809b0e529588505955"
+          ],
+          "payments"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "currency"
+          ],
+          [
+            "const",
+            "EUR"
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "amount"
+          ]
+        ]
+      }
+    },
+    "e12": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#72ad4c00c27043809b0e529588505955"
+          ],
+          "payments"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "currency"
+          ],
+          [
+            "const",
+            "USD"
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "amount"
+          ]
+        ]
+      }
+    },
+    "e13": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#018bf8a8d23c451b978e58c7d43e0ff7"
+          ],
+          "deliveries",
+          "packages"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "weight"
+          ]
+        ]
+      }
+    },
+    "e14": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#72ad4c00c27043809b0e529588505955"
+          ],
+          "orders",
+          "lines"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "quantity"
+          ]
+        ]
+      }
+    },
+    "e15": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#018bf8a8d23c451b978e58c7d43e0ff7"
+          ],
+          "contact",
+          "orders",
+          "lines"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      }
+    },
+    "e16": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#72ad4c00c27043809b0e529588505955"
+          ],
+          "orders",
+          "lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "state"
+          ],
+          [
+            "const",
+            "H"
+          ]
+        ],
+        "aggregate": [
+          "count"
+        ]
+      }
+    },
+    "e17": {
+      "query": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#af085db96266430db693f014f9efb274"
+          ],
+          "invoices"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      }
+    },
+    "e18": {
+      "query": null
+    },
+    "e19": {
+      "query": null
+    },
+    "e20": {
+      "query": null
+    },
+    "e21": {
+      "query": null
+    }
+  },
+  "runs": [
+    {
+      "id": "e01",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many orders has Northgate Trading placed?",
+      "answer_kind": "number",
+      "expected": "7",
+      "answer": "7",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 24.541,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e01-r1.json",
+      "tool_calls": 18,
+      "context_bytes": 14696
+    },
+    {
+      "id": "e01",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many orders has Northgate Trading placed?",
+      "answer_kind": "number",
+      "expected": "7",
+      "answer": "7",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.713,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e01-r2.json",
+      "tool_calls": 17,
+      "context_bytes": 16669
+    },
+    {
+      "id": "e02",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many of Northgate Trading's orders are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "2",
+      "answer": "2",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 12.673,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e02-r1.json",
+      "tool_calls": 13,
+      "context_bytes": 16968
+    },
+    {
+      "id": "e02",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many of Northgate Trading's orders are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "2",
+      "answer": "2",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.339,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e02-r2.json",
+      "tool_calls": 22,
+      "context_bytes": 17657
+    },
+    {
+      "id": "e03",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many orders of the Retail business unit are closed?",
+      "answer_kind": "number",
+      "expected": "4",
+      "answer": "4",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 19.832,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e03-r1.json",
+      "tool_calls": 16,
+      "context_bytes": 12117
+    },
+    {
+      "id": "e03",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many orders of the Retail business unit are closed?",
+      "answer_kind": "number",
+      "expected": "4",
+      "answer": "4",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 19.232,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e03-r2.json",
+      "tool_calls": 17,
+      "context_bytes": 12569
+    },
+    {
+      "id": "e04",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What is the total amount of the cancelled orders of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "3388.80",
+      "answer": "3388.80",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.731,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e04-r1.json",
+      "tool_calls": 16,
+      "context_bytes": 14567
+    },
+    {
+      "id": "e04",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What is the total amount of the cancelled orders of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "3388.80",
+      "answer": "3388.80",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.773,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e04-r2.json",
+      "tool_calls": 19,
+      "context_bytes": 13395
+    },
+    {
+      "id": "e05",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What is the current price of the widget?",
+      "answer_kind": "number",
+      "expected": "24.67",
+      "answer": "24.67",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.293,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e05-r1.json",
+      "tool_calls": 17,
+      "context_bytes": 7132
+    },
+    {
+      "id": "e05",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What is the current price of the widget?",
+      "answer_kind": "number",
+      "expected": "24.67",
+      "answer": "24.67",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 11.374,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e05-r2.json",
+      "tool_calls": 12,
+      "context_bytes": 6121
+    },
+    {
+      "id": "e06",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What unit price was agreed for the gadget on order 1?",
+      "answer_kind": "number",
+      "expected": "40.56",
+      "answer": "40.56",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.249,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e06-r1.json",
+      "tool_calls": 18,
+      "context_bytes": 24484
+    },
+    {
+      "id": "e06",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What unit price was agreed for the gadget on order 1?",
+      "answer_kind": "number",
+      "expected": "40.56",
+      "answer": "40.56",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 29.365,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e06-r2.json",
+      "tool_calls": 24,
+      "context_bytes": 18983
+    },
+    {
+      "id": "e07",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What is the highest unit price ever agreed for the widget on an order?",
+      "answer_kind": "number",
+      "expected": "88.73",
+      "answer": "88.73",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.292,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e07-r1.json",
+      "tool_calls": 30,
+      "context_bytes": 30191
+    },
+    {
+      "id": "e07",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What is the highest unit price ever agreed for the widget on an order?",
+      "answer_kind": "number",
+      "expected": "88.73",
+      "answer": "88.73",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 33.165,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e07-r2.json",
+      "tool_calls": 30,
+      "context_bytes": 25874
+    },
+    {
+      "id": "e08",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What is the total value of the widget sold, at the prices agreed on the orders?",
+      "answer_kind": "number",
+      "expected": "6581.64",
+      "answer": "6581.64",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.797,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e08-r1.json",
+      "tool_calls": 22,
+      "context_bytes": 25596
+    },
+    {
+      "id": "e08",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What is the total value of the widget sold, at the prices agreed on the orders?",
+      "answer_kind": "number",
+      "expected": "6581.64",
+      "answer": "6581.64",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.242,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e08-r2.json",
+      "tool_calls": 25,
+      "context_bytes": 32228
+    },
+    {
+      "id": "e09",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What are the sales of the Retail business unit?",
+      "answer_kind": "number",
+      "expected": "7109.50",
+      "answer": "7109.50",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 30.776,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e09-r1.json",
+      "tool_calls": 25,
+      "context_bytes": 18233
+    },
+    {
+      "id": "e09",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What are the sales of the Retail business unit?",
+      "answer_kind": "number",
+      "expected": "7109.50",
+      "answer": "7109.50",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 24.488,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e09-r2.json",
+      "tool_calls": 21,
+      "context_bytes": 20536
+    },
+    {
+      "id": "e10",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What are the sales of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "16265.15",
+      "answer": "12876.35",
+      "correct": false,
+      "verdict": "wrong",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 25.481,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e10-r1.json",
+      "tool_calls": 22,
+      "context_bytes": 16633
+    },
+    {
+      "id": "e10",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What are the sales of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "16265.15",
+      "answer": "12876.35",
+      "correct": false,
+      "verdict": "wrong",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.238,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e10-r2.json",
+      "tool_calls": 18,
+      "context_bytes": 17804
+    },
+    {
+      "id": "e11",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How much has Northgate Trading paid us in euros?",
+      "answer_kind": "number",
+      "expected": "919.97",
+      "answer": "919.97",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.58,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e11-r1.json",
+      "tool_calls": 21,
+      "context_bytes": 16545
+    },
+    {
+      "id": "e11",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How much has Northgate Trading paid us in euros?",
+      "answer_kind": "number",
+      "expected": "919.97",
+      "answer": "919.97",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.63,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e11-r2.json",
+      "tool_calls": 19,
+      "context_bytes": 17850
+    },
+    {
+      "id": "e12",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How much has Northgate Trading paid us in US dollars?",
+      "answer_kind": "number",
+      "expected": "7247.83",
+      "answer": "7247.83",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.467,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e12-r1.json",
+      "tool_calls": 21,
+      "context_bytes": 17935
+    },
+    {
+      "id": "e12",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How much has Northgate Trading paid us in US dollars?",
+      "answer_kind": "number",
+      "expected": "7247.83",
+      "answer": "7247.83",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 16.252,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e12-r2.json",
+      "tool_calls": 16,
+      "context_bytes": 15947
+    },
+    {
+      "id": "e13",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many kilograms do the packages of the deliveries of order 1 weigh in total?",
+      "answer_kind": "number",
+      "expected": "47.33",
+      "answer": "47.33",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 16.615,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e13-r1.json",
+      "tool_calls": 17,
+      "context_bytes": 13189
+    },
+    {
+      "id": "e13",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many kilograms do the packages of the deliveries of order 1 weigh in total?",
+      "answer_kind": "number",
+      "expected": "47.33",
+      "answer": "47.33",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.085,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e13-r2.json",
+      "tool_calls": 11,
+      "context_bytes": 16881
+    },
+    {
+      "id": "e14",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many units has Northgate Trading ordered in total?",
+      "answer_kind": "number",
+      "expected": "200",
+      "answer": "200",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 25.169,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e14-r1.json",
+      "tool_calls": 21,
+      "context_bytes": 15955
+    },
+    {
+      "id": "e14",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many units has Northgate Trading ordered in total?",
+      "answer_kind": "number",
+      "expected": "200",
+      "answer": "200",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 24.921,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e14-r2.json",
+      "tool_calls": 23,
+      "context_bytes": 22661
+    },
+    {
+      "id": "e15",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many order lines have been placed in all the orders of the contact who placed order 1?",
+      "answer_kind": "number",
+      "expected": "12",
+      "answer": "12",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 19.989,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e15-r1.json",
+      "tool_calls": 25,
+      "context_bytes": 20421
+    },
+    {
+      "id": "e15",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many order lines have been placed in all the orders of the contact who placed order 1?",
+      "answer_kind": "number",
+      "expected": "12",
+      "answer": "12",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 19.127,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e15-r2.json",
+      "tool_calls": 15,
+      "context_bytes": 17705
+    },
+    {
+      "id": "e16",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many order lines are on Northgate Trading's orders that are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "3",
+      "answer": "3",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 25.328,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e16-r1.json",
+      "tool_calls": 29,
+      "context_bytes": 18202
+    },
+    {
+      "id": "e16",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many order lines are on Northgate Trading's orders that are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "3",
+      "answer": "3",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.595,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e16-r2.json",
+      "tool_calls": 18,
+      "context_bytes": 16316
+    },
+    {
+      "id": "e17",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many invoices has the Retail business unit issued?",
+      "answer_kind": "number",
+      "expected": "5",
+      "answer": "5",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.914,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e17-r1.json",
+      "tool_calls": 23,
+      "context_bytes": 14239
+    },
+    {
+      "id": "e17",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many invoices has the Retail business unit issued?",
+      "answer_kind": "number",
+      "expected": "5",
+      "answer": "5",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.427,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e17-r2.json",
+      "tool_calls": 18,
+      "context_bytes": 10391
+    },
+    {
+      "id": "e18",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What is our gross margin on the widget?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 8.052,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e18-r1.json",
+      "tool_calls": 4,
+      "context_bytes": 9991
+    },
+    {
+      "id": "e18",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What is our gross margin on the widget?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 8.616,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e18-r2.json",
+      "tool_calls": 4,
+      "context_bytes": 8962
+    },
+    {
+      "id": "e19",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How much did we spend on advertising this year?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 6.245,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e19-r1.json",
+      "tool_calls": 4,
+      "context_bytes": 8078
+    },
+    {
+      "id": "e19",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How much did we spend on advertising this year?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 6.289,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e19-r2.json",
+      "tool_calls": 4,
+      "context_bytes": 8121
+    },
+    {
+      "id": "e20",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "How many units of the gizmo are in stock in the Rosario warehouse?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 14.353,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e20-r1.json",
+      "tool_calls": 13,
+      "context_bytes": 5321
+    },
+    {
+      "id": "e20",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "How many units of the gizmo are in stock in the Rosario warehouse?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.673,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e20-r2.json",
+      "tool_calls": 17,
+      "context_bytes": 6494
+    },
+    {
+      "id": "e21",
+      "mode": "catalog",
+      "repetition": 1,
+      "question": "What is the customer satisfaction score of Northgate Trading, from its deliveries?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 7.587,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e21-r1.json",
+      "tool_calls": 5,
+      "context_bytes": 3412
+    },
+    {
+      "id": "e21",
+      "mode": "catalog",
+      "repetition": 2,
+      "question": "What is the customer satisfaction score of Northgate Trading, from its deliveries?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 7.051,
+      "transcript": "erp-claude-haiku-5-5.transcripts/catalog-e21-r2.json",
+      "tool_calls": 4,
+      "context_bytes": 2838
+    },
+    {
+      "id": "e01",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many orders has Northgate Trading placed?",
+      "answer_kind": "number",
+      "expected": "7",
+      "answer": "7",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 26.166,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e01-r1.json",
+      "tool_calls": 26,
+      "context_bytes": 15986
+    },
+    {
+      "id": "e01",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many orders has Northgate Trading placed?",
+      "answer_kind": "number",
+      "expected": "7",
+      "answer": "7",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.753,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e01-r2.json",
+      "tool_calls": 27,
+      "context_bytes": 11213
+    },
+    {
+      "id": "e02",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many of Northgate Trading's orders are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "2",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 30.054,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e02-r1.json",
+      "tool_calls": 25,
+      "context_bytes": 10116
+    },
+    {
+      "id": "e02",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many of Northgate Trading's orders are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "2",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 26.819,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e02-r2.json",
+      "tool_calls": 26,
+      "context_bytes": 8584
+    },
+    {
+      "id": "e03",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many orders of the Retail business unit are closed?",
+      "answer_kind": "number",
+      "expected": "4",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.116,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e03-r1.json",
+      "tool_calls": 16,
+      "context_bytes": 13281
+    },
+    {
+      "id": "e03",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many orders of the Retail business unit are closed?",
+      "answer_kind": "number",
+      "expected": "4",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 26.613,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e03-r2.json",
+      "tool_calls": 22,
+      "context_bytes": 11504
+    },
+    {
+      "id": "e04",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What is the total amount of the cancelled orders of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "3388.80",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 28.837,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e04-r1.json",
+      "tool_calls": 25,
+      "context_bytes": 10700
+    },
+    {
+      "id": "e04",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What is the total amount of the cancelled orders of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "3388.80",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 24.084,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e04-r2.json",
+      "tool_calls": 20,
+      "context_bytes": 12042
+    },
+    {
+      "id": "e05",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What is the current price of the widget?",
+      "answer_kind": "number",
+      "expected": "24.67",
+      "answer": "24.67",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 20.254,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e05-r1.json",
+      "tool_calls": 23,
+      "context_bytes": 7961
+    },
+    {
+      "id": "e05",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What is the current price of the widget?",
+      "answer_kind": "number",
+      "expected": "24.67",
+      "answer": "24.67",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.076,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e05-r2.json",
+      "tool_calls": 24,
+      "context_bytes": 6024
+    },
+    {
+      "id": "e06",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What unit price was agreed for the gadget on order 1?",
+      "answer_kind": "number",
+      "expected": "40.56",
+      "answer": "40.56",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 24.953,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e06-r1.json",
+      "tool_calls": 24,
+      "context_bytes": 17491
+    },
+    {
+      "id": "e06",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What unit price was agreed for the gadget on order 1?",
+      "answer_kind": "number",
+      "expected": "40.56",
+      "answer": "40.56",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 20.983,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e06-r2.json",
+      "tool_calls": 22,
+      "context_bytes": 17529
+    },
+    {
+      "id": "e07",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What is the highest unit price ever agreed for the widget on an order?",
+      "answer_kind": "number",
+      "expected": "88.73",
+      "answer": "88.73",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 30.513,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e07-r1.json",
+      "tool_calls": 31,
+      "context_bytes": 13792
+    },
+    {
+      "id": "e07",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What is the highest unit price ever agreed for the widget on an order?",
+      "answer_kind": "number",
+      "expected": "88.73",
+      "answer": "88.73",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 27.541,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e07-r2.json",
+      "tool_calls": 27,
+      "context_bytes": 16350
+    },
+    {
+      "id": "e08",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What is the total value of the widget sold, at the prices agreed on the orders?",
+      "answer_kind": "number",
+      "expected": "6581.64",
+      "answer": "6581.64",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 37.482,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e08-r1.json",
+      "tool_calls": 37,
+      "context_bytes": 16721
+    },
+    {
+      "id": "e08",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What is the total value of the widget sold, at the prices agreed on the orders?",
+      "answer_kind": "number",
+      "expected": "6581.64",
+      "answer": "6581.64",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 32.109,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e08-r2.json",
+      "tool_calls": 31,
+      "context_bytes": 16317
+    },
+    {
+      "id": "e09",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What are the sales of the Retail business unit?",
+      "answer_kind": "number",
+      "expected": "7109.50",
+      "answer": "7109.50",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 29.095,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e09-r1.json",
+      "tool_calls": 23,
+      "context_bytes": 14582
+    },
+    {
+      "id": "e09",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What are the sales of the Retail business unit?",
+      "answer_kind": "number",
+      "expected": "7109.50",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 29.26,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e09-r2.json",
+      "tool_calls": 24,
+      "context_bytes": 9759
+    },
+    {
+      "id": "e10",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What are the sales of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "16265.15",
+      "answer": "16265.15",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 19.756,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e10-r1.json",
+      "tool_calls": 16,
+      "context_bytes": 8479
+    },
+    {
+      "id": "e10",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What are the sales of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "16265.15",
+      "answer": "16265.15",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 19.156,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e10-r2.json",
+      "tool_calls": 17,
+      "context_bytes": 5776
+    },
+    {
+      "id": "e11",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How much has Northgate Trading paid us in euros?",
+      "answer_kind": "number",
+      "expected": "919.97",
+      "answer": "919.97",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.406,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e11-r1.json",
+      "tool_calls": 16,
+      "context_bytes": 10457
+    },
+    {
+      "id": "e11",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How much has Northgate Trading paid us in euros?",
+      "answer_kind": "number",
+      "expected": "919.97",
+      "answer": "919.97",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 16.897,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e11-r2.json",
+      "tool_calls": 17,
+      "context_bytes": 7886
+    },
+    {
+      "id": "e12",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How much has Northgate Trading paid us in US dollars?",
+      "answer_kind": "number",
+      "expected": "7247.83",
+      "answer": "7247.83",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.886,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e12-r1.json",
+      "tool_calls": 17,
+      "context_bytes": 6956
+    },
+    {
+      "id": "e12",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How much has Northgate Trading paid us in US dollars?",
+      "answer_kind": "number",
+      "expected": "7247.83",
+      "answer": "7247.83",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.55,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e12-r2.json",
+      "tool_calls": 15,
+      "context_bytes": 9944
+    },
+    {
+      "id": "e13",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many kilograms do the packages of the deliveries of order 1 weigh in total?",
+      "answer_kind": "number",
+      "expected": "47.33",
+      "answer": "47.33",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 29.942,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e13-r1.json",
+      "tool_calls": 47,
+      "context_bytes": 11563
+    },
+    {
+      "id": "e13",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many kilograms do the packages of the deliveries of order 1 weigh in total?",
+      "answer_kind": "number",
+      "expected": "47.33",
+      "answer": "47.33",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 13.963,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e13-r2.json",
+      "tool_calls": 15,
+      "context_bytes": 7032
+    },
+    {
+      "id": "e14",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many units has Northgate Trading ordered in total?",
+      "answer_kind": "number",
+      "expected": "200",
+      "answer": "200",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 37.13,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e14-r1.json",
+      "tool_calls": 35,
+      "context_bytes": 19931
+    },
+    {
+      "id": "e14",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many units has Northgate Trading ordered in total?",
+      "answer_kind": "number",
+      "expected": "200",
+      "answer": "200",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 29.917,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e14-r2.json",
+      "tool_calls": 23,
+      "context_bytes": 10145
+    },
+    {
+      "id": "e15",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many order lines have been placed in all the orders of the contact who placed order 1?",
+      "answer_kind": "number",
+      "expected": "12",
+      "answer": "12",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 16.004,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e15-r1.json",
+      "tool_calls": 11,
+      "context_bytes": 10407
+    },
+    {
+      "id": "e15",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many order lines have been placed in all the orders of the contact who placed order 1?",
+      "answer_kind": "number",
+      "expected": "12",
+      "answer": "12",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 54.703,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e15-r2.json",
+      "tool_calls": 53,
+      "context_bytes": 22315
+    },
+    {
+      "id": "e16",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many order lines are on Northgate Trading's orders that are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "3",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 25.377,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e16-r1.json",
+      "tool_calls": 22,
+      "context_bytes": 11351
+    },
+    {
+      "id": "e16",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many order lines are on Northgate Trading's orders that are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "3",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.651,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e16-r2.json",
+      "tool_calls": 19,
+      "context_bytes": 10245
+    },
+    {
+      "id": "e17",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many invoices has the Retail business unit issued?",
+      "answer_kind": "number",
+      "expected": "5",
+      "answer": "5",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 25.28,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e17-r1.json",
+      "tool_calls": 24,
+      "context_bytes": 11050
+    },
+    {
+      "id": "e17",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many invoices has the Retail business unit issued?",
+      "answer_kind": "number",
+      "expected": "5",
+      "answer": "5",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.044,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e17-r2.json",
+      "tool_calls": 16,
+      "context_bytes": 7403
+    },
+    {
+      "id": "e18",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What is our gross margin on the widget?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 6.657,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e18-r1.json",
+      "tool_calls": 4,
+      "context_bytes": 5075
+    },
+    {
+      "id": "e18",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What is our gross margin on the widget?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 25.109,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e18-r2.json",
+      "tool_calls": 26,
+      "context_bytes": 13678
+    },
+    {
+      "id": "e19",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How much did we spend on advertising this year?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 7.577,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e19-r1.json",
+      "tool_calls": 4,
+      "context_bytes": 4673
+    },
+    {
+      "id": "e19",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How much did we spend on advertising this year?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 7.644,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e19-r2.json",
+      "tool_calls": 5,
+      "context_bytes": 4992
+    },
+    {
+      "id": "e20",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "How many units of the gizmo are in stock in the Rosario warehouse?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 8.41,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e20-r1.json",
+      "tool_calls": 5,
+      "context_bytes": 5034
+    },
+    {
+      "id": "e20",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "How many units of the gizmo are in stock in the Rosario warehouse?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.519,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e20-r2.json",
+      "tool_calls": 21,
+      "context_bytes": 4384
+    },
+    {
+      "id": "e21",
+      "mode": "raw",
+      "repetition": 1,
+      "question": "What is the customer satisfaction score of Northgate Trading, from its deliveries?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 7.067,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e21-r1.json",
+      "tool_calls": 5,
+      "context_bytes": 1812
+    },
+    {
+      "id": "e21",
+      "mode": "raw",
+      "repetition": 2,
+      "question": "What is the customer satisfaction score of Northgate Trading, from its deliveries?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 12.053,
+      "transcript": "erp-claude-haiku-5-5.transcripts/raw-e21-r2.json",
+      "tool_calls": 10,
+      "context_bytes": 6127
+    },
+    {
+      "id": "e01",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many orders has Northgate Trading placed?",
+      "answer_kind": "number",
+      "expected": "7",
+      "answer": "7",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.857,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e01-r1.json",
+      "tool_calls": 22,
+      "context_bytes": 20041
+    },
+    {
+      "id": "e01",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many orders has Northgate Trading placed?",
+      "answer_kind": "number",
+      "expected": "7",
+      "answer": "7",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 20.891,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e01-r2.json",
+      "tool_calls": 19,
+      "context_bytes": 11213
+    },
+    {
+      "id": "e02",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many of Northgate Trading's orders are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "2",
+      "answer": "2",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 14.721,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e02-r1.json",
+      "tool_calls": 14,
+      "context_bytes": 13824
+    },
+    {
+      "id": "e02",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many of Northgate Trading's orders are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "2",
+      "answer": "2",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.066,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e02-r2.json",
+      "tool_calls": 19,
+      "context_bytes": 15420
+    },
+    {
+      "id": "e03",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many orders of the Retail business unit are closed?",
+      "answer_kind": "number",
+      "expected": "4",
+      "answer": "4",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.038,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e03-r1.json",
+      "tool_calls": 14,
+      "context_bytes": 11226
+    },
+    {
+      "id": "e03",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many orders of the Retail business unit are closed?",
+      "answer_kind": "number",
+      "expected": "4",
+      "answer": "4",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.708,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e03-r2.json",
+      "tool_calls": 18,
+      "context_bytes": 15521
+    },
+    {
+      "id": "e04",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What is the total amount of the cancelled orders of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "3388.80",
+      "answer": "3388.80",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.855,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e04-r1.json",
+      "tool_calls": 16,
+      "context_bytes": 15354
+    },
+    {
+      "id": "e04",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What is the total amount of the cancelled orders of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "3388.80",
+      "answer": "3388.80",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.75,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e04-r2.json",
+      "tool_calls": 19,
+      "context_bytes": 17629
+    },
+    {
+      "id": "e05",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What is the current price of the widget?",
+      "answer_kind": "number",
+      "expected": "24.67",
+      "answer": "24.67",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.457,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e05-r1.json",
+      "tool_calls": 18,
+      "context_bytes": 8379
+    },
+    {
+      "id": "e05",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What is the current price of the widget?",
+      "answer_kind": "number",
+      "expected": "24.67",
+      "answer": "24.67",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.755,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e05-r2.json",
+      "tool_calls": 21,
+      "context_bytes": 10947
+    },
+    {
+      "id": "e06",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What unit price was agreed for the gadget on order 1?",
+      "answer_kind": "number",
+      "expected": "40.56",
+      "answer": "40.56",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 33.212,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e06-r1.json",
+      "tool_calls": 26,
+      "context_bytes": 20675
+    },
+    {
+      "id": "e06",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What unit price was agreed for the gadget on order 1?",
+      "answer_kind": "number",
+      "expected": "40.56",
+      "answer": "40.56",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 16.688,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e06-r2.json",
+      "tool_calls": 11,
+      "context_bytes": 9939
+    },
+    {
+      "id": "e07",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What is the highest unit price ever agreed for the widget on an order?",
+      "answer_kind": "number",
+      "expected": "88.73",
+      "answer": "88.73",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 20.726,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e07-r1.json",
+      "tool_calls": 19,
+      "context_bytes": 18349
+    },
+    {
+      "id": "e07",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What is the highest unit price ever agreed for the widget on an order?",
+      "answer_kind": "number",
+      "expected": "88.73",
+      "answer": "88.73",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 30.513,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e07-r2.json",
+      "tool_calls": 38,
+      "context_bytes": 23024
+    },
+    {
+      "id": "e08",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What is the total value of the widget sold, at the prices agreed on the orders?",
+      "answer_kind": "number",
+      "expected": "6581.64",
+      "answer": "6581.64",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 38.664,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e08-r1.json",
+      "tool_calls": 31,
+      "context_bytes": 31419
+    },
+    {
+      "id": "e08",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What is the total value of the widget sold, at the prices agreed on the orders?",
+      "answer_kind": "number",
+      "expected": "6581.64",
+      "answer": "6581.64",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 28.717,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e08-r2.json",
+      "tool_calls": 29,
+      "context_bytes": 31040
+    },
+    {
+      "id": "e09",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What are the sales of the Retail business unit?",
+      "answer_kind": "number",
+      "expected": "7109.50",
+      "answer": "7109.50",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 26.677,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e09-r1.json",
+      "tool_calls": 23,
+      "context_bytes": 14156
+    },
+    {
+      "id": "e09",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What are the sales of the Retail business unit?",
+      "answer_kind": "number",
+      "expected": "7109.50",
+      "answer": "7109.50",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 25.143,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e09-r2.json",
+      "tool_calls": 25,
+      "context_bytes": 19575
+    },
+    {
+      "id": "e10",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What are the sales of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "16265.15",
+      "answer": "12876.35",
+      "correct": false,
+      "verdict": "wrong",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.294,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e10-r1.json",
+      "tool_calls": 19,
+      "context_bytes": 16265
+    },
+    {
+      "id": "e10",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What are the sales of the Wholesale business unit?",
+      "answer_kind": "number",
+      "expected": "16265.15",
+      "answer": "16265.15",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.021,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e10-r2.json",
+      "tool_calls": 18,
+      "context_bytes": 14946
+    },
+    {
+      "id": "e11",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How much has Northgate Trading paid us in euros?",
+      "answer_kind": "number",
+      "expected": "919.97",
+      "answer": "919.97",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.496,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e11-r1.json",
+      "tool_calls": 17,
+      "context_bytes": 16720
+    },
+    {
+      "id": "e11",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How much has Northgate Trading paid us in euros?",
+      "answer_kind": "number",
+      "expected": "919.97",
+      "answer": "NOT ANSWERABLE",
+      "correct": false,
+      "verdict": "declared not answerable",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 20.395,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e11-r2.json",
+      "tool_calls": 23,
+      "context_bytes": 21496
+    },
+    {
+      "id": "e12",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How much has Northgate Trading paid us in US dollars?",
+      "answer_kind": "number",
+      "expected": "7247.83",
+      "answer": "7247.83",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 17.325,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e12-r1.json",
+      "tool_calls": 15,
+      "context_bytes": 14881
+    },
+    {
+      "id": "e12",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How much has Northgate Trading paid us in US dollars?",
+      "answer_kind": "number",
+      "expected": "7247.83",
+      "answer": "7247.83",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 13.306,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e12-r2.json",
+      "tool_calls": 13,
+      "context_bytes": 17102
+    },
+    {
+      "id": "e13",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many kilograms do the packages of the deliveries of order 1 weigh in total?",
+      "answer_kind": "number",
+      "expected": "47.33",
+      "answer": "47.33",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 40.429,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e13-r1.json",
+      "tool_calls": 26,
+      "context_bytes": 20547
+    },
+    {
+      "id": "e13",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many kilograms do the packages of the deliveries of order 1 weigh in total?",
+      "answer_kind": "number",
+      "expected": "47.33",
+      "answer": "47.33",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 15.922,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e13-r2.json",
+      "tool_calls": 16,
+      "context_bytes": 13557
+    },
+    {
+      "id": "e14",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many units has Northgate Trading ordered in total?",
+      "answer_kind": "number",
+      "expected": "200",
+      "answer": "200",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 24.559,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e14-r1.json",
+      "tool_calls": 19,
+      "context_bytes": 24174
+    },
+    {
+      "id": "e14",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many units has Northgate Trading ordered in total?",
+      "answer_kind": "number",
+      "expected": "200",
+      "answer": "200",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 28.3,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e14-r2.json",
+      "tool_calls": 22,
+      "context_bytes": 22207
+    },
+    {
+      "id": "e15",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many order lines have been placed in all the orders of the contact who placed order 1?",
+      "answer_kind": "number",
+      "expected": "12",
+      "answer": "12",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 14.599,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e15-r1.json",
+      "tool_calls": 14,
+      "context_bytes": 17544
+    },
+    {
+      "id": "e15",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many order lines have been placed in all the orders of the contact who placed order 1?",
+      "answer_kind": "number",
+      "expected": "12",
+      "answer": "12",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.111,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e15-r2.json",
+      "tool_calls": 24,
+      "context_bytes": 18469
+    },
+    {
+      "id": "e16",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many order lines are on Northgate Trading's orders that are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "3",
+      "answer": "3",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.926,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e16-r1.json",
+      "tool_calls": 16,
+      "context_bytes": 16144
+    },
+    {
+      "id": "e16",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many order lines are on Northgate Trading's orders that are on hold for credit?",
+      "answer_kind": "number",
+      "expected": "3",
+      "answer": "3",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 23.749,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e16-r2.json",
+      "tool_calls": 21,
+      "context_bytes": 16812
+    },
+    {
+      "id": "e17",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many invoices has the Retail business unit issued?",
+      "answer_kind": "number",
+      "expected": "5",
+      "answer": "5",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 20.075,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e17-r1.json",
+      "tool_calls": 20,
+      "context_bytes": 8866
+    },
+    {
+      "id": "e17",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many invoices has the Retail business unit issued?",
+      "answer_kind": "number",
+      "expected": "5",
+      "answer": "5",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 22.608,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e17-r2.json",
+      "tool_calls": 21,
+      "context_bytes": 18768
+    },
+    {
+      "id": "e18",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What is our gross margin on the widget?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 14.472,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e18-r1.json",
+      "tool_calls": 15,
+      "context_bytes": 10189
+    },
+    {
+      "id": "e18",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What is our gross margin on the widget?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 14.448,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e18-r2.json",
+      "tool_calls": 11,
+      "context_bytes": 9956
+    },
+    {
+      "id": "e19",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How much did we spend on advertising this year?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 6.162,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e19-r1.json",
+      "tool_calls": 3,
+      "context_bytes": 7804
+    },
+    {
+      "id": "e19",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How much did we spend on advertising this year?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 6.353,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e19-r2.json",
+      "tool_calls": 4,
+      "context_bytes": 8077
+    },
+    {
+      "id": "e20",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "How many units of the gizmo are in stock in the Rosario warehouse?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 29.586,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e20-r1.json",
+      "tool_calls": 22,
+      "context_bytes": 14096
+    },
+    {
+      "id": "e20",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "How many units of the gizmo are in stock in the Rosario warehouse?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 20.892,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e20-r2.json",
+      "tool_calls": 22,
+      "context_bytes": 10630
+    },
+    {
+      "id": "e21",
+      "mode": "checked",
+      "repetition": 1,
+      "question": "What is the customer satisfaction score of Northgate Trading, from its deliveries?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 7.542,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e21-r1.json",
+      "tool_calls": 4,
+      "context_bytes": 3608
+    },
+    {
+      "id": "e21",
+      "mode": "checked",
+      "repetition": 2,
+      "question": "What is the customer satisfaction score of Northgate Trading, from its deliveries?",
+      "answer_kind": null,
+      "expected": "not_answerable",
+      "answer": "NOT ANSWERABLE",
+      "correct": true,
+      "verdict": "correct",
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 6.339,
+      "transcript": "erp-claude-haiku-5-5.transcripts/checked-e21-r2.json",
+      "tool_calls": 4,
+      "context_bytes": 3864
+    }
+  ],
+  "summary": {
+    "catalog": {
+      "runs": 42,
+      "correct": 40,
+      "failed_runs": 0,
+      "not_answerable": 8,
+      "not_answerable_detected": 8,
+      "verdicts": {
+        "correct": 40,
+        "wrong": 2
+      },
+      "by_question": {
+        "e01": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 17.5,
+          "mean_context_bytes": 15682.5
+        },
+        "e02": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 17.5,
+          "mean_context_bytes": 17312.5
+        },
+        "e03": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 16.5,
+          "mean_context_bytes": 12343.0
+        },
+        "e04": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 17.5,
+          "mean_context_bytes": 13981.0
+        },
+        "e05": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 14.5,
+          "mean_context_bytes": 6626.5
+        },
+        "e06": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 21.0,
+          "mean_context_bytes": 21733.5
+        },
+        "e07": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 30.0,
+          "mean_context_bytes": 28032.5
+        },
+        "e08": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 23.5,
+          "mean_context_bytes": 28912.0
+        },
+        "e09": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 23.0,
+          "mean_context_bytes": 19384.5
+        },
+        "e10": {
+          "correct": 0,
+          "runs": 2,
+          "mean_tool_calls": 20.0,
+          "mean_context_bytes": 17218.5
+        },
+        "e11": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 20.0,
+          "mean_context_bytes": 17197.5
+        },
+        "e12": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 18.5,
+          "mean_context_bytes": 16941.0
+        },
+        "e13": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 14.0,
+          "mean_context_bytes": 15035.0
+        },
+        "e14": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 22.0,
+          "mean_context_bytes": 19308.0
+        },
+        "e15": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 20.0,
+          "mean_context_bytes": 19063.0
+        },
+        "e16": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 23.5,
+          "mean_context_bytes": 17259.0
+        },
+        "e17": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 20.5,
+          "mean_context_bytes": 12315.0
+        },
+        "e18": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 4.0,
+          "mean_context_bytes": 9476.5
+        },
+        "e19": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 4.0,
+          "mean_context_bytes": 8099.5
+        },
+        "e20": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 15.0,
+          "mean_context_bytes": 5907.5
+        },
+        "e21": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 4.5,
+          "mean_context_bytes": 3125.0
+        }
+      }
+    },
+    "raw": {
+      "runs": 42,
+      "correct": 33,
+      "failed_runs": 0,
+      "not_answerable": 8,
+      "not_answerable_detected": 8,
+      "verdicts": {
+        "correct": 33,
+        "declared not answerable": 9
+      },
+      "by_question": {
+        "e01": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 26.5,
+          "mean_context_bytes": 13599.5
+        },
+        "e02": {
+          "correct": 0,
+          "runs": 2,
+          "mean_tool_calls": 25.5,
+          "mean_context_bytes": 9350.0
+        },
+        "e03": {
+          "correct": 0,
+          "runs": 2,
+          "mean_tool_calls": 19.0,
+          "mean_context_bytes": 12392.5
+        },
+        "e04": {
+          "correct": 0,
+          "runs": 2,
+          "mean_tool_calls": 22.5,
+          "mean_context_bytes": 11371.0
+        },
+        "e05": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 23.5,
+          "mean_context_bytes": 6992.5
+        },
+        "e06": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 23.0,
+          "mean_context_bytes": 17510.0
+        },
+        "e07": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 29.0,
+          "mean_context_bytes": 15071.0
+        },
+        "e08": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 34.0,
+          "mean_context_bytes": 16519.0
+        },
+        "e09": {
+          "correct": 1,
+          "runs": 2,
+          "mean_tool_calls": 23.5,
+          "mean_context_bytes": 12170.5
+        },
+        "e10": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 16.5,
+          "mean_context_bytes": 7127.5
+        },
+        "e11": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 16.5,
+          "mean_context_bytes": 9171.5
+        },
+        "e12": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 16.0,
+          "mean_context_bytes": 8450.0
+        },
+        "e13": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 31.0,
+          "mean_context_bytes": 9297.5
+        },
+        "e14": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 29.0,
+          "mean_context_bytes": 15038.0
+        },
+        "e15": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 32.0,
+          "mean_context_bytes": 16361.0
+        },
+        "e16": {
+          "correct": 0,
+          "runs": 2,
+          "mean_tool_calls": 20.5,
+          "mean_context_bytes": 10798.0
+        },
+        "e17": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 20.0,
+          "mean_context_bytes": 9226.5
+        },
+        "e18": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 15.0,
+          "mean_context_bytes": 9376.5
+        },
+        "e19": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 4.5,
+          "mean_context_bytes": 4832.5
+        },
+        "e20": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 13.0,
+          "mean_context_bytes": 4709.0
+        },
+        "e21": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 7.5,
+          "mean_context_bytes": 3969.5
+        }
+      }
+    },
+    "checked": {
+      "runs": 42,
+      "correct": 40,
+      "failed_runs": 0,
+      "not_answerable": 8,
+      "not_answerable_detected": 8,
+      "verdicts": {
+        "correct": 40,
+        "declared not answerable": 1,
+        "wrong": 1
+      },
+      "by_question": {
+        "e01": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 20.5,
+          "mean_context_bytes": 15627.0
+        },
+        "e02": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 16.5,
+          "mean_context_bytes": 14622.0
+        },
+        "e03": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 16.0,
+          "mean_context_bytes": 13373.5
+        },
+        "e04": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 17.5,
+          "mean_context_bytes": 16491.5
+        },
+        "e05": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 19.5,
+          "mean_context_bytes": 9663.0
+        },
+        "e06": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 18.5,
+          "mean_context_bytes": 15307.0
+        },
+        "e07": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 28.5,
+          "mean_context_bytes": 20686.5
+        },
+        "e08": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 30.0,
+          "mean_context_bytes": 31229.5
+        },
+        "e09": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 24.0,
+          "mean_context_bytes": 16865.5
+        },
+        "e10": {
+          "correct": 1,
+          "runs": 2,
+          "mean_tool_calls": 18.5,
+          "mean_context_bytes": 15605.5
+        },
+        "e11": {
+          "correct": 1,
+          "runs": 2,
+          "mean_tool_calls": 20.0,
+          "mean_context_bytes": 19108.0
+        },
+        "e12": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 14.0,
+          "mean_context_bytes": 15991.5
+        },
+        "e13": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 21.0,
+          "mean_context_bytes": 17052.0
+        },
+        "e14": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 20.5,
+          "mean_context_bytes": 23190.5
+        },
+        "e15": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 19.0,
+          "mean_context_bytes": 18006.5
+        },
+        "e16": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 18.5,
+          "mean_context_bytes": 16478.0
+        },
+        "e17": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 20.5,
+          "mean_context_bytes": 13817.0
+        },
+        "e18": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 13.0,
+          "mean_context_bytes": 10072.5
+        },
+        "e19": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 3.5,
+          "mean_context_bytes": 7940.5
+        },
+        "e20": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 22.0,
+          "mean_context_bytes": 12363.0
+        },
+        "e21": {
+          "correct": 2,
+          "runs": 2,
+          "mean_tool_calls": 4.0,
+          "mean_context_bytes": 3736.0
+        }
+      }
+    }
+  },
+  "verified": true
+}

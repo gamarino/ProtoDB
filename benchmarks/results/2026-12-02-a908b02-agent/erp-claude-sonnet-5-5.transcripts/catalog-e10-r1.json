@@ -1,0 +1,299 @@
+{
+  "id": "e10",
+  "mode": "catalog",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What are the sales of the Wholesale business unit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/-home-gamarino-Documentos-proyectos/b40ef28a-2aa1-4389-b1d8-659e4feab2fc/scratchpad/measure-work-claude-sonnet-5-5/usage/run-19/server-1/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What are the sales of the Wholesale business unit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6909
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 50,
+      "response_bytes": 422
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 33,
+      "response_bytes": 901
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "query",
+      "request_bytes": 129,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#65f382bb6fb743afb46ade347d94f75f"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sales_basis"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 129,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#f6b6d1bdf0be4c76ba06f675e1135308"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sales_basis"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 918
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 135,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.BusinessUnit#65f382bb6fb743afb46ade347d94f75f"
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sales_basis"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 135,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.BusinessUnit#f6b6d1bdf0be4c76ba06f675e1135308"
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sales_basis"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 239,
+      "response_bytes": 180,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#65f382bb6fb743afb46ade347d94f75f"
+          ],
+          "orders"
+        ],
+        "select": [
+          [
+            "business_unit",
+            "name"
+          ],
+          [
+            "business_unit",
+            "sales_basis"
+          ],
+          [
+            "number"
+          ],
+          [
+            "date"
+          ],
+          [
+            "state"
+          ],
+          [
+            "total"
+          ],
+          [
+            "customer",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 239,
+      "response_bytes": 180,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#f6b6d1bdf0be4c76ba06f675e1135308"
+          ],
+          "orders"
+        ],
+        "select": [
+          [
+            "business_unit",
+            "name"
+          ],
+          [
+            "business_unit",
+            "sales_basis"
+          ],
+          [
+            "number"
+          ],
+          [
+            "date"
+          ],
+          [
+            "state"
+          ],
+          [
+            "total"
+          ],
+          [
+            "customer",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 199,
+      "response_bytes": 3416,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#65f382bb6fb743afb46ade347d94f75f"
+          ],
+          "orders"
+        ],
+        "select": [
+          "business_unit.name",
+          "business_unit.sales_basis",
+          "number",
+          "date",
+          "state",
+          "total"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 199,
+      "response_bytes": 3407,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#f6b6d1bdf0be4c76ba06f675e1135308"
+          ],
+          "orders"
+        ],
+        "select": [
+          "business_unit.name",
+          "business_unit.sales_basis",
+          "number",
+          "date",
+          "state",
+          "total"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 1073
+    }
+  ],
+  "stdout": "Wholesale's sales are **12,876.35**, counting all of its orders except cancelled ones, across all dates (January to April 2026).\n\nThe database records that Wholesale counts the **orders it books** as its sales, not the invoices it issues. I summed the order totals:\n\n| Order | Date | State | Total |\n|---|---|---|---|\n| 3 | 2026-01-27 | On hold for credit | 2,976.70 |\n| 4 | 2026-02-02 | Closed | 4,657.80 |\n| 6 | 2026-02-20 | Active | 819.78 |\n| 10 | 2026-03-29 | Active | 931.50 |\n| 13 | 2026-04-29 | Closed | 3,490.57 |\n| **Total** | | | **12,876.35** |\n\n- **Cancelled orders:** I left out orders 9 (1,288.44) and 11 (2,100.36).\n- **On-hold order:** I counted order 3 as booked. This is my judgement, as the database doesn't define which order states count. Without it, the total would be 9,899.65.\n- **Currency:** the amounts are in each order's currency, but I saw no currency field on orders. The sum assumes they all share one.\n\nANSWER: 12876.35\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 20.666
+}

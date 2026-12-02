@@ -30,8 +30,12 @@ database. Taught in [9](09-statements-and-attribution.md); a stricter one (a rev
 
 ### agent experiment
 The measured comparison of an agent's answers with and without the catalog (`docs/kit/semantic/agent-experiment.md`).
-One run (2026-11-18) is reported; the `checked` mode and the larger ERP question set are not measured yet. Taught in
-[8](08-one-question-one-tree.md).
+Two runs are reported, neither at the protocol's scale:
+- 2026-11-18: the demo's company, one model, one run per question.
+- 2026-12-02: the ERP question set, two models, the three modes, two runs per question. Here the catalog arm
+  answered the questions about order-state codes, and the raw arm declared every one of them not answerable.
+
+Taught in [8](08-one-question-one-tree.md).
 
 ### agent interface
 The operations an AI agent calls through a tool server (`proto_db.agent.operations`): `list_entities`, `describe`,

@@ -574,9 +574,16 @@ def _check(report: dict, base: str) -> list:
 
 
 def verify(out: str) -> list:
-    """The problems of the written report ``out`` against its transcripts (an empty list when it verifies)."""
+    """The problems of the written report ``out`` against its transcripts (an empty list when it verifies).  A
+    combined report has no transcripts of its own: the one problem named is that, with the reports to verify."""
     with open(out, encoding="utf-8") as f:
         report = json.load(f)
+    if not (isinstance(report, dict) and "runs" in report and "question_ids" in report):
+        if isinstance(report, dict) and "reports" in report and "models" in report:
+            paths = ", ".join(entry.get("path", "?") for entry in report["reports"])
+            return [f"{out} is a combined report: --combine verified each model's report when it wrote it; "
+                    f"verify those ({paths})"]
+        return [f"{out} is not a report of this experiment"]
     return _check(report, os.path.dirname(os.path.abspath(out)))
 
 

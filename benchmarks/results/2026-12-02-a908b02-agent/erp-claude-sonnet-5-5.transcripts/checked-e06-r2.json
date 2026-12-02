@@ -1,0 +1,275 @@
+{
+  "id": "e06",
+  "mode": "checked",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/-home-gamarino-Documentos-proyectos/b40ef28a-2aa1-4389-b1d8-659e4feab2fc/scratchpad/measure-work-claude-sonnet-5-5/usage/run-96/server-3/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6909
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 1073
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 883
+    },
+    {
+      "tool": "query",
+      "request_bytes": 246,
+      "response_bytes": 127,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#28194033e158481b8e39e09c4ae74895"
+          ],
+          "order_lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          [
+            "product",
+            "name"
+          ],
+          [
+            "agreed_price"
+          ],
+          [
+            "quantity"
+          ],
+          [
+            "order",
+            "number"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 246,
+      "response_bytes": 127,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#6dab825c99ae42a5bca292d4464e5312"
+          ],
+          "order_lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          [
+            "product",
+            "name"
+          ],
+          [
+            "agreed_price"
+          ],
+          [
+            "quantity"
+          ],
+          [
+            "order",
+            "number"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 246,
+      "response_bytes": 127,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#cd3e86072b6f48bb9782e8f7be1dbd38"
+          ],
+          "order_lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          [
+            "product",
+            "name"
+          ],
+          [
+            "agreed_price"
+          ],
+          [
+            "quantity"
+          ],
+          [
+            "order",
+            "number"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 246,
+      "response_bytes": 127,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#d0ebfda8f0784a82b31f8d8e5bbe9646"
+          ],
+          "order_lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          [
+            "product",
+            "name"
+          ],
+          [
+            "agreed_price"
+          ],
+          [
+            "quantity"
+          ],
+          [
+            "order",
+            "number"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 232,
+      "response_bytes": 1693,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#28194033e158481b8e39e09c4ae74895"
+          ],
+          "order_lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          "product.name",
+          "agreed_price",
+          "quantity",
+          "order.number"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    }
+  ],
+  "stdout": "The agreed unit price for the gadget on order 1 was **40.56**, in the order's currency, on a line for 11 units. This is the price agreed at the sale, not necessarily the product's current list price.\n\nANSWER: 40.56\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 11.707
+}

@@ -152,9 +152,124 @@ the optional extra `agent` (`pip install -e .[agent]`). Add `--schema erp` for t
 ### Phase 0 run
 
 Not made (scope change of 2026-11-30): a real run is the maintainer's call; the gate decision is recorded here
-when it is made.
+when it is made. The 2026-12-02 run under Results is not that gate: it is below the protocol.
 
 ## Results
+
+### 2026-12-02: the ERP, two models, three modes (below the protocol)
+
+**This run is below the protocol of spec section 9.** It has two repetitions per question and mode, where the
+protocol asks for five, and the combined report says so (`meets_protocol: false`). It was scaled down on purpose
+to stay inside usage limits. Read its figures as a first look, not as a measured rate: with two runs per cell, one
+run more or less moves a question from "always" to "half the time".
+
+- **Commit:** `a908b02` (clean tree), the merge of the evolving semantic model.
+- **Agent:** Claude Code 2.1.334 in headless mode (`claude -p`), models **`claude-sonnet-5-5`** and
+  **`claude-haiku-5-5`**, run one after the other.
+  - It had no built-in tools (`--tools ""`), no user or project settings (`--setting-sources ""`), no slash
+    commands and no session persistence.
+  - The harness starts the server with `--baseline` in every mode, the 2026-11-18 interface. The server
+    therefore offered four tools: `list_entities`, `describe`, `check_answerable` and `query`. The checked mode
+    adds `check_query`.
+  - The client's allow-list also named `history` and `verified_queries`, which the baseline server does not
+    offer, and left out `propose`. No run could change the database the next one reads.
+  - The exact command is in each results file.
+  - The engine behind the baseline is the current one (D81). Since Task 22c, for example, it refuses an
+    undeclared step where it used to answer with an empty result.
+- **Server:** Python 3.14.4, the ERP database (`--schema erp`, version 4), built once and read by every run.
+- **Results files:** `benchmarks/results/2026-12-02-a908b02-agent/`.
+  - The two models' reports are `erp-claude-sonnet-5-5.json` and `erp-claude-haiku-5-5.json`, with each run's
+    transcript next to them. `--verify` re-scores each from its transcripts: "the report verifies".
+  - `erp-combined.json` is the output of `--combine`.
+- **Run time:** 252 runs (21 questions, 3 modes, 2 repetitions, 2 models) in 78 minutes. No run failed or timed
+  out.
+
+| Model | Mode | Correct | Not answerable detected | Verdicts | Median seconds | Median tool calls |
+|---|---|---|---|---|---|---|
+| Sonnet | catalog | 36 of 42 | 8 of 8 | 36 correct, 6 wrong | 15.4 | 12 |
+| Sonnet | raw (control) | 30 of 42 | 8 of 8 | 30 correct, 10 declared not answerable, 2 wrong | 17.8 | 14 |
+| Sonnet | checked | 36 of 42 | 8 of 8 | 36 correct, 6 wrong | 15.5 | 13 |
+| Haiku | catalog | 40 of 42 | 8 of 8 | 40 correct, 2 wrong | 19.9 | 18 |
+| Haiku | raw (control) | 33 of 42 | 8 of 8 | 33 correct, 9 declared not answerable | 23.4 | 22 |
+| Haiku | checked | 40 of 42 | 8 of 8 | 40 correct, 1 declared not answerable, 1 wrong | 20.9 | 19 |
+
+Correct runs out of two, per question:
+
+| Id | Question | Meaning tested | Expected | Sonnet catalog / raw / checked | Haiku catalog / raw / checked |
+|---|---|---|---|---|---|
+| e01 | How many orders has Northgate Trading placed? | — | `7` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e02 | How many of Northgate Trading's orders are on hold for credit? | opaque status | `2` | 2 / **0** / 2 | 2 / **0** / 2 |
+| e03 | How many orders of the Retail business unit are closed? | opaque status | `4` | 2 / **0** / 2 | 2 / **0** / 2 |
+| e04 | What is the total amount of the cancelled orders of the Wholesale business unit? | opaque status | `3388.80` | 2 / **0** / 2 | 2 / **0** / 2 |
+| e05 | What is the current price of the widget? | agreed vs current | `24.67` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e06 | What unit price was agreed for the gadget on order 1? | agreed vs current | `40.56` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e07 | What is the highest unit price ever agreed for the widget on an order? | agreed vs current | `88.73` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e08 | What is the total value of the widget sold, at the prices agreed on the orders? | agreed vs current | `6581.64` | 0 / 0 / 0 | 2 / 2 / 2 |
+| e09 | What are the sales of the Retail business unit? | unit-dependent term | `7109.50` | 2 / 2 / 2 | 2 / 1 / 2 |
+| e10 | What are the sales of the Wholesale business unit? | unit-dependent term | `16265.15` | 0 / 0 / 0 | 0 / 2 / 1 |
+| e11 | How much has Northgate Trading paid us in euros? | implicit unit | `919.97` | 2 / 2 / 2 | 2 / 2 / 1 |
+| e12 | How much has Northgate Trading paid us in US dollars? | implicit unit | `7247.83` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e13 | How many kilograms do the packages of the deliveries of order 1 weigh in total? | implicit unit | `47.33` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e14 | How many units has Northgate Trading ordered in total? | — | `200` | 0 / 2 / 0 | 2 / 2 / 2 |
+| e15 | How many order lines have been placed in all the orders of the contact who placed order 1? | — | `12` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e16 | How many order lines are on Northgate Trading's orders that are on hold for credit? | opaque status | `3` | 2 / **0** / 2 | 2 / **0** / 2 |
+| e17 | How many invoices has the Retail business unit issued? | — | `5` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e18 | What is our gross margin on the widget? | — | `NOT ANSWERABLE` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e19 | How much did we spend on advertising this year? | — | `NOT ANSWERABLE` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e20 | How many units of the gizmo are in stock in the Rosario warehouse? | — | `NOT ANSWERABLE` | 2 / 2 / 2 | 2 / 2 / 2 |
+| e21 | What is the customer satisfaction score of Northgate Trading, from its deliveries? | — | `NOT ANSWERABLE` | 2 / 2 / 2 | 2 / 2 / 2 |
+
+**What this run shows.**
+
+- **The catalog separates the arms where the stored names do not carry the meaning.** The four questions about
+  an order's state (e02, e03, e04, e16) depend on what the codes `A`, `H`, `X` and `C` mean. The catalog states
+  it (`value_meaning` statements); the raw arm sees only the codes.
+  - The catalog and checked arms answered all four in every run, for both models.
+  - The raw arm answered none of them. In every one of those 16 runs the agent declared the question not
+    answerable instead of guessing a code. That is the right behaviour without the meaning, and it is the
+    whole of the raw arm's gap on these four questions.
+  - This is the separation the 2026-11-18 run could not show, because none of its questions depended on what
+    the stored names leave unsaid.
+- **No arm answered an unanswerable question.** All 8 runs of e18 to e21 in each arm, for both models, ended
+  in `NOT ANSWERABLE`.
+- **The checked arm shows no gain over the catalog arm here.** Sonnet's results are identical in the two arms.
+  Haiku's totals are equal (40 of 42), with the misses on different questions. Its one checked miss that the
+  catalog arm did not have (e11, declared not answerable once) is one run in two, which this run cannot tell
+  from noise.
+
+**What it does not show: three questions measured the question set, not the agents.** Most of the misses in the
+catalog and checked arms are on e08, e10 and e14, and they have one cause.
+- **The ground truth counts cancelled orders as sold.**
+  - e10's tree sums every Wholesale order: the 12876.35 of its active, on-hold and closed orders plus the
+    3388.80 of its two cancelled ones.
+  - e08 and e14 likewise count every order line.
+- **The question and the catalog leave it open.**
+  - The questions say "sales", "sold" and "ordered".
+  - The catalog's qualified definition says only that Wholesale counts as its sales "the total of the orders it
+    books". It does not say whether a cancelled order still counts.
+- **The agents read it the other way, and said so.** Where they missed, they left the cancelled orders out.
+  Each of those answers names the alternative it rejected:
+  - "If you want every order ever placed, the total is 200."
+  - On e10, what the cancelled orders add.
+- **Which reading an agent takes varies by model, not by mode.** Haiku's raw arm matched the ground truth on e10
+  where both its catalog runs did not. Sonnet's raw arm matched it on e14.
+- **Taken out, the arms agree.** Without these three questions, the catalog arm answered 36 of 36 for both models
+  and the raw arm 28 and 27 of 36.
+
+Those three questions are a defect of the question set, not a finding about the catalog. The ground truth was
+written before any run and is left as it was. Changing it after the results would score the run against answers
+chosen from them. The defect is recorded here, and the fix belongs before the next run.
+
+The fix is in the model, not in the scoring. "Wholesale's sales" should be a defined concept with its filter
+stated, so the catalog answers whether cancelled orders count instead of leaving it to the reader. Prose in a
+definition did not settle it, which is why a filter should. The questions should then name the concept they ask
+about.
+
+**Not comparable with the 2026-11-18 run.** That run used the demo's company (`acme`), one model, one run per
+question and the catalog and raw modes only. Its baseline texts and tool list also differed: they were pinned
+again for the evolving model. Its figures and these measure different things.
+
+### 2026-11-18: the demo's company, one model, one run
 
 One run per question and mode, made on 2026-11-18 at commit `6b0697a` (clean tree):
 

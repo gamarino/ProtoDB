@@ -1,0 +1,324 @@
+{
+  "id": "e06",
+  "mode": "catalog",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/-home-gamarino-Documentos-proyectos/b40ef28a-2aa1-4389-b1d8-659e4feab2fc/scratchpad/measure-work-claude-sonnet-5-5/usage/run-11/server-1/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6909
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 1073
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 883
+    },
+    {
+      "tool": "query",
+      "request_bytes": 116,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#28194033e158481b8e39e09c4ae74895"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 116,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#6dab825c99ae42a5bca292d4464e5312"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 116,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#cd3e86072b6f48bb9782e8f7be1dbd38"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 116,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#d0ebfda8f0784a82b31f8d8e5bbe9646"
+          ]
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 103,
+      "response_bytes": 133,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.SalesOrder#0a5700b4ada64b0b91457265c4e17bf4"
+        ],
+        "select": [
+          [
+            "number"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 193,
+      "response_bytes": 127,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.OrderLine"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          [
+            "order",
+            "number"
+          ],
+          [
+            "product",
+            "name"
+          ],
+          [
+            "quantity"
+          ],
+          [
+            "agreed_price"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 179,
+      "response_bytes": 1197,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.OrderLine"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          "order.number",
+          "product.name",
+          "quantity",
+          "agreed_price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 130,
+      "response_bytes": 3059,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "number",
+          "date",
+          "state"
+        ],
+        "order_by": [
+          [
+            [
+              "attr",
+              "number"
+            ],
+            "asc"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 119,
+      "response_bytes": 1088,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.OrderLine"
+        ],
+        "select": [
+          "order.number",
+          "product.name",
+          "quantity",
+          "agreed_price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 169,
+      "response_bytes": 1722,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#5d67df3253c0406d98bab540fe6da63c"
+          ],
+          "lines"
+        ],
+        "select": [
+          "product.name",
+          "quantity",
+          "agreed_price",
+          "order.number"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIDyBv0c+0ANkUeFNFfltkGkcm9vdJLEEG9HATu8xkkqksejR4v4NabOAANXFQ=="
+      }
+    }
+  ],
+  "stdout": "The agreed unit price for the gadget on order 1 was **40.56**, in the order's currency, for a quantity of 11. This is the price agreed at the sale, which is not necessarily the product's current list price.\n\nANSWER: 40.56\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 15.901
+}
