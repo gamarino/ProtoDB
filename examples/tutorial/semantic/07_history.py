@@ -169,7 +169,65 @@ now: 0.9 | the export says: 0.5
 the kept report checks: True
 """)
 
-# -- 07-history.md, line 231 ----------------------------------------
+# -- 07-history.md, line 244 ----------------------------------------
+from proto_db.semantic.statements import in_force
+
+FORECAST = {"from": ["extent", "erp.User"], "aggregate": ["sum", ["attr", "forecast"]]}
+OPEN = ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]]
+
+def define_forecast(tr):
+    s = semantic(tr)
+    s.accept(s.propose("defined_concept", "erp.User.forecast", ["sum", "opportunities", ["attr", "amount"], OPEN]),
+             reason="the sales team's forecast: the open deals")
+
+def close_a_deal(tr):
+    s = semantic(tr)
+    lin = s.create("erp.Person", name="Lin Wu", company="Initech")
+    s.create("erp.Opportunity", number=2, title="Support", amount=Decimal("8000"), stage="won", owner=ann, contact=lin)
+
+def won_stays_in(tr):
+    s = semantic(tr)
+    [current] = in_force(s.statements(subject="erp.User.forecast", kind="defined_concept"))
+    s.replace(current["id"], ["sum", "opportunities", ["attr", "amount"], ["!=", ["attr", "stage"], ["const", "lost"]]],
+              reason="the sales director: a won deal stays in the forecast, so it does not drop when a deal closes")
+
+def new_lead(tr):
+    s = semantic(tr)
+    s.create("erp.Opportunity", number=3, title="Training", amount=Decimal("2000"), owner=ann,
+             contact=s.get(deal).contact)
+
+months = {}
+for month, change in (("January", define_forecast), ("February", close_a_deal), ("March", won_stays_in),
+                      ("April", new_lead)):
+    db.run(change, attribution={"agent": "carla"})
+    months[month] = db.history()[0].version                    # the version of the month's report
+
+first = months["January"]
+for month, number in months.items():
+    answer = semantic(as_of(number)).query({**FORECAST, "since": first})
+    changed = [c for c in answer.get("caveats", ()) if c["kind"] == "definition_changed"]
+    print(f"{month:9} {answer['rows'][0]['sum']:>6}", *(f"| {c['element']} changed: {c['changed']}" for c in changed))
+_expect("""
+January    12000
+February   12000
+March      20000 | erp.User.forecast changed: ['expression']
+April      22000 | erp.User.forecast changed: ['expression']
+""")
+
+# -- 07-history.md, line 297 ----------------------------------------
+march = semantic(as_of(months["March"])).query({**FORECAST, "since": first})
+[caveat] = [c for c in march["caveats"] if c["kind"] == "definition_changed"]
+print("since version", caveat["since"]["number"], "read at version", caveat["version"]["number"],
+      "| paths", caveat["paths"])
+for statement in caveat["statements"]:
+    print(f"  v{statement['version']['number']} {statement['status']} by {statement['attribution']['agent']}:",
+          statement["reason"])
+_expect("""
+since version 10 read at version 12 | paths ['/aggregate/1']
+  v12 replaced by carla: the sales director: a won deal stays in the forecast, so it does not drop when a deal closes
+""")
+
+# -- 07-history.md, line 331 ----------------------------------------
 seen = set()
 for entry in reversed(db.history()):
     modules = set(semantic(db.snapshot_at(entry)).catalog()["module_set"]) if entry.version else set()
@@ -184,7 +242,7 @@ erp_crm      version 6
 erp_forecast version 8
 """)
 
-# -- 07-history.md, line 259 ----------------------------------------
+# -- 07-history.md, line 359 ----------------------------------------
 previous = None
 for entry in reversed(db.history()):
     if entry.version < 2:                           # before the deal existed
@@ -199,7 +257,7 @@ _expect("""
 5 proposal
 """)
 
-# -- 07-history.md, line 291 ----------------------------------------
+# -- 07-history.md, line 391 ----------------------------------------
 from proto_db import ProtoValidationError
 
 def read(session, version, name):
@@ -217,9 +275,28 @@ def as_of_value(version, entity, name):
         return f"not in the model at version {version}"
 
 print(as_of_value(7, deal, "close_date"), "|", as_of_value(8, deal, "close_date"), "|", as_of_value(7, deal, "stage"))
-space.close()
 _expect("""
 not in the model at version 7 | None | proposal
+""")
+
+# -- 07-history.md, line 432 ----------------------------------------
+start = months["February"]
+for month in ("February", "March", "April"):
+    answer = semantic(as_of(months[month])).query({**FORECAST, "since": start})
+    print(month, [c["element"] for c in answer.get("caveats", ()) if c["kind"] == "definition_changed"])
+forecast = next(a for a in semantic(as_of(start)).describe("erp.User")["attributes"] if a["name"] == "forecast")
+print("at February the forecast counted a deal when:", forecast["expression"]["ast"][3])
+try:
+    semantic(as_of(months["February"])).query({**FORECAST, "since": months["April"]})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(":")[0])
+space.close()
+_expect("""
+February []
+March ['erp.User.forecast']
+April ['erp.User.forecast']
+at February the forecast counted a deal when: ['in', ['attr', 'stage'], ['const', ['lead', 'qualified', 'proposal']]]
+refused: A query's 'since' names version 13, later than the version the query reads (11)
 """)
 
 print("07_history: OK")

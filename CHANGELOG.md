@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A caveat on answers that span a definition change (issue #8, decision D105; suggested by Jan Gajowiak): a query
+  tree takes `since`, the version a series started at (a `ref` or a version number), and the answer carries a
+  `definition_changed` caveat for each element it reads whose definition differs between the catalog at `since` and
+  the catalog it reads, with the aspects that changed, the terms that read it and the statements that changed it
+  (who, when, why). `SemanticSession.query`, the agent `query` and `check_query` take it; the MCP `query`
+  description states it (the experiment's baseline texts are unchanged); raw mode refuses it. Chapter 7 of the
+  semantic model tutorial runs a forecast series across a redefinition.
 - What a write found outlives the commit report (Task 22k, decision D99): a commit that violates a `warned` or
   `audited` rule also stores its report under the rule in the new root `__semanticWriteReports`, where it stays until
   the next commit that violates the rule or the next audit of it (`__commitReport` still describes only the commit of

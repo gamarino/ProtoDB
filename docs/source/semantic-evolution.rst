@@ -122,6 +122,18 @@ structural rule evaluate differently (accepting, replacing or retracting a ``def
 audited the same way: refused while a stored entity would violate the rule under the new composition, and the
 changing transaction's own writes are checked by its commit (decision D77).
 
+A series that crosses a change of definition (issue #8, decision D105): a query tree takes ``since``, the version a
+series started at (a ``ref`` an answer gave, or a version number), no later than the version it reads and in its
+history. The answer carries, after the rule caveats and before the ``skipped_unknown`` ones, the query caveat
+``definition_changed`` (``{"kind": "definition_changed", "element", "since", "version", "changed", "paths",
+"statements"}``) for each element the query reads, through the expressions of the computed elements it reads (the
+walk of the rule caveats, over the catalogs of both versions), whose definition differs between the two catalogs:
+its kind, value type, expression, meaning, unit, values, enumeration, target and cardinalities, or its qualified
+definitions in force (``added`` or ``removed`` when one catalog lacks it); ``statements`` are the defining statements
+committed in between, with status, attribution and reason. ``SemanticSession.query``, the agent's ``query`` and
+``check_query`` take it; the agent screens a withheld element out and redacts a statement as ``history`` does; raw
+mode refuses it.
+
 Unknown and no value
 --------------------
 

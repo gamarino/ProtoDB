@@ -219,6 +219,106 @@ now: 0.9 | the export says: 0.5
 the kept report checks: True
 ```
 
+## A series across a change of definition
+
+As-of reads answer each point of a trend on its own terms: the forecast of January under January's model, the
+forecast of March under March's. That is exactly right for one point, and it is the trap of a series. When the
+definition changes between two points, the chart jumps with no change in the business, and nothing in either answer
+says so: each one is true of its own version. The obvious defence is to compare the definitions by hand before
+plotting, which every consumer has to remember, and none does on the day it matters.
+
+A query can say which version its series started at. The tree takes `since`, the `ref` an earlier answer gave (or a
+version number from the history), no later than the version it reads. The answer then carries one
+`definition_changed` caveat for every element the query reads whose definition differs between the catalog at
+`since` and the catalog it reads: what it is, its expression, meaning, unit, values, target and cardinality, its
+qualified definitions. "Reads" means what the answer depends on, not only the names in the tree: a sum of a computed
+attribute also reads the attributes inside its expression, as rule caveats do (chapter 10). The caveat lists the
+aspects that changed and the statements that changed them, with their author and reason (statements are chapter 9's
+subject; here one person records a definition and later replaces it). Pass the first point's version to every point,
+and the point after the change says why it is not comparable with the ones before it.
+
+The sales team keeps its forecast as a [defined concept](glossary.md#defined_concept): the open deals of each user.
+In March the sales director decides that a won deal stays in the forecast, so that it does not drop on the day a deal
+closes, and Carla replaces the definition:
+
+```python
+from proto_db.semantic.statements import in_force
+
+FORECAST = {"from": ["extent", "erp.User"], "aggregate": ["sum", ["attr", "forecast"]]}
+OPEN = ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]]
+
+def define_forecast(tr):
+    s = semantic(tr)
+    s.accept(s.propose("defined_concept", "erp.User.forecast", ["sum", "opportunities", ["attr", "amount"], OPEN]),
+             reason="the sales team's forecast: the open deals")
+
+def close_a_deal(tr):
+    s = semantic(tr)
+    lin = s.create("erp.Person", name="Lin Wu", company="Initech")
+    s.create("erp.Opportunity", number=2, title="Support", amount=Decimal("8000"), stage="won", owner=ann, contact=lin)
+
+def won_stays_in(tr):
+    s = semantic(tr)
+    [current] = in_force(s.statements(subject="erp.User.forecast", kind="defined_concept"))
+    s.replace(current["id"], ["sum", "opportunities", ["attr", "amount"], ["!=", ["attr", "stage"], ["const", "lost"]]],
+              reason="the sales director: a won deal stays in the forecast, so it does not drop when a deal closes")
+
+def new_lead(tr):
+    s = semantic(tr)
+    s.create("erp.Opportunity", number=3, title="Training", amount=Decimal("2000"), owner=ann,
+             contact=s.get(deal).contact)
+
+months = {}
+for month, change in (("January", define_forecast), ("February", close_a_deal), ("March", won_stays_in),
+                      ("April", new_lead)):
+    db.run(change, attribution={"agent": "carla"})
+    months[month] = db.history()[0].version                    # the version of the month's report
+
+first = months["January"]
+for month, number in months.items():
+    answer = semantic(as_of(number)).query({**FORECAST, "since": first})
+    changed = [c for c in answer.get("caveats", ()) if c["kind"] == "definition_changed"]
+    print(f"{month:9} {answer['rows'][0]['sum']:>6}", *(f"| {c['element']} changed: {c['changed']}" for c in changed))
+```
+
+Output:
+
+```text
+January    12000
+February   12000
+March      20000 | erp.User.forecast changed: ['expression']
+April      22000 | erp.User.forecast changed: ['expression']
+```
+
+March jumps by 8000 while the business did nothing: the deal won in February was already in the company's books.
+The caveat is on the point, so the chart can say so. Its statements say who changed the definition, at which
+version and why:
+
+```python
+march = semantic(as_of(months["March"])).query({**FORECAST, "since": first})
+[caveat] = [c for c in march["caveats"] if c["kind"] == "definition_changed"]
+print("since version", caveat["since"]["number"], "read at version", caveat["version"]["number"],
+      "| paths", caveat["paths"])
+for statement in caveat["statements"]:
+    print(f"  v{statement['version']['number']} {statement['status']} by {statement['attribution']['agent']}:",
+          statement["reason"])
+```
+
+Output:
+
+```text
+since version 10 read at version 12 | paths ['/aggregate/1']
+  v12 replaced by carla: the sales director: a won deal stays in the forecast, so it does not drop when a deal closes
+```
+
+The caveat comes from the model, not from the numbers: a definition that changed and left a point unchanged is still
+flagged, and a jump with no change of definition (a large deal) carries none. A definition changed by installing a
+module is caught the same way, with an empty `statements` list, since no statement explains it. The agent interface
+takes the same key and gives the same caveat, screened like a rule caveat (chapter 15), and `since` must be a version
+in the history of the version read: a later one, or one of another database, is refused with
+`ProtoValidationError`. To restate the whole series under one definition instead, query every point at the current
+version.
+
 ## Exercises
 
 **1.** At which version did each module arrive? Answer from the history, not from the chapter's code.
@@ -306,7 +406,6 @@ def as_of_value(version, entity, name):
         return f"not in the model at version {version}"
 
 print(as_of_value(7, deal, "close_date"), "|", as_of_value(8, deal, "close_date"), "|", as_of_value(7, deal, "stage"))
-space.close()
 ```
 
 Output:
@@ -317,6 +416,42 @@ not in the model at version 7 | None | proposal
 
 At version 8 the field exists and this deal has no value for it (`None`, absent); at version 7 the question has no
 meaning, and the function says so rather than answering `None`.
+
+</details>
+
+**4.** A second dashboard starts its forecast series in February. Which of its points carry the caveat? Give
+`since` as a version number this time, read what the forecast counted at February with `describe` over that
+version, and check that a series cannot start after the point it reads.
+
+<details>
+<summary>Solution</summary>
+
+`since` takes a version number as well as a `ref`; the point at `since` itself carries no caveat, and a `since` later
+than the version read is refused:
+
+```python
+start = months["February"]
+for month in ("February", "March", "April"):
+    answer = semantic(as_of(months[month])).query({**FORECAST, "since": start})
+    print(month, [c["element"] for c in answer.get("caveats", ()) if c["kind"] == "definition_changed"])
+forecast = next(a for a in semantic(as_of(start)).describe("erp.User")["attributes"] if a["name"] == "forecast")
+print("at February the forecast counted a deal when:", forecast["expression"]["ast"][3])
+try:
+    semantic(as_of(months["February"])).query({**FORECAST, "since": months["April"]})
+except ProtoValidationError as error:
+    print("refused:", str(error).split(":")[0])
+space.close()
+```
+
+Output:
+
+```text
+February []
+March ['erp.User.forecast']
+April ['erp.User.forecast']
+at February the forecast counted a deal when: ['in', ['attr', 'stage'], ['const', ['lead', 'qualified', 'proposal']]]
+refused: A query's 'since' names version 13, later than the version the query reads (11)
+```
 
 </details>
 
