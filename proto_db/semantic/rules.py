@@ -739,9 +739,11 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports, write_reports) 
 #: change of storage changes without changing what is read (the element is paired across the two catalogs by them):
 #: ``name``, ``aliases`` (the names a rename left), ``storage`` (the storage key; a change of type that moves it also
 #: changes ``value_type``, which is compared) and ``inherited_from`` (the type that declared it; the caveat names the
-#: type it is read on when the copy differs).  ``provenance`` (who contributed) changes on any restatement, a label
-#: included, so it is compared only for an element whose implementation the catalog does not hold (a computed
-#: attribute in Python only, no ``expression``), where it is the one trace of a new implementation.
+#: type it is read on when the copy differs).  ``provenance`` (who contributed) also lists the ids of the statements
+#: that composed into the element, a ``pref_label`` included, so it is compared only for an element whose
+#: implementation the catalog does not hold (a computed attribute in Python only, no ``expression``), and then only by
+#: its module entries (fix round 3): a module that restates it supplies a new callable, the one trace of a new
+#: implementation; a statement never does.  A module that restates only the label of such an attribute still counts.
 PRESENTATION_FIELDS = frozenset({"label", "help", "synonyms", "examples", "group", "order"})
 #: Governance (D105, fix round 2): fields that change who may read a value, how it is presented, or whether and how
 #: strongly writes are checked, never what a stored or computed value means or which members a query counts.
@@ -770,11 +772,14 @@ def _norm(value):
 def definition_of(element: Mapping) -> dict:
     """The compared fields of ``element`` (every field but :data:`PRESENTATION_FIELDS`, :data:`GOVERNANCE_FIELDS` and
     :data:`IDENTITY_FIELDS`),
-    normalized; ``provenance`` too for a computed attribute without an ``expression`` (Python only)."""
+    normalized; for a computed attribute without an ``expression`` (Python only), the module entries of its
+    ``provenance`` too (never the ids of the statements that composed into it, which a label alone adds)."""
+    from .statements import is_statement_id
     out = {key: _norm(value) for key, value in element.items()
            if key not in PRESENTATION_FIELDS and key not in GOVERNANCE_FIELDS and key not in IDENTITY_FIELDS}
     if element.get("kind") in ("computed", "computed_stored") and "expression" not in element:
-        out["provenance"] = _norm(element.get("provenance"))
+        out["provenance"] = [entry for entry in _norm(element.get("provenance") or ())
+                             if not is_statement_id(entry)]
     return out
 
 
@@ -858,7 +863,9 @@ def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mappin
     through the expression of every computed attribute, aggregate or defined concept a step reads), walked over
     **both** catalogs and united, on every type a member may have (each of ``types`` and its subtypes in either
     catalog), so an element only one catalog declares, one only the earlier expression read, and a subtype's own
-    restatement of an inherited element are compared too.  An element is paired across the two catalogs by its name on
+    restatement of an inherited element are compared too.  On a type only one catalog has (a subtype added or
+    removed), an inherited copy is compared with the copy of the type it inherits from in the other catalog, so adding
+    an empty subtype changes nothing, and the type's own elements count as added or removed.  An element is paired across the two catalogs by its name on
     the type it is read on, or by a name a rename left (its ``aliases``).  Every field is compared but the presentation
     and identity ones (:func:`definition_of`), and the qualified definitions in force that reach it (``qualified`` and
     ``since_qualified``, from :func:`qualified_definitions`)."""
@@ -880,8 +887,18 @@ def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mappin
                 now = _element(model["entities"], read.type_name, then["name"])
             if now is None and then is None:
                 continue
+            # A type only one catalog has (a subtype added or removed, fix round 3): its inherited copy is compared
+            # with the copy of the type it inherits from in the other catalog, so an inherited element unchanged
+            # there is no change; its own elements (no ``inherited_from``) count as added or removed.
+            now_type = then_type = read.type_name
+            if read.type_name not in since_model["entities"] and now is not None and now.get("inherited_from"):
+                then_type = now["inherited_from"]
+                then = _element(since_model["entities"], then_type, now["name"], tuple(now.get("aliases", ())))
+            elif read.type_name not in model["entities"] and then is not None and then.get("inherited_from"):
+                now_type = then["inherited_from"]
+                now = _element(model["entities"], now_type, then["name"])
             key = (read.type_name, (now or then)["name"])
-            entry = pairs.setdefault(key, [now, then, []])
+            entry = pairs.setdefault(key, [now, then, [], now_type, then_type])
             entry[2].append(read.path)
 
     def same_as_owner(type_name, name, element, catalog, other_name) -> bool:
@@ -892,27 +909,29 @@ def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mappin
         return copy is not None and definition_of(copy) == definition_of(element)
 
     found: dict = {}
-    for (type_name, name), (now, then, paths) in pairs.items():
+    for (type_name, name), (now, then, paths, now_type, then_type) in pairs.items():
         keys = {(type_name, name)}
-        keys |= {(e.get("inherited_from", type_name), e["name"]) for e in (now, then) if e is not None}
+        keys |= {(e.get("inherited_from", on), e["name"]) for e, on in ((now, now_type), (then, then_type))
+                 if e is not None}
         keys |= {(type_name, e["name"]) for e in (now, then) if e is not None}
         if now is None or then is None:
             changed = ["removed" if now is None else "added"]
         else:
             ours, theirs = definition_of(now), definition_of(then)
             changed = sorted(field for field in set(ours) | set(theirs) if ours.get(field) != theirs.get(field))
-            if _qualified_on(model, qualified, type_name, now["name"]) != \
-                    _qualified_on(since_model, since_qualified, type_name, then["name"]):
+            if _qualified_on(model, qualified, now_type, now["name"]) != \
+                    _qualified_on(since_model, since_qualified, then_type, then["name"]):
                 changed.append("qualified_definitions")
         if not changed:
             continue
         declared = now if now is not None else then
         # Named on the type that declares it, unless this type's copy differs from the declaring type's (a subtype's
         # own restatement): then on the type it is read on, where its definition changed.
-        inherited = all(same_as_owner(type_name, name, e, c, e["name"])
-                        and _qualified_on(c, q, type_name, e["name"]) ==
-                        _qualified_on(c, q, e.get("inherited_from", type_name), e["name"])
-                        for e, c, q in ((now, model, qualified), (then, since_model, since_qualified))
+        inherited = all(same_as_owner(on, name, e, c, e["name"])
+                        and _qualified_on(c, q, on, e["name"]) ==
+                        _qualified_on(c, q, e.get("inherited_from", on), e["name"])
+                        for e, c, q, on in ((now, model, qualified, now_type),
+                                            (then, since_model, since_qualified, then_type))
                         if e is not None)
         owner = declared.get("inherited_from", type_name) if inherited else type_name
         element = f"{owner}.{declared['name']}"

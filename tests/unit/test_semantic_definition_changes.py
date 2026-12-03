@@ -21,6 +21,7 @@ import pytest
 from proto_db import MemoryStorage, ObjectSpace, ProtoValidationError
 from proto_db.agent import mcp_server, operations
 from proto_db.semantic import semantic
+from proto_db.semantic import rules
 from proto_db.semantic.entities import query_stored
 from tests.unit.semantic_modules import MAPPING
 
@@ -530,3 +531,81 @@ def test_m5_a_qualified_definition_on_a_subtype_s_inherited_copy_is_compared():
         assert [s["reason"] for s in found["dcs.Big.score"]["statements"]] == ["retail"]
     finally:
         space.close()
+
+
+# -- fix round 3 (re-review R-C1, R-I1) ------------------------------------------------------------------------
+
+AMOUNT_N = {"from": ["extent", "dcn.Deal"], "aggregate": ["sum", ["attr", "amount"]]}
+PYSCORE_N = {"from": ["extent", "dcn.Deal"], "aggregate": ["sum", ["attr", "pyscore"]]}
+
+
+def _new_space():
+    space, other = _space("dcn_base")
+    other.run(lambda tr: semantic(tr).create("dcn.Deal", amount=Decimal(5)))
+    return space, other
+
+
+def test_rc1_an_empty_subtype_added_gives_no_caveat():
+    space, other = _new_space()
+    try:
+        since = other.history()[0].version
+        other.run(lambda tr: tr.install_module("dcn_sub"))
+        for tree in (AMOUNT_N, PYSCORE_N, {"from": ["extent", "dcn.Big"], "aggregate": ["sum", ["attr", "amount"]]}):
+            answer = _query(other, {**tree, "since": since})
+            assert _definitions(answer) == {}, tree
+    finally:
+        space.close()
+
+
+def test_rc1_an_empty_subtype_removed_gives_no_caveat():
+    # No module can be uninstalled, so the removal is the same pair of catalogs read the other way round.
+    space, other = _new_space()
+    try:
+        before = other.history()[0]
+        other.run(lambda tr: tr.install_module("dcn_sub"))
+        after = other.history()[0]
+        models = [semantic(other.snapshot_at(entry))._verified() for entry in (before, after)]
+        for tree in (AMOUNT_N, PYSCORE_N):
+            assert rules.definition_changes(models[0], models[1], ["dcn.Deal"], tree, {}, {}) == []
+            assert rules.definition_changes(models[1], models[0], ["dcn.Deal"], tree, {}, {}) == []
+    finally:
+        space.close()
+
+
+def test_rc1_a_subtype_that_restates_amount_gives_a_caveat_on_the_subtype():
+    space, other = _new_space()
+    try:
+        since = other.history()[0].version
+        other.run(lambda tr: tr.install_module("dcn_rich"))
+        answer = _query(other, {**AMOUNT_N, "since": since})
+        assert {e: c["changed"] for e, c in _definitions(answer).items()} == {"dcn.Rich.amount": ["unit"]}
+        before = other.snapshot_at(next(e for e in other.history() if e.version == since))
+        then, now = semantic(before)._verified(), semantic(other.snapshot_at(other.history()[0]))._verified()
+        [removed] = rules.definition_changes(then, now, ["dcn.Deal"], AMOUNT_N, {}, {})
+        assert (removed.element, removed.changed) == ("dcn.Rich.amount", ["unit"])
+    finally:
+        space.close()
+
+
+def test_ri1_a_label_on_a_python_computed_gives_no_caveat():
+    space, other = _new_space()
+    try:
+        since = other.history()[0].version
+
+        def label(tr):
+            s = semantic(tr)
+            s.accept(s.propose("pref_label", "dcn.Deal.pyscore", {"en": "Score"}), reason="label")
+        other.run(label, attribution=CARLA)
+        answer = _query(other, {**PYSCORE_N, "since": since})
+        assert answer["rows"] == [{"sum": Decimal("10")}]
+        assert _definitions(answer) == {}
+    finally:
+        space.close()
+
+
+def test_ri1_a_python_computed_still_compares_its_module_entries():
+    element = {"name": "x", "kind": "computed", "languages": ["python"]}
+    assert rules.definition_of({**element, "provenance": ["m1", "stmt#" + "0" * 32]}) == \
+        rules.definition_of({**element, "provenance": ["m1"]})
+    assert rules.definition_of({**element, "provenance": ["m1", "m2"]}) != \
+        rules.definition_of({**element, "provenance": ["m1"]})

@@ -258,7 +258,7 @@ as before:  [{'sum': Decimal('37000')}] at version 4
 as_of:      [{'sum': '37000'}]
 """)
 
-# -- 02a-query-reference.md, line 454 ----------------------------------------
+# -- 02a-query-reference.md, line 455 ----------------------------------------
 answer = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "lead"]], "select": ["number"]},
                  members=True)
 [lead] = answer["members"]
@@ -267,7 +267,7 @@ _expect("""
 [{'number': 4}] deal 4 True
 """)
 
-# -- 02a-query-reference.md, line 486 ----------------------------------------
+# -- 02a-query-reference.md, line 487 ----------------------------------------
 closed = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]], "aggregate": ["count"]}
 for finding in diagnose(s, closed):
     print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
@@ -279,7 +279,7 @@ True
 {'from': ['extent', 'erp.Opportunity'], 'plan': None, 'indexed': [], 'residual': [['==', ['attr', 'stage'], ['const', 'won']]]}
 """)
 
-# -- 02a-query-reference.md, line 512 ----------------------------------------
+# -- 02a-query-reference.md, line 513 ----------------------------------------
 tr.abort()
 db.run(lambda tr: semantic(tr).update(deals[4], stage="invoiced"))      # a stage the list does not have
 tr = db.new_transaction()
@@ -292,7 +292,7 @@ _expect("""
 True [{'number': 5, 'stage': 'invoiced'}]
 """)
 
-# -- 02a-query-reference.md, line 546 ----------------------------------------
+# -- 02a-query-reference.md, line 547 ----------------------------------------
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
                              "where": [">", ["attr", "close_date"], ["const", {"date": "2026-11-01"}]],
                              "select": ["number", "amount", "close_date"]})

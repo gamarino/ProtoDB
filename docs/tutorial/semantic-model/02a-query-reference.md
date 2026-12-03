@@ -427,14 +427,15 @@ definition differs between the catalog at `since` and the catalog it reads, in e
 `changed` lists, sorted, the catalog fields of the element that differ (`expression`, `meaning`, `unit`, `values`,
 `default`, `kind`, `value_type`, `target`, `cardinality` and every other field the catalog states, a field a later
 release adds included), plus `qualified_definitions` for the qualified definitions in force, and
-`provenance` for a computed attribute written in Python, whose code the catalog does not hold; or `added` or
+`provenance` for a computed attribute written in Python, whose code the catalog does not hold (the modules that
+contributed it; a label statement is not one); or `added` or
 `removed` when only one of the two catalogs has the element. Presentation (`label`, `help`, `synonyms`, `examples`,
 `group`, `order`), governance (`sensitivity`, `certification`, `deprecated`, `caveats`, `required`, `transitions`, `indexed`,
 `on_delete`, the enforcement and level markers: who may read a value, how it is found and how writes are checked,
 never what it means) and
 names (`name`, `aliases`, `storage`) are not compared, so a rename or a promotion alone carries nothing.
 The elements compared are those the terms read on every type a member may have (a subtype's own restatement is named
-on the subtype), and the roles of a `via` origin (paths `/from/<i>`). `paths` are the terms of the tree that read the
+on the subtype; a subtype added or removed in between changes nothing it only inherits), and the roles of a `via` origin (paths `/from/<i>`). `paths` are the terms of the tree that read the
 element. `statements` are the statements that changed what is in force about it (acceptances, replacements and
 retractions of definitions, defined concepts, migrations, data extensions; not open or withdrawn proposals)
 committed after `since` and up to the version read: who changed it, when and why; empty when a module install made

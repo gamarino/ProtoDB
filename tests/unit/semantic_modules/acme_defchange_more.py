@@ -6,7 +6,10 @@
 - ``dcd_gov``: restates ``dcd.Deal.amount`` with governance only (a sensitivity, a certification, a deprecation and a
   caveat): no change of what the amount means;
 - ``dcs_base`` and ``dcs_v2``: ``dcs.Big``, a subtype of ``dcs.Deal``, whose own restatement of the inherited
-  computed ``score`` changes its expression.
+  computed ``score`` changes its expression;
+- ``dcn_base``, ``dcn_sub`` and ``dcn_rich`` (fix round 3): ``dcn.Deal`` with a Python-only computed ``pyscore``;
+  ``dcn_sub`` adds the empty subtype ``dcn.Big`` (no change of any definition), ``dcn_rich`` the subtype ``dcn.Rich``
+  that restates ``amount`` with a unit (a change, on the subtype).
 """
 from decimal import Decimal
 
@@ -19,6 +22,9 @@ v2 = module("dcd_v2", depends=("dcd_base",))
 governance = module("dcd_gov", depends=("dcd_base",))
 sub_base = module("dcs_base")
 sub_v2 = module("dcs_v2", depends=("dcs_base",))
+new_base = module("dcn_base")
+new_sub = module("dcn_sub", depends=("dcn_base",))
+new_rich = module("dcn_rich", depends=("dcn_base",))
 
 
 class Rep(DBObject):
@@ -71,3 +77,22 @@ class DealGovernance(Extension):
 
     amount = Field(Decimal, required=True, sensitivity="secret", certification="finance", deprecated=True,
                    caveats="Before taxes")
+
+
+class NewDeal(DBObject):
+    __type_name__ = "dcn.Deal"
+    __registry_module__ = "dcn_base"
+    amount = Field(Decimal, required=True)
+    pyscore = Computed(lambda d: d.amount * 2)
+
+
+class NewBig(NewDeal):
+    __type_name__ = "dcn.Big"
+    __registry_module__ = "dcn_sub"
+
+
+class NewRich(NewDeal):
+    __type_name__ = "dcn.Rich"
+    __registry_module__ = "dcn_rich"
+
+    amount = Field(Decimal, required=True, unit="EUR")
