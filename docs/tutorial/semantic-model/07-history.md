@@ -230,10 +230,11 @@ plotting, which every consumer has to remember, and none does on the day it matt
 A query can say which version its series started at. The tree takes `since`, the `ref` an earlier answer gave (or a
 version number from the history), no later than the version it reads. The answer then carries one
 `definition_changed` caveat for every element the query reads whose definition differs between the catalog at
-`since` and the catalog it reads: what it is, its expression, meaning, unit, values, target and cardinality, its
-qualified definitions. "Reads" means what the answer depends on, not only the names in the tree: a sum of a computed
-attribute also reads the attributes inside its expression, as rule caveats do (chapter 10). The caveat lists the
-aspects that changed and the statements that changed them, with their author and reason (statements are chapter 9's
+`since` and the catalog it reads: every field the catalog states about it (what it is, its expression, meaning,
+unit, values, default, target and cardinality, its qualified definitions...) but its presentation (label, help,
+synonyms, examples, form layout) and its names. "Reads" means what the answer depends on, not only the names in the tree: a sum of a computed
+attribute also reads the attributes inside its expression, as rule caveats do (chapter 10), and a `via` origin reads
+its roles. The caveat lists the fields that changed and the statements that changed them, with their author and reason (statements are chapter 9's
 subject; here one person records a definition and later replaces it). Pass the first point's version to every point,
 and the point after the change says why it is not comparable with the ones before it.
 
@@ -313,7 +314,10 @@ since version 10 read at version 12 | paths ['/aggregate/1']
 
 The caveat comes from the model, not from the numbers: a definition that changed and left a point unchanged is still
 flagged, and a jump with no change of definition (a large deal) carries none. A definition changed by installing a
-module is caught the same way, with an empty `statements` list, since no statement explains it. The agent interface
+module is caught the same way (a new expression, meaning, unit or default; for a computed attribute written in Python,
+whose code the catalog does not hold, the change of the modules that contributed it), with an empty `statements`
+list, since no statement explains it. The meaning of a single value (a `value_meaning` note, chapter 9) is a note,
+not part of the element's definition, and is not compared. The agent interface
 takes the same key and gives the same caveat, screened like a rule caveat (chapter 15), and `since` must be a version
 in the history of the version read: a later one, or one of another database, is refused with
 `ProtoValidationError`. To restate the whole series under one definition instead, query every point at the current

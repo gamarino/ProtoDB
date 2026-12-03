@@ -445,6 +445,9 @@ def _check_verified_query(model: Mapping, kind: str, value) -> None:
     if type(value["question"]) is not str or not value["question"].strip():
         raise _invalid("the question of a 'verified_query' statement is a non-empty str")
     _check_parameters(value)
+    if isinstance(value["tree"], Mapping) and "since" in value["tree"]:
+        raise _invalid("the tree of a 'verified_query' statement does not fix 'since': where a series starts belongs "
+                       "to whoever runs it, so pass 'since' with the reference ({'verified': id, 'since': version})")
     try:
         check_query(without_parameters(plain(value["tree"])))
     except (ProtoValidationError, ProtoNotSupportedError) as error:

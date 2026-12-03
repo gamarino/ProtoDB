@@ -424,13 +424,20 @@ definition differs between the catalog at `since` and the catalog it reads, in e
  "statements": [{"id", "kind", "status", "version": {"number"}, "attribution", "reason"}]}
 ```
 
-`changed` lists, sorted, the aspects that differ: `kind`, `value_type`, `expression`, `meaning`, `unit`, `values`,
-`enumeration`, `target`, `cardinality`, `inverse_cardinality` and `qualified_definitions`; or `added` or `removed`
-when only one of the two catalogs has the element. Labels, help, synonyms and examples are presentation and are not
-compared. `paths` are the terms of the tree that read the element. `statements` are the statements that defined it
-(definitions, defined concepts, migrations, data extensions) committed after `since` and up to the version read:
-who changed it, when and why; empty when a module install made the change. A `since` equal to the version read
-carries nothing; a later one, one of another database, or a value that is no version is refused with
+`changed` lists, sorted, the catalog fields of the element that differ (`expression`, `meaning`, `unit`, `values`,
+`default`, `kind`, `value_type`, `target`, `cardinality`, `required` and every other field the catalog states, a
+field a later release adds included), plus `qualified_definitions` for the qualified definitions in force, and
+`provenance` for a computed attribute written in Python, whose code the catalog does not hold; or `added` or
+`removed` when only one of the two catalogs has the element. Presentation (`label`, `help`, `synonyms`, `examples`,
+`group`, `order`) and names (`name`, `aliases`, `storage`) are not compared, so a rename alone carries nothing.
+The elements compared are those the terms read on every type a member may have (a subtype's own restatement is named
+on the subtype), and the roles of a `via` origin (paths `/from/<i>`). `paths` are the terms of the tree that read the
+element. `statements` are the statements that changed what is in force about it (acceptances, replacements and
+retractions of definitions, defined concepts, migrations, data extensions; not open or withdrawn proposals)
+committed after `since` and up to the version read: who changed it, when and why; empty when a module install made
+the change. The meaning of one value (`value_meaning`) is a note and is not compared. A `since` equal to the version read
+carries nothing (inside a transaction that installed a module or changed a statement, its own catalog is compared
+with that version); a later one, one of another database, or a value that is no version is refused with
 `ProtoValidationError`, and so is `since` in raw mode, which has no catalog to compare. Every point of a series passes
 the first point's version, so the point after a change carries the caveat. Chapter 7 runs a forecast series across a
 change of definition ([a series across a change of definition](07-history.md#a-series-across-a-change-of-definition)).

@@ -76,12 +76,16 @@ _NOT_COMPUTED = ("stated under qualifiers, so no query computes this definition:
 #: a definition (its meaning, qualified or not), a defined concept (its expression), a migration (its name, type or
 #: structure) and a data extension (the elements a data module declares).  Labels, notes and rule levels are not.
 DEFINING_KINDS = frozenset({"definition", "defined_concept", "migration", "data_extension"})
+#: What a statement record did that changed what is in force (:func:`~proto_db.semantic.statements.act`), and so
+#: belongs in a ``definition_changed`` caveat: an open proposal and a withdrawn one changed nothing (fix round 1, M2).
+TOOK_EFFECT = frozenset({"accepted", "replaced", "retracted"})
 
 
 def _statement_keys(item: Mapping, model: Mapping, since_model: Mapping, by_id: Mapping) -> set:
-    """The ``(type, element name)`` the statement record ``item`` is about, in either catalog: its subject (``Type.name``
-    or ``Type.name=value``) resolved in ``model`` and in ``since_model``; for a data extension (subject a type), each
-    element its value states, or that of the statement it closes (a withdrawal or a retraction holds no value)."""
+    """The ``(type, element name)`` the statement record ``item`` is about, in either catalog: its subject
+    (``Type.name``; no defining kind takes a ``Type.name=value`` subject) resolved in ``model`` and in ``since_model``;
+    for a data extension (subject a type), each element its value states, or that of the statement it closes (a
+    withdrawal or a retraction holds no value)."""
     found: set = set()
     if item["kind"] == "data_extension":
         value = item["value"]
@@ -91,7 +95,7 @@ def _statement_keys(item: Mapping, model: Mapping, since_model: Mapping, by_id: 
             if "scope" not in element:
                 found.add((item["subject"], element["name"]))
         return found
-    path = item["subject"].partition("=")[0]
+    path = item["subject"]
     for catalog in (model, since_model):
         resolved = _statements.resolve_subject(catalog["entities"], path)
         if resolved is not None and resolved[1] is not None:
@@ -762,7 +766,8 @@ class SemanticSession:
 
     def _since_version(self, since):
         """The version a query's ``since`` names, as ``(snapshot, {"number", "ref"})``, or ``None`` when it is the
-        version the session reads (no definition can differ).  ``since`` is the ``ref`` an answer gave or a version
+        version the session reads and the session reads that version's stored catalog (no definition can differ; a
+        transaction with pending installs or statement changes compares its own catalog with its base).  ``since`` is the ``ref`` an answer gave or a version
         number (``history``'s); it must name the version read or one before it **in its history**: a later version,
         a ref of another database or one that does not decode, a number past the version read, and anything else are
         ``ProtoValidationError`` (checked by walking back from the version read to it, so the cost grows with how far
@@ -771,6 +776,10 @@ class SemanticSession:
         read = self._read_snapshot()
         number = read.version
         database = read.database
+        # A transaction whose own installs or statement changes alter the catalog it reads compares that catalog with
+        # its base too: the version read is the base, the catalog read is not (fix round 1, I4).
+        same = (read, {"number": read.version, "ref": base64.b64encode(read.ref).decode("ascii")}) \
+            if self._pending_catalog() else None
         if isinstance(since, str):
             try:
                 target = database.snapshot_at(since)
@@ -778,7 +787,7 @@ class SemanticSession:
                 raise ProtoValidationError(f"A query's 'since' is not the 'ref' of a version of this database: "
                                            f"{error}") from None
             if target.ref == read.ref:
-                return None
+                return same
             wanted = target.version
         elif type(since) is int and since >= 0:
             target, wanted = None, since
@@ -789,7 +798,7 @@ class SemanticSession:
             raise ProtoValidationError(f"A query's 'since' names version {wanted}, later than the version the query "
                                        f"reads ({number}): a series starts no later than the point it reads")
         if wanted == number and target is None:
-            return None
+            return same
         for entry in database._versions_from(read):
             if entry.version == wanted:
                 found = database.snapshot_at(entry)
@@ -801,14 +810,26 @@ class SemanticSession:
         raise ProtoValidationError(f"A query's 'since' names a version ({wanted}) that is not in the history of the "
                                    f"version the query reads ({number})")
 
+    def _pending_catalog(self) -> bool:
+        """Whether the catalog the session reads is its transaction's own (pending installs or statement status
+        changes), not the stored catalog of the version it started from."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return False
+        with source._lock:
+            source._check_active()
+            return bool(source._registry_pending()) or bool(source._statements_change)
+
     def _definition_caveats(self, model: Mapping, types, tree: Mapping, since) -> list:
         """The ``definition_changed`` caveats of the query ``tree`` over members of ``types``, read through ``model``
         (the catalog of the version the session reads), against the catalog of ``since`` (:meth:`_since_version`):
         one per element the tree reads whose definition differs (:func:`~proto_db.semantic.rules.definition_changes`),
         ``{"kind": "definition_changed", "element", "since", "version", "changed", "paths", "statements"}``, in element
-        order.  ``statements`` are the committed statements about the element (its subject, a value of it, or a data
-        extension that states it) of a kind that defines (:data:`DEFINING_KINDS`) whose commit produced a version in
-        ``(since, version read]``, in commit order: ``{"id", "kind", "status", "version": {"number"}, "attribution",
+        order.  ``statements`` are the committed statements about the element (its subject, or a data extension that
+        states it) of a kind that defines (:data:`DEFINING_KINDS`) that changed what is in force (accepted, replaced or
+        retracted, :data:`TOOK_EFFECT`) and whose commit produced a version in ``(since, version read]``, in commit
+        order: ``{"id", "kind", "status", "version": {"number"}, "attribution",
         "reason"}``, ``status`` what the record did (:func:`~proto_db.semantic.statements.act`, as ``history`` says it)
         and ``attribution`` who wrote it (:func:`~proto_db.semantic.statements.attributions`).  Empty when a module
         install made the change: no statement explains it.  A version without a catalog (before the first install)
@@ -830,6 +851,7 @@ class SemanticSession:
                   if item["transaction"] is not None and since_version["number"] < item["transaction"] <= read.version
                   and item["kind"] in DEFINING_KINDS]
         by_id = {item["id"]: item for item in stored}
+        window = [item for item in window if _statements.act(item, by_id) in TOOK_EFFECT]
         about = {change.element: [item for item in window
                                   if _statement_keys(item, model, since_model, by_id) & change.keys]
                  for change in changes}

@@ -169,7 +169,7 @@ now: 0.9 | the export says: 0.5
 the kept report checks: True
 """)
 
-# -- 07-history.md, line 244 ----------------------------------------
+# -- 07-history.md, line 245 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 FORECAST = {"from": ["extent", "erp.User"], "aggregate": ["sum", ["attr", "forecast"]]}
@@ -214,7 +214,7 @@ March      20000 | erp.User.forecast changed: ['expression']
 April      22000 | erp.User.forecast changed: ['expression']
 """)
 
-# -- 07-history.md, line 297 ----------------------------------------
+# -- 07-history.md, line 298 ----------------------------------------
 march = semantic(as_of(months["March"])).query({**FORECAST, "since": first})
 [caveat] = [c for c in march["caveats"] if c["kind"] == "definition_changed"]
 print("since version", caveat["since"]["number"], "read at version", caveat["version"]["number"],
@@ -227,7 +227,7 @@ since version 10 read at version 12 | paths ['/aggregate/1']
   v12 replaced by carla: the sales director: a won deal stays in the forecast, so it does not drop when a deal closes
 """)
 
-# -- 07-history.md, line 331 ----------------------------------------
+# -- 07-history.md, line 335 ----------------------------------------
 seen = set()
 for entry in reversed(db.history()):
     modules = set(semantic(db.snapshot_at(entry)).catalog()["module_set"]) if entry.version else set()
@@ -242,7 +242,7 @@ erp_crm      version 6
 erp_forecast version 8
 """)
 
-# -- 07-history.md, line 359 ----------------------------------------
+# -- 07-history.md, line 363 ----------------------------------------
 previous = None
 for entry in reversed(db.history()):
     if entry.version < 2:                           # before the deal existed
@@ -257,7 +257,7 @@ _expect("""
 5 proposal
 """)
 
-# -- 07-history.md, line 391 ----------------------------------------
+# -- 07-history.md, line 395 ----------------------------------------
 from proto_db import ProtoValidationError
 
 def read(session, version, name):
@@ -279,7 +279,7 @@ _expect("""
 not in the model at version 7 | None | proposal
 """)
 
-# -- 07-history.md, line 432 ----------------------------------------
+# -- 07-history.md, line 436 ----------------------------------------
 start = months["February"]
 for month in ("February", "March", "April"):
     answer = semantic(as_of(months[month])).query({**FORECAST, "since": start})

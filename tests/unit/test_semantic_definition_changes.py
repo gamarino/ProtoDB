@@ -78,6 +78,12 @@ def db():
     space.close()
 
 
+def _in_force(s, subject: str) -> str:
+    from proto_db.semantic.statements import in_force
+    [item] = in_force(s.statements(subject=subject))
+    return item["id"]
+
+
 def _query(db, tree, version=None):
     source = db.new_transaction() if version is None else db.snapshot_at(
         next(entry for entry in db.history() if entry.version == version))
@@ -143,7 +149,8 @@ def test_an_element_only_one_catalog_has_is_added_or_removed(db):
     added = _definitions(_query(db, {**FORECAST, "since": 4}))
     assert list(added) == ["dc.Rep.forecast"]
     assert added["dc.Rep.forecast"]["changed"] == ["added"]
-    assert [s["status"] for s in added["dc.Rep.forecast"]["statements"]] == ["proposed", "accepted", "replaced"]
+    # what took effect only: the proposal of version 5 changed nothing (fix round 1, M2)
+    assert [s["status"] for s in added["dc.Rep.forecast"]["statements"]] == ["accepted", "replaced"]
     # weighted was read by forecast's expression at version 5 only, and is retracted since
     removed = _definitions(_query(db, {**FORECAST, "since": 5}))
     assert removed["dc.Deal.weighted"]["changed"] == ["removed"]
@@ -244,6 +251,8 @@ def test_the_agent_screens_a_withheld_element_and_keeps_what_history_shows(db):
 
 
 def test_the_agent_redacts_a_statement_history_redacts():
+    # forecast summed the personal margin from version 3 to version 4; today it sums the amounts.  The acceptance of
+    # version 3 states an expression that reads margin: history redacts it, and so does the caveat.
     space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
     try:
         other = space.new_database("dc")
@@ -254,19 +263,22 @@ def test_the_agent_redacts_a_statement_history_redacts():
             s.accept(s.propose("defined_concept", "dc.Rep.forecast", ["sum", "deals", ["attr", "amount"]]),
                      reason="the amounts")
         other.run(define, attribution=CARLA)
-        other.run(lambda tr: semantic(tr).propose("defined_concept", "dc.Rep.forecast",
+        other.run(lambda tr: semantic(tr).replace(_accepted(semantic(tr), "dc.Rep.forecast"),
                                                   ["sum", "deals", ["attr", "margin"]], reason="the margins"),
                   attribution={"agent": "eve"})
+        other.run(lambda tr: semantic(tr).replace(_in_force(semantic(tr), "dc.Rep.forecast"),
+                                                  ["sum", "deals", ["attr", "amount"]], reason="back to the amounts"),
+                  attribution=CARLA)
         program = _definitions(_query(other, {**FORECAST, "since": 1}))["dc.Rep.forecast"]
-        assert [s["reason"] for s in program["statements"]] == [None, "the amounts", "the margins"]
+        assert [s["reason"] for s in program["statements"]] == ["the amounts", "the margins", "back to the amounts"]
         [agent] = [c for c in operations.query(other, {**FORECAST, "since": 1})["caveats"]
                    if c["kind"] == "definition_changed"]
         history = {s["id"]: s for s in operations.history(other, "dc.Rep.forecast")["statements"]}
-        proposal = agent["statements"][-1]
-        assert "reason" not in proposal and proposal["redacted"] == history[proposal["id"]]["redacted"]
-        assert proposal["redacted"] == {"reads": {"type_name": "dc.Deal", "name": "margin", "sensitivity": "personal"}}
-        assert proposal["attribution"] == {"agent": "eve"} == history[proposal["id"]]["attribution"]
-        for statement in agent["statements"][:-1]:
+        margins = agent["statements"][1]
+        assert "reason" not in margins and margins["redacted"] == history[margins["id"]]["redacted"]
+        assert margins["redacted"] == {"reads": {"type_name": "dc.Deal", "name": "margin", "sensitivity": "personal"}}
+        assert margins["attribution"] == {"agent": "eve"} == history[margins["id"]]["attribution"]
+        for statement in (agent["statements"][0], agent["statements"][2]):
             assert "redacted" not in statement and "redacted" not in history[statement["id"]]
     finally:
         space.close()
@@ -301,3 +313,175 @@ def test_a_verified_query_reference_takes_since(db):
 def test_the_mcp_query_description_tells_about_since(db):
     assert "\"since\"" in mcp_server._QUERY_HELP and "definition_changed" in mcp_server._QUERY_HELP
     assert "\"since\"" not in mcp_server._BASELINE_QUERY_HELP        # the experiment's baseline text is unchanged
+
+
+# -- fix round 1: regressions of the review's findings -----------------------------------------------------------
+
+def _space(*modules):
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    database = space.new_database("x")
+    for name in modules:
+        database.run(lambda tr, name=name: tr.install_module(name))
+    return space, database
+
+
+def test_c1_a_new_default_and_i1_a_new_python_implementation_are_caveats():
+    space, other = _space("dcd_base")
+    try:
+        def load(tr):
+            s = semantic(tr)
+            rep = s.create("dcd.Rep", login="a")
+            s.create("dcd.Deal", amount=Decimal(10), owner=rep)          # the stage is the default
+        other.run(load)                                                    # version 2
+        other.run(lambda tr: tr.install_module("dcd_v2"))                  # version 3
+        pipeline = _query(other, {"from": ["extent", "dcd.Rep"], "aggregate": ["sum", ["attr", "pipeline"]],
+                                  "since": 2})
+        assert pipeline["rows"] == [{}] or pipeline["rows"] == [{"sum": Decimal("0")}]
+        assert _definitions(pipeline)["dcd.Deal.stage"]["changed"] == ["default"]
+        pyval = _query(other, {"from": ["extent", "dcd.Deal"], "aggregate": ["sum", ["attr", "pyval"]], "since": 2})
+        assert pyval["rows"] == [{"sum": Decimal("30")}]
+        assert _definitions(pyval)["dcd.Deal.pyval"]["changed"] == ["provenance"]
+    finally:
+        space.close()
+
+
+def test_c1_a_presentation_change_and_a_rename_give_no_caveat():
+    from proto_db.semantic.rules import definition_changes
+    element = {"name": "amount", "kind": "field", "value_type": "decimal", "meaning": "m", "provenance": ["a"]}
+    renamed = {**element, "name": "total", "aliases": ["amount"], "storage": "amount", "label": {"en": "Total"},
+               "help": {"en": "h"}, "synonyms": ["sum"], "examples": [1], "group": "g", "order": 1,
+               "provenance": ["a", "b"]}
+    before = {"entities": {"t.T": {"attributes": [element]}}}
+    after = {"entities": {"t.T": {"attributes": [renamed]}}}
+    tree = {"from": ["extent", "t.T"], "aggregate": ["sum", ["attr", "total"]]}
+    assert definition_changes(after, before, ["t.T"], tree, {}, {}) == []
+    unknown = {"entities": {"t.T": {"attributes": [{**renamed, "future_field": True}]}}}
+    [change] = definition_changes(unknown, before, ["t.T"], tree, {}, {})
+    assert change.changed == ["future_field"]                    # a field not listed counts (fail closed)
+
+
+def test_i2_a_subtype_s_own_restatement_is_compared_and_named_on_the_subtype():
+    space, other = _space("dcs_base")
+    try:
+        def load(tr):
+            s = semantic(tr)
+            s.create("dcs.Deal", amount=Decimal(1))
+            s.create("dcs.Big", amount=Decimal(2))
+        other.run(load)
+        other.run(lambda tr: tr.install_module("dcs_v2"))
+        tree = {"from": ["extent", "dcs.Deal"], "aggregate": ["sum", ["attr", "score"]], "since": 2}
+        answer = _query(other, tree)
+        assert answer["rows"] == [{"sum": Decimal("21")}]
+        assert {e: c["changed"] for e, c in _definitions(answer).items()} == {"dcs.Big.score": ["expression"]}
+        narrowed = _definitions(_query(other, {**tree, "of_type": "dcs.Big"}))
+        assert list(narrowed) == ["dcs.Big.score"]
+    finally:
+        space.close()
+
+
+def test_i3_the_roles_of_a_via_origin_are_compared():
+    space, other = _space("dc_base")
+    try:
+        rep = other.run(lambda tr: semantic(tr).create("dc.Rep", login="ann"))
+
+        def redefine(tr):
+            s = semantic(tr)
+            s.accept(s.propose("definition", "dc.Rep.deals", {"en": "only the deals the rep closed"}),
+                     reason="redefined")
+        other.run(redefine, attribution=CARLA)
+        tree = {"from": ["via", ["cell", rep.name], "deals"], "aggregate": ["sum", ["attr", "amount"]], "since": 2}
+        caveat = _definitions(_query(other, tree))["dc.Rep.deals"]
+        assert caveat["changed"] == ["meaning"] and caveat["paths"] == ["/from/2"]
+        assert [s["reason"] for s in caveat["statements"]] == ["redefined"]
+    finally:
+        space.close()
+
+
+def test_i4_a_transaction_s_pending_install_is_compared_with_its_base():
+    space, other = _space("dc_base")
+    try:
+        def load(tr):
+            s = semantic(tr)
+            ann = s.create("dc.Rep", login="ann")
+            for amount, stage in (("100", "open"), ("50", "won")):
+                s.create("dc.Deal", amount=Decimal(amount), stage=stage, owner=ann)
+        other.run(load)
+        tr = other.new_transaction()
+        try:
+            s = semantic(tr)
+            base = s.version()
+            assert _definitions(s.query({**PIPELINE, "since": base["number"]})) == {}      # nothing pending yet
+            tr.install_module("dc_won")
+            for since in (base["number"], base["ref"]):
+                answer = s.query({**PIPELINE, "since": since})
+                assert answer["rows"] == [{"sum": Decimal("150")}]
+                caveat = _definitions(answer)["dc.Rep.pipeline"]
+                assert caveat["changed"] == ["expression", "meaning"] and caveat["statements"] == []
+                assert caveat["since"] == caveat["version"] == base
+        finally:
+            tr.abort()
+    finally:
+        space.close()
+
+
+def test_m1_a_value_meaning_is_a_note_not_a_definition():
+    # Documented limit (D105): the meaning of one value (value_meaning, Type.attr=value) is a note, outside the
+    # composed element, so it is neither compared nor listed.
+    space, other = _space("dc_base")
+    try:
+        def state(tr):
+            s = semantic(tr)
+            s.accept(s.propose("value_meaning", "dc.Deal.stage=won", {"en": "invoiced, not signed"}), reason="r")
+        other.run(state, attribution=CARLA)
+        tree = {"from": ["extent", "dc.Deal"], "where": ["==", ["attr", "stage"], ["const", "won"]],
+                "aggregate": ["count"], "since": 1}
+        assert _definitions(_query(other, tree)) == {}
+    finally:
+        space.close()
+
+
+def test_m3_a_verified_query_does_not_fix_since():
+    space, other = _space("dc_base")
+    try:
+        with pytest.raises(ProtoValidationError, match="does not fix 'since'"):
+            other.run(lambda tr: semantic(tr).propose("verified_query", "dc.Rep", {
+                "question": "What is the pipeline?", "tree": {**PIPELINE, "since": 0}}))
+    finally:
+        space.close()
+
+
+def test_m4_the_agent_judges_a_renamed_element_at_since_by_its_old_name(monkeypatch):
+    from proto_db.agent.operations import _definition_screen, _Strictest, _Withholding
+    now = {"entities": {"t.T": {"attributes": [{"name": "total", "kind": "field", "aliases": ["note"]}]}}}
+    then = {"entities": {"t.T": {"attributes": [{"name": "note", "kind": "field", "sensitivity": "personal"}]}}}
+    monkeypatch.setattr(operations, "_stored_model", lambda snapshot: then)
+
+    class FakeDb:
+        def snapshot_at(self, ref):
+            return None
+    screen = _definition_screen(FakeDb(), None, _Strictest(_Withholding(now)))
+    caveat = {"kind": "definition_changed", "element": "t.T.total", "since": {"number": 1, "ref": "r"},
+              "version": {"number": 2, "ref": "s"}, "changed": ["sensitivity"], "paths": ["/where"],
+              "statements": []}
+    assert screen(caveat) is None                       # personal at 'since' under its old name: never named
+    then["entities"]["t.T"]["attributes"][0]["sensitivity"] = "internal"
+    screen = _definition_screen(FakeDb(), None, _Strictest(_Withholding(now)))
+    assert screen(caveat) == caveat
+
+
+def test_m5_a_qualified_definition_on_a_subtype_s_inherited_copy_is_compared():
+    space, other = _space("dcs_base")
+    try:
+        other.run(lambda tr: semantic(tr).create("dcs.Big", amount=Decimal(2)))
+
+        def qualify(tr):
+            s = semantic(tr)
+            s.accept(s.propose("definition", "dcs.Big.score", {"en": "the retail score"},
+                               qualifiers={"business_unit": "retail"}), reason="retail")
+        other.run(qualify, attribution=CARLA)
+        tree = {"from": ["extent", "dcs.Deal"], "aggregate": ["sum", ["attr", "score"]], "since": 2}
+        found = _definitions(_query(other, tree))
+        assert {e: c["changed"] for e, c in found.items()} == {"dcs.Big.score": ["qualified_definitions"]}
+        assert [s["reason"] for s in found["dcs.Big.score"]["statements"]] == ["retail"]
+    finally:
+        space.close()

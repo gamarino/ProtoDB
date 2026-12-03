@@ -1860,8 +1860,12 @@ def _definition_screen(db, session, policy: "_Strictest"):
         if any(policy_.withheld(type_name, [name]) for policy_ in policy.policies):
             return None
         then = since_policy(caveat["since"]["ref"])
-        if name in policy.read.elements.get(type_name, {}):
-            if then.sensitivity(type_name, name) in WITHHELD:
+        current = policy.read.elements.get(type_name, {}).get(name)
+        if current is not None:
+            # The element at 'since', by its name or by a name a rename left since (its aliases today).
+            earlier = then.elements.get(type_name, {})
+            before = next((earlier[n] for n in (name, *current.get("aliases", ())) if n in earlier), None)
+            if before is not None and before.get("sensitivity") in WITHHELD:
                 return None     # declared personal or secret at 'since': never named
         elif name not in then.elements.get(type_name, {}) or then.withheld(type_name, [name]):
             return None         # gone from the version read: judged by the catalog at 'since' alone, fail closed

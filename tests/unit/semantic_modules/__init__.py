@@ -66,6 +66,7 @@ MAPPING = {
     **{f"r282_{field}": f"{_PACKAGE}.acme_r282" for field in ("value_type", "cardinality", "target", "binding",
                                                                "kind")},
     **{name: f"{_PACKAGE}.acme_defchange" for name in ("dc_base", "dc_won", "dc_unit")},
+    **{name: f"{_PACKAGE}.acme_defchange_more" for name in ("dcd_base", "dcd_v2", "dcs_base", "dcs_v2")},
     **{f"semc_0{i}": f"{_PACKAGE}.semc_0{i}" for i in range(1, 9)},
 }
 #: The mapping of a writer whose code for ``acme_sales`` declares no semantic element (a database written

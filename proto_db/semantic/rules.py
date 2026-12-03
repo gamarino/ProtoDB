@@ -85,8 +85,8 @@ from .expressions import evaluate
 
 __all__ = ["LEVELS", "CHECKED_LEVELS", "REPORT_SAMPLE", "effective_level", "rule_name", "exempted",
            "unchecked_reason", "evaluate_rule", "commit_reports", "audit", "audit_at", "audit_expression",
-           "verify_model", "query_caveats", "Read", "term_reads", "DEFINITION_ASPECTS", "DefinitionChange",
-           "definition_changes", "qualified_definitions"]
+           "verify_model", "query_caveats", "Read", "term_reads", "PRESENTATION_FIELDS", "IDENTITY_FIELDS",
+           "DefinitionChange", "definition_of", "definition_changes", "qualified_definitions"]
 
 #: The levels of an operational rule, in increasing cost (spec section 6.1).
 LEVELS = RULE_LEVELS
@@ -731,16 +731,39 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports, write_reports) 
 
 # -- definition changes (issue #8, D105) ------------------------------------------------------------------------
 
-#: The fields of a composed attribute or role that state its definition, compared between two catalogs by
-#: :func:`definition_changes` (D105): what it is (``kind``: field, computed, computed_stored, or role for an element
-#: with a ``target``; ``value_type``), how it is computed (``expression``, its AST), what it means (``meaning``), what
-#: its values are in and may be (``unit``, ``values``, ``enumeration``) and what a role reaches
-#: (``target``, ``cardinality``, ``inverse_cardinality``).  Labels, help, synonyms and examples are presentation, and
-#: how strongly a value is held (``required``, a level, ``*_enforced``) is not what it means: neither is compared.
-#: The qualified definitions in force (``definition`` statements with qualifiers, which no composed element holds)
-#: are compared as the aspect ``qualified_definitions``.
-DEFINITION_ASPECTS = ("cardinality", "enumeration", "expression", "inverse_cardinality", "kind", "meaning", "target",
-                      "unit", "value_type", "values")
+#: The fields of a composed attribute or role that :func:`definition_changes` does **not** compare (D105, fix round 1).
+#: Every other field is compared, so a field a later revision adds counts as part of the definition until it is
+#: listed here (fail closed).  Presentation, which changes how an element is shown and never what a value is or how
+#: it is computed: ``label`` and ``help`` (texts for people), ``synonyms`` (words that match it), ``examples``
+#: (sample values), ``group`` and ``order`` (where a form shows it).  Identification and storage, which a rename or a
+#: change of storage changes without changing what is read (the element is paired across the two catalogs by them):
+#: ``name``, ``aliases`` (the names a rename left), ``storage`` (the storage key; a change of type that moves it also
+#: changes ``value_type``, which is compared) and ``inherited_from`` (the type that declared it; the caveat names the
+#: type it is read on when the copy differs).  ``provenance`` (who contributed) changes on any restatement, a label
+#: included, so it is compared only for an element whose implementation the catalog does not hold (a computed
+#: attribute in Python only, no ``expression``), where it is the one trace of a new implementation.
+PRESENTATION_FIELDS = frozenset({"label", "help", "synonyms", "examples", "group", "order"})
+IDENTITY_FIELDS = frozenset({"name", "aliases", "storage", "inherited_from", "provenance"})
+
+
+def _norm(value):
+    """``value`` in a form two catalogs compare equal in: a stored catalog's frozen containers and tuples, and a
+    composed one's lists and dicts, alike."""
+    if isinstance(value, Mapping):
+        return {key: _norm(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_norm(item) for item in value]
+    return value
+
+
+def definition_of(element: Mapping) -> dict:
+    """The compared fields of ``element`` (every field but :data:`PRESENTATION_FIELDS` and :data:`IDENTITY_FIELDS`),
+    normalized; ``provenance`` too for a computed attribute without an ``expression`` (Python only)."""
+    out = {key: _norm(value) for key, value in element.items()
+           if key not in PRESENTATION_FIELDS and key not in IDENTITY_FIELDS}
+    if element.get("kind") in ("computed", "computed_stored") and "expression" not in element:
+        out["provenance"] = _norm(element.get("provenance"))
+    return out
 
 
 def _element(entities: Mapping, type_name: str, name: str, aliases=()):
@@ -757,19 +780,6 @@ def _element(entities: Mapping, type_name: str, name: str, aliases=()):
     if found is None and aliases:
         found = next((e for e in elements if e["name"] in aliases), None)
     return found
-
-
-def _aspect(element: Mapping, aspect: str):
-    """The value of the definition ``aspect`` of ``element`` (:data:`DEFINITION_ASPECTS`), in a form two catalogs
-    compare equal in (a stored catalog's frozen containers and a composed one's lists alike)."""
-    from .statements import plain
-    if aspect == "kind":
-        return element.get("kind", "role" if "target" in element else None)
-    if aspect == "expression":
-        expression = element.get("expression")
-        return None if expression is None else plain(expression.get("ast"))
-    value = element.get(aspect)
-    return plain(value) if isinstance(value, (list, tuple, Mapping)) else value
 
 
 def qualified_definitions(entities: Mapping, items: Iterable[Mapping]) -> dict:
@@ -789,16 +799,41 @@ def qualified_definitions(entities: Mapping, items: Iterable[Mapping]) -> dict:
     return {key: sorted(values, key=repr) for key, values in found.items()}
 
 
+def _qualified_on(model: Mapping, qualified: Mapping, type_name: str, name: str) -> list:
+    """The qualified definitions (:func:`qualified_definitions`) that reach the copy of ``name`` on ``type_name``: those
+    stated on the type itself or on one of its supertypes."""
+    from .compose import subtypes
+    out = []
+    for (owner, element), entries in qualified.items():
+        if element == name and owner in model["entities"] and type_name in subtypes(model, owner):
+            out += entries
+    return sorted(out, key=repr)
+
+
 class DefinitionChange(NamedTuple):
     """One element a query reads whose definition differs between two catalogs (:func:`definition_changes`):
-    ``element`` its ``"Type.name"`` (the type that declares it, its current name), ``changed`` the aspects that differ,
-    sorted (``["added"]`` or ``["removed"]`` when only one catalog has it), ``paths`` the slash paths of the query's
-    terms that read it, and ``keys`` the ``(type, name)`` the element is known by in either catalog (where it is read
-    and where it is declared), by which the statements about it are found."""
+    ``element`` its ``"Type.name"`` (its current name, on the type that declares it, or on the type it is read on when
+    that type's copy of it is what differs), ``changed`` the fields that differ, sorted, by their catalog names
+    (``qualified_definitions`` for the qualified definitions in force; ``["added"]`` or ``["removed"]`` when only one
+    catalog has it), ``paths`` the slash paths of the query's terms that read it, and ``keys`` the ``(type, name)`` the
+    element is known by in either catalog, by which the statements about it are found."""
     element: str
     changed: list
     paths: list
     keys: frozenset
+
+
+def _from_reads(reads: "_Reads", tree: Mapping) -> None:
+    """Record, in ``reads``, the role steps of a ``via`` origin from a cell whose name gives its type (R260), each at
+    ``/from/<i>`` (the index of the step in the ``from`` list)."""
+    origin = tree.get("from")
+    if not (isinstance(origin, list) and len(origin) > 2 and origin[0] == "via" and isinstance(origin[1], list)
+            and origin[1][:1] == ["cell"] and isinstance(origin[1][1], str)):
+        return
+    type_name = origin[1][1].rsplit("#", 1)[0]
+    type_name = type_name if type_name in reads.entities else None
+    for index, role in enumerate(origin[2:], start=2):
+        type_name = reads._target(type_name, role, f"/from/{index}", None)
 
 
 def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mapping, qualified: Mapping,
@@ -807,15 +842,25 @@ def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mappin
     ``since_model`` and the catalog ``model`` it reads, as :class:`DefinitionChange` items in element-name order (D105).
 
     The reads are the dependency walk of the rule caveats (:class:`_Reads`, D88: the ``where``, the aggregate's
-    operand, ``group_by`` and ``order_by`` terms, here the selected paths too, through the expression of every
-    computed attribute, aggregate or defined concept a step reads), walked over **both** catalogs and united, so an
-    element only one of them declares, or one only the earlier expression read, is compared too.  An element is
-    paired across the two by its name on the type it is read on, or by a name a rename left (its ``aliases``).  The
-    aspects compared are :data:`DEFINITION_ASPECTS` and ``qualified_definitions`` (``qualified`` and
+    operand, ``group_by`` and ``order_by`` terms, here the selected paths and the role steps of a ``via`` origin too,
+    through the expression of every computed attribute, aggregate or defined concept a step reads), walked over
+    **both** catalogs and united, on every type a member may have (each of ``types`` and its subtypes in either
+    catalog), so an element only one catalog declares, one only the earlier expression read, and a subtype's own
+    restatement of an inherited element are compared too.  An element is paired across the two catalogs by its name on
+    the type it is read on, or by a name a rename left (its ``aliases``).  Every field is compared but the presentation
+    and identity ones (:func:`definition_of`), and the qualified definitions in force that reach it (``qualified`` and
     ``since_qualified``, from :func:`qualified_definitions`)."""
+    from .compose import subtypes
+    members = set()
+    for type_name in types:
+        for current in (model, since_model):
+            if type_name in current["entities"]:
+                members |= subtypes(current, type_name)
     pairs: dict = {}
     for current in (model, since_model):
-        for read in _tree_reads(current, types, tree, select=True).found:
+        reads = _tree_reads(current, members, tree, select=True)
+        _from_reads(reads, tree)
+        for read in reads.found:
             now = _element(model["entities"], read.type_name, read.step)
             then = _element(since_model["entities"], read.type_name, read.step,
                             () if now is None else tuple(now.get("aliases", ())))
@@ -826,28 +871,44 @@ def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mappin
             key = (read.type_name, (now or then)["name"])
             entry = pairs.setdefault(key, [now, then, []])
             entry[2].append(read.path)
+
+    def same_as_owner(type_name, name, element, catalog, other_name) -> bool:
+        owner = element.get("inherited_from")
+        if owner is None:
+            return True
+        copy = _element(catalog["entities"], owner, other_name)
+        return copy is not None and definition_of(copy) == definition_of(element)
+
     found: dict = {}
     for (type_name, name), (now, then, paths) in pairs.items():
-        owners = {(type_name, name)}
-        owners |= {(e.get("inherited_from", type_name), e["name"]) for e in (now, then) if e is not None}
-        owners |= {(type_name, e["name"]) for e in (now, then) if e is not None}
+        keys = {(type_name, name)}
+        keys |= {(e.get("inherited_from", type_name), e["name"]) for e in (now, then) if e is not None}
+        keys |= {(type_name, e["name"]) for e in (now, then) if e is not None}
         if now is None or then is None:
             changed = ["removed" if now is None else "added"]
         else:
-            changed = [aspect for aspect in DEFINITION_ASPECTS if _aspect(now, aspect) != _aspect(then, aspect)]
-            owner_now = (now.get("inherited_from", type_name), now["name"])
-            owner_then = (then.get("inherited_from", type_name), then["name"])
-            if qualified.get(owner_now, []) != since_qualified.get(owner_then, []):
+            ours, theirs = definition_of(now), definition_of(then)
+            changed = sorted(field for field in set(ours) | set(theirs) if ours.get(field) != theirs.get(field))
+            if _qualified_on(model, qualified, type_name, now["name"]) != \
+                    _qualified_on(since_model, since_qualified, type_name, then["name"]):
                 changed.append("qualified_definitions")
         if not changed:
             continue
         declared = now if now is not None else then
-        element = f"{declared.get('inherited_from', type_name)}.{declared['name']}"
+        # Named on the type that declares it, unless this type's copy differs from the declaring type's (a subtype's
+        # own restatement): then on the type it is read on, where its definition changed.
+        inherited = all(same_as_owner(type_name, name, e, c, e["name"])
+                        and _qualified_on(c, q, type_name, e["name"]) ==
+                        _qualified_on(c, q, e.get("inherited_from", type_name), e["name"])
+                        for e, c, q in ((now, model, qualified), (then, since_model, since_qualified))
+                        if e is not None)
+        owner = declared.get("inherited_from", type_name) if inherited else type_name
+        element = f"{owner}.{declared['name']}"
         entry = found.get(element)
         if entry is None:
             found[element] = DefinitionChange(element, sorted(set(changed)), list(dict.fromkeys(paths)),
-                                              frozenset(owners))
+                                              frozenset(keys))
         else:
             found[element] = DefinitionChange(element, sorted(set(entry.changed) | set(changed)),
-                                              list(dict.fromkeys(entry.paths + paths)), entry.keys | owners)
+                                              list(dict.fromkeys(entry.paths + paths)), entry.keys | keys)
     return [found[element] for element in sorted(found)]

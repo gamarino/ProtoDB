@@ -112,8 +112,8 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "the mixed_units finding check_query gives: values in more than one unit within a group, or a unit the catalog "
     "cannot check; group by the unit, or filter to one, before reporting the number.  With 'since', each element "
     "the query reads whose definition differs between that version and the version read carries a caveat "
-    "{\"kind\": \"definition_changed\", \"element\", \"since\", \"version\", \"changed\": [the aspects "
-    "that differ, or added or removed], \"paths\", \"statements\": [who changed it, when and why]}: in a series "
+    "{\"kind\": \"definition_changed\", \"element\", \"since\", \"version\", \"changed\": [the catalog "
+    "fields that differ, or added or removed], \"paths\", \"statements\": [who changed it, when and why]}: in a series "
     "of answers, pass the first point's version as 'since' to every point, and a point that carries it is not "
     "comparable with the earlier ones (the definition changed, not the business).") + (
     "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
