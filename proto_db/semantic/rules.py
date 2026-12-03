@@ -85,7 +85,8 @@ from .expressions import evaluate
 
 __all__ = ["LEVELS", "CHECKED_LEVELS", "REPORT_SAMPLE", "effective_level", "rule_name", "exempted",
            "unchecked_reason", "evaluate_rule", "commit_reports", "audit", "audit_at", "audit_expression",
-           "verify_model", "query_caveats", "Read", "term_reads"]
+           "verify_model", "query_caveats", "Read", "term_reads", "DEFINITION_ASPECTS", "DefinitionChange",
+           "definition_changes", "qualified_definitions"]
 
 #: The levels of an operational rule, in increasing cost (spec section 6.1).
 LEVELS = RULE_LEVELS
@@ -650,6 +651,34 @@ class _Reads:
                 self.walk(child, f"{path}/{index}", current, prefix)
 
 
+def _query_terms(tree: Mapping, *, select: bool) -> list:
+    """``(slash path, term)`` of each term of the query ``tree`` that reads the members: its ``where``, its aggregate's
+    operand, its ``group_by`` and ``order_by`` terms and, with ``select``, each selected path (``/select/<i>``)."""
+    parts: list = []
+    if tree.get("where") is not None:
+        parts.append(("/where", tree["where"]))
+    aggregate = tree.get("aggregate")
+    if aggregate and len(aggregate) > 1:
+        parts.append(("/aggregate/1", aggregate[1]))
+    parts += [(f"/group_by/{i}", term) for i, term in enumerate(tree.get("group_by") or ())]
+    parts += [(f"/order_by/{i}/0", term) for i, (term, _) in enumerate(tree.get("order_by") or ())
+              if term != "aggregate"]
+    if select:
+        parts += [(f"/select/{i}", ["attr", *name.split(".")]) for i, name in enumerate(tree.get("select") or ())]
+    return parts
+
+
+def _tree_reads(model: Mapping, types, tree: Mapping, *, select: bool) -> "_Reads":
+    """The reads (:class:`_Reads`) of the terms of ``tree`` (:func:`_query_terms`) over members of ``types``, resolved
+    through ``model``: the one dependency walk of the rule caveats and the definition caveats."""
+    reads = _Reads(model)
+    for type_name in sorted(types):
+        if type_name in model["entities"]:
+            for path, term in _query_terms(tree, select=select):
+                reads.walk(term, path, type_name)
+    return reads
+
+
 def term_reads(model: Mapping, type_name: str, term, path: str) -> list:
     """The :class:`Read` items of the query term ``term`` at ``path`` over members of ``type_name``, through the
     expressions of the computed attributes it reads (the one dependency walk of caveats and unit warnings)."""
@@ -672,20 +701,7 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports, write_reports) 
     :meth:`write_reports`), called only when a rule is found."""
     from .compose import subtypes
     from .expressions import dependencies
-    parts: list = []
-    if tree.get("where") is not None:
-        parts.append(("/where", tree["where"]))
-    aggregate = tree.get("aggregate")
-    if aggregate and len(aggregate) > 1:
-        parts.append(("/aggregate/1", aggregate[1]))
-    parts += [(f"/group_by/{i}", term) for i, term in enumerate(tree.get("group_by") or ())]
-    parts += [(f"/order_by/{i}/0", term) for i, (term, _) in enumerate(tree.get("order_by") or ())
-              if term != "aggregate"]
-    reads = _Reads(model)
-    for type_name in sorted(types):
-        if type_name in model["entities"]:
-            for path, term in parts:
-                reads.walk(term, path, type_name)
+    reads = _tree_reads(model, types, tree, select=False)
     caveats: dict = {}
     for type_name, entity in sorted(model["entities"].items()):
         if "roles" in entity:
@@ -711,3 +727,127 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports, write_reports) 
     written = write_reports()
     return [{**caveats[rule], "report": latest.get(rule),
              **({"write_report": written[rule]} if rule in written else {})} for rule in sorted(caveats)]
+
+
+# -- definition changes (issue #8, D105) ------------------------------------------------------------------------
+
+#: The fields of a composed attribute or role that state its definition, compared between two catalogs by
+#: :func:`definition_changes` (D105): what it is (``kind``: field, computed, computed_stored, or role for an element
+#: with a ``target``; ``value_type``), how it is computed (``expression``, its AST), what it means (``meaning``), what
+#: its values are in and may be (``unit``, ``values``, ``enumeration``) and what a role reaches
+#: (``target``, ``cardinality``, ``inverse_cardinality``).  Labels, help, synonyms and examples are presentation, and
+#: how strongly a value is held (``required``, a level, ``*_enforced``) is not what it means: neither is compared.
+#: The qualified definitions in force (``definition`` statements with qualifiers, which no composed element holds)
+#: are compared as the aspect ``qualified_definitions``.
+DEFINITION_ASPECTS = ("cardinality", "enumeration", "expression", "inverse_cardinality", "kind", "meaning", "target",
+                      "unit", "value_type", "values")
+
+
+def _element(entities: Mapping, type_name: str, name: str, aliases=()):
+    """The attribute or role of ``type_name`` named ``name`` in ``entities``, else the one whose ``aliases`` (the names a
+    rename left, D78) hold ``name`` or one of ``aliases``; ``None`` when there is none."""
+    entity = entities.get(type_name)
+    if entity is None:
+        return None
+    elements = entity.get("attributes", []) + entity.get("roles", [])
+    found = next((e for e in elements if e["name"] == name), None)
+    if found is None:
+        wanted = {name, *aliases}
+        found = next((e for e in elements if not wanted.isdisjoint(e.get("aliases", ()))), None)
+    if found is None and aliases:
+        found = next((e for e in elements if e["name"] in aliases), None)
+    return found
+
+
+def _aspect(element: Mapping, aspect: str):
+    """The value of the definition ``aspect`` of ``element`` (:data:`DEFINITION_ASPECTS`), in a form two catalogs
+    compare equal in (a stored catalog's frozen containers and a composed one's lists alike)."""
+    from .statements import plain
+    if aspect == "kind":
+        return element.get("kind", "role" if "target" in element else None)
+    if aspect == "expression":
+        expression = element.get("expression")
+        return None if expression is None else plain(expression.get("ast"))
+    value = element.get(aspect)
+    return plain(value) if isinstance(value, (list, tuple, Mapping)) else value
+
+
+def qualified_definitions(entities: Mapping, items: Iterable[Mapping]) -> dict:
+    """``{(type, element name): [(qualifiers, value), ...]}``: the ``definition`` statements in force among ``items``
+    that state qualifiers (spec section 4.6), by the element their subject names in ``entities``, each as comparable
+    data in a stable order.  What the aspect ``qualified_definitions`` of :func:`definition_changes` compares."""
+    from .statements import in_force, plain, resolve_subject
+    found: dict = {}
+    for item in in_force(items):
+        if item["kind"] != "definition" or not item.get("qualifiers"):
+            continue
+        resolved = resolve_subject(entities, item["subject"])
+        if resolved is None or resolved[1] is None:
+            continue
+        entry = (sorted(plain(dict(item["qualifiers"])).items()), sorted(plain(dict(item["value"])).items()))
+        found.setdefault((resolved[0], resolved[2]), []).append(entry)
+    return {key: sorted(values, key=repr) for key, values in found.items()}
+
+
+class DefinitionChange(NamedTuple):
+    """One element a query reads whose definition differs between two catalogs (:func:`definition_changes`):
+    ``element`` its ``"Type.name"`` (the type that declares it, its current name), ``changed`` the aspects that differ,
+    sorted (``["added"]`` or ``["removed"]`` when only one catalog has it), ``paths`` the slash paths of the query's
+    terms that read it, and ``keys`` the ``(type, name)`` the element is known by in either catalog (where it is read
+    and where it is declared), by which the statements about it are found."""
+    element: str
+    changed: list
+    paths: list
+    keys: frozenset
+
+
+def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mapping, qualified: Mapping,
+                       since_qualified: Mapping) -> list:
+    """The elements the query ``tree`` over members of ``types`` reads whose definition differs between the catalog
+    ``since_model`` and the catalog ``model`` it reads, as :class:`DefinitionChange` items in element-name order (D105).
+
+    The reads are the dependency walk of the rule caveats (:class:`_Reads`, D88: the ``where``, the aggregate's
+    operand, ``group_by`` and ``order_by`` terms, here the selected paths too, through the expression of every
+    computed attribute, aggregate or defined concept a step reads), walked over **both** catalogs and united, so an
+    element only one of them declares, or one only the earlier expression read, is compared too.  An element is
+    paired across the two by its name on the type it is read on, or by a name a rename left (its ``aliases``).  The
+    aspects compared are :data:`DEFINITION_ASPECTS` and ``qualified_definitions`` (``qualified`` and
+    ``since_qualified``, from :func:`qualified_definitions`)."""
+    pairs: dict = {}
+    for current in (model, since_model):
+        for read in _tree_reads(current, types, tree, select=True).found:
+            now = _element(model["entities"], read.type_name, read.step)
+            then = _element(since_model["entities"], read.type_name, read.step,
+                            () if now is None else tuple(now.get("aliases", ())))
+            if now is None and then is not None:
+                now = _element(model["entities"], read.type_name, then["name"])
+            if now is None and then is None:
+                continue
+            key = (read.type_name, (now or then)["name"])
+            entry = pairs.setdefault(key, [now, then, []])
+            entry[2].append(read.path)
+    found: dict = {}
+    for (type_name, name), (now, then, paths) in pairs.items():
+        owners = {(type_name, name)}
+        owners |= {(e.get("inherited_from", type_name), e["name"]) for e in (now, then) if e is not None}
+        owners |= {(type_name, e["name"]) for e in (now, then) if e is not None}
+        if now is None or then is None:
+            changed = ["removed" if now is None else "added"]
+        else:
+            changed = [aspect for aspect in DEFINITION_ASPECTS if _aspect(now, aspect) != _aspect(then, aspect)]
+            owner_now = (now.get("inherited_from", type_name), now["name"])
+            owner_then = (then.get("inherited_from", type_name), then["name"])
+            if qualified.get(owner_now, []) != since_qualified.get(owner_then, []):
+                changed.append("qualified_definitions")
+        if not changed:
+            continue
+        declared = now if now is not None else then
+        element = f"{declared.get('inherited_from', type_name)}.{declared['name']}"
+        entry = found.get(element)
+        if entry is None:
+            found[element] = DefinitionChange(element, sorted(set(changed)), list(dict.fromkeys(paths)),
+                                              frozenset(owners))
+        else:
+            found[element] = DefinitionChange(element, sorted(set(entry.changed) | set(changed)),
+                                              list(dict.fromkeys(entry.paths + paths)), entry.keys | owners)
+    return [found[element] for element in sorted(found)]

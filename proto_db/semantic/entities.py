@@ -100,7 +100,8 @@ Versions and navigation
 
 The query engine (preflight F17, F18)
     :meth:`Operations.query` is the session's single query engine.  The tree is spec section 11's
-    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?}``.  A
+    ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?,
+    "since"?}`` (``since``: the version a series started at, D105; catalog mode only).  A
     ``from`` is a ``via`` from a cell or a root, a bare root, or a type's extent (``["extent", type name]``, every
     current entity of the type and its subtypes in cell name order, :meth:`Operations._extent`; catalog mode only,
     Task 22e).  When ``from`` ends in a ``many``
@@ -167,7 +168,15 @@ __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", 
 #: The end cardinalities that hold one target; the others hold a collection.
 _SINGLE = frozenset({"one", "0..1"})
 #: The keys of a query tree (spec section 11).
-_QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "group_by", "order_by", "limit", "as_of"})
+_QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "group_by", "order_by", "limit", "as_of",
+                         "since"})
+
+
+#: The refusal of a ``since`` where no catalog is read (raw mode, the stored structure alone): a definition lives in
+#: the catalog, so there is nothing to compare (D105).
+SINCE_WITHOUT_CATALOG = ("A query's 'since' compares the definitions of the model at two versions, and without the "
+                         "semantic catalog (raw mode, the stored structure alone) there are no definitions to compare: "
+                         "query without 'since'")
 
 
 def _invalid(detail: str) -> ProtoValidationError:
@@ -1931,17 +1940,23 @@ class Operations:
             raise _plain(_invalid("A query's 'from' extent needs the semantic catalog: the catalog says which types "
                                   "are the subtypes of a type and where their entities are; over stored structure "
                                   "alone, start at a cell or a root"))
+        if "since" in tree and (self.schema is None or self.session is None):
+            raise _plain(_invalid(SINCE_WITHOUT_CATALOG))
         if self.schema is not None:
             self.check_declared(tree)
+        # Resolved before anything is read: a 'since' that names no earlier version of this one is refused first.
+        since = None if "since" not in tree else self.session._since_version(tree["since"])
         session_reader = self.reader
         if self.schema is not None and type(session_reader) is _ConceptReader:
             self.reader = _QueryReader(self.source, self.schema, self._convert)
         try:
-            return self._query(tree, version, origin, where, select, aggregate, of_type, with_members, selection)
+            return self._query(tree, version, origin, where, select, aggregate, of_type, with_members, selection,
+                               since)
         finally:
             self.reader = session_reader
 
-    def _query(self, tree, version, origin, where, select, aggregate, of_type, with_members, selection) -> dict:
+    def _query(self, tree, version, origin, where, select, aggregate, of_type, with_members, selection,
+               since=None) -> dict:
         with self.reading(), counting_skipped() as skipped:
             members, explain, member_type, used = self._members(origin, where)
             if of_type is not None:
@@ -1988,6 +2003,8 @@ class Operations:
                   "terms": terms}
         caveats = [] if self.schema is None or self.session is None else \
             _rules.query_caveats(self.schema.model, types, tree, self.session.reports, self.session.write_reports)
+        if since is not None:
+            caveats += self.session._definition_caveats(self.schema.model, types, tree, since)
         caveats += _skipped_caveats(tree, skipped)
         if caveats:
             answer["caveats"] = caveats
@@ -2574,6 +2591,12 @@ def check_query(tree) -> None:
     of_type = tree.get("of_type")
     if of_type is not None and (not isinstance(of_type, str) or not of_type):
         raise _invalid(f"A query's 'of_type' is a type name, not {of_type!r}")
+    if "since" in tree:
+        since = tree["since"]
+        if not (isinstance(since, str) and since) and not (type(since) is int and since >= 0):
+            raise _invalid(f"A query's 'since' is the version a series started at: the 'ref' of a version an answer "
+                           f"gave (a base64 string) or a version number from history (an int of at least 0), not "
+                           f"{since!r}")
 
 
 def query_stored(snapshot, tree, *, with_members: bool = False, selection=None) -> dict:
