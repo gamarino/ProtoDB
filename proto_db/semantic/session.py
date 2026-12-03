@@ -72,6 +72,40 @@ _NOT_COMPUTED = ("stated under qualifiers, so no query computes this definition:
                  "without qualifiers.")
 
 
+#: The statement kinds that change what an element is or means, and so explain a ``definition_changed`` caveat (D105):
+#: a definition (its meaning, qualified or not), a defined concept (its expression), a migration (its name, type or
+#: structure) and a data extension (the elements a data module declares).  Labels, notes and rule levels are not.
+DEFINING_KINDS = frozenset({"definition", "defined_concept", "migration", "data_extension"})
+#: What a statement record did that changed what is in force (:func:`~proto_db.semantic.statements.act`), and so
+#: belongs in a ``definition_changed`` caveat: an open proposal and a withdrawn one changed nothing (fix round 1, M2).
+TOOK_EFFECT = frozenset({"accepted", "replaced", "retracted"})
+
+
+def _statement_keys(item: Mapping, model: Mapping, since_model: Mapping, by_id: Mapping) -> set:
+    """The ``(type, element name)`` the statement record ``item`` is about, in either catalog: its subject
+    (``Type.name``; no defining kind takes a ``Type.name=value`` subject) resolved in ``model`` and in ``since_model``;
+    for a data extension (subject a type), each element its value states, or that of the statement it closes (a
+    withdrawal or a retraction holds no value)."""
+    found: set = set()
+    if item["kind"] == "data_extension":
+        value = item["value"]
+        if value is None and item["supersedes"] is not None:
+            value = (by_id.get(item["supersedes"]) or {}).get("value")
+        for element in (value or {}).get("elements", ()):
+            if "scope" not in element:
+                found.add((item["subject"], element["name"]))
+        return found
+    path = item["subject"]
+    for catalog in (model, since_model):
+        resolved = _statements.resolve_subject(catalog["entities"], path)
+        if resolved is not None and resolved[1] is not None:
+            found.add((resolved[0], resolved[2]))
+    type_name, _, name = path.rpartition(".")
+    if type_name and name:
+        found.add((type_name, name))        # a defined concept retracted since: named by its subject alone
+    return found
+
+
 def semantic(source) -> "SemanticSession":
     """The semantic session of ``source``, a ``Transaction`` or a ``Snapshot``; anything else is
     ``ProtoUserError``."""
@@ -686,7 +720,11 @@ class SemanticSession:
         the query's do): an ``error`` when a group holds more than one unit, a ``warning`` when the unit cannot be
         checked.  Carried, never refused: the query answered as before, and the answer says its number may add
         different units (Task 22m, D102).  A refusal of an attribute that only a stored qualified defined concept of
-        the type defines says that no query computes it (D101)."""
+        the type defines says that no query computes it (D101).  A tree with ``since`` (the version a series started
+        at: a ``ref`` an answer gave, or a version number; no later than, and in the history of, the version read)
+        carries a ``definition_changed`` caveat for each element it reads whose definition differs between the
+        catalog at ``since`` and the catalog it reads, after the rule caveats (issue #8, D105;
+        :meth:`_definition_caveats`)."""
         return self._query(tree, members=members, selection=selection)
 
     def _query(self, tree, *, members: bool = False, selection=None, units: bool = True) -> dict:
@@ -706,12 +744,124 @@ class SemanticSession:
     def check_declared(self, tree) -> None:
         """Refuse (``ProtoValidationError``) the query ``tree`` as :meth:`query` refuses it before reading anything:
         a tree that is not a query, or one that names what the catalog does not declare (an ``of_type``, a step of
-        its ``from`` path, an attribute or a role a term reads); nothing is read but the catalog, nothing is run.
-        What the agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query``
-        refuses."""
+        its ``from`` path, an attribute or a role a term reads), or a ``since`` that is no version in the history of
+        the version read (D105); nothing is read but the catalog and the history, nothing is run.  What the
+        agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query`` refuses."""
         _entities.check_query(tree)
         with self._explaining_qualified():
             self._operations().check_declared(tree)
+        if "since" in tree:
+            self._since_version(tree["since"])
+
+    # -- definitions that changed since a version (issue #8, D105) --------------------------------------------------
+
+    def _read_snapshot(self):
+        """A read-only snapshot of the version the session reads (the session's own snapshot, or the version its
+        transaction started from)."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return source
+        return source.database.snapshot_at(source.snapshot_ref)
+
+    def _since_version(self, since):
+        """The version a query's ``since`` names, as ``(snapshot, {"number", "ref"})``, or ``None`` when it is the
+        version the session reads and the session reads that version's stored catalog (no definition can differ; a
+        transaction with pending installs or statement changes compares its own catalog with its base).  ``since`` is the ``ref`` an answer gave or a version
+        number (``history``'s); it must name the version read or one before it **in its history**: a later version,
+        a ref of another database or one that does not decode, a number past the version read, and anything else are
+        ``ProtoValidationError`` (checked by walking back from the version read to it, so the cost grows with how far
+        back the series starts, never further)."""
+        from ..errors import ProtoReferenceError
+        read = self._read_snapshot()
+        number = read.version
+        database = read.database
+        # A transaction whose own installs or statement changes alter the catalog it reads compares that catalog with
+        # its base too: the version read is the base, the catalog read is not (fix round 1, I4).
+        same = (read, {"number": read.version, "ref": base64.b64encode(read.ref).decode("ascii")}) \
+            if self._pending_catalog() else None
+        if isinstance(since, str):
+            try:
+                target = database.snapshot_at(since)
+            except ProtoReferenceError as error:
+                raise ProtoValidationError(f"A query's 'since' is not the 'ref' of a version of this database: "
+                                           f"{error}") from None
+            if target.ref == read.ref:
+                return same
+            wanted = target.version
+        elif type(since) is int and since >= 0:
+            target, wanted = None, since
+        else:
+            raise ProtoValidationError(f"A query's 'since' is the 'ref' of a version an answer gave (a base64 string) "
+                                       f"or a version number from history (an int of at least 0), not {since!r}")
+        if wanted > number:
+            raise ProtoValidationError(f"A query's 'since' names version {wanted}, later than the version the query "
+                                       f"reads ({number}): a series starts no later than the point it reads")
+        if wanted == number and target is None:
+            return same
+        for entry in database._versions_from(read):
+            if entry.version == wanted:
+                found = database.snapshot_at(entry)
+                if target is not None and found.ref != target.ref:
+                    break
+                return found, {"number": found.version, "ref": base64.b64encode(found.ref).decode("ascii")}
+            if entry.version < wanted:
+                break
+        raise ProtoValidationError(f"A query's 'since' names a version ({wanted}) that is not in the history of the "
+                                   f"version the query reads ({number})")
+
+    def _pending_catalog(self) -> bool:
+        """Whether the catalog the session reads is its transaction's own (pending installs or statement status
+        changes), not the stored catalog of the version it started from."""
+        from ..transactions import Snapshot
+        source = self._source
+        if isinstance(source, Snapshot):
+            return False
+        with source._lock:
+            source._check_active()
+            return bool(source._registry_pending()) or bool(source._statements_change)
+
+    def _definition_caveats(self, model: Mapping, types, tree: Mapping, since) -> list:
+        """The ``definition_changed`` caveats of the query ``tree`` over members of ``types``, read through ``model``
+        (the catalog of the version the session reads), against the catalog of ``since`` (:meth:`_since_version`):
+        one per element the tree reads whose definition differs (:func:`~proto_db.semantic.rules.definition_changes`),
+        ``{"kind": "definition_changed", "element", "since", "version", "changed", "paths", "statements"}``, in element
+        order.  ``statements`` are the committed statements about the element (its subject, or a data extension that
+        states it) of a kind that defines (:data:`DEFINING_KINDS`) that changed what is in force (accepted, replaced or
+        retracted, :data:`TOOK_EFFECT`) and whose commit produced a version in ``(since, version read]``, in commit
+        order: ``{"id", "kind", "status", "version": {"number"}, "attribution",
+        "reason"}``, ``status`` what the record did (:func:`~proto_db.semantic.statements.act`, as ``history`` says it)
+        and ``attribution`` who wrote it (:func:`~proto_db.semantic.statements.attributions`).  Empty when a module
+        install made the change: no statement explains it.  A version without a catalog (before the first install)
+        has no definitions: every element read is ``added``."""
+        snapshot, since_version = since
+        then = semantic(snapshot)
+        since_model = then._verified() if snapshot._reader_names() else {"entities": {}}
+        stored, own = self._statement_items()
+        then_items = then._statement_items()[0] if snapshot._reader_names() else []
+        changes = _rules.definition_changes(
+            model, since_model, types, tree,
+            _rules.qualified_definitions(model["entities"], stored + own),
+            _rules.qualified_definitions(since_model["entities"], then_items))
+        if not changes:
+            return []
+        read = self._read_snapshot()
+        version = self.version()
+        window = [_statements.statement_view(item) for item in sorted(stored, key=_statements._order)
+                  if item["transaction"] is not None and since_version["number"] < item["transaction"] <= read.version
+                  and item["kind"] in DEFINING_KINDS]
+        by_id = {item["id"]: item for item in stored}
+        window = [item for item in window if _statements.act(item, by_id) in TOOK_EFFECT]
+        about = {change.element: [item for item in window
+                                  if _statement_keys(item, model, since_model, by_id) & change.keys]
+                 for change in changes}
+        who = _statements.attributions(read.database, read, [item for items in about.values() for item in items])
+        return [{"kind": "definition_changed", "element": change.element, "since": dict(since_version),
+                 "version": dict(version), "changed": list(change.changed), "paths": list(change.paths),
+                 "statements": [{"id": item["id"], "kind": item["kind"], "status": _statements.act(item, by_id),
+                                 "version": {"number": item["transaction"]}, "attribution": who[item["id"]],
+                                 "reason": item["reason"]} for item in about[change.element]]}
+                for change in changes]
 
     @contextlib.contextmanager
     def _explaining_qualified(self):

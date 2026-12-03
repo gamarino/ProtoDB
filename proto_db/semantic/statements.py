@@ -84,7 +84,7 @@ from ..core.atom import Atom
 from ..errors import ProtoCorruptionError, ProtoNotSupportedError, ProtoValidationError
 from ..purity import check_not_holding_root
 
-__all__ = ["STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS", "ORIGINS", "COMPOSED_KINDS",
+__all__ = ["ACTS", "act", "attributions", "STATUSES", "STATEMENT_KINDS", "LANGUAGE_KINDS", "MAPPING_RELATIONS", "ORIGINS", "COMPOSED_KINDS",
            "NOTE_KINDS", "MULTI_VALUED_KINDS", "STATEMENT_FIELDS", "new_statement_id", "check_statement", "in_force",
            "applicable", "view", "same_value", "is_defined_concept", "plain", "coverage",
            "compose_statements", "default_accept_policy", "run_accept_policy", "statement_items", "stored_migrations",
@@ -445,6 +445,9 @@ def _check_verified_query(model: Mapping, kind: str, value) -> None:
     if type(value["question"]) is not str or not value["question"].strip():
         raise _invalid("the question of a 'verified_query' statement is a non-empty str")
     _check_parameters(value)
+    if isinstance(value["tree"], Mapping) and "since" in value["tree"]:
+        raise _invalid("the tree of a 'verified_query' statement does not fix 'since': where a series starts belongs "
+                       "to whoever runs it, so pass 'since' with the reference ({'verified': id, 'since': version})")
     try:
         check_query(without_parameters(plain(value["tree"])))
     except (ProtoValidationError, ProtoNotSupportedError) as error:
@@ -1601,6 +1604,47 @@ def statement_view(item: Mapping) -> dict:
 def is_statement_id(value) -> bool:
     """Whether ``value`` has the form of a statement id."""
     return type(value) is str and STATEMENT_ID.fullmatch(value) is not None
+
+
+# -- what a record did and who did it (D95; shared by the agent's history and the definition caveats, D105) ----
+
+#: What a stored status says a statement did: an ``accepted`` statement that supersedes one in force replaced it
+#: (``replaced``); one that supersedes a proposal, or nothing, accepted (``accepted``) (:func:`act`).
+ACTS = {"proposed": "proposed", "superseded": "withdrawn", "retracted": "retracted"}
+
+
+def act(item: Mapping, by_id: Mapping) -> str:
+    """What the statement record ``item`` did: ``proposed``, ``accepted``, ``replaced`` (an acceptance that supersedes
+    a statement in force), ``retracted`` or ``withdrawn`` (a proposal closed without accepting it).  ``by_id`` maps the
+    ids of the statements of the version read to their items (the target of a supersession is looked up there)."""
+    status = ACTS.get(item["status"])
+    if status is None:
+        target = by_id.get(item["supersedes"])
+        status = "replaced" if target is not None and target["status"] == "accepted" else "accepted"
+    return status
+
+
+def attributions(db, snapshot, items: list) -> dict:
+    """``{statement id: attribution}`` of the stored statements ``items`` of ``snapshot`` (a version of ``db``): who
+    wrote each, as its commit declared it (``None``: none declared).  Read from each record's own copy (D95).  A record
+    written before it held one sends the reader back through the commits, lazily from the version ``snapshot`` reads,
+    stopping at the oldest version such a record names: never further, and never at all when every record holds its
+    own."""
+    found: dict = {}
+    missing: dict = {}
+    for item in items:
+        if item["attribution"] is not None:
+            found[item["id"]] = dict(item["attribution"]) or None
+        else:
+            missing.setdefault(item["transaction"], []).append(item["id"])
+    for entry in db._versions_from(snapshot) if missing else ():
+        for statement_id in missing.pop(entry.version, ()):
+            found[statement_id] = entry.attribution
+        if not missing:
+            break
+    for ids in missing.values():        # a version the walk did not reach (none should be): unknown
+        found.update(dict.fromkeys(ids))
+    return found
 
 
 # -- coverage ------------------------------------------------------------------------------------------------

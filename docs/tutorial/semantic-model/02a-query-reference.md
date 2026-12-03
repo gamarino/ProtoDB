@@ -64,6 +64,7 @@ A tree is a dictionary. Only `from` is required:
 | `order_by` | `[[term, "asc" \| "desc"], ...]`; in a grouped query a term is a group term or `"aggregate"` | the order of `from` |
 | `limit` | keep the first n rows after ordering (n >= 1) | every row |
 | `as_of` | read the version an earlier answer named (its `version["ref"]`) | the current version |
+| `since` | the version a series started at (a `ref`, or a version number): the answer flags every element it reads whose definition changed since | no comparison |
 
 Two spellings of a path appear, and they are not a mistake: `select` lists *names* to return, so a path is a
 dotted string (`"owner.login"`); everywhere else a path is a *term* of an expression, so it is a list
@@ -405,6 +406,45 @@ now:        [{'sum': Decimal('82000')}]
 as before:  [{'sum': Decimal('37000')}] at version 4
 as_of:      [{'sum': '37000'}]
 ```
+
+## A series across versions (`since`)
+
+A trend plots one query at several versions, and each point is true of its own version. When a definition changes
+between two points, the series jumps with no change in the business. `since` names the version the series started
+at: the `ref` an earlier answer gave, or a version number from the history (an `int`), no later than the version the
+query reads and in its history. The answer then carries, after the rule caveats, one caveat per model element the
+query reads (through the expressions of the computed attributes it reads, as rule caveats follow them) whose
+definition differs between the catalog at `since` and the catalog it reads, in element-name order:
+
+```text
+{"kind": "definition_changed", "element": "erp.User.forecast",
+ "since": {"number", "ref"}, "version": {"number", "ref"},
+ "changed": ["expression"],
+ "paths": ["/aggregate/1"],
+ "statements": [{"id", "kind", "status", "version": {"number"}, "attribution", "reason"}]}
+```
+
+`changed` lists, sorted, the catalog fields of the element that differ (`expression`, `meaning`, `unit`, `values`,
+`default`, `kind`, `value_type`, `target`, `cardinality` and every other field the catalog states, a field a later
+release adds included), plus `qualified_definitions` for the qualified definitions in force, and
+`provenance` for a computed attribute written in Python, whose code the catalog does not hold (the modules that
+contributed it; a label statement is not one); or `added` or
+`removed` when only one of the two catalogs has the element. Presentation (`label`, `help`, `synonyms`, `examples`,
+`group`, `order`), governance (`sensitivity`, `certification`, `deprecated`, `caveats`, `required`, `transitions`, `indexed`,
+`on_delete`, the enforcement and level markers: who may read a value, how it is found and how writes are checked,
+never what it means) and
+names (`name`, `aliases`, `storage`) are not compared, so a rename or a promotion alone carries nothing.
+The elements compared are those the terms read on every type a member may have (a subtype's own restatement is named
+on the subtype; a subtype added or removed in between changes nothing it only inherits), and the roles of a `via` origin (paths `/from/<i>`). `paths` are the terms of the tree that read the
+element. `statements` are the statements that changed what is in force about it (acceptances, replacements and
+retractions of definitions, defined concepts, migrations, data extensions; not open or withdrawn proposals)
+committed after `since` and up to the version read: who changed it, when and why; empty when a module install made
+the change. The meaning of one value (`value_meaning`) is a note and is not compared. A `since` equal to the version read
+carries nothing (inside a transaction that installed a module or changed a statement, its own catalog is compared
+with that version); a later one, one of another database, or a value that is no version is refused with
+`ProtoValidationError`, and so is `since` in raw mode, which has no catalog to compare. Every point of a series passes
+the first point's version, so the point after a change carries the caveat. Chapter 7 runs a forecast series across a
+change of definition ([a series across a change of definition](07-history.md#a-series-across-a-change-of-definition)).
 
 ## The members themselves (`members=True`)
 

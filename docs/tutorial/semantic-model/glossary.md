@@ -111,8 +111,9 @@ agent server). Taught in [1](01-declaring-a-model.md).
 
 ### caveat
 A warning that travels with the rows of a query answer: an operational rule (or a *caveats* note) that governs an
-attribute the query read, with its latest report. Taught in [8](08-one-question-one-tree.md) and
-[10](10-rules-and-reports.md).
+attribute the query read, with its latest report; with `since`, a `definition_changed` caveat for each element the
+query read whose definition changed since that version. Taught in [7](07-history.md), [8](08-one-question-one-tree.md)
+and [10](10-rules-and-reports.md).
 
 ### cell
 The stored home of an entity: a `MutableObject` named `Type#identity` whose value is the entity's current
@@ -413,7 +414,7 @@ qualifiers, so a *defined concept* with qualifiers is refused. Taught in [9](09-
 
 ### query tree
 A query in the JSON form every language and agent uses: `from`, `where`, `select`, `aggregate`, `group_by`,
-`order_by`, `limit`, `as_of`. Every answer carries the version it read. Taught in [2](02-entities-and-relations.md)
+`order_by`, `limit`, `as_of`, `since`. Every answer carries the version it read. Taught in [2](02-entities-and-relations.md)
 and [8](08-one-question-one-tree.md); every part is in the [query reference](02a-query-reference.md).
 
 ## R
@@ -474,6 +475,12 @@ about entities through the model. Taught in [1](01-declaring-a-model.md).
 ### sensitivity
 A field's classification (`personal`, `secret`); the agent interface withholds such fields. Taught in
 [1](01-declaring-a-model.md).
+
+### since
+The query key that names the version a series started at (a `ref`, or a version number): the answer carries a
+`definition_changed` *caveat* for each element it reads whose definition differs between that version's catalog and
+the catalog it reads, with the statements that changed it. Taught in [7](07-history.md); every field is in the
+[query reference](02a-query-reference.md#a-series-across-versions-since).
 
 ### source of truth
 The model is where meaning and rules live; consumers read it and are checked against it; data are facts checked

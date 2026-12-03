@@ -94,6 +94,9 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "[\"root\", <name>], \"of_type\"",
     "[\"root\", <name>] or [\"extent\", <type name>] (every current entity of the type and its subtypes, in cell "
     "name order: \"all the orders\"), \"of_type\"").replace(
+    "\"as_of\": <the 'ref' of a version an earlier answer gave>?}.  ",
+    "\"as_of\": <the 'ref' of a version an earlier answer gave>?, \"since\": <the version a series started at: "
+    "its 'ref', or a version number from history>?}.  ").replace(
     "[\"and\", ...], [\"or\", ...], [\"not\", a].  ",
     "[\"is_unknown\", a], [\"has_no_value\", a], [\"and\", ...], [\"or\", ...], [\"not\", a].  "
     "A field that opts in may hold {\"unknown\": true} (exists, not known) or {\"no_value\": true} (known not to "
@@ -107,7 +110,12 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "outside the field's values runs, and the answer carries an undeclared_value warning in 'diagnostics'.  A "
     "sum, min, max or avg over a field with a unit (\"currency:currency\") runs too, and carries in 'diagnostics' "
     "the mixed_units finding check_query gives: values in more than one unit within a group, or a unit the catalog "
-    "cannot check; group by the unit, or filter to one, before reporting the number.") + (
+    "cannot check; group by the unit, or filter to one, before reporting the number.  With 'since', each element "
+    "the query reads whose definition differs between that version and the version read carries a caveat "
+    "{\"kind\": \"definition_changed\", \"element\", \"since\", \"version\", \"changed\": [the catalog "
+    "fields that differ, or added or removed], \"paths\", \"statements\": [who changed it, when and why]}: in a series "
+    "of answers, pass the first point's version as 'since' to every point, and a point that carries it is not "
+    "comparable with the earlier ones (the definition changed, not the business).") + (
     "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
     "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
     "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "

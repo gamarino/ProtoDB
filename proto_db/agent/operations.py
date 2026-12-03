@@ -154,10 +154,11 @@ from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..semantic import semantic
 from ..semantic import compose as _compose
 from ..semantic.diagnostics import diagnose, refuse_before_reading
-from ..semantic.entities import check_query as check_shape, is_evaluation_failure, query_stored, scrubbed
+from ..semantic.entities import SINCE_WITHOUT_CATALOG, check_query as check_shape, is_evaluation_failure, \
+    query_stored, scrubbed
 from ..semantic.rules import required_rule
-from ..semantic.statements import bind_parameters, in_force, is_statement_id, plain, resolve_subject, \
-    without_parameters
+from ..semantic.statements import act, attributions, bind_parameters, in_force, is_statement_id, plain, \
+    resolve_subject, without_parameters
 from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
@@ -1009,10 +1010,6 @@ HISTORY_KINDS = frozenset({"definition", "scope_note", "example", "history_note"
                            "alt_label", "value_meaning", "not_to_confuse_with", "mapping", "defined_concept", "origin",
                            "verified_query", "rule_level", "rule_exception", "migration", "data_extension"})
 
-#: What a stored status says a statement did (:func:`history`): an ``accepted`` statement that supersedes one in force
-#: replaced it (``replaced``); one that supersedes a proposal, or nothing, accepted (``accepted``).
-_ACTS = {"proposed": "proposed", "superseded": "withdrawn", "retracted": "retracted"}
-
 #: A redaction whose content could not be judged (an element the model no longer has and no expression describes).
 _NOT_JUDGED = object()
 
@@ -1116,35 +1113,15 @@ def _element_key(entities: Mapping, path: str):
 
 
 def _attributions(db, snapshot, items: list) -> dict:
-    """``{statement id: attribution}`` of the stored statements ``items`` of ``snapshot``: who wrote each, as its
-    commit declared it (``None``: none declared).  Read from each record's own copy (D95).  A record written before
-    it held one sends the reader back through the commits, lazily from the version ``snapshot`` reads, stopping at
-    the oldest version such a record names: never further, and never at all when every record holds its own."""
-    found: dict = {}
-    missing: dict = {}
-    for item in items:
-        if item["attribution"] is not None:
-            found[item["id"]] = dict(item["attribution"]) or None
-        else:
-            missing.setdefault(item["transaction"], []).append(item["id"])
-    for entry in db._versions_from(snapshot) if missing else ():
-        for statement_id in missing.pop(entry.version, ()):
-            found[statement_id] = entry.attribution
-        if not missing:
-            break
-    for ids in missing.values():        # a version the walk did not reach (none should be): unknown
-        found.update(dict.fromkeys(ids))
-    return found
+    """``{statement id: attribution}`` of the stored statements ``items`` of ``snapshot``
+    (:func:`~proto_db.semantic.statements.attributions`, the one reader of D95)."""
+    return attributions(db, snapshot, items)
 
 
 def _history_entry(item: Mapping, by_id: Mapping, closers: Mapping, current: set, attribution,
                    redaction) -> dict:
     """The entry of the statement ``item`` in a :func:`history` answer (see there)."""
-    status = _ACTS.get(item["status"])
-    if status is None:
-        target = by_id.get(item["supersedes"])
-        status = "replaced" if target is not None and target["status"] == "accepted" else "accepted"
-    entry = {"id": item["id"], "kind": item["kind"], "subject": item["subject"], "status": status,
+    entry = {"id": item["id"], "kind": item["kind"], "subject": item["subject"], "status": act(item, by_id),
              "supersedes": item["supersedes"], "superseded_by": list(closers.get(item["id"], ())),
              "in_force": item["id"] in current, "version": {"number": item["transaction"]},
              "attribution": attribution}
@@ -1498,10 +1475,13 @@ def _check_origins(snapshot, tree: Mapping, version: str) -> None:
 
 def _check_raw_origin(tree: Mapping, raw: bool) -> None:
     """Refuse an extent origin in raw mode: no catalog says which types are a type's subtypes, so no extent can be
-    read there (fail closed); a raw query starts at a cell or a root."""
+    read there (fail closed); a raw query starts at a cell or a root.  A ``since`` is refused there too: a definition
+    lives in the catalog, so raw mode has none to compare (D105)."""
     if raw and tree["from"][0] == "extent":
         raise ProtoValidationError("Raw mode has no semantic catalog, so no type extent: a query's 'from' starts at "
                                    "a cell or a root")
+    if raw and "since" in tree:
+        raise ProtoValidationError(SINCE_WITHOUT_CATALOG)
 
 
 def _screen(policy: _Withholding, tree) -> frozenset | None:
@@ -1632,9 +1612,9 @@ def _referenced(db, tree: Mapping, raw: bool) -> tuple:
         return tree, None
     if raw:
         raise ProtoValidationError("Raw mode has no semantic catalog, so no verified queries")
-    if not set(tree) <= {"verified", "parameters", "as_of"}:
+    if not set(tree) <= {"verified", "parameters", "as_of", "since"}:
         raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'parameters'?: "
-                                   "{name: value}, 'as_of'?: ref}; it takes nothing else")
+                                   "{name: value}, 'as_of'?: ref, 'since'?: version}; it takes nothing else")
     snapshot = _snapshot(db, tree.get("as_of"))
     session = semantic(snapshot)
     _verified_catalog(session, "query")
@@ -1645,7 +1625,7 @@ def _referenced(db, tree: Mapping, raw: bool) -> tuple:
     bound = bind_parameters(found, tree.get("parameters"))
     [statement] = [item for item in session.statements(kind="verified_query", subject=found["subject"])
                    if item["id"] == tree["verified"]]
-    return {**bound, **({"as_of": tree["as_of"]} if "as_of" in tree else {})}, (snapshot, statement)
+    return {**bound, **{key: tree[key] for key in ("as_of", "since") if key in tree}}, (snapshot, statement)
 
 
 def _diagnosed(session, tree: Mapping, policy: _Strictest) -> list:
@@ -1700,7 +1680,9 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
     ``{"ok": False, "diagnostics", "version"}`` without ``rows``; the warnings of a query that runs come as
     ``"diagnostics"`` beside its rows.  Without ``checked``, ``"diagnostics"`` (absent when empty) carries the warnings
     of the check every query runs and the ``mixed_units`` findings of an aggregate over a unit, as
-    :func:`check_query` gives them (D102), never a refusal; the baseline and raw mode carry none.
+    :func:`check_query` gives them (D102), never a refusal; the baseline and raw mode carry none.  ``tree["since"]``
+    (a version ``ref`` or number, catalog mode only) adds the ``definition_changed`` caveats of the session's query
+    (D105), screened by :func:`_definition_screen`.
 
     Every answer with rows says how it was produced, ``"trust"`` (Task 22i, D96), computed here and never taken from
     the caller (a tree has no such key): ``{"basis": "verified", "verified_query": id, "verified_by": attribution,
@@ -1741,7 +1723,7 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
             session._query(run, members=True, selection=use, units=not checked and not baseline)
         units.extend(d for d in answer.get("diagnostics", ())
                      if d["code"] == "mixed_units" and not policy.withheld(*_element_of(d)))
-        return _answer(answer, tree, policy, raw)
+        return _answer(answer, tree, policy, raw, None if raw else _definition_screen(db, session, policy))
     with checking_reached(policy.check_member), agent_rules():
         answer = scrubbed("the query", answered, log=_LOG)
     warnings += units
@@ -1778,8 +1760,9 @@ def _refuse_before_reading(session, tree: Mapping, policy: _Strictest) -> list:
     return refuse_before_reading(session, tree, keep=lambda found: not policy.withheld(*_element_of(found)))
 
 
-def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:
-    """The engine's ``answer`` to ``tree`` as the agent receives it (see the module docstring, "Rows")."""
+def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool, definitions=None) -> dict:
+    """The engine's ``answer`` to ``tree`` as the agent receives it (see the module docstring, "Rows");
+    ``definitions`` screens its ``definition_changed`` caveats (:func:`_definition_screen`)."""
     aggregate = tree.get("aggregate")
     default = tree.get("select") is None and aggregate is None
     if aggregate is not None:
@@ -1798,7 +1781,7 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:
     terms = [policy.term(term) for term in answer["terms"]]
     out = {"rows": rows, "explain": to_json(answer["explain"]), "version": to_json(answer["version"]),
            "query": to_json(dict(tree)), "terms": to_json(terms)}
-    caveats = _caveats(answer.get("caveats", ()), policy)
+    caveats = _caveats(answer.get("caveats", ()), policy, definitions)
     return {**out, "caveats": caveats} if caveats else out
 
 
@@ -1806,16 +1789,93 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool) -> dict:
 _RULELESS_CAVEATS = frozenset({"skipped_unknown"})
 
 
-def _caveats(found, policy: "_Strictest") -> list:
+def _caveats(found, policy: "_Strictest", definitions=None) -> list:
     """The caveats of an answer an agent may read, screened on their content (fail closed).  A caveat that names a
     rule is kept only when the rule reads no withheld attribute: its report (the violators, the counts) would
     otherwise say something about the value of an attribute the agent may not read; the rule's name and level say
     nothing of a value, but a caveat the agent could not have been given for the attributes it may read is no
-    caveat of its.  A caveat without a rule is kept only when its kind is in :data:`_RULELESS_CAVEATS`; any other is
-    dropped.  A ``skipped_unknown`` caveat (D83) names a term of the agent's own tree by its path, and the count of
-    the ``UNKNOWN`` values that term gave: :func:`_screened` refused the tree before it ran if any term of it (the
-    aggregates' terms and ``where`` included, at any depth) reads a withheld attribute, so the count is over values
-    the agent may read."""
-    return [to_json(caveat) for caveat in found
-            if (not policy.rule_withheld(caveat["rule"]) if "rule" in caveat
-                else caveat.get("kind") in _RULELESS_CAVEATS)]
+    caveat of its.  A ``definition_changed`` caveat (D105) is what ``definitions`` (:func:`_definition_screen`) makes
+    of it, dropped without one.  A caveat without a rule is kept only when its kind is in :data:`_RULELESS_CAVEATS`;
+    any other is dropped.  A ``skipped_unknown`` caveat (D83) names a term of the agent's own tree by its path, and the
+    count of the ``UNKNOWN`` values that term gave: :func:`_screened` refused the tree before it ran if any term of it
+    (the aggregates' terms and ``where`` included, at any depth) reads a withheld attribute, so the count is over
+    values the agent may read."""
+    out = []
+    for caveat in found:
+        if "rule" in caveat:
+            keep = None if policy.rule_withheld(caveat["rule"]) else caveat
+        elif caveat.get("kind") == "definition_changed":
+            keep = None if definitions is None else definitions(caveat)
+        else:
+            keep = caveat if caveat.get("kind") in _RULELESS_CAVEATS else None
+        if keep is not None:
+            out.append(to_json(keep))
+    return out
+
+
+def _definition_screen(db, session, policy: "_Strictest"):
+    """The screen of the ``definition_changed`` caveats (D105) of one agent answer: a function from a caveat to the
+    caveat the agent receives, or ``None`` (dropped).  Fail closed, as rule caveats and notes are screened:
+
+    * the caveat is dropped when its element is withheld (personal or secret, or a computed element that reads such an
+      attribute, at any depth, or one computed in Python only) under the policy of the version read or the current
+      one (:class:`_Strictest`); when it was declared personal or secret in the catalog at ``since`` (opened only when
+      such a caveat is found); and when the catalog of the version read no longer has it and the catalog at ``since``
+      does not describe it or withholds it: an element the agent cannot read is never named.  An element the agent
+      reads today whose earlier expression read a withheld attribute keeps its caveat: the caveat names the element
+      and the aspects that changed, never an expression or a value, and ``history`` already tells the agent that the
+      element changed;
+    * each statement keeps what ``history`` would show the agent of it (:func:`_redaction`, judged by today's policy,
+      as ``history`` judges): a statement whose subject or value reads a withheld attribute loses its ``reason`` and
+      carries ``"redacted"`` instead.  The attribution is what ``history`` gives too."""
+    since_policies: dict = {}
+    redactions: dict = {}
+    state: dict = {}
+
+    def since_policy(ref):
+        found = since_policies.get(ref)
+        if found is None:
+            snapshot = db.snapshot_at(ref)
+            model = _stored_model(snapshot)
+            found = since_policies[ref] = _Withholding(model)
+        return found
+
+    def statement_redaction(statement_id):
+        if "items" not in state:
+            statements = session.statements()
+            concepts: dict = {}
+            for item in statements:
+                if item["kind"] == "defined_concept" and item["value"] is not None:
+                    concepts.setdefault(item["subject"], []).append(item["value"])
+            state["items"] = {item["id"]: item for item in statements}
+            state["concepts"] = concepts
+        if statement_id not in redactions:
+            item = state["items"].get(statement_id)
+            redactions[statement_id] = {"not_judged": True} if item is None else \
+                _redaction(policy.policies[-1], item, state["concepts"])
+        return redactions[statement_id]
+
+    def screen(caveat):
+        type_name, _, name = caveat["element"].rpartition(".")
+        if any(policy_.withheld(type_name, [name]) for policy_ in policy.policies):
+            return None
+        then = since_policy(caveat["since"]["ref"])
+        current = policy.read.elements.get(type_name, {}).get(name)
+        if current is not None:
+            # The element at 'since', by its name or by a name a rename left since (its aliases today).
+            earlier = then.elements.get(type_name, {})
+            before = next((earlier[n] for n in (name, *current.get("aliases", ())) if n in earlier), None)
+            if before is not None and before.get("sensitivity") in WITHHELD:
+                return None     # declared personal or secret at 'since': never named
+        elif name not in then.elements.get(type_name, {}) or then.withheld(type_name, [name]):
+            return None         # gone from the version read: judged by the catalog at 'since' alone, fail closed
+        statements = []
+        for statement in caveat["statements"]:
+            redaction = statement_redaction(statement["id"])
+            if redaction is None:
+                statements.append(dict(statement))
+            else:
+                statements.append({key: value for key, value in statement.items() if key != "reason"}
+                                  | {"redacted": redaction})
+        return {**caveat, "statements": statements}
+    return screen
