@@ -853,6 +853,28 @@ def _from_reads(reads: "_Reads", tree: Mapping) -> None:
         type_name = reads._target(type_name, role, f"/from/{index}", None)
 
 
+def _counterpart(home: Mapping, other: Mapping, home_qualified: Mapping, type_name: str, element: Mapping):
+    """``(type, copy)``: for ``element``, the inherited copy on ``type_name``, a type the catalog ``home`` has and the
+    catalog ``other`` lacks, the supertype it is compared through and that supertype's copy in ``other`` (``None`` when
+    ``other`` has none).  The supertypes are taken in the C3 order of ``type_name`` in ``home`` (the order composition
+    resolves them in), among those ``other`` has too: the first whose copy in ``home`` is the same definition, with the
+    same qualified definitions, as ``element`` (the one it was inherited from, even past a nearer supertype that has a
+    different copy, as under multiple inheritance); failing that, the first that has the element (the type restates
+    it, a change named on it); ``(type_name, None)`` when none has it."""
+    from .compose import linearization
+    name, aliases = element["name"], tuple(element.get("aliases", ()))
+    lineage = [t for t in linearization(home, type_name)[1:] if t in other["entities"]]
+    mine = (definition_of(element), _qualified_on(home, home_qualified, type_name, name))
+    copies = [(t, _element(home["entities"], t, name)) for t in lineage]
+    copies = [(t, copy) for t, copy in copies if copy is not None]
+    for t, copy in copies:
+        if (definition_of(copy), _qualified_on(home, home_qualified, t, copy["name"])) == mine:
+            return t, _element(other["entities"], t, name, aliases)
+    if copies:
+        return copies[0][0], _element(other["entities"], copies[0][0], name, aliases)
+    return type_name, None
+
+
 def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mapping, qualified: Mapping,
                        since_qualified: Mapping) -> list:
     """The elements the query ``tree`` over members of ``types`` reads whose definition differs between the catalog
@@ -864,8 +886,8 @@ def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mappin
     **both** catalogs and united, on every type a member may have (each of ``types`` and its subtypes in either
     catalog), so an element only one catalog declares, one only the earlier expression read, and a subtype's own
     restatement of an inherited element are compared too.  On a type only one catalog has (a subtype added or
-    removed), an inherited copy is compared with the copy of the type it inherits from in the other catalog, so adding
-    an empty subtype changes nothing, and the type's own elements count as added or removed.  An element is paired across the two catalogs by its name on
+    removed), an inherited copy is compared with the other catalog's copy on the supertype it takes it from
+    (:func:`_counterpart`), so adding an empty subtype changes nothing, and the type's own elements count as added or removed.  An element is paired across the two catalogs by its name on
     the type it is read on, or by a name a rename left (its ``aliases``).  Every field is compared but the presentation
     and identity ones (:func:`definition_of`), and the qualified definitions in force that reach it (``qualified`` and
     ``since_qualified``, from :func:`qualified_definitions`)."""
@@ -887,16 +909,15 @@ def definition_changes(model: Mapping, since_model: Mapping, types, tree: Mappin
                 now = _element(model["entities"], read.type_name, then["name"])
             if now is None and then is None:
                 continue
-            # A type only one catalog has (a subtype added or removed, fix round 3): its inherited copy is compared
-            # with the copy of the type it inherits from in the other catalog, so an inherited element unchanged
-            # there is no change; its own elements (no ``inherited_from``) count as added or removed.
+            # A type only one catalog has (a subtype added or removed, fix rounds 3 and 4): its inherited copy is
+            # compared with the copy, in the other catalog, of the supertype it takes that copy from
+            # (:func:`_counterpart`), so an element inherited unchanged is no change; its own elements (no
+            # ``inherited_from``) count as added or removed.
             now_type = then_type = read.type_name
             if read.type_name not in since_model["entities"] and now is not None and now.get("inherited_from"):
-                then_type = now["inherited_from"]
-                then = _element(since_model["entities"], then_type, now["name"], tuple(now.get("aliases", ())))
+                then_type, then = _counterpart(model, since_model, qualified, read.type_name, now)
             elif read.type_name not in model["entities"] and then is not None and then.get("inherited_from"):
-                now_type = then["inherited_from"]
-                now = _element(model["entities"], now_type, then["name"])
+                now_type, now = _counterpart(since_model, model, since_qualified, read.type_name, then)
             key = (read.type_name, (now or then)["name"])
             entry = pairs.setdefault(key, [now, then, [], now_type, then_type])
             entry[2].append(read.path)

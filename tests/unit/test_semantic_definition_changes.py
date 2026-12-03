@@ -609,3 +609,45 @@ def test_ri1_a_python_computed_still_compares_its_module_entries():
         rules.definition_of({**element, "provenance": ["m1"]})
     assert rules.definition_of({**element, "provenance": ["m1", "m2"]}) != \
         rules.definition_of({**element, "provenance": ["m1"]})
+
+
+# -- fix round 4 (re-review 2, R2-I1): a subtype under a restating parent --------------------------------------
+
+SCORE_M = {"from": ["extent", "dcm.A"], "aggregate": ["sum", ["attr", "score"]]}
+
+
+def _mid_catalogs(module_name):
+    space, other = _space("dcm_base")
+    other.run(lambda tr: (semantic(tr).create("dcm.A", amount=Decimal(1)),
+                          semantic(tr).create("dcm.B", amount=Decimal(2))))
+    before = other.history()[0]
+    other.run(lambda tr: tr.install_module(module_name))
+    after = other.history()[0]
+    models = [semantic(other.snapshot_at(entry))._verified() for entry in (before, after)]
+    return space, other, before.version, models
+
+
+@pytest.mark.parametrize("module_name, leaf", [("dcm_leaf", "dcm.C"), ("dcm_mi1", "dcm.D"), ("dcm_mi2", "dcm.E")])
+def test_r2i1_an_empty_subtype_under_a_restating_parent_gives_no_caveat(module_name, leaf):
+    space, other, since, (then, now) = _mid_catalogs(module_name)
+    try:
+        [copy] = [e for e in now["entities"][leaf]["attributes"] if e["name"] == "score"]
+        assert copy["inherited_from"] == "dcm.A" and "10" in repr(copy["expression"])   # B's copy, A's name
+        answer = _query(other, {**SCORE_M, "since": since})
+        assert answer["rows"] == [{"sum": Decimal("21")}]
+        assert _definitions(answer) == {}
+        assert rules.definition_changes(now, then, ["dcm.A"], SCORE_M, {}, {}) == []      # added
+        assert rules.definition_changes(then, now, ["dcm.A"], SCORE_M, {}, {}) == []      # removed
+    finally:
+        space.close()
+
+
+def test_r2i1_a_subtype_that_restates_again_under_a_restating_parent_gives_a_caveat():
+    space, other, since, (then, now) = _mid_catalogs("dcm_rich")
+    try:
+        answer = _query(other, {**SCORE_M, "since": since})
+        assert {e: c["changed"] for e, c in _definitions(answer).items()} == {"dcm.F.score": ["expression"]}
+        [removed] = rules.definition_changes(then, now, ["dcm.A"], SCORE_M, {}, {})
+        assert (removed.element, removed.changed) == ("dcm.F.score", ["expression"])
+    finally:
+        space.close()
