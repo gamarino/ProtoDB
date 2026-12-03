@@ -747,11 +747,12 @@ PRESENTATION_FIELDS = frozenset({"label", "help", "synonyms", "examples", "group
 #: strongly writes are checked, never what a stored or computed value means or which members a query counts.
 #: ``sensitivity`` (who may read it), ``certification`` (who vouches for it), ``deprecated`` (advice to stop using it),
 #: ``caveats`` (prose shown with it), ``required`` (whether a write must give it), ``transitions`` (which changes of
-#: value a write may make), and the enforcement and level markers (``enforced``, ``level`` and the ``*_enforced``
+#: value a write may make), ``indexed`` (a physical access path), ``on_delete`` (what a write does when the target of
+#: a role is deleted; it never redefines a stored value), and the enforcement and level markers (``enforced``, ``level`` and the ``*_enforced``
 #: markers: whether a commit checks a declaration).  ``ext`` stays compared: its content is not known to the engine,
 #: so it may change what a value means (fail closed).
 GOVERNANCE_FIELDS = frozenset({"sensitivity", "certification", "deprecated", "caveats", "required", "transitions",
-                               "enforced", "level", "value_type_enforced", "values_enforced", "key_enforced",
+                               "indexed", "on_delete", "enforced", "level", "value_type_enforced", "values_enforced", "key_enforced",
                                "keys_enforced", "atoms_enforced", "invariants_enforced", "value_types_enforced"})
 IDENTITY_FIELDS = frozenset({"name", "aliases", "storage", "inherited_from", "provenance"})
 

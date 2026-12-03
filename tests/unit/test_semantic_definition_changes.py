@@ -373,6 +373,23 @@ def test_governance_a_promotion_to_required_and_a_new_sensitivity_give_no_caveat
         space.close()
 
 
+def test_governance_an_index_and_an_on_delete_give_no_caveat():
+    # A module may not add an index to, or change the on_delete of, a composed element (both are structural at
+    # composition), so the comparison is checked on two catalogs that differ only there (fix round 2 ruling).
+    from proto_db.semantic.rules import definition_changes
+    stage = {"name": "stage", "kind": "field", "value_type": "str", "values": ["open", "won"]}
+    owner = {"name": "owner", "target": "t.R", "cardinality": "one", "inverse_cardinality": "many"}
+    before = {"entities": {"t.T": {"attributes": [stage, owner]}, "t.R": {"attributes": []}}}
+    after = {"entities": {"t.T": {"attributes": [{**stage, "indexed": True}, {**owner, "on_delete": "cascade"}]},
+                          "t.R": {"attributes": []}}}
+    tree = {"from": ["extent", "t.T"], "where": ["==", ["attr", "stage"], ["const", "open"]],
+            "group_by": [["attr", "owner"]], "aggregate": ["count"]}
+    assert definition_changes(after, before, ["t.T"], tree, {}, {}) == []
+    unknown = {"entities": {"t.T": {"attributes": [{**stage, "unknown_allowed": True}, owner]},
+                            "t.R": {"attributes": []}}}
+    assert [c.changed for c in definition_changes(unknown, before, ["t.T"], tree, {}, {})] == [["unknown_allowed"]]
+
+
 def test_c1_a_presentation_change_and_a_rename_give_no_caveat():
     from proto_db.semantic.rules import definition_changes
     element = {"name": "amount", "kind": "field", "value_type": "decimal", "meaning": "m", "provenance": ["a"]}
