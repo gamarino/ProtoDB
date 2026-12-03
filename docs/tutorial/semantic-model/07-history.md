@@ -232,7 +232,7 @@ version number from the history), no later than the version it reads. The answer
 `definition_changed` caveat for every element the query reads whose definition differs between the catalog at
 `since` and the catalog it reads: every field the catalog states about it (what it is, its expression, meaning,
 unit, values, default, target and cardinality, its qualified definitions...) but its presentation (label, help,
-synonyms, examples, form layout) and its names. "Reads" means what the answer depends on, not only the names in the tree: a sum of a computed
+synonyms, examples, form layout), its governance (who may read it, whether writes are checked) and its names. "Reads" means what the answer depends on, not only the names in the tree: a sum of a computed
 attribute also reads the attributes inside its expression, as rule caveats do (chapter 10), and a `via` origin reads
 its roles. The caveat lists the fields that changed and the statements that changed them, with their author and reason (statements are chapter 9's
 subject; here one person records a definition and later replaces it). Pass the first point's version to every point,

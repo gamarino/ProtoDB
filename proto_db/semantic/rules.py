@@ -85,7 +85,7 @@ from .expressions import evaluate
 
 __all__ = ["LEVELS", "CHECKED_LEVELS", "REPORT_SAMPLE", "effective_level", "rule_name", "exempted",
            "unchecked_reason", "evaluate_rule", "commit_reports", "audit", "audit_at", "audit_expression",
-           "verify_model", "query_caveats", "Read", "term_reads", "PRESENTATION_FIELDS", "IDENTITY_FIELDS",
+           "verify_model", "query_caveats", "Read", "term_reads", "PRESENTATION_FIELDS", "GOVERNANCE_FIELDS", "IDENTITY_FIELDS",
            "DefinitionChange", "definition_of", "definition_changes", "qualified_definitions"]
 
 #: The levels of an operational rule, in increasing cost (spec section 6.1).
@@ -743,6 +743,16 @@ def query_caveats(model: Mapping, types, tree: Mapping, reports, write_reports) 
 #: included, so it is compared only for an element whose implementation the catalog does not hold (a computed
 #: attribute in Python only, no ``expression``), where it is the one trace of a new implementation.
 PRESENTATION_FIELDS = frozenset({"label", "help", "synonyms", "examples", "group", "order"})
+#: Governance (D105, fix round 2): fields that change who may read a value, how it is presented, or whether and how
+#: strongly writes are checked, never what a stored or computed value means or which members a query counts.
+#: ``sensitivity`` (who may read it), ``certification`` (who vouches for it), ``deprecated`` (advice to stop using it),
+#: ``caveats`` (prose shown with it), ``required`` (whether a write must give it), ``transitions`` (which changes of
+#: value a write may make), and the enforcement and level markers (``enforced``, ``level`` and the ``*_enforced``
+#: markers: whether a commit checks a declaration).  ``ext`` stays compared: its content is not known to the engine,
+#: so it may change what a value means (fail closed).
+GOVERNANCE_FIELDS = frozenset({"sensitivity", "certification", "deprecated", "caveats", "required", "transitions",
+                               "enforced", "level", "value_type_enforced", "values_enforced", "key_enforced",
+                               "keys_enforced", "atoms_enforced", "invariants_enforced", "value_types_enforced"})
 IDENTITY_FIELDS = frozenset({"name", "aliases", "storage", "inherited_from", "provenance"})
 
 
@@ -757,10 +767,11 @@ def _norm(value):
 
 
 def definition_of(element: Mapping) -> dict:
-    """The compared fields of ``element`` (every field but :data:`PRESENTATION_FIELDS` and :data:`IDENTITY_FIELDS`),
+    """The compared fields of ``element`` (every field but :data:`PRESENTATION_FIELDS`, :data:`GOVERNANCE_FIELDS` and
+    :data:`IDENTITY_FIELDS`),
     normalized; ``provenance`` too for a computed attribute without an ``expression`` (Python only)."""
     out = {key: _norm(value) for key, value in element.items()
-           if key not in PRESENTATION_FIELDS and key not in IDENTITY_FIELDS}
+           if key not in PRESENTATION_FIELDS and key not in GOVERNANCE_FIELDS and key not in IDENTITY_FIELDS}
     if element.get("kind") in ("computed", "computed_stored") and "expression" not in element:
         out["provenance"] = _norm(element.get("provenance"))
     return out

@@ -128,7 +128,7 @@ history. The answer carries, after the rule caveats and before the ``skipped_unk
 ``definition_changed`` (``{"kind": "definition_changed", "element", "since", "version", "changed", "paths",
 "statements"}``) for each element the query reads, through the expressions of the computed elements it reads (the
 walk of the rule caveats, over the catalogs of both versions), whose definition differs between the two catalogs:
-any field of the composed element but its presentation and names (``rules.definition_of``), or its qualified
+any field of the composed element but its presentation, governance and names (``rules.definition_of``), or its qualified
 definitions in force (``added`` or ``removed`` when one catalog lacks it), on every type a member may have and for
 the roles of a ``via`` origin too; ``statements`` are the defining statements that took effect in between (accepted,
 replaced, retracted), with status, attribution and reason. ``SemanticSession.query``, the agent's ``query`` and

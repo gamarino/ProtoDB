@@ -336,11 +336,39 @@ def test_c1_a_new_default_and_i1_a_new_python_implementation_are_caveats():
         other.run(lambda tr: tr.install_module("dcd_v2"))                  # version 3
         pipeline = _query(other, {"from": ["extent", "dcd.Rep"], "aggregate": ["sum", ["attr", "pipeline"]],
                                   "since": 2})
-        assert pipeline["rows"] == [{}] or pipeline["rows"] == [{"sum": Decimal("0")}]
+        assert pipeline["rows"] == [{"sum": Decimal("0")}]               # a sum over no member is 0
         assert _definitions(pipeline)["dcd.Deal.stage"]["changed"] == ["default"]
         pyval = _query(other, {"from": ["extent", "dcd.Deal"], "aggregate": ["sum", ["attr", "pyval"]], "since": 2})
         assert pyval["rows"] == [{"sum": Decimal("30")}]
         assert _definitions(pyval)["dcd.Deal.pyval"]["changed"] == ["provenance"]
+    finally:
+        space.close()
+
+
+def test_governance_a_promotion_to_required_and_a_new_sensitivity_give_no_caveat():
+    # Fix round 2: who may read a value, how it is presented and whether writes are checked are governance, not
+    # definition (D105): a promotion to required, a new sensitivity, a certification, a deprecation and a caveat note
+    # change neither what amount means nor which members a query counts.
+    space, other = _space("dcd_base")
+    try:
+        def load(tr):
+            s = semantic(tr)
+            rep = s.create("dcd.Rep", login="a")
+            s.create("dcd.Deal", amount=Decimal(10), stage="open", owner=rep)
+        other.run(load)                                                    # version 2
+        other.run(lambda tr: semantic(tr).promote("dcd.Deal.stage", reason="every deal has a stage"),
+                  attribution=CARLA)
+        other.run(lambda tr: tr.install_module("dcd_gov"))
+        tr = other.new_transaction()
+        try:
+            stage, amount = (next(a for a in semantic(tr).describe("dcd.Deal")["attributes"] if a["name"] == name)
+                             for name in ("stage", "amount"))
+        finally:
+            tr.abort()
+        assert stage["required"] is True and amount["sensitivity"] == "secret"     # the changes did happen
+        tree = {"from": ["extent", "dcd.Deal"], "where": ["==", ["attr", "stage"], ["const", "open"]],
+                "aggregate": ["sum", ["attr", "amount"]], "since": 2}
+        assert _definitions(_query(other, tree)) == {}
     finally:
         space.close()
 
