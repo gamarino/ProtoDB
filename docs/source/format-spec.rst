@@ -1758,6 +1758,9 @@ parents (no ``p``).
        ``participant`` true. Its ``attributes`` hold its other elements. Its ``key`` (Task 21, D84) is enforced when
        ``key_enforced`` is true (bool, omitted when false), which puts the record in the feature
        ``semantic_evolution``, version 8; a key without it is described only (`Generalization and enumerations`_).
+       ``identified`` (D108; bool, omitted when false), written after ``key_enforced`` and before ``ext``: each atom
+       of the relationship lives in a cell of its own and every end holds its handle (`Relationship identity`_); it
+       too puts the record in ``semantic_evolution``, version 8.
    * - ``proto_db.catalog.Attribute``
      - ``name``; ``inherited_from``; ``kind`` (``field``, ``computed`` or ``computed_stored``);
        ``value_type``; ``values``; ``required``; ``default``; ``unit``; ``indexed``;
@@ -2121,7 +2124,9 @@ read it as specified.
   never by their canonical bytes. Over a ``one`` end, or on a relationship, a maintained aggregate
   is not specified by this revision.
 * **Relationships.** A relationship atom is created with every one of its roles and its required
-  fields; an atom never changes, so a role it lacks could never be added later.
+  fields; an atom never changes, so a role it lacks could never be added later. The atom of an identified
+  relationship (`Relationship identity`_) is the exception: it lives in a cell, its fields are updated as an
+  entity's (never its roles), and its cell is removed when it is unrelated.
 * **Version-bound roles** (``binding="version"``). The ``version`` of a bound reference is the
   target's **field version**, current when the operation is applied in the transaction's view,
   and validated at commit by the precondition on the target's cell. The rule
@@ -2553,6 +2558,22 @@ its composed Constraint carries ``atoms_enforced``: composed from a Module item 
 ``tighten`` of the rule, whose ``to`` states it after an audit of the stored atoms. A Module item a writer stored
 before relationship invariants were enforced has none, so its invariants stay described (an upgrade never makes stored
 data stricter) until such a ``tighten`` enforces them.
+
+.. _Relationship identity:
+
+**Relationship identity.** A ``Relationship`` record (and the ``entity`` map of an ``Extension`` of a relationship)
+may carry ``identified`` (D108; bool, default false, omitted when false). It is structural and inherited: a type is identified when a type of
+its linearization states it, every root of its linearization (a type without supertypes) then states it, and an
+entity type never states it. Each atom of an identified relationship is a record of the relationship's type in a
+mutable cell of its own, named ``<type name>#<32 hex digits>`` as an entity's cell (R260); every end that holds the
+atom holds the cell's ``MutableObject`` handle (for an end with a maintained key, the entry ``{member, key}`` whose
+``member`` is the handle), never the atom. The value kinds are those of entities: no new record type and no new
+format version. A relationship whose record does not carry ``identified`` stores its atoms inside the ends, as
+before, byte for byte. A writer **MUST** refuse a module install that changes ``identified`` on a stored relationship
+while one atom of it is stored (the stored atoms would have to move between ends and cells, which no migration of this
+revision does), and a ``relation_to_relationship`` migration to an identified relationship. A Relationship record or
+an Extension that carries ``identified`` uses ``semantic_evolution`` beside ``catalog`` (version 8), decided from its
+bytes.
 
 **Lifecycles.** An ``Attribute`` of kind ``field`` with ``values`` may carry ``transitions`` (Task 21): each key a
 declared value, each listing one or more distinct declared values (a state without transitions is final and is not a
@@ -3160,8 +3181,8 @@ Every change since format 1 and how a reader of this revision treats data writte
        ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML
        additions of D84: ``Enumeration`` (alias 39), the ``enumerations`` of a ``SemanticCatalog`` or ``Module``, an
        ``Attribute``'s ``enumeration`` or ``transitions``, a type's ``abstract``, ``complete`` or ``disjoint_with``, a
-       ``Relationship``'s ``key_enforced``, a ``Module``'s ``keys_enforced`` and ``invariants_enforced``, a
-       ``Constraint``'s ``atoms_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       ``Relationship``'s ``key_enforced`` and ``identified`` (D108), a ``Module``'s ``keys_enforced`` and
+       ``invariants_enforced``, a ``Constraint``'s ``atoms_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it

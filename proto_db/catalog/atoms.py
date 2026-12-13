@@ -16,7 +16,9 @@ also uses the feature ``semantic_evolution`` beside ``catalog``, so it is versio
 (the opt-in to the value kinds ``UNKNOWN`` and ``NO_VALUE``, decision D83) does the same.  :class:`Migration`
 (alias 38) is the value of a ``migration`` statement (decision D78); an :class:`Attribute` or a :class:`Role` that
 carries ``aliases``, ``retired`` or ``storage``, and an :class:`Entity` or a :class:`Relationship` that carries ``retired``
-(what a migration composes, spec section 7.2), use ``semantic_evolution`` beside ``catalog`` as well.
+(what a migration composes, spec section 7.2), use ``semantic_evolution`` beside ``catalog`` as well, and so does a
+:class:`Relationship` that carries ``identified`` (its atoms live in cells of their own, D108), or an
+:class:`Extension` whose ``entity`` states it.
 
 The ER and UML additions (spec section 11, decision D84) follow the same rule: :class:`Enumeration` (alias 39) is a
 named enumeration, a ``semantic_evolution`` type; a :class:`SemanticCatalog` or a :class:`Module` that carries
@@ -114,7 +116,7 @@ UNKNOWN_ATTRIBUTE_FIELDS = ("unknown_allowed",)
 #: the feature ``semantic_evolution`` beside ``catalog``.
 MIGRATED_FIELDS = {"proto_db.catalog.Attribute": ("aliases", "retired", "storage"),
                    "proto_db.catalog.Role": ("aliases", "retired", "storage"),
-                   "proto_db.catalog.Entity": ("retired",), "proto_db.catalog.Relationship": ("retired",)}
+                   "proto_db.catalog.Entity": ("retired",), "proto_db.catalog.Relationship": ("retired", "identified")}
 #: The entity-level fields of the generalization (spec section 11, D84): an Entity or a Relationship that carries one,
 #: or an Extension whose ``entity`` states one, uses the feature ``semantic_evolution`` beside ``catalog``.
 GENERALIZATION_FIELDS = ("abstract", "disjoint_with", "complete")
@@ -187,7 +189,7 @@ FIELD_DEFAULTS = {"required": False, "indexed": False, "unknown_allowed": False,
                   "deprecated": False, "enforced": True, "retired": False, "abstract": False, "complete": False,
                   "key_enforced": False, "keys_enforced": False, "atoms_enforced": False, "invariants_enforced": False,
                   "value_type_enforced": False, "value_types_enforced": False,
-                  "participant": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
+                  "participant": False, "identified": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
 #: The defaults of a record type that differ from :data:`FIELD_DEFAULTS` for a field of the same name: an
 #: :class:`Enumeration` is operational unless declared ``enforced`` (D84), where a Constraint is enforced unless
 #: declared otherwise.
@@ -281,7 +283,7 @@ def _evolved(type_name: str, state: Mapping) -> bool:
         return True
     if type_name == "proto_db.catalog.Extension":
         entity = state.get("entity")
-        return isinstance(entity, Mapping) and any(name in entity for name in GENERALIZATION_FIELDS)
+        return isinstance(entity, Mapping) and any(name in entity for name in GENERALIZATION_FIELDS + ("identified",))
     if type_name == "proto_db.catalog.Role":
         return any(name in state and state[name] not in LEGACY_CARDINALITIES
                    for name in ("cardinality", "inverse_cardinality"))
@@ -367,10 +369,14 @@ class Relationship(_Migrated, _CatalogRecord, _Immutable, Atom):
     """A composed relationship type (an entity whose instances link others): the Entity fields plus
     ``roles``, its Role records (two or more).  Its ``key`` (Task 21, D84; its first name a role with an inverse) is
     unique among the atoms of the type that the owner's end holds, enforced at commit when ``key_enforced`` is true
-    (omitted when false), which puts the record in ``semantic_evolution``; a key without it is described only."""
+    (omitted when false), which puts the record in ``semantic_evolution``; a key without it is described only.
+    ``identified`` (D108; omitted when false) says that each atom lives in a cell of its own and the ends hold its
+    handle; it is a migrated field, so it puts the record in ``semantic_evolution`` too, and a record without it is
+    written as before."""
 
     __type_name__ = "proto_db.catalog.Relationship"
-    _fields = dict(_ENTITY_FIELDS + (("roles", ELEMENTS),) + _ENTITY_TAIL)
+    _fields = dict(_ENTITY_FIELDS + (("roles", ELEMENTS),) + _ENTITY_TAIL[:-1] + (("identified", BOOL),)
+                   + _ENTITY_TAIL[-1:])
     _required_fields = ("type_name", "roles")
 
 

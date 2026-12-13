@@ -423,6 +423,7 @@ class SemanticSession:
         supertype or an element of one, in composition order; decision D78; a retired element or type is not
         described), ``key_level`` for a relationship with a key (``structural`` when it is enforced, ``key_enforced``;
         ``not_enforced`` for a key a catalog stored before keys were enforced, until a promotion audits it; Task 21),
+        ``identified`` (true) for a relationship whose atoms live in cells of their own (D108; absent otherwise),
         ``reports`` and ``write_reports`` when there are any (constraint name -> the rule's latest audit report,
         :meth:`reports`, and the report of the latest write that violated it since, :meth:`write_reports`; D77, D99)
         and, when there are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
@@ -641,7 +642,9 @@ class SemanticSession:
     def update(self, handle, **changes) -> None:
         """Change fields of the entity ``handle``.  Its maintained aggregates' owners move by deltas and the
         maintained keys over the changed fields are re-keyed, in this transaction.  A role is changed with
-        :meth:`link` and :meth:`unlink`, never here (``ProtoValidationError``)."""
+        :meth:`link` and :meth:`unlink`, never here (``ProtoValidationError``).  ``handle`` may name an atom of an
+        identified relationship (D108): its fields are rewritten in its cell, checked as an entity's (its invariants,
+        its relationship's key at commit), and its roles are never changed (unrelate it and relate a new one)."""
         self._writing()
         self._operations().update(handle, changes)
 
@@ -669,7 +672,9 @@ class SemanticSession:
     def relate(self, type_name: str, **roles_and_fields) -> "_entities.Version":
         """Create an atom of the relationship ``type_name`` with every role and its fields, and add it to the
         collection at each role's inverse end (one atom, referenced by every end).  A version-bound role
-        stores ``{"entity": handle, "version": version}``."""
+        stores ``{"entity": handle, "version": version}``.  An atom of an identified relationship (D108) is created
+        in a cell of its own, each end holds its handle, and the version returned has that handle as its
+        ``entity``."""
         self._writing()
         return self._operations().relate(type_name, roles_and_fields)
 
@@ -679,7 +684,9 @@ class SemanticSession:
         every role and, when needed to tell atoms apart, some of its fields: exactly one atom must match.  An ordinary
         semantic write (the owners it reads are preconditions of the commit, which checks the lower bounds of their
         ends: removing the last line of an order whose ``lines`` are ``1..*`` is refused).  It is the way to remove an
-        atom without a raw write, a duplicate under a relationship key or a violator of a rule included."""
+        atom without a raw write, a duplicate under a relationship key or a violator of a rule included.  An atom
+        of an identified relationship (D108) is also given by its handle; its cell is removed with it (earlier
+        versions keep it), and it is refused while one of the atom's own ends holds something."""
         self._writing()
         self._operations().unrelate(atom, roles_and_fields)
 

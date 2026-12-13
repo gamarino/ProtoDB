@@ -41,7 +41,8 @@ Refusals instead of silent empty answers (spec section 11, R283)
 
 Rows
     A row of a query without an aggregate is ``{"entity": {"cell": name} | None, "type_name", "values"}``:
-    the cell of the entity it reads (``None`` for a relationship atom, which has no identity), its type, and
+    the cell of the entity it reads (an identified relationship's atom has one too, D108; ``None`` for an atom of
+    another relationship, which has no identity), its type, and
     its values.  Without ``select`` the values are the type's catalogued attributes (fields, computed
     attributes, maintained aggregates) and its ``one`` roles (raw mode: the record's stored attributes); with
     it, the selected paths.  A value the element does not have (MISSING) is left out.  A role's value is the
@@ -848,8 +849,9 @@ _BY_RULE = frozenset({"rule_exception"})
 
 #: The fields of the ER and UML additions (spec section 11, D84) that the 2026-11-18 interface did not have: the
 #: baseline description leaves them out (an entity's generalization, a field's enumeration name and lifecycle, and a
-#: relationship's key, Task 21), nor the ``not_computed`` of a stored qualified defined concept (D101).
-_ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level")
+#: relationship's key, Task 21), nor the ``not_computed`` of a stored qualified defined concept (D101), nor whether a
+#: relationship is ``identified`` (D108).
+_ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level", "identified")
 _ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced", "values_enforced", "not_computed")
 
 

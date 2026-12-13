@@ -32,6 +32,13 @@ Storage (spec section 6)
       immutable records hold no cycle.
     - A relationship atom is created by ``relate`` with every one of its roles: an atom never changes, so a
       participant it lacks could never be added.
+    - An atom of an **identified** relationship (``__identified__ = True``, D108) lives in a cell of its own, named
+      ``<type name>#<32 hex digits>`` as an entity's, and every end that holds it holds the cell's handle (or the
+      ``{member, key}`` entry with the handle as member, for an end with a maintained key).  It has the identity of
+      an entity: ``update`` rewrites its cell (its fields only: a role would move it between ends, so ``unrelate``
+      and ``relate`` change one), it carries notes, it is read as of any version, a role of another relationship may
+      target it, and a row reading it names its cell.  ``unrelate`` removes the handle from every end and removes the
+      cell (earlier versions keep it); it is refused while an end of the atom holds something.
     - A ``many`` end (``many`` or ``1..*``) is an attribute holding a ``List`` (``ordered``) or a ``Set`` of
       its members: the handles of the entities, or the relationship atoms themselves.  It is absent until
       its first link, then keeps its collection (empty after the last unlink); it never holds nil.  A relationship atom
@@ -346,7 +353,7 @@ class _EndIndex:
         self.member_type = element["target"]
         self.inverse = element.get("inverse")
         self.ordered = bool(element.get("ordered"))
-        self.records = schema.is_relationship(self.member_type)
+        self.records = schema.is_relationship(self.member_type) and not schema.identified(self.member_type)
         self.indexes, self.key, self.refusal = [], None, None
         where = f"The end {end!r} of {owner!r}"
         if element.get("binding", "identity") != "identity":
@@ -386,8 +393,10 @@ class _EndIndex:
                             f"one of them lacks")
             return
         if plain and not self.records:
+            held = "the handles of the identified relationship's atoms" if schema.identified(self.member_type) \
+                else "entity handles"
             self.refusal = (f"{where}: the index paths {[p for _, p in plain]} index stored attributes of records, and "
-                            f"this end holds entity handles")
+                            f"this end holds {held}")
             return
         self.indexes = [(self.key.index, "key")] if self.key is not None else plain
 
@@ -529,6 +538,10 @@ class Schema:
     def is_relationship(self, type_name: str) -> bool:
         return "roles" in self.model["entities"].get(type_name, {})
 
+    def identified(self, type_name: str) -> bool:
+        """Whether ``type_name`` is an identified relationship: its atoms live in cells of their own (D108)."""
+        return bool(self.model["entities"].get(type_name, {}).get("identified"))
+
     def element(self, type_name: str, name: str):
         return self._elements.get(type_name, {}).get(name)
 
@@ -624,7 +637,8 @@ class Schema:
 
 class Version:
     """A version of an entity or a relationship atom, as a semantic session gives it (see "Versions and
-    navigation" in the module docstring).  Immutable."""
+    navigation" in the module docstring).  Immutable.  The version of an atom of an identified relationship has
+    an ``entity``, its cell's handle (D108)."""
 
     __slots__ = ("_session", "_record", "_entity", "_bound", "_stored")
 
@@ -645,7 +659,8 @@ class Version:
 
     @property
     def entity(self) -> MutableObject | None:
-        """The handle of the entity this is a version of; ``None`` for a relationship atom."""
+        """The handle of the entity this is a version of (or of the identified relationship atom, D108); ``None`` for
+        an atom of a relationship that is not identified."""
         return self._entity
 
     @property
@@ -673,7 +688,8 @@ class Version:
     def _identity(self, where: str) -> MutableObject:
         if self._entity is None:
             raise ProtoValidationError(f"{where}: a relationship atom has no identity, so it carries no notes; name an "
-                                       f"entity")
+                                       f"entity, or declare the relationship __identified__ = True so that its atoms "
+                                       f"live in cells of their own")
         return self._entity
 
     def __getitem__(self, name: str):
@@ -1032,7 +1048,8 @@ class Operations:
         if isinstance(value, Version) and value.entity is not None:
             return value.entity
         if isinstance(value, Version):
-            raise _invalid(f"{where}: a relationship atom has no identity; name an entity")
+            raise _invalid(f"{where}: a relationship atom has no identity; name an entity, or declare the relationship "
+                           f"__identified__ = True so that its atoms live in cells of their own")
         raise _invalid(f"{where}: an entity is given by its handle (MutableObject) or a version obtained from the "
                        f"session, not {type(value).__name__}")
 
@@ -1360,9 +1377,11 @@ class Operations:
             if element.get("kind") != "computed_stored":
                 continue
             over = self.schema.element(type_name, element["expression"]["ast"][1])
-            if self.schema.is_relationship(type_name) or over is None or single_end(over):
+            if self.schema.is_relationship(type_name) and not self.schema.identified(type_name) or over is None \
+                    or single_end(over):
                 raise ProtoNotSupportedError(f"{where}: the maintained aggregate {element['name']!r} of {type_name!r} "
-                                             f"is maintained over a many end of an entity only")
+                                             f"is maintained over a many end of an entity or of an identified "
+                                             f"relationship only (the atoms of another relationship never change)")
             out[element["name"]] = 0       # the integer 0 of the format; a read gives it in its kind (D89)
         return out
 
@@ -1411,6 +1430,9 @@ class Operations:
             if element is None:
                 raise _invalid(f"{where}: {type_name!r} has no attribute or role {name!r}")
             kind = _kind(element)
+            if kind == "role" and element.get("participant"):
+                raise _invalid(f"{where}: {name!r} is a role of the relationship {type_name!r}, and an atom keeps its "
+                               f"roles (a new one would move it between ends): unrelate it and relate a new atom")
             if kind == "role":
                 raise _invalid(f"{where}: {name!r} is a role of {type_name!r}; change it with link and unlink")
             if kind != "field":
@@ -1533,7 +1555,8 @@ class Operations:
         if stray:
             raise _invalid(f"{where}: {stray} are ends of {type_name!r}, not its roles; a relationship atom is "
                            f"created with its roles and fields")
-        self._initial_aggregates(type_name, where)
+        identified = self.schema.identified(type_name)
+        aggregates = self._initial_aggregates(type_name, where)
         values, owners, holders = {}, [], []
         for name in roles:
             element = self.schema.element(type_name, name)
@@ -1546,15 +1569,18 @@ class Operations:
                 self.schema.end_index(target_type, inverse).check()
                 owners.append((handle, inverse))
         with self.reading():
-            atom = cls(**self.schema.keys(type_name, fields), **values)
-            # A rule the model calls structural holds on every atom (Task 22c): an atom never changes, so its
-            # invariants are checked here, where it is created, and again at the commit that adds it.
-            # The error names the entity of the atom's first role (an atom has no identity of its own).
-            _constraints.check_atom(self.schema.model, type_name, atom, holders[0].name, self.reader)
+            atom = cls(**self.schema.keys(type_name, fields), **values, **(aggregates if identified else {}))
+            if not identified:
+                # A rule the model calls structural holds on every atom (Task 22c): an atom never changes, so its
+                # invariants are checked here, where it is created, and again at the commit that adds it.
+                # The error names the entity of the atom's first role (an atom has no identity of its own).  An
+                # identified atom is a cell: the operation checks it as it checks an entity it writes (D108).
+                _constraints.check_atom(self.schema.model, type_name, atom, holders[0].name, self.reader)
+        member = self.session._store().new_mutable(self.session._new_cell(type_name), atom) if identified else atom
         for handle, inverse in owners:
             record, target_type = self.record(handle, where)
-            self._write(handle, record, self._with_member(record, target_type, inverse, atom, atom, True, fresh=True))
-        return Version(self.session, atom, None)
+            self._write(handle, record, self._with_member(record, target_type, inverse, member, atom, True, fresh=True))
+        return Version(self.session, atom, member if identified else None)
 
     @_atomic
     def unrelate(self, atom, given: Mapping) -> None:
@@ -1564,15 +1590,23 @@ class Operations:
         or a read gave it; ``given`` is then empty), or the relationship's type name with every role and, to tell
         atoms apart, some of its fields in ``given``: exactly one atom must match.  The commit checks what any write
         is checked against (a lower bound of an end, ``one`` or ``1..*``, and the rest of the catalog).  A stored atom
-        record (an intent's receiver reads its ends as records) is taken as its version."""
+        record (an intent's receiver reads its ends as records) is taken as its version.  An atom of an identified
+        relationship (D108) is also given by its cell's handle; its handle leaves every end and its cell is removed
+        (:meth:`_unrelate_identified`)."""
         if is_atom(atom) and not isinstance(atom, Version):
             atom = Version(self.session, atom, None)
+        if isinstance(atom, MutableObject):
+            atom = self.get(atom)
         if isinstance(atom, Version):
             where = "unrelate"
             if given:
                 raise _invalid(f"{where}: an atom given by its version takes nothing else")
             if atom.entity is not None:
-                raise _invalid(f"{where}: {atom.entity.name!r} is an entity, not a relationship atom")
+                record, type_name = self.record(atom.entity, where)
+                if not self.schema.identified(type_name):
+                    raise _invalid(f"{where}: {atom.entity.name!r} is an entity, not a relationship atom")
+                self._unrelate_identified(atom.entity, record, type_name, where)
+                return
             record = atom.record
             type_name = getattr(type(record), "__type_name__", None)
             entity = self.schema.entity(type_name) if self.schema.has(type_name) else None
@@ -1601,13 +1635,19 @@ class Operations:
             if not ends:
                 raise _invalid(f"{where}: no end holds the atoms of {type_name!r} (no role has an inverse)")
             owner, owner_record, owner_type, end = ends[0]
-            matches = [a for a in _constraints._end_atoms(owner_record, self.schema.element(owner_type, end))
+            matches = [(name, a) for name, a in _constraints._end_members(
+                           owner_record, self.schema.element(owner_type, end), self.reader)
                        if all(_handle_of(_stored_step(a, r)) == targets[r] for r in roles)
                        and all(_same_value(self._evaluate(["attr", f], a), v) for f, v in fields.items())]
             if len(matches) != 1:
                 raise _invalid(f"{where}: {len(matches)} atoms of {type_name!r} match the roles and fields given; "
                                f"exactly one must (give more fields, or the atom's version)")
-            wanted = _identity(matches[0])
+            name, found = matches[0]
+            if name is not None:            # an identified atom, read from its cell (D108)
+                handle = MutableObject(name)
+                self._unrelate_identified(handle, found, getattr(type(found), "__type_name__", None), where)
+                return
+            wanted = _identity(found)
         else:
             raise _invalid(f"unrelate takes the version of a relationship atom or a relationship's type name, not "
                            f"{type(atom).__name__}")
@@ -1618,6 +1658,28 @@ class Operations:
                 raise _invalid(f"{where}: the end {end!r} of {owner.name!r} does not hold the atom (it was unrelated, "
                                f"or never related)")
             self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, found, found, False))
+
+    def _unrelate_identified(self, handle: MutableObject, record, type_name: str, where: str) -> None:
+        """Remove the identified atom ``handle`` (whose record is ``record``, of ``type_name``) from every end that
+        holds it, moving their aggregates, and remove its cell (earlier versions keep it; D108).  Refused while one of
+        the atom's own ends holds something: an atom of another relationship that names it, or a link, would be left
+        designating a cell that no longer exists."""
+        for name, element in self.schema.elements(type_name).items():
+            if "target" not in element or element.get("participant"):
+                continue
+            value = _stored_step(record, self.schema.key(type_name, name))
+            held = not _unset(value) and (single_end(element) or value.count > 0)
+            if held:
+                what = "the atoms of a relationship that names it" if self.schema.is_relationship(element["target"]) \
+                    else "links to it"
+                raise _invalid(f"{where}: the end {name!r} of {handle.name!r} holds {what}; unrelate or unlink them "
+                               f"first, then unrelate the atom")
+        entity = self.schema.entity(type_name)
+        ends = self._atom_ends(type_name, entity, {r["name"]: _handle_of(_stored_step(record, r["name"]))
+                                                   for r in entity["roles"]}, where)
+        for owner, owner_record, owner_type, end in ends:
+            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, handle, record, False))
+        self.session._store().remove_mutable(handle.name)
 
     def _atom_ends(self, type_name: str, entity: Mapping, targets: Mapping, where: str) -> list:
         """``(owner handle, owner record, owner type, end name)`` of each end that holds the atoms of ``type_name``:
@@ -1699,13 +1761,14 @@ class Operations:
         model = self.schema.model["entities"]
         broken = []             # (holder type, end name, the role of the atoms it holds or None, declared target)
         for owner, entity in model.items():
-            if entity.get("retired") or "roles" in entity:
+            # An identified relationship's atoms are cells (D108): their roles are read there, as an entity's ends.
+            if entity.get("retired") or _constraints.atoms_in_ends(entity):
                 continue
             for element in self.schema.elements(owner).values():
                 if "target" not in element or element.get("inherited_from"):
                     continue
                 target = element["target"]
-                if self.schema.is_relationship(target):
+                if self.schema.is_relationship(target) and not self.schema.identified(target):
                     for role in model[target].get("roles", ()):
                         if role.get("inverse") or role["name"] == element.get("inverse"):
                             continue

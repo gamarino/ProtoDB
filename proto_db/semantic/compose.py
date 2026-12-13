@@ -58,6 +58,15 @@ Relationship keys and lifecycles (spec section 11, D84, Task 21)
     ``transitions`` (its lifecycle) is structural, like its ``values``: a later module that restates the field states
     the same one, or adds it where the field had none (a rule on changes, never on stored states).
 
+Relationship identity (D108)
+    ``identified`` (``__identified__ = True`` on the class) is an entity-level field of a relationship, stated only
+    when true, and structural: its atoms live in cells of their own (``<type name>#<hex>``, as entities) and the ends
+    hold their handles.  It is inherited, never redefined: a subtype of an identified relationship is identified, and a
+    subtype may not make an unidentified supertype identified (a role, an end or a query typed by the supertype reads
+    the subtype's atoms through the supertype's storage).  A type is identified when a type of its linearization
+    states it, and then every root of its linearization (a type without supertypes) states it.  It is refused on an
+    entity type, whose entities have a cell already.
+
 Declared value types (Task 22e)
     A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
     stored field, :func:`mark_enforcing`) enforces the value type of every stored field whose ``provenance`` names it,
@@ -125,9 +134,13 @@ _FREE_ENTITY = frozenset({"meaning", "label", "help", "synonyms", "certification
 #: The Extension.entity keys and the Entity fields they give, in the order of the catalog.
 _DUNDER_FIELDS = (("__meaning__", "meaning"), ("__label__", "label"), ("__help__", "help"),
                   ("__synonyms__", "synonyms"), ("__key__", "key"), ("__certification__", "certification"),
-                  ("__abstract__", "abstract"), ("__disjoint_with__", "disjoint_with"), ("__complete__", "complete"))
+                  ("__abstract__", "abstract"), ("__disjoint_with__", "disjoint_with"), ("__complete__", "complete"),
+                  ("__identified__", "identified"))
 #: The entity-level fields stated only when true or non-empty: their default is "absent" (D84).
 _GENERALIZATION = ("abstract", "disjoint_with", "complete")
+#: The entity-level fields a module states only when true or non-empty: the generalization, and a relationship's
+#: ``identified`` (D108), so a catalog that does not use them is written as before.
+_STATED_WHEN_SET = _GENERALIZATION + ("identified",)
 #: The fields omitted at their default (format spec, "Omission"): absent means this value.
 _DEFAULTS = FIELD_DEFAULTS
 #: A field an element does not state and that has no default.
@@ -315,7 +328,7 @@ def _extension_item(registry: Registry, extension, relationships: frozenset) -> 
     for dunder, field in _DUNDER_FIELDS:
         if dunder in semantic:
             value = _plain_copy(f"{extension.registry_name!r}.{dunder}", semantic[dunder])
-            if field in _GENERALIZATION and not value:
+            if field in _STATED_WHEN_SET and not value:
                 continue                    # false or empty: the default, never stated (format spec, "Omission")
             entity[field] = list(value) if type(value) is tuple else value
     if semantic.get("supertypes"):
@@ -657,11 +670,19 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
     lin = lins[type_name]
     own = owns[type_name]
     kind = own.entity.get("kind", "entity")
+    identified = any(owns[node].entity.get("identified") for node in lin)
+    if identified and kind != "relationship":
+        raise _invalid(f"type {type_name!r}, field 'identified': it gives the atoms of a relationship a cell of their "
+                       f"own, and {type_name!r} is an entity type, whose entities have one already")
     for node in reversed(lin):
         node_own = owns[node]
         node_kind = node_own.entity.get("kind", "entity")
         if node_kind != kind:
             raise _invalid(f"type {type_name!r}: its kind is {kind!r} and its supertype {node!r} is a {node_kind!r}")
+        if identified and len(lins[node]) == 1 and not node_own.entity.get("identified"):
+            raise _invalid(f"type {type_name!r}, field 'identified': it is identified and its supertype {node!r} is "
+                           f"not; a relationship and its subtypes store their atoms alike, so identity is declared "
+                           f"on the supertype (__identified__ = True) and inherited")
         if "key" in node_own.entity:
             if key is not None and node_own.entity["key"] != key:
                 raise _invalid(f"type {node!r}, field 'key': a subtype inherits the key {key!r} of {key_from!r} and "
@@ -693,6 +714,8 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         entity["key"] = list(key)
     if key_enforced:
         entity["key_enforced"] = True       # inherited with the key; refused without a relationship key
+    if identified:
+        entity["identified"] = True         # every node of the linearization agrees (D108)
     for field in ("abstract", "complete"):
         if own.entity.get(field):
             entity[field] = True            # the type's own: a subtype of an abstract type is concrete

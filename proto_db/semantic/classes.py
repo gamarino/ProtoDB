@@ -91,7 +91,7 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
             out[name] = language_map(here, value)
         elif name in ("__synonyms__", "__key__"):
             out[name] = tuple(_names(here, value))
-        elif name in ("__abstract__", "__complete__"):
+        elif name in ("__abstract__", "__complete__", "__identified__"):
             if type(value) is not bool:
                 raise ProtoValidationError(f"{here}: a bool, not {value!r}")
             out[name] = value
@@ -226,6 +226,10 @@ def prepare_semantic_class(cls) -> tuple:
     if participant and not relationship:
         raise ProtoValidationError(
             f"{where}: a Role is a role of a relationship; declare the class as a Relationship, or use Relation")
+    if "__identified__" in semantic and not relationship:
+        raise ProtoValidationError(
+            f"{where}: __identified__ gives the atoms of a relationship a cell of their own, and an entity has one "
+            f"already; declare the class as a Relationship, or remove __identified__")
     semantic["kind"] = "relationship" if relationship else "entity"
     supertypes = tuple(base.__dict__["__type_name__"] for base in cls.__bases__
                        if getattr(base, "_implicit_parent", None) is not None)

@@ -26,7 +26,12 @@ What is checked, and when
       (the target's identity) or a field (its exact token); an atom one of whose parts holds no value (absent, nil,
       ``UNKNOWN``, ``NO_VALUE``) has no key and is never a duplicate.  A key without ``key_enforced`` (one a catalog
       stored before keys were enforced) is described only: never checked, until a ``tighten`` promotion audits the
-      stored atoms and enforces it.
+      stored atoms and enforces it.  The atoms of an **identified** relationship (D108) live in cells and the end holds
+      their handles: the key reads each through the transaction (a CELL precondition), an atom whose cell the commit
+      writes counts as added, and an atom updated in place whose key changed is checked at the end of its key's first
+      role, whose owner the update does not write.
+    - An identified relationship's atoms are cells, so they are checked as entities are: their **cardinality** and
+      **enforced invariants**, at every operation that writes them (an update included).
     - A **lifecycle** (``transitions`` of a field) is a structural rule on the update itself, refused at the
       operation (:mod:`proto_db.semantic.entities`).
 
@@ -82,7 +87,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, exact_token, is_
 from .expressions import _arithmetic, dependencies, describe_operand, evaluate
 
 __all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced_reason", "awaiting_audit",
-           "requires_error",
+           "requires_error", "atoms_in_ends",
            "check_atom", "check_relationship_invariants", "enforced_invariants", "atom_ends", "added_atoms",
            "check_relationship_keys", "keyed_ends", "key_token", "key_counts", "key_violators"]
 
@@ -111,13 +116,20 @@ def check_constraints(model: Mapping, touched: Mapping, reader, *, before: Mappi
     for handle, record in touched.items():
         type_name = getattr(type(record), "__type_name__", None)
         entity = entities.get(type_name) if isinstance(type_name, str) else None
-        if entity is None or "roles" in entity or not is_atom(record):
+        if entity is None or atoms_in_ends(entity) or not is_atom(record):
             continue
         if cardinality:
             _check_cardinality(model, type_name, entity, handle, record, reader)
         if invariants:
             old = None if before is None else before.get(handle.name)
             _check_invariants(model, type_name, entity, handle, record, old, before is None, reader)
+
+
+def atoms_in_ends(entity: Mapping) -> bool:
+    """Whether the composed ``entity`` is a relationship whose atoms live inside the ends that hold them (no cell, no
+    identity: they never change); ``False`` for an entity type and for an identified relationship (D108), whose atoms
+    live in cells of their own and are checked, updated and read as entities are."""
+    return "roles" in entity and not entity.get("identified")
 
 
 def check_invariant(model: Mapping, type_name: str, entity: Mapping, constraint: Mapping, handle, record,
@@ -156,9 +168,12 @@ def check_commit(tr) -> list:
     session = SemanticSession(tr)
     operations = session._operations()
     operations.check_constraints(touched, None, invariants=False)
+    def committed(name: str):
+        record = tr.snapshot_mutable(name)
+        return None if record is None else operations._convert(record, MutableObject(name))
     with operations.reading():
         converted = {handle: operations._convert(record, handle) for handle, record in touched.items()}
-        check_relationship_keys(operations.schema.model, converted, operations.reader)
+        check_relationship_keys(operations.schema.model, converted, operations.reader, committed)
         check_relationship_invariants(operations.schema.model, converted, operations.reader)
     check_tightened(session, touched)
     with operations.reading():
@@ -267,13 +282,30 @@ def _current_name(entity: Mapping, name: str) -> str:
     return name
 
 
-def _end_atoms(record, element) -> list:
-    """The relationship atoms the end ``element`` holds in ``record`` (entries unwrapped)."""
+def _end_atoms(record, element, reader=None) -> list:
+    """The relationship atoms the end ``element`` holds in ``record`` (entries unwrapped); with ``reader``, the atoms of
+    an identified relationship too, read from their cells (:func:`_end_members`)."""
+    return [atom for _, atom in _end_members(record, element, reader)]
+
+
+def _end_members(record, element, reader=None) -> list:
+    """``(cell name, atom)`` of each relationship atom the end ``element`` holds in ``record`` (entries unwrapped): an
+    atom held in the end with ``None``, and, with ``reader``, the atom of an identified relationship (D108) whose
+    handle the end holds, read through ``reader`` (converted, a precondition through a transaction) with its cell
+    name.  Without ``reader`` a handle is skipped: what the end holds in place is all that is read."""
     from .expressions import unwrap_entry
     value = _stored_step(record, element.get("storage", element["name"]))
     if not isinstance(value, (List, Set)):
         return []
-    return [atom for atom in (unwrap_entry(raw) for raw in value.elements()) if is_atom(atom)]
+    out = []
+    for raw in (unwrap_entry(raw) for raw in value.elements()):
+        if isinstance(raw, MutableObject):
+            atom = None if reader is None else reader.cell(raw.name)
+            if atom is not None and is_atom(atom):
+                out.append((raw.name, atom))
+        elif is_atom(raw):
+            out.append((None, raw))
+    return out
 
 
 def _stored(value) -> bool:
@@ -286,7 +318,7 @@ def key_counts(model: Mapping, relationship: str, key: list, record, element, re
     """``(counts, samples)`` of the values of the relationship key ``key`` among the atoms the end ``element`` holds in
     ``record``: how many atoms hold each value (:func:`key_token`), and the first atom that holds it."""
     counts, samples = {}, {}
-    for atom in _end_atoms(record, element):
+    for atom in _end_atoms(record, element, reader):
         token = key_token(model, relationship, key, atom, reader)
         if token is not None:
             counts[token] = counts.get(token, 0) + 1
@@ -294,36 +326,74 @@ def key_counts(model: Mapping, relationship: str, key: list, record, element, re
     return counts, samples
 
 
-def check_relationship_keys(model: Mapping, touched: Mapping, reader) -> None:
+def check_relationship_keys(model: Mapping, touched: Mapping, reader, committed=None) -> None:
     """Check the enforced relationship keys at the ends of the entities ``touched`` (handle -> the record the commit
     writes, converted; see "What is checked, and when"): an end the commit changed that holds an atom the commit
-    added (one not read from storage) with the value of the key of another atom of the end is
-    ``ProtoConstraintError`` named ``<relationship>.key``, naming the key and the owner's key.  An end the commit did
-    not change is the stored collection and is not recounted; an atom read from storage is never the one refused, so
-    removing one atom of a stored duplicate pair and adding another of that value is refused, and a stored duplicate
-    alone refuses nothing.  ``reader`` as for :func:`check_constraints`."""
+    added (one not read from storage, or an identified atom whose cell the commit writes) with the value of the key of
+    another atom of the end is ``ProtoConstraintError`` named ``<relationship>.key``, naming the key and the owner's
+    key.  An end the commit did not change is the stored collection and is not recounted; an atom read from storage is
+    never the one refused, so removing one atom of a stored duplicate pair and adding another of that value is
+    refused, and a stored duplicate alone refuses nothing.  An identified atom the commit updates in place (D108) does
+    not change its owner's end, so the end of its key's first role is counted too when its key value changed from its
+    committed record (``committed``: cell name -> that record converted, or ``None``; without it, whenever the commit
+    writes the atom).  ``reader`` as for :func:`check_constraints`; it reads the identified atoms an end holds."""
     entities = model["entities"]
+    written = {handle.name for handle in touched}
+    ends = {}                               # (owner cell, end name) -> (owner record, end element, relationship, key)
     for handle, record in touched.items():
         type_name = getattr(type(record), "__type_name__", None)
         entity = entities.get(type_name) if isinstance(type_name, str) else None
-        if entity is None or "roles" in entity or not is_atom(record):
+        if entity is None or atoms_in_ends(entity) or not is_atom(record):
             continue
         for element, relationship, key in keyed_ends(model, type_name):
             if _stored(_stored_step(record, element.get("storage", element["name"]))):
                 continue                    # the end the version read: nothing added to it
-            counts, samples, added = {}, {}, set()
-            for atom in _end_atoms(record, element):
-                token = key_token(model, relationship, key, atom, reader)
-                if token is None:
-                    continue
-                counts[token] = counts.get(token, 0) + 1
-                samples.setdefault(token, atom)
-                if not _stored(atom):
-                    added.add(token)
-            refused = next((token for token in counts if counts[token] > 1 and token in added), None)
-            if refused is not None:
-                raise _key_violation(model, relationship, key, handle.name, record, samples[refused],
-                                     counts[refused], reader)
+            ends[(handle.name, element["name"])] = (record, element, relationship, key)
+        if "roles" in entity:
+            found = _rekeyed_owner_end(model, type_name, handle.name, record, reader, committed)
+            if found is not None and found[0] not in ends:
+                ends[found[0]] = found[1]
+    for (cell, _), (record, element, relationship, key) in ends.items():
+        counts, samples, added = {}, {}, set()
+        for name, atom in _end_members(record, element, reader):
+            token = key_token(model, relationship, key, atom, reader)
+            if token is None:
+                continue
+            counts[token] = counts.get(token, 0) + 1
+            samples.setdefault(token, atom)
+            if (name in written) if name is not None else not _stored(atom):
+                added.add(token)
+        refused = next((token for token in counts if counts[token] > 1 and token in added), None)
+        if refused is not None:
+            raise _key_violation(model, relationship, key, cell, record, samples[refused], counts[refused], reader)
+
+
+def _rekeyed_owner_end(model: Mapping, type_name: str, cell: str, atom, reader, committed):
+    """For the identified atom ``atom`` (in ``cell``, of the relationship ``type_name``) whose enforced key value
+    differs from its committed record's (``committed``, see :func:`check_relationship_keys`): ``((owner cell, end
+    name), (owner record, end element, relationship, key))`` of the end of its key's first role, the end among whose
+    atoms the key is unique, read through ``reader``; ``None`` when the key did not change, when the relationship has
+    no enforced key or when the role holds no owner."""
+    entity = model["entities"][type_name]
+    key = entity.get("key")
+    if not key or not entity.get("key_enforced"):
+        return None
+    before = None if committed is None else committed(cell)
+    if before is None and committed is not None:
+        return None                         # a new atom: relate wrote its owner's end, counted with it
+    if before is not None and key_token(model, type_name, list(key), before, reader) == \
+            key_token(model, type_name, list(key), atom, reader):
+        return None
+    owner = _role_cell(evaluate(["attr", key[0]], atom, reader=reader))
+    record = None if owner is None else reader.cell(owner)
+    owner_type = getattr(type(record), "__type_name__", None)
+    if record is None or not isinstance(owner_type, str):
+        return None
+    role = _declared(entity, key[0])
+    for element, relationship, found in keyed_ends(model, owner_type):
+        if element["name"] == role.get("inverse"):
+            return (owner, element["name"]), (record, element, relationship, found)
+    return None
 
 
 def _key_violation(model: Mapping, relationship: str, key: list, cell: str, record, atom, count: int,
@@ -591,7 +661,7 @@ def check_enforceable(entities: Mapping) -> None:
                     f"type {type_name!r}, constraint {constraint['name']!r}: {reason}; declare it enforced=False "
                     f"to publish it for agents only")
             reason = unchecked_reason(entity, constraint)
-            if reason is not None and "roles" not in entity:
+            if reason is not None and not atoms_in_ends(entity):
                 raise ProtoNotSupportedError(
                     f"type {type_name!r}, constraint {constraint['name']!r}: {reason}; declare it at the level "
                     f"'described'")

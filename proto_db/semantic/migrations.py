@@ -877,6 +877,51 @@ def check_installed(transaction, model: Mapping, touched: Mapping, reader=None) 
                 check_invariant(model, record_type, entities[record_type], constraint, handle, record, reader)
 
 
+def _changed_identity(stored: Mapping, model: Mapping) -> list:
+    """The current relationships of the ``stored`` composition whose ``identified`` (D108) the composition ``model``
+    changes, in name order."""
+    from .constraints import atoms_in_ends
+    out = []
+    for type_name, before in sorted(stored["entities"].items()):
+        after = model["entities"].get(type_name)
+        if after is None or is_retired(before) or "roles" not in before:
+            continue
+        if bool(before.get("identified")) != bool(after.get("identified")):
+            out.append((type_name, atoms_in_ends(before)))
+    return out
+
+
+def _audit_identity(stored: Mapping, found: list, families: dict, snapshot) -> None:
+    """Refuse an install that changes whether a stored relationship is identified (``found``, of
+    :func:`_changed_identity`) while ``snapshot`` stores one atom of it: its atoms would have to move between the ends
+    and cells of their own, a migration this revision does not build.  The cells read go to ``families``, for the caller
+    to read through the transaction: an atom related concurrently conflicts the install (P5).  Engine code only."""
+    from .constraints import _end_atoms
+    from .rules import atom_owner
+    for relationship, in_ends in found:
+        kinds = _family(stored, relationship)[1]
+        if in_ends:
+            owner = atom_owner(stored, relationship)
+            if owner is None:
+                continue                    # no end holds its atoms: none is stored where a read reaches it
+            if owner[0] not in families:
+                families[owner[0]] = family_records(stored, owner[0], snapshot)
+            count = sum(1 for _, record in families[owner[0]][1] for atom in _end_atoms(record, owner[1])
+                        if getattr(type(atom), "__type_name__", None) in kinds)
+        else:
+            if relationship not in families:
+                families[relationship] = family_records(stored, relationship, snapshot)
+            count = len(families[relationship][1])
+        if count:
+            now = "no longer identified" if not in_ends else "identified"
+            raise ProtoValidationError(
+                f"The install makes the stored relationship {relationship!r} {now}, and {count} atom"
+                f"{' of it is' if count == 1 else 's of it are'} stored: an identified relationship keeps each atom in "
+                f"a cell of its own and the ends hold its handle, so the stored atoms would have to move, and this "
+                f"revision has no migration that moves them.  Remove the stored atoms first "
+                f"(SemanticSession.unrelate), then install; or keep the relationship as it is stored")
+
+
 def _added_keys(stored: Mapping, model: Mapping) -> list:
     """``(relationship, key, owner type, end)`` of each key the composition ``model`` enforces (``key_enforced``) on a
     relationship of the ``stored`` composition whose key was not enforced (Task 21, D84): a new key, or a key a catalog
@@ -1005,8 +1050,9 @@ def _audit_invariants(transaction, stored: Mapping, model: Mapping, found: list,
     schema = Schema(model, session._closed_aliases(), session._retirements())
     operations = Operations(session, session._source, schema)
     operations.reader = CompositionReader(session._source, schema, operations._convert)
+    from .constraints import atoms_in_ends
     for type_name, constraint in found:
-        if "roles" in model["entities"][type_name]:
+        if atoms_in_ends(model["entities"][type_name]):     # an identified relationship's atoms are cells (D108)
             _audit_atoms(stored, model, type_name, constraint, families, snapshot, operations)
             continue
         if type_name not in families:
@@ -1054,18 +1100,22 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
     A structural invariant added to a stored type (Task 22c) is evaluated alike over the family's stored entities
     (:func:`_audit_invariants`: the one part that evaluates user code, still outside every lock, P-C), and the commit
     checks the transaction's own entities against it (:func:`check_installed`).  So is a value type the install
-    enforces on a stored field (Task 22e, :func:`_added_value_types`: engine code, the stored value's kind)."""
+    enforces on a stored field (Task 22e, :func:`_added_value_types`: engine code, the stored value's kind).  An
+    install that changes whether a stored relationship is identified (D108) is refused while one atom of it is stored
+    (:func:`_audit_identity`)."""
     if stored is None or model is None:
         return
     found = _added_requirements(stored, model)
     keys = _added_keys(stored, model)
     invariants = _added_invariants(stored, model)
     typed = _added_value_types(stored, model)
-    if not found and not keys and not invariants and not typed:
+    identity = _changed_identity(stored, model)
+    if not found and not keys and not invariants and not typed and not identity:
         return
     from .rules import _read_through
     snapshot = transaction.database.snapshot_at(transaction.snapshot_ref)
     families: dict = {}
+    _audit_identity(stored, identity, families, snapshot)
     _audit_keys(transaction, stored, model, keys, families, snapshot)
     for type_name, element, what in found:
         if type_name not in families:
@@ -1540,6 +1590,10 @@ def _check_relation_to_relationship(model: Mapping, subject: str, type_name: str
     if relationship is None or "roles" not in relationship or is_retired(relationship):
         raise _invalid(f"the relationship is a current relationship type of the model, not "
                        f"{change.get('relationship')!r}")
+    if relationship.get("identified"):
+        raise _invalid(f"the relationship {change['relationship']!r} is identified: its atoms live in cells of their "
+                       f"own and the ends hold their handles, and this conversion builds atoms inside the ends of the "
+                       f"stored records; migrate to a relationship that is not identified")
     roles = {role["name"]: role for role in relationship["roles"]}
     holder, member = roles.get(change.get("role")), roles.get(change.get("member"))
     if len(roles) != 2 or holder is None or member is None or holder is member:
@@ -2199,6 +2253,7 @@ def audit_transaction(session) -> list:
     the family's stored entities with the one acceptance predicate (:func:`accepts_value`; engine code).  Return what
     was audited (:class:`Reaudited`), which the commit then checks on the transaction's own writes
     (:func:`check_reaudited`)."""
+    from .constraints import atoms_in_ends
     from .rules import (_read_through, _tally, _unrecorded, atom_owner, atom_tally, composition_operations,
                         exempted, rule_name, REPORT_SAMPLE)
     transaction = session._transaction()
@@ -2219,7 +2274,7 @@ def audit_transaction(session) -> list:
     for type_name, constraint, _ in found:
         rule = rule_name(type_name, constraint)
         label = f"The audit of {rule!r}"
-        if "roles" in final["entities"][type_name]:
+        if atoms_in_ends(final["entities"][type_name]):     # an identified relationship's atoms are cells (D108)
             owner = atom_owner(final, type_name)
             if owner is not None and owner[0] not in families:
                 families[owner[0]] = family_records(final, owner[0], snapshot)
@@ -2391,7 +2446,7 @@ def check_reaudited(model: Mapping, reaudited: Reaudited, touched: Mapping, read
     relationship's atoms the transaction adds are checked against the catalog it commits by
     :func:`proto_db.semantic.constraints.check_relationship_invariants`."""
     from .compose import subtypes
-    from .constraints import check_invariant
+    from .constraints import atoms_in_ends, check_invariant
     entities = model["entities"]
     for type_name, element in reaudited.value_types:
         kinds = subtypes(model, type_name) | {type_name}
@@ -2401,7 +2456,7 @@ def check_reaudited(model: Mapping, reaudited: Reaudited, touched: Mapping, read
                 raise value_type_refusal(type(record).__type_name__, element, value,
                                          "The commit of this transaction's statement changes", handle.name)
     for type_name, constraint in reaudited.rules:
-        if "roles" in entities[type_name]:
+        if atoms_in_ends(entities[type_name]):              # an identified relationship's atoms are cells (D108)
             continue
         kinds = subtypes(model, type_name) | {type_name}
         for handle, record in touched.items():

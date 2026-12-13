@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Relationship identity (decision D108, external review of 2026-12-13): a relationship declared
+  `__identified__ = True` keeps each atom in a cell of its own (`<type>#<hex>`, as an entity) and its ends hold the
+  cell's handle. Such an atom is updated in place (`update`, with its invariants checked and its relationship key
+  checked at commit; its roles are never changed), carries notes, is read as of any version, may be the target of a
+  role of another relationship, is unrelated with its cell removed, and is a row with an `entity` in every answer
+  (`extent`, `via`, the agent's rows). The catalog's Relationship record gains `identified`, written only when true,
+  so a catalog that does not use it is unchanged byte for byte; `describe` states it. An install that changes the
+  identity of a stored relationship is refused while one of its atoms is stored. Relationships that are not
+  identified behave exactly as before.
 - The agent experiment measures what only the evolving model gives (decision D107, external review of 2026-12-13):
   an `evolving` arm (the current interface, read-only) beside the `catalog` arm, which keeps the 2026-11-18
   interface as a data-dictionary control; an attributed history in the ERP build (`booked_sales` defined,
