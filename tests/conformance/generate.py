@@ -1242,6 +1242,51 @@ def gen_keys_lifecycles(manifest):
     manifest["keys_lifecycles"] = entry
 
 
+#: The oids of the catalog records of relationship identity (D108) and valid time (D109).
+IDENTIFIED_RECORD_OID = bytes.fromhex("5eed000000004000800000000000d108")
+VALIDITY_RECORD_OID = bytes.fromhex("5eed000000004000800000000000d109")
+#: The offsets in :data:`PTR_SEGMENT` of the element records those two records reference (refs to Role and Attribute
+#: records, decoded as stubs).
+IDENTITY_VALIDITY_ELEMENT_OFFSETS = (40, 41, 42, 43)
+
+
+def _catalog_record_entry(record, oid: bytes, rel: str) -> dict:
+    """The manifest entry of the catalog record ``record`` written as the atom envelope ``rel`` with ``oid``: its tag,
+    type, features and version, and its state described."""
+    from proto_db.core.atom import type_tag
+    payload_map = {"t": type_tag(record.__type_name__), "oid": oid,
+                   "s": codec.encode_state(record._state(), saved_pointer)}
+    payload = _pack(payload_map)
+    state = codec.decode_state(msgpack.unpackb(payload, raw=False)["s"], stub)
+    features = fmt.payload_features(payload_map)
+    return {"file": _write(rel, payload), "tag": type_tag(record.__type_name__), "type": record.__type_name__,
+            "oid": oid.hex(), "features": sorted(features), "version": fmt.atom_version(payload_map, features),
+            "state": [[k, typed.describe(v)] for k, v in state.items()]}
+
+
+def gen_identity_validity(manifest):
+    """``vectors/catalog/identified-relationship-record.msgpack``: the atom envelope of a
+    ``proto_db.catalog.Relationship`` that carries ``identified`` (D108: its atoms live in cells of their own).
+    ``vectors/catalog/validity-entity-record.msgpack``: the atom envelope of a ``proto_db.catalog.Entity`` that carries
+    ``validity`` (D109: its record period).  Both use ``semantic_evolution`` beside ``catalog``, so each record is
+    version 8; their element references are refs to records of :data:`PTR_SEGMENT`."""
+    from proto_db.catalog.atoms import Entity, Relationship
+    from proto_db.core.atom import AtomPointer
+    refs = [stub(AtomPointer(PTR_SEGMENT, offset), type_name) for offset, type_name in zip(
+        IDENTITY_VALIDITY_ELEMENT_OFFSETS, ("proto_db.catalog.Role", "proto_db.catalog.Role",
+                                            "proto_db.catalog.Attribute", "proto_db.catalog.Attribute"))]
+    relationship = Relationship(type_name="conformance.sales.OrderLine", key=("order", "position"),
+                                roles=tuple(refs[:2]), provenance=("conformance.catalog_sales",), key_enforced=True,
+                                identified=True)
+    entity = Entity(type_name="conformance.sales.PriceList", attributes=tuple(refs[2:]),
+                    provenance=("conformance.catalog_sales",),
+                    validity={"start": "valid_from", "end": "valid_to", "kind": "date"})
+    manifest["identity_validity"] = {
+        "identified_relationship": _catalog_record_entry(relationship, IDENTIFIED_RECORD_OID,
+                                                         "catalog/identified-relationship-record.msgpack"),
+        "validity_entity": _catalog_record_entry(entity, VALIDITY_RECORD_OID, "catalog/validity-entity-record.msgpack")}
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -1924,6 +1969,7 @@ def main():
     gen_data_extensions(manifest)
     gen_uml(manifest)
     gen_keys_lifecycles(manifest)
+    gen_identity_validity(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

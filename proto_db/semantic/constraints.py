@@ -34,6 +34,12 @@ What is checked, and when
       **enforced invariants**, at every operation that writes them (an update included).
     - A **lifecycle** (``transitions`` of a field) is a structural rule on the update itself, refused at the
       operation (:mod:`proto_db.semantic.entities`).
+    - A **period** (``validity``, D109) is checked with the enforced invariants, at every operation that writes a
+      record of a type with one: its start has a value, and its end, when it has one, is later than its start
+      (``ProtoConstraintError`` named ``<type>.validity``; :func:`check_period`).  The key of an identified
+      relationship with a period holds per period: two atoms of one key value are a duplicate only when their
+      periods overlap (half-open, an open end unbounded), so one product has one price at a time and a new price may
+      start where the old one ends (:func:`periods_overlap`).
 
     A violation raises :class:`~proto_db.errors.ProtoConstraintError`, a ``ProtoValidationError`` that
     ``Database.run`` never retries (R273), and nothing of the operation or the commit it refuses is
@@ -89,7 +95,8 @@ from .expressions import _arithmetic, dependencies, describe_operand, evaluate
 __all__ = ["check_constraints", "check_commit", "check_enforceable", "unenforced_reason", "awaiting_audit",
            "requires_error", "atoms_in_ends",
            "check_atom", "check_relationship_invariants", "enforced_invariants", "atom_ends", "added_atoms",
-           "check_relationship_keys", "keyed_ends", "key_token", "key_counts", "key_violators"]
+           "check_relationship_keys", "keyed_ends", "key_token", "key_counts", "key_violators", "check_period",
+           "period_of", "periods_overlap"]
 
 #: The ordering comparisons, whose operands render as ``{left}``, ``{right}`` and ``{excess}``.
 _ORDERING = frozenset({"<", "<=", ">", ">="})
@@ -121,8 +128,69 @@ def check_constraints(model: Mapping, touched: Mapping, reader, *, before: Mappi
         if cardinality:
             _check_cardinality(model, type_name, entity, handle, record, reader)
         if invariants:
+            check_period(model, type_name, handle.name, record, reader)
             old = None if before is None else before.get(handle.name)
             _check_invariants(model, type_name, entity, handle, record, old, before is None, reader)
+
+
+def period_of(entity: Mapping, record, reader=None) -> tuple:
+    """``(start, end)`` of the period (``validity``, D109) of ``record``, of the composed type ``entity``: each the
+    value its field reads (``MISSING`` or nil when it has none); ``(MISSING, MISSING)`` for a type without a period."""
+    period = entity.get("validity")
+    if not period:
+        return MISSING, MISSING
+    return tuple(evaluate(["attr", period[bound]], record, reader=reader) for bound in ("start", "end"))
+
+
+def _absent(value) -> bool:
+    return value is MISSING or value is None or value is UNKNOWN or value is NO_VALUE
+
+
+def check_period(model: Mapping, type_name: str, cell: str | None, record, reader=None) -> None:
+    """Refuse (``ProtoConstraintError`` named ``<type>.validity``) a record of a type with a period (D109) whose start
+    has no value, or whose end, when it has one, is not later than its start."""
+    entity = model["entities"][type_name]
+    period = entity.get("validity")
+    if not period:
+        return
+    start, end = period_of(entity, record, reader)
+    names = (period["start"], period["end"])
+    meaning = (f"Every {type_name} holds from its {names[0]}, which has a value, until before its {names[1]}, which "
+               f"is later or absent (an open period)")
+    if _absent(start):
+        raise ProtoConstraintError(
+            f"The {_short(type_name)} {_key_text(model, record, cell, reader, 0)} has no {names[0]}: a record with a period "
+            f"says when it starts holding; give its {names[0]}",
+            constraint=f"{type_name}.validity", meaning=meaning, entity=cell, values={names[0]: MISSING})
+    if _absent(end):
+        return
+    try:
+        later = end > start
+    except TypeError:
+        later = False
+    if not later:
+        raise ProtoConstraintError(
+            f"The {_short(type_name)} {_key_text(model, record, cell, reader, 0)} has a period whose {names[1]} "
+            f"({_text_value(end)}) is not later than its {names[0]} ({_text_value(start)}); a period ends later than "
+            f"it starts: give a later {names[1]}, or leave it out while the record holds",
+            constraint=f"{type_name}.validity", meaning=meaning, entity=cell, values={names[0]: start, names[1]: end})
+
+
+def _text_value(value) -> str:
+    return value.isoformat() if isinstance(value, (datetime.date, datetime.time)) else str(value)
+
+
+def periods_overlap(one: tuple, other: tuple) -> bool:
+    """Whether the half-open periods ``one`` and ``other`` (each ``(start, end)``, an absent end unbounded) share an
+    instant: each starts before the other ends.  A period without a start overlaps nothing (it is refused when
+    written)."""
+    (start, end), (other_start, other_end) = one, other
+    if _absent(start) or _absent(other_start):
+        return False
+    try:
+        return (_absent(other_end) or start < other_end) and (_absent(end) or other_start < end)
+    except TypeError:
+        return True                         # bounds that do not compare are never taken as disjoint (fail closed)
 
 
 def atoms_in_ends(entity: Mapping) -> bool:
@@ -317,12 +385,24 @@ def _stored(value) -> bool:
 def key_counts(model: Mapping, relationship: str, key: list, record, element, reader) -> tuple:
     """``(counts, samples)`` of the values of the relationship key ``key`` among the atoms the end ``element`` holds in
     ``record``: how many atoms hold each value (:func:`key_token`), and the first atom that holds it."""
-    counts, samples = {}, {}
+    entity = model["entities"][relationship]
+    groups, samples = {}, {}
     for atom in _end_atoms(record, element, reader):
         token = key_token(model, relationship, key, atom, reader)
         if token is not None:
-            counts[token] = counts.get(token, 0) + 1
+            groups.setdefault(token, []).append(atom)
             samples.setdefault(token, atom)
+    if not entity.get("validity"):
+        return {token: len(atoms) for token, atoms in groups.items()}, samples
+    # A key with a period (D109): a value counts as repeated only among atoms whose periods overlap.
+    counts = {}
+    for token, atoms in groups.items():
+        periods = [period_of(entity, atom, reader) for atom in atoms]
+        overlapping = [atom for i, atom in enumerate(atoms)
+                       if any(periods_overlap(periods[i], periods[j]) for j in range(len(atoms)) if j != i)]
+        counts[token] = len(overlapping) or 1
+        if overlapping:
+            samples[token] = overlapping[0]
     return counts, samples
 
 
@@ -354,18 +434,25 @@ def check_relationship_keys(model: Mapping, touched: Mapping, reader, committed=
             if found is not None and found[0] not in ends:
                 ends[found[0]] = found[1]
     for (cell, _), (record, element, relationship, key) in ends.items():
-        counts, samples, added = {}, {}, set()
+        relationship_entity = entities[relationship]
+        groups = {}                         # key value -> [(atom, added, period)]
         for name, atom in _end_members(record, element, reader):
             token = key_token(model, relationship, key, atom, reader)
             if token is None:
                 continue
-            counts[token] = counts.get(token, 0) + 1
-            samples.setdefault(token, atom)
-            if (name in written) if name is not None else not _stored(atom):
-                added.add(token)
-        refused = next((token for token in counts if counts[token] > 1 and token in added), None)
-        if refused is not None:
-            raise _key_violation(model, relationship, key, cell, record, samples[refused], counts[refused], reader)
+            added = (name in written) if name is not None else not _stored(atom)
+            groups.setdefault(token, []).append((atom, added, period_of(relationship_entity, atom, reader)))
+        for token, atoms in groups.items():
+            if len(atoms) < 2 or not any(added for _, added, _ in atoms):
+                continue
+            if not relationship_entity.get("validity"):
+                raise _key_violation(model, relationship, key, cell, record, atoms[0][0], len(atoms), reader)
+            # A key with a period (D109): refused when an added atom's period overlaps another atom's.
+            for atom, added, period in atoms:
+                clashing = [other for other in atoms if other[0] is not atom and periods_overlap(period, other[2])]
+                if added and clashing:
+                    raise _key_violation(model, relationship, key, cell, record, atom, len(clashing) + 1, reader,
+                                         period=True)
 
 
 def _rekeyed_owner_end(model: Mapping, type_name: str, cell: str, atom, reader, committed):
@@ -397,7 +484,7 @@ def _rekeyed_owner_end(model: Mapping, type_name: str, cell: str, atom, reader, 
 
 
 def _key_violation(model: Mapping, relationship: str, key: list, cell: str, record, atom, count: int,
-                   reader) -> ProtoConstraintError:
+                   reader, period: bool = False) -> ProtoConstraintError:
     """The error of ``count`` atoms of ``relationship`` with the value of ``key`` that ``atom`` holds, at the end of the
     owner ``record`` (in ``cell``): the message names the key and the owner's key, never a key value; ``values`` holds
     the repeated value, a role part as its target's cell name."""
@@ -412,6 +499,16 @@ def _key_violation(model: Mapping, relationship: str, key: list, cell: str, reco
         value = evaluate(["attr", name], atom, reader=reader)
         target = _role_cell(value)
         values[now] = value if target is None else target
+    if period:
+        bounds = entity["validity"]
+        return ProtoConstraintError(
+            f"The {shown} {_key_text(model, record, cell, reader, 0)} holds {count} {relationship} with one value of "
+            f"the key ({parts}) whose periods overlap; the key of {relationship} is unique at every instant among the "
+            f"atoms one {current[0]} holds: end the earlier period where the new one starts (supersede, or update its "
+            f"{bounds['end']})",
+            constraint=f"{relationship}.key",
+            meaning=f"Each {relationship} is unique by ({parts}) within its {current[0]} at every instant of its period",
+            entity=cell, values=values)
     return ProtoConstraintError(
         f"The {shown} {_key_text(model, record, cell, reader, 0)} holds {count} {relationship} with one value of the "
         f"key ({parts}); the key of {relationship} is unique among the atoms one {current[0]} holds",
@@ -550,6 +647,8 @@ def _operands(entity: Mapping, tree) -> set:
     the current one, so every key it may be stored under counts, and a change under any of them re-checks the
     invariant (a rename never lets a write skip it)."""
     names, seen, pending = set(), set(), list(dependencies(tree))
+    if entity.get("validity") and _reads_period(tree):
+        pending += [entity["validity"]["start"], entity["validity"]["end"]]     # valid_at reads them (D109)
     while pending:
         name = pending.pop()
         if name in seen:
@@ -559,11 +658,28 @@ def _operands(entity: Mapping, tree) -> set:
                         if e["name"] == name or name in e.get("aliases", ())), None)
         if element is not None and element.get("kind") == "computed" and "expression" in element:
             pending.extend(dependencies(element["expression"]["ast"]))
+            if entity.get("validity") and _reads_period(element["expression"]["ast"]):
+                pending += [entity["validity"]["start"], entity["validity"]["end"]]
         elif element is None:
             names.add(name)
         else:
             names.update((name, element["name"], *element.get("aliases", ()), element.get("storage", element["name"])))
     return names
+
+
+def _reads_period(tree) -> bool:
+    """Whether ``tree`` applies ``valid_at`` (D109) to its own record: outside the operands of an aggregate."""
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, list) or not node or not isinstance(node[0], str) or node[0] in ("const", "attr"):
+            continue
+        if node[0] == "valid_at":
+            return True
+        if node[0] in ("sum", "count", "min", "max", "avg", "via", "root"):
+            continue
+        stack.extend(node[1:])
+    return False
 
 
 def _same(one, other) -> bool:
@@ -611,7 +727,7 @@ def _unsupported(entity: Mapping, tree, seen: set):
             element = _declared(entity, node[1])
             if element is not None and "target" in element:
                 continue
-        if op in _COMBINING:
+        if op in _COMBINING or op == "valid_at":     # valid_at reads the record's own period (D109)
             stack.extend(node[1:])
             continue
         return f"a {op!r} over other entities or roots"

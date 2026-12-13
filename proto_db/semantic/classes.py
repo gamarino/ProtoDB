@@ -22,9 +22,16 @@ Semantic classes
     - it gains the class method ``describe(snapshot)``.
 
     Refused at class creation: a semantic element without a declared ``__type_name__`` (no silent
-    legacy name, preflight F2), no registry module or an ambiguous one, ``__validity__``
-    (``ProtoNotSupportedError``, D72), a ``Role`` outside a ``Relationship``, and malformed
-    declarations.  A refused class leaves no trace: its type name stays free.
+    legacy name, preflight F2), no registry module or an ambiguous one, a ``Role`` outside a
+    ``Relationship``, ``__identified__`` on an entity class, ``__validity__`` on a relationship class that is not
+    identified (its atoms could never end a period), and malformed declarations.  A refused class leaves no trace:
+    its type name stays free.
+
+Valid time (D109)
+    ``__validity__ = Validity(start, end, kind)`` declares a record period: the semantic declaration is
+    ``{"start", "end", "kind"}`` and the extension gains the two stored fields (:meth:`Validity.fields`) unless its
+    body declares them, each a ``Field`` of the period's kind (a different declaration is refused).  It is accepted in
+    every spelling (a semantic class, an ``Extension`` subclass, the decorator), as the other semantic dunders are.
 
 ``Extension``
     ``class OrderDelivery(Extension): __extends__ = "acme.sales.Order"`` declares the D62 extension
@@ -55,11 +62,11 @@ from .. import registry as _registry
 from .. import resolution
 from ..catalog.atoms import RESERVED_INTENT_NAMES
 from ..core.atom import TYPE_NAME_PATTERN
-from ..core.dbobject import _DEFERRED_DUNDERS, SEMANTIC_DUNDERS, DBObject, deferred_dunder_refusal
+from ..core.dbobject import SEMANTIC_DUNDERS, DBObject
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import values_equal
 from ..purity import check_not_holding_root
-from .descriptors import Invariant, Role, _names, _text, language_map
+from .descriptors import PERIOD_KINDS, Field, Invariant, Role, Validity, _names, _text, language_map
 
 __all__ = ["Extension", "Relationship", "IntentContext", "IntentInvoker", "intent_context",
            "prepare_semantic_class", "apply_semantic_class", "bind_intent"]
@@ -95,6 +102,10 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
             if type(value) is not bool:
                 raise ProtoValidationError(f"{here}: a bool, not {value!r}")
             out[name] = value
+        elif name == "__validity__":
+            if not isinstance(value, Validity):
+                raise ProtoValidationError(f"{here}: a Validity(start=..., end=..., kind=...), not {value!r}")
+            out[name] = value.item()
         elif name == "__disjoint_with__":
             names = tuple(_names(here, value))
             for type_name in names:
@@ -114,6 +125,29 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
         else:                               # the semantic layer's own entries (kind, supertypes)
             out[name] = value
     return out
+
+
+def _period_fields(where: str, semantic: Mapping, definitions: dict) -> None:
+    """Give ``definitions`` the two stored fields of the period ``semantic`` declares (``__validity__``, checked by
+    :func:`_check_semantic`), unless it declares them, each a ``Field`` of the period's kind (D109)."""
+    period = semantic.get("__validity__")
+    if period is None:
+        return
+    value_type = period["kind"]             # the catalog's value type of a date or a datetime field is its kind
+    created = Validity(period["start"], period["end"], period["kind"]).fields()
+    for name in (period["start"], period["end"]):
+        found = definitions.get(name)
+        if found is None:
+            here = _registry._check_definition_name(where, name, _registry._api_names())
+            definitions[name] = _registry._definition(here, created[name])
+            continue
+        kind, value = found
+        if kind != _registry.DESCRIPTOR or not isinstance(value, Field) or value.value_type != value_type:
+            raise ProtoValidationError(
+                f"{where}: __validity__ names {name!r} as a bound of its period, a field of kind {value_type!r} "
+                f"(a {PERIOD_KINDS[value_type].__name__}), and the class declares {name!r} otherwise ({value!r}); "
+                f"declare it as Field({PERIOD_KINDS[value_type].__module__}.{PERIOD_KINDS[value_type].__name__}), or "
+                f"leave it out and Validity declares it")
 
 
 def _check_elements(where: str, definitions: Mapping) -> bool:
@@ -154,6 +188,7 @@ def _check_decorated(where: str, registry_name: str, definitions: Mapping, seman
     F34): the normalized semantic dunders, with ``kind`` ``relationship`` when a participant role is
     declared."""
     out = _check_semantic(where, semantic)
+    _period_fields(where, out, definitions)
     if _check_elements(where, definitions):
         out["kind"] = "relationship"
     return out
@@ -206,9 +241,6 @@ def prepare_semantic_class(cls) -> tuple:
             f"{where}: a semantic class declares its __type_name__ (such as 'acme.sales.Order'); a legacy name is "
             f"never given to one")
     type_name = cls.__dict__["__type_name__"]
-    for name in _DEFERRED_DUNDERS:
-        if name in cls.__dict__:
-            raise deferred_dunder_refusal(where, name)
     handle = _registry_module(cls, where)
     definitions, semantic, moved = {}, {}, []
     for name, value in cls.__dict__.items():
@@ -221,6 +253,7 @@ def prepare_semantic_class(cls) -> tuple:
             definitions[name] = _registry._definition(here, value)
             moved.append(name)
     semantic = _check_semantic(where, semantic)
+    _period_fields(where, semantic, definitions)
     participant = _check_elements(where, definitions)
     relationship = issubclass(cls, Relationship)
     if participant and not relationship:
@@ -230,6 +263,12 @@ def prepare_semantic_class(cls) -> tuple:
         raise ProtoValidationError(
             f"{where}: __identified__ gives the atoms of a relationship a cell of their own, and an entity has one "
             f"already; declare the class as a Relationship, or remove __identified__")
+    if "__validity__" in semantic and relationship and semantic.get("__identified__") is not True \
+            and not any(issubclass(base, Relationship) and base is not Relationship for base in cls.__bases__):
+        raise ProtoValidationError(
+            f"{where}: __validity__ gives the records of the type a period, and an atom of a relationship without "
+            f"identity never changes, so its period could never end; declare __identified__ = True, so that each atom "
+            f"lives in a cell of its own, or remove __validity__")
     semantic["kind"] = "relationship" if relationship else "entity"
     supertypes = tuple(base.__dict__["__type_name__"] for base in cls.__bases__
                        if getattr(base, "_implicit_parent", None) is not None)
@@ -298,8 +337,6 @@ def _extension_class(cls) -> None:
         if name in SEMANTIC_DUNDERS:
             semantic[name] = value
             continue
-        if name in _DEFERRED_DUNDERS:
-            raise deferred_dunder_refusal(where, name)
         here = _registry._check_definition_name(where, name, api)
         definitions[name] = _registry._definition(here, value)
     semantic = _check_decorated(where, extends, definitions, semantic)

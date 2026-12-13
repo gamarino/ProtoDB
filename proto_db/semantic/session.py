@@ -424,6 +424,7 @@ class SemanticSession:
         described), ``key_level`` for a relationship with a key (``structural`` when it is enforced, ``key_enforced``;
         ``not_enforced`` for a key a catalog stored before keys were enforced, until a promotion audits it; Task 21),
         ``identified`` (true) for a relationship whose atoms live in cells of their own (D108; absent otherwise),
+        ``validity`` (``{"start", "end", "kind"}``) for a type whose records have a period (D109; absent otherwise),
         ``reports`` and ``write_reports`` when there are any (constraint name -> the rule's latest audit report,
         :meth:`reports`, and the report of the latest write that violated it since, :meth:`write_reports`; D77, D99)
         and, when there are any, ``notes`` (``{subject: {kind: value}}``: the statements in force about the type and its elements
@@ -690,6 +691,19 @@ class SemanticSession:
         self._writing()
         self._operations().unrelate(atom, roles_and_fields)
 
+    def supersede(self, atom, at, /, **changes) -> "_entities.Version":
+        """Record a change in the world (valid time, D109): the atom ``atom`` of an identified relationship with a
+        period (its handle or its version) stops holding at ``at`` and a successor holds from then on.  Its end is
+        set to ``at`` and a new atom is related with the same roles, its fields those of the atom updated by
+        ``changes`` (fields only: no role, no bound of the period), its start ``at`` and its end the atom's end (open
+        when it was).  ``at`` is a value of the period's kind, later than the atom's start and, when its end is
+        given, earlier than it.  One operation: both writes or neither, and the commit checks the relationship key
+        over both periods.  Returns the successor's version.  A correction (the value was always another) is
+        :meth:`update`, which keeps the period; an entity's period is its existence, so an entity is never
+        superseded: end it with an update of its end field."""
+        self._writing()
+        return self._operations().supersede(atom, at, changes)
+
     def invoke(self, target, intent: str, /, **arguments):
         """Invoke the intent ``intent`` on the entity ``target`` (a handle, or a version from the session) with
         ``arguments`` by parameter name: what calling it on a version does (``order.add_line(product, 2,
@@ -731,7 +745,17 @@ class SemanticSession:
         at: a ``ref`` an answer gave, or a version number; no later than, and in the history of, the version read)
         carries a ``definition_changed`` caveat for each element it reads whose definition differs between the
         catalog at ``since`` and the catalog it reads, after the rule caveats (issue #8, D105;
-        :meth:`_definition_caveats`)."""
+        :meth:`_definition_caveats`).
+
+        A tree with ``valid_at`` (a ``date`` or a ``datetime``, of the kind of the periods it reads; D109) reads the
+        world at that instant: every record of a type with a period that the query reads (its extent, the members of a
+        ``via`` or of an aggregate, the target a path follows, at any depth, through computed attributes and defined
+        concepts too) is kept only when its period holds then (``start <= valid_at < end``, an absent end open), and
+        a maintained aggregate over such records is computed over those that hold, not read as stored.  Types without
+        a period are unaffected, and ``as_of`` composes with it (the database as it stood at a version, about the
+        world at an instant).  Without ``valid_at``, a query that reads a type with a period reads every period and
+        carries, after the rule caveats, ``{"kind": "valid_time_unrestricted", "type_name"}`` once per such type, in
+        name order.  A ``valid_at`` of another kind than a period the query reads is refused before reading."""
         return self._query(tree, members=members, selection=selection)
 
     def _query(self, tree, *, members: bool = False, selection=None, units: bool = True) -> dict:
@@ -752,7 +776,9 @@ class SemanticSession:
         """Refuse (``ProtoValidationError``) the query ``tree`` as :meth:`query` refuses it before reading anything:
         a tree that is not a query, or one that names what the catalog does not declare (an ``of_type``, a step of
         its ``from`` path, an attribute or a role a term reads), or a ``since`` that is no version in the history of
-        the version read (D105); nothing is read but the catalog and the history, nothing is run.  What the
+        the version read (D105), or a ``valid_at`` of another kind than a period it reads, or the operator
+        ``valid_at`` on records without a period (D109); nothing is read but the catalog and the history, nothing is
+        run.  What the
         agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query`` refuses."""
         _entities.check_query(tree)
         with self._explaining_qualified():

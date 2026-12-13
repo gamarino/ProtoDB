@@ -197,7 +197,7 @@ from collections.abc import Container, Mapping
 from .collections.base import _Immutable
 from .collections.dictionaries import Dictionary
 from .core.atom import RESERVED_NAMES, Atom, PersistenceContext
-from .core.dbobject import _DEFERRED_DUNDERS, SEMANTIC_DUNDERS, deferred_dunder_refusal
+from .core.dbobject import SEMANTIC_DUNDERS
 from .errors import (ProtoConflictError, ProtoCorruptionError, ProtoDBError, ProtoNotSupportedError, ProtoUserError,
                      ProtoValidationError)
 from . import resolution as _resolution
@@ -472,8 +472,6 @@ class ModuleHandle:
             if name in SEMANTIC_DUNDERS:
                 semantic[name] = value
                 continue
-            if name in _DEFERRED_DUNDERS:
-                raise deferred_dunder_refusal(where, name)
             here = _check_definition_name(where, name, api)
             definitions[name] = _definition(here, value)
         if semantic or any(kind == DESCRIPTOR or (kind == METHOD and _is_intent(value))

@@ -34,7 +34,7 @@ from decimal import Decimal
 from ..errors import ProtoValidationError
 from .expressions import AGGREGATES, ARITHMETIC, COMPARISONS, PREDICATES
 
-__all__ = ["term_kind", "check_expression", "check_expressions", "in_kind", "query_refusals"]
+__all__ = ["term_kind", "check_expression", "check_expressions", "in_kind", "query_refusals", "period_refusal"]
 
 #: The kinds arithmetic, ``sum`` and ``avg`` take (R264).
 NUMBERS = frozenset({"int", "decimal"})
@@ -67,13 +67,20 @@ _NUMBER_REPAIR = ("the expression language computes over int and decimal values 
 _BOOLEAN_REPAIR = "make a boolean of the value first, with a comparison (for instance 'x != 0' or 'x == \"yes\"')"
 
 
+_PERIOD_REPAIR = ("apply 'valid_at' to the records of a type that declares a period (__validity__ = Validity(...)), "
+                  "or leave it out")
+
+
 class _Kinds:
     """The kind of the terms of expressions over the composed ``entities``.  With ``strict``, an operator applied to
-    a declared kind it does not take raises :class:`_IllKinded` naming them; otherwise its kind is ``None``."""
+    a declared kind it does not take raises :class:`_IllKinded` naming them; otherwise its kind is ``None``.  With
+    ``periods``, a ``valid_at`` (D109) on records whose type declares no period, or at an instant of another kind
+    than the period's, raises :class:`_IllKinded` whatever ``strict`` is."""
 
-    def __init__(self, entities: Mapping, strict: bool):
+    def __init__(self, entities: Mapping, strict: bool, periods: bool = False):
         self.entities = entities
         self.strict = strict
+        self.periods = periods or strict
         self._active: set = set()
 
     def _element(self, type_name, step):
@@ -167,6 +174,18 @@ class _Kinds:
             for arg in args:
                 self.of(arg, type_name)
             return "bool"
+        if op == "valid_at":
+            instant = self.of(args[0], type_name) if args else None
+            if self.periods and type_name is not None and type_name in self.entities:
+                period = self.entities[type_name].get("validity")
+                if not period:
+                    raise _IllKinded(f"operator 'valid_at' reads the period of the record, and {type_name!r} has no "
+                                     f"period", _PERIOD_REPAIR)
+                if instant is not None and instant != period["kind"]:
+                    raise _IllKinded(f"operator 'valid_at' reads the period of {type_name!r}, which is of "
+                                     f"{period['kind']}s, at a {_shown(instant)}",
+                                     f"give the instant as a {period['kind']}")
+            return "bool"
         if op in AGGREGATES and args:
             members = self._members_type(args[0], type_name)
             if op == "count":
@@ -181,6 +200,19 @@ class _Kinds:
                 return "decimal" if op == "avg" else term
             return term
         return None
+
+
+def period_refusal(entities: Mapping, type_name, ast):
+    """The refusal (a message with its repair) of the operator ``valid_at`` (D109) in the term ``ast`` over records of
+    ``type_name``: on records whose type declares no period, or at an instant of another kind than the period's;
+    ``None`` when there is none or the catalog does not say.  Static: nothing is read."""
+    try:
+        _Kinds(entities, False, periods=True).of(ast, type_name)
+    except _IllKinded as error:
+        return f"{error}: {error.repair}"
+    except (TypeError, KeyError, IndexError, AttributeError):
+        return None
+    return None
 
 
 def _what(node) -> str:

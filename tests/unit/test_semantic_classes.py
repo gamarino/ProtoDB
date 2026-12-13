@@ -430,17 +430,24 @@ def test_semantic_elements_need_a_declared_type_name():
                  "from docs.kit.semantic.acme_sales import Order\nclass Sub(Order):\n    pass\n")
 
 
-def test_validity_is_not_supported():
-    with pytest.raises(ProtoNotSupportedError, match="valid time.*designed and deferred"):
+def test_validity_is_a_semantic_declaration_in_every_spelling():
+    """D109 (amends D72): ``__validity__`` takes a ``Validity`` in each spelling (a semantic class, an ``Extension``
+    subclass, the decorator), which all refuse anything else alike."""
+    with pytest.raises(ProtoValidationError, match="__validity__: a Validity"):
         _declare("tests_semantic_validity", _HEADER + "m = module('sem_validity')\n"
                  "class Priced(DBObject):\n    __type_name__ = 'acme.refused.Priced'\n    __validity__ = 'x'\n")
-    with pytest.raises(ProtoNotSupportedError, match="valid time.*designed and deferred"):
+    with pytest.raises(ProtoValidationError, match="__validity__: a Validity"):
         _declare("tests_semantic_validity_ext", _HEADER + "m = module('sem_validity_ext')\n"
                  "class P(Extension):\n    __extends__ = 'acme.refused.Priced'\n    __validity__ = 'x'\n")
-    # The decorator spelling refuses it alike (review M1).
-    with pytest.raises(ProtoNotSupportedError, match="valid time.*designed and deferred"):
+    with pytest.raises(ProtoValidationError, match="__validity__: a Validity"):
         _declare("tests_semantic_validity_dec", _HEADER + "m = module('sem_validity_dec')\n"
                  "@m.extends('acme.refused.Priced')\nclass P:\n    __validity__ = 'x'\n")
+    namespace = _declare("tests_semantic_validity_ok", _HEADER + "m = module('sem_validity_ok')\n"
+                         "class Priced(DBObject):\n    __type_name__ = 'acme.accepted.Priced'\n"
+                         "    __validity__ = Validity()\n")
+    [declared] = namespace["m"]._declared
+    assert dict(declared.semantic)["__validity__"] == {"start": "valid_from", "end": "valid_to", "kind": "date"}
+    assert set(declared.definitions) == {"valid_from", "valid_to"}
 
 
 def test_a_role_outside_a_relationship_is_refused():

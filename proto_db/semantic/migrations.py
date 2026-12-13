@@ -891,6 +891,36 @@ def _changed_identity(stored: Mapping, model: Mapping) -> list:
     return out
 
 
+def _changed_periods(stored: Mapping, model: Mapping) -> list:
+    """The current types of the ``stored`` composition whose record period (``validity``, D109) the composition
+    ``model`` changes (gives, removes or redefines), in name order."""
+    out = []
+    for type_name, before in sorted(stored["entities"].items()):
+        after = model["entities"].get(type_name)
+        if after is None or is_retired(before):
+            continue
+        if dict(before.get("validity") or {}) != dict(after.get("validity") or {}):
+            out.append(type_name)
+    return out
+
+
+def _audit_periods(stored: Mapping, found: list, families: dict, snapshot) -> None:
+    """Refuse an install that changes the period of a stored type (``found``, of :func:`_changed_periods`) while
+    ``snapshot`` stores one record of it: its stored records would have to be given (or lose) a period, a migration
+    this revision does not build.  The cells read go to ``families``, read through the transaction by the caller (P5).
+    Engine code only."""
+    for type_name in found:
+        if type_name not in families:
+            families[type_name] = family_records(stored, type_name, snapshot)
+        count = len(families[type_name][1])
+        if count:
+            raise ProtoValidationError(
+                f"The install changes the period (valid time) of the stored type {type_name!r}, and {count} record"
+                f"{' of it is' if count == 1 else 's of it are'} stored: each stored record would need a period, and "
+                f"this revision has no migration that gives one.  Declare the period on a new type, or keep the type "
+                f"as it is stored")
+
+
 def _audit_identity(stored: Mapping, found: list, families: dict, snapshot) -> None:
     """Refuse an install that changes whether a stored relationship is identified (``found``, of
     :func:`_changed_identity`) while ``snapshot`` stores one atom of it: its atoms would have to move between the ends
@@ -1102,7 +1132,8 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
     checks the transaction's own entities against it (:func:`check_installed`).  So is a value type the install
     enforces on a stored field (Task 22e, :func:`_added_value_types`: engine code, the stored value's kind).  An
     install that changes whether a stored relationship is identified (D108) is refused while one atom of it is stored
-    (:func:`_audit_identity`)."""
+    (:func:`_audit_identity`), and one that changes the period of a stored type (D109) while one record of it is
+    (:func:`_audit_periods`)."""
     if stored is None or model is None:
         return
     found = _added_requirements(stored, model)
@@ -1110,12 +1141,14 @@ def audit_install(transaction, stored: Mapping | None, model: Mapping | None) ->
     invariants = _added_invariants(stored, model)
     typed = _added_value_types(stored, model)
     identity = _changed_identity(stored, model)
-    if not found and not keys and not invariants and not typed and not identity:
+    periods = _changed_periods(stored, model)
+    if not found and not keys and not invariants and not typed and not identity and not periods:
         return
     from .rules import _read_through
     snapshot = transaction.database.snapshot_at(transaction.snapshot_ref)
     families: dict = {}
     _audit_identity(stored, identity, families, snapshot)
+    _audit_periods(stored, periods, families, snapshot)
     _audit_keys(transaction, stored, model, keys, families, snapshot)
     for type_name, element, what in found:
         if type_name not in families:

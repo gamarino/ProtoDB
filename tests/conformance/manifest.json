@@ -36226,6 +36226,164 @@
    ]
   }
  },
+ "identity_validity": {
+  "identified_relationship": {
+   "file": "catalog/identified-relationship-record.msgpack",
+   "tag": 28,
+   "type": "proto_db.catalog.Relationship",
+   "oid": "5eed000000004000800000000000d108",
+   "features": [
+    "catalog",
+    "semantic_evolution"
+   ],
+   "version": 8,
+   "state": [
+    [
+     "type_name",
+     {
+      "str": "conformance.sales.OrderLine"
+     }
+    ],
+    [
+     "key",
+     {
+      "tuple": [
+       {
+        "str": "order"
+       },
+       {
+        "str": "position"
+       }
+      ]
+     }
+    ],
+    [
+     "roles",
+     {
+      "tuple": [
+       {
+        "ref": {
+         "segment": "0123456789abcdef0123456789abcdef",
+         "offset": 40,
+         "type": "proto_db.catalog.Role"
+        }
+       },
+       {
+        "ref": {
+         "segment": "0123456789abcdef0123456789abcdef",
+         "offset": 41,
+         "type": "proto_db.catalog.Role"
+        }
+       }
+      ]
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.catalog_sales"
+       }
+      ]
+     }
+    ],
+    [
+     "key_enforced",
+     {
+      "bool": true
+     }
+    ],
+    [
+     "identified",
+     {
+      "bool": true
+     }
+    ]
+   ]
+  },
+  "validity_entity": {
+   "file": "catalog/validity-entity-record.msgpack",
+   "tag": 27,
+   "type": "proto_db.catalog.Entity",
+   "oid": "5eed000000004000800000000000d109",
+   "features": [
+    "catalog",
+    "semantic_evolution"
+   ],
+   "version": 8,
+   "state": [
+    [
+     "type_name",
+     {
+      "str": "conformance.sales.PriceList"
+     }
+    ],
+    [
+     "attributes",
+     {
+      "tuple": [
+       {
+        "ref": {
+         "segment": "0123456789abcdef0123456789abcdef",
+         "offset": 42,
+         "type": "proto_db.catalog.Attribute"
+        }
+       },
+       {
+        "ref": {
+         "segment": "0123456789abcdef0123456789abcdef",
+         "offset": 43,
+         "type": "proto_db.catalog.Attribute"
+        }
+       }
+      ]
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.catalog_sales"
+       }
+      ]
+     }
+    ],
+    [
+     "validity",
+     {
+      "map": [
+       [
+        {
+         "str": "start"
+        },
+        {
+         "str": "valid_from"
+        }
+       ],
+       [
+        {
+         "str": "end"
+        },
+        {
+         "str": "valid_to"
+        }
+       ],
+       [
+        {
+         "str": "kind"
+        },
+        {
+         "str": "date"
+        }
+       ]
+      ]
+     }
+    ]
+   ]
+  }
+ },
  "rules_database": {
   "dir": "rules/space",
   "segments": [

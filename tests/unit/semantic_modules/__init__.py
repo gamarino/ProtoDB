@@ -70,6 +70,7 @@ MAPPING = {
                                                                "dcn_base", "dcn_sub", "dcn_rich", "dcm_base", "dcm_leaf",
                                                                "dcm_mi1", "dcm_mi2", "dcm_rich")},
     **{name: f"{_PACKAGE}.acme_identified" for name in ("acme_idn", "acme_idn_plain", "acme_idn_flip", "acme_idn_sub")},
+    **{name: f"{_PACKAGE}.acme_valid_time" for name in ("acme_vt", "acme_vt_late")},
     **{f"semc_0{i}": f"{_PACKAGE}.semc_0{i}" for i in range(1, 9)},
 }
 #: The mapping of a writer whose code for ``acme_sales`` declares no semantic element (a database written

@@ -19,6 +19,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Valid time (decision D109, external review of 2026-12-13; amends D72, which had deferred it): an entity type or an
+  identified relationship declares a record period with `__validity__ = Validity(start="valid_from",
+  end="valid_to", kind="date")` (kind `date` or `datetime`), which gives it the two stored fields (start required,
+  end optional and open while absent) unless it declares them with that kind. Writes refuse a period whose end is
+  not later than its start (`<type>.validity`); a relationship key holds per period (two prices of one product in
+  one list may follow each other, never overlap). `SemanticSession.supersede(atom, at, **changes)` records a change
+  in the world (the atom's period ends at `at`, a successor with the same roles holds from `at`), while `update`
+  stays the correction. A query takes `valid_at` (a date or a datetime; ISO text from the agent interface) and reads
+  only the records whose period holds then, at every member read (extent, `via`, aggregates, nested concepts,
+  maintained aggregates computed at that date), composing with `as_of`; without it, a query that reads a type with a
+  period carries the caveat `valid_time_unrestricted`. The expression operator `["valid_at", instant]` (reserved
+  until now) tests a record's period in `where`, rules and defined concepts. The catalog's Entity and Relationship
+  records gain `validity`, written only when declared, so a catalog that does not use it is unchanged byte for byte;
+  `describe` states it and the MCP `query` description names `valid_at`. An install that changes the period of a
+  stored type is refused while one of its records is stored. Two conformance vectors were added (a Relationship
+  record with `identified`, an Entity record with `validity`); no existing vector changed.
 - Relationship identity (decision D108, external review of 2026-12-13): a relationship declared
   `__identified__ = True` keeps each atom in a cell of its own (`<type>#<hex>`, as an entity) and its ends hold the
   cell's handle. Such an atom is updated in place (`update`, with its invariants checked and its relationship key

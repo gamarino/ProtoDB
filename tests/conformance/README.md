@@ -26,6 +26,7 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/statement-record-value.msgpack` | The atom envelope of a `proto_db.catalog.Statement` (alias 36) whose `value` is a ref to a `proto_db.catalog.Extension` record (`VALUE_OR_RECORD`) |
 | `statements_model.json` | The statements of the statements vector over `catalog_model.json` (`catalog`): a definition of `conformance.sales.Customer` accepted and then replaced, a definition of `conformance.sales.Order.total` accepted, replaced, and restored by the retraction of its replacement, a definition of `conformance.sales.RushOrder.total` committed before it (the subtype's own statement wins), and a definition of `conformance.sales.Product` accepted and then retracted; their ids do not sort in commit order |
 | `vectors/catalog/migrations-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the migration statements of `migrations_model.json` (D78): a rename, a change of type and a retirement composed into the catalog |
+| `vectors/catalog/identified-relationship-record.msgpack`, `validity-entity-record.msgpack` | The atom envelopes of a `proto_db.catalog.Relationship` that carries `identified` (D108) and of a `proto_db.catalog.Entity` that carries `validity` (D109) |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
 | `vectors/catalog/promote-note-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the `promote_note` statements of `promote_note_model.json` (D82): a promotion leaves its field as it is, its statement joining the field's provenance |
@@ -289,6 +290,11 @@ A reader passes when, for every entry of `manifest.json`:
     holds the note's value, through the conversion when the migration states one (evaluated with the record, the
     note's value in the field, as the current element). The result must be `converted` (`null`: the record converts
     to itself).
+25. `identity_validity`: relationship identity and valid time (format spec, "Relationship identity", "Valid time";
+    D108, D109). `identified_relationship` is a `Relationship` atom (alias 28) that carries `identified` and
+    `validity_entity` an `Entity` atom (alias 27) that carries `validity` (`{start, end, kind}`): each uses
+    `semantic_evolution` beside `catalog`, so its record is version 8. Decode each to the listed `state` and re-encode
+    it byte for byte; a reader of format 7 refuses its version.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

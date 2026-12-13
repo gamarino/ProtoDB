@@ -53,7 +53,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_at
 from .expressions import Reader, check_ast, dependencies, evaluate, parse, total_rules
 
 __all__ = ["Field", "Enum", "Computed", "Aggregate", "Relation", "RelationTo", "Role", "Invariant", "intent",
-           "Certified", "SENSITIVITIES"]
+           "Certified", "Validity", "SENSITIVITIES"]
 
 # SENSITIVITIES (``internal`` when not stated) and ON_DELETE (catalogued only: the MVP deletes no entity;
 # ``restrict`` when not stated) are the catalog model's enumerations, so a reader refuses a stored value outside them.
@@ -466,6 +466,60 @@ class Field(_Descriptor):
 
     def value(self, receiver):
         return resolution.UNDECLARED if self.default is MISSING else self.default
+
+
+#: The kinds of a period's bounds (D109): the value type of its two fields.
+PERIOD_KINDS = types.MappingProxyType({"date": datetime.date, "datetime": datetime.datetime})
+
+
+class Validity:
+    """The record period of a type (valid time, D109): ``__validity__ = Validity(start="valid_from", end="valid_to",
+    kind="date")`` on an entity class or on the class of an identified relationship (``__identified__ = True``).  The
+    period is half-open, ``[start, end)``: ``start`` is required and ``end`` is optional (absent or nil: open, no upper
+    bound).  ``kind`` is ``"date"`` or ``"datetime"``, the value type of both fields.  The declaration gives the type
+    the two stored fields, unless the class declares them itself with that value type (another declaration is
+    refused).  It is a semantic declaration, not an attribute: the catalog states it as the type's ``validity``,
+    ``{"start", "end", "kind"}``."""
+
+    __slots__ = ("start", "end", "kind")
+
+    def __init__(self, start: str = "valid_from", end: str = "valid_to", kind: str = "date"):
+        start, end, kind = _exact_str(start), _exact_str(end), _exact_str(kind)
+        for what, name in (("start", start), ("end", end)):
+            if type(name) is not str or not name.isidentifier() or name.startswith("_"):
+                raise _invalid(f"Validity, {what}", f"the name of a field (an identifier not starting with '_'), "
+                                                    f"not {name!r}")
+        if start == end:
+            raise _invalid("Validity", f"a period has two different fields, its start and its end, not {start!r} "
+                                       f"twice")
+        if kind not in PERIOD_KINDS:
+            raise _invalid("Validity, kind", f"'date' or 'datetime', not {kind!r}")
+        self.start, self.end, self.kind = start, end, kind
+
+    def item(self) -> dict:
+        """The catalog's ``validity`` of the type: ``{"start", "end", "kind"}``."""
+        return {"start": self.start, "end": self.end, "kind": self.kind}
+
+    def fields(self) -> dict:
+        """The two stored fields the declaration gives a type that does not declare them: ``{name: Field}``, the start
+        required and the end optional."""
+        value_type = PERIOD_KINDS[self.kind]
+        out = {self.start: Field(value_type, required=True, meaning="The start of the record's period (valid time): "
+                                                                     "the first instant it is true in the world"),
+               self.end: Field(value_type, meaning="The end of the record's period (valid time): the first instant it "
+                                                   "is no longer true in the world; absent while it holds")}
+        for name, field in out.items():
+            field.__set_name__(None, name)
+        return out
+
+    def __eq__(self, other):
+        return isinstance(other, Validity) and self.item() == other.item()
+
+    def __hash__(self):
+        return hash((self.start, self.end, self.kind))
+
+    def __repr__(self) -> str:
+        return f"Validity(start={self.start!r}, end={self.end!r}, kind={self.kind!r})"
 
 
 class Computed(_Descriptor):

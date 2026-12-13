@@ -67,6 +67,16 @@ Relationship identity (D108)
     states it, and then every root of its linearization (a type without supertypes) states it.  It is refused on an
     entity type, whose entities have a cell already.
 
+Valid time (D109)
+    ``validity`` (``__validity__ = Validity(...)`` on the class) is an entity-level field, ``{"start", "end",
+    "kind"}``: the record period of an entity type or of an identified relationship, half-open ``[start, end)``, over
+    two stored fields of the period's kind (``date`` or ``datetime``).  It is structural, inherited and never
+    redefined: a type has a period when a type of its linearization states one, every type of the linearization that
+    states one states the same, and every root of the linearization states it (a subtype may not give its records a
+    period its supertype's records lack: a query typed by the supertype would read them alike).  It is refused on a
+    relationship that is not identified (an atom that never changes could never end its period), and when the two
+    fields are not stored fields of its kind.
+
 Declared value types (Task 22e)
     A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
     stored field, :func:`mark_enforcing`) enforces the value type of every stored field whose ``provenance`` names it,
@@ -135,7 +145,7 @@ _FREE_ENTITY = frozenset({"meaning", "label", "help", "synonyms", "certification
 _DUNDER_FIELDS = (("__meaning__", "meaning"), ("__label__", "label"), ("__help__", "help"),
                   ("__synonyms__", "synonyms"), ("__key__", "key"), ("__certification__", "certification"),
                   ("__abstract__", "abstract"), ("__disjoint_with__", "disjoint_with"), ("__complete__", "complete"),
-                  ("__identified__", "identified"))
+                  ("__identified__", "identified"), ("__validity__", "validity"))
 #: The entity-level fields stated only when true or non-empty: their default is "absent" (D84).
 _GENERALIZATION = ("abstract", "disjoint_with", "complete")
 #: The entity-level fields a module states only when true or non-empty: the generalization, and a relationship's
@@ -674,6 +684,7 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
     if identified and kind != "relationship":
         raise _invalid(f"type {type_name!r}, field 'identified': it gives the atoms of a relationship a cell of their "
                        f"own, and {type_name!r} is an entity type, whose entities have one already")
+    period = _composed_period(type_name, owns, lins, kind, identified)
     for node in reversed(lin):
         node_own = owns[node]
         node_kind = node_own.entity.get("kind", "entity")
@@ -716,6 +727,8 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         entity["key_enforced"] = True       # inherited with the key; refused without a relationship key
     if identified:
         entity["identified"] = True         # every node of the linearization agrees (D108)
+    if period is not None:
+        entity["validity"] = dict(period)   # every node of the linearization that states it agrees (D109)
     for field in ("abstract", "complete"):
         if own.entity.get(field):
             entity[field] = True            # the type's own: a subtype of an abstract type is concrete
@@ -739,7 +752,54 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
     if own.entity.get("certification"):
         entity["certification"] = own.entity["certification"]
     entity["provenance"] = list(own.provenance)
+    if period is not None:
+        _check_period_fields(type_name, period, attributes)
     return entity
+
+
+#: The keys of a ``validity`` (D109) and the kinds of its bounds.
+_PERIOD_KEYS = frozenset({"start", "end", "kind"})
+_PERIOD_KINDS = frozenset({"date", "datetime"})
+
+
+def _composed_period(type_name: str, owns: Mapping, lins: Mapping, kind: str, identified: bool):
+    """The ``validity`` (D109) of ``type_name``: the one every type of its linearization that states one states, or
+    ``None``; refused when two disagree, when a root of the linearization states none, when it is malformed, and on a
+    relationship that is not identified (see "Valid time")."""
+    lin = lins[type_name]
+    stated = [(node, owns[node].entity["validity"]) for node in lin if owns[node].entity.get("validity")]
+    if not stated:
+        return None
+    where = f"type {type_name!r}, field 'validity'"
+    node, period = stated[0]
+    if not isinstance(period, Mapping) or set(period) != _PERIOD_KEYS or period["kind"] not in _PERIOD_KINDS \
+            or not all(isinstance(period[key], str) and period[key] for key in ("start", "end")) \
+            or period["start"] == period["end"]:
+        raise _invalid(f"{where}: a period is {{'start': field, 'end': another field, 'kind': 'date' or "
+                       f"'datetime'}}, not {period!r}")
+    for other, found in stated[1:]:
+        if dict(found) != dict(period):
+            raise _invalid(f"{where}: {other!r} states the period {dict(found)!r} and {node!r} states "
+                           f"{dict(period)!r}; a period is inherited and never redefined")
+    for root in lin:
+        if len(lins[root]) == 1 and not owns[root].entity.get("validity"):
+            raise _invalid(f"{where}: its records have a period and those of its supertype {root!r} do not; a type "
+                           f"and its subtypes have one period, so the period is declared on the supertype "
+                           f"(__validity__) and inherited")
+    if kind == "relationship" and not identified:
+        raise _invalid(f"{where}: an atom of a relationship without identity never changes, so its period could "
+                       f"never end; declare the relationship __identified__ = True")
+    return period
+
+
+def _check_period_fields(type_name: str, period: Mapping, attributes: list) -> None:
+    """Refuse a period (D109) whose bounds are not stored fields of its kind among the composed ``attributes``."""
+    for bound in ("start", "end"):
+        name = period[bound]
+        element = next((a for a in attributes if a["name"] == name), None)
+        if element is None or element.get("kind", "field") != "field" or element.get("value_type") != period["kind"]:
+            raise _invalid(f"type {type_name!r}, field 'validity': the {bound} of its period is {name!r}, which must "
+                           f"be a stored field of value type {period['kind']!r}")
 
 
 def _compose_disjointness(entities: dict, owns: Mapping, lins: Mapping) -> None:

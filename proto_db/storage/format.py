@@ -82,7 +82,8 @@ WRITE_FORMAT_VERSION = 4
 #: of a ``Relationship``, ``keys_enforced`` of a ``Module``, ``transitions`` of an ``Attribute``; Task 22c:
 #: ``atoms_enforced`` of a ``Constraint``, ``invariants_enforced`` of a ``Module``; Task 22e:
 #: ``value_type_enforced`` of an ``Attribute``, ``value_types_enforced`` of a ``Module`` and of an
-#: ``Extension``; D108: ``identified`` of a ``Relationship`` or in an ``Extension``'s ``entity``), or a record of any
+#: ``Extension``; D108: ``identified`` of a ``Relationship`` or in an ``Extension``'s ``entity``; D109: ``validity`` of
+#: an ``Entity`` or a ``Relationship`` or in an ``Extension``'s ``entity``), or a record of any
 #: type one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
@@ -129,6 +130,7 @@ _LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violati
 #: invariants (Task 22c): ``atoms_enforced`` of a Constraint and ``invariants_enforced`` of a Module; and the declared
 #: value types (Task 22e): ``value_type_enforced`` of an Attribute and ``value_types_enforced`` of a Module and of a
 #: data extension's Extension; and relationship identity (D108): ``identified`` of a Relationship, or stated in an
+#: Extension's ``entity``; and valid time (D109): ``validity`` of an Entity or a Relationship, or stated in an
 #: Extension's ``entity``.
 _GENERALIZATION_FIELDS = ("abstract", "disjoint_with", "complete")
 _EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS + ("atoms_enforced",) for tag in _CONSTRAINT_TAGS},
@@ -136,16 +138,16 @@ _EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS + ("atoms_enforced",) for
                             "value_type_enforced")
                       for tag in ("proto_db.catalog.Attribute", 29)},
                    **{tag: ("aliases", "retired", "storage") for tag in ("proto_db.catalog.Role", 30)},
-                   **{tag: ("retired",) + _GENERALIZATION_FIELDS + ("key_enforced",)
+                   **{tag: ("retired",) + _GENERALIZATION_FIELDS + ("key_enforced", "validity")
                       for tag in ("proto_db.catalog.Entity", 27)},
-                   **{tag: ("retired",) + _GENERALIZATION_FIELDS + ("key_enforced", "identified")
+                   **{tag: ("retired",) + _GENERALIZATION_FIELDS + ("key_enforced", "identified", "validity")
                       for tag in ("proto_db.catalog.Relationship", 28)},
                    **{tag: ("enumerations", "code_enumerations") for tag in ("proto_db.catalog.SemanticCatalog", 24)},
                    **{tag: ("enumerations", "keys_enforced", "invariants_enforced", "value_types_enforced")
                       for tag in ("proto_db.catalog.Module", 25)},
                    **{tag: ("value_types_enforced",) for tag in ("proto_db.catalog.Extension", 26)}}
-#: The type tags of ``proto_db.catalog.Extension``: one whose ``entity`` map states a generalization field (D84) or
-#: ``identified`` (D108) uses the feature ``semantic_evolution``.
+#: The type tags of ``proto_db.catalog.Extension``: one whose ``entity`` map states a generalization field (D84),
+#: ``identified`` (D108) or ``validity`` (D109) uses the feature ``semantic_evolution``.
 _EXTENSION_TAGS = frozenset({"proto_db.catalog.Extension", 26})
 #: The type tags of ``proto_db.catalog.Role``, and the cardinalities of format 6: a Role whose ``cardinality`` or
 #: ``inverse_cardinality`` is another value (a bound, D84; the same set as
@@ -185,7 +187,7 @@ def payload_features(payload: dict) -> frozenset:
         if evolved is not None and any(name in state for name in evolved):
             used = used | _SEMANTIC_EVOLUTION
         elif keyed and tag in _EXTENSION_TAGS and any(name in _map_keys(state.get("entity"))
-                                                     for name in _GENERALIZATION_FIELDS + ("identified",)):
+                                                     for name in _GENERALIZATION_FIELDS + ("identified", "validity")):
             used = used | _SEMANTIC_EVOLUTION
         elif keyed and tag in _ROLE_TAGS and any(name in state and state[name] not in _LEGACY_CARDINALITIES
                                                  for name in ("cardinality", "inverse_cardinality")):

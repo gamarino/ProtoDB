@@ -746,6 +746,29 @@ def test_enumeration_record_vector():
     assert again == data
 
 
+@pytest.mark.parametrize("name, tag, field", [("identified_relationship", 28, "identified"),
+                                               ("validity_entity", 27, "validity")])
+def test_identity_and_validity_record_vectors(name, tag, field):
+    """README step 25 (D108, D109): a Relationship (alias 28) that carries ``identified`` and an Entity (alias 27) that
+    carries ``validity`` use ``semantic_evolution`` beside ``catalog`` (version 8; a writer must declare the feature),
+    decode to the listed state and re-encode byte for byte."""
+    entry = MANIFEST["identity_validity"][name]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == tag and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == ["catalog", "semantic_evolution"]
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 8
+    with pytest.raises(ProtoValidationError):
+        fmt.atom_version(payload, {"catalog"})
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert field in state
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
 def test_rules_database_segments():
     """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
     37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""

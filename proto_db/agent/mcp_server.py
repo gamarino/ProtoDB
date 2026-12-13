@@ -102,7 +102,8 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "name order: \"all the orders\"), \"of_type\"").replace(
     "\"as_of\": <the 'ref' of a version an earlier answer gave>?}.  ",
     "\"as_of\": <the 'ref' of a version an earlier answer gave>?, \"since\": <the version a series started at: "
-    "its 'ref', or a version number from history>?}.  ").replace(
+    "its 'ref', or a version number from history>?, \"valid_at\": <an instant in ISO 8601, \"2026-06-01\" or "
+    "\"2026-06-01T10:00:00\", of the kind of the periods the query reads: read the world as it was then>?}.  ").replace(
     "[\"and\", ...], [\"or\", ...], [\"not\", a].  ",
     "[\"is_unknown\", a], [\"has_no_value\", a], [\"and\", ...], [\"or\", ...], [\"not\", a].  "
     "A field that opts in may hold {\"unknown\": true} (exists, not known) or {\"no_value\": true} (known not to "
@@ -121,7 +122,13 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "{\"kind\": \"definition_changed\", \"element\", \"since\", \"version\", \"changed\": [the catalog "
     "fields that differ, or added or removed], \"paths\", \"statements\": [who changed it, when and why]}: in a series "
     "of answers, pass the first point's version as 'since' to every point, and a point that carries it is not "
-    "comparable with the earlier ones (the definition changed, not the business).") + (
+    "comparable with the earlier ones (the definition changed, not the business).  A type whose describe states a "
+    "'validity' has records that hold for a period ({\"start\", \"end\", \"kind\"}: from the start field, until "
+    "before the end field, open while the end is absent); with 'valid_at' a query reads only the records whose period "
+    "holds at that instant (and composes with 'as_of': what the database knew then, about the world at that "
+    "instant); without it, the query reads every period and carries a caveat {\"kind\": "
+    "\"valid_time_unrestricted\", \"type_name\"} for each such type, so a sum over it adds every period.  "
+    "[\"valid_at\", [\"const\", {\"date\": \"2026-06-01\"}]] is the same test, as a predicate on the record read.") + (
     "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
     "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
     "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "

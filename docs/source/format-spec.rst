@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``09d5e5440f5cafc2bb4dd5fddaf65a310e211685ccbf67c3a2dd527f37c28768``. ``test_conformance.py`` checks that the committed files
+of that list file is ``096d186457b2ae4d086586b44a38a1fe1bff388c4024864364573681366f5cdf``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1752,7 +1752,10 @@ parents (no ``p``).
      - ``type_name``; ``supertypes``; ``meaning``; ``label``; ``help``; ``synonyms``; ``key``;
        ``attributes`` (refs to Attribute and Role records); ``intents``; ``constraints``;
        ``certification``; ``provenance``; ``retired`` (D78: a ``retire`` migration composed it; like ``level``
-       it puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_).
+       it puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_). ``validity`` (D109; a
+       ``@map`` ``{start, end, kind}``, omitted when the type has no period), written after ``key_enforced`` and
+       before ``ext``: the record period of the type (`Valid time`_); it too puts the record in
+       ``semantic_evolution``, version 8.
    * - ``proto_db.catalog.Relationship``
      - The Entity fields plus ``roles``: refs to its Role records, two or more, each with
        ``participant`` true. Its ``attributes`` hold its other elements. Its ``key`` (Task 21, D84) is enforced when
@@ -1760,7 +1763,8 @@ parents (no ``p``).
        ``semantic_evolution``, version 8; a key without it is described only (`Generalization and enumerations`_).
        ``identified`` (D108; bool, omitted when false), written after ``key_enforced`` and before ``ext``: each atom
        of the relationship lives in a cell of its own and every end holds its handle (`Relationship identity`_); it
-       too puts the record in ``semantic_evolution``, version 8.
+       too puts the record in ``semantic_evolution``, version 8. ``validity`` (D109), written after ``identified``
+       and before ``ext``: the record period of an identified relationship (`Valid time`_), as an Entity's.
    * - ``proto_db.catalog.Attribute``
      - ``name``; ``inherited_from``; ``kind`` (``field``, ``computed`` or ``computed_stored``);
        ``value_type``; ``values``; ``required``; ``default``; ``unit``; ``indexed``;
@@ -2063,7 +2067,16 @@ Traversal ``["via", origin, role, role...]``
     ``key`` (its key, absent when the key is MISSING); the hop takes the ``member``, so a traversal
     yields members, never entries.
 
-Reserved, not specified by this revision: ``exists``, ``all``, ``reach`` and ``valid_at``. A reader that meets an operator it does not implement
+Valid time ``["valid_at", instant]`` (D109)
+    A predicate on the current element: true when the element is a record of a type with a period (`Valid time`_)
+    whose start is at or before ``instant`` and whose end, when it has one, is after it (``start <= instant < end``);
+    false when the record has no start. ``instant`` is an expression whose value is of the period's kind (a date that
+    is not a datetime, or a datetime); a value of another kind, and an element whose type declares no period, raise
+    ``ProtoValidationError``. A writer refuses it, when the expression is installed or a query is checked, on records
+    of a type that declares no period.
+
+Reserved, not specified by this revision: ``exists``, ``all`` and ``reach`` (``valid_at`` was reserved until D109
+specified it). A reader that meets an operator it does not implement
 **MUST** raise ``ProtoNotSupportedError``. A text form (``"committed <= credit_limit"``) is a
 convenience of one language that is parsed into this tree; it is never stored.
 
@@ -2574,6 +2587,28 @@ while one atom of it is stored (the stored atoms would have to move between ends
 revision does), and a ``relation_to_relationship`` migration to an identified relationship. A Relationship record or
 an Extension that carries ``identified`` uses ``semantic_evolution`` beside ``catalog`` (version 8), decided from its
 bytes.
+
+.. _Valid time:
+
+**Valid time.** An ``Entity`` record, a ``Relationship`` record that carries ``identified``, and the ``entity`` map
+of an ``Extension`` of either may carry ``validity`` (D109): a ``@map`` ``{"start": name, "end": name, "kind":
+"date" | "datetime"}``, omitted when the type has no period. It declares the record period of the type, half-open
+``[start, end)``: ``start`` and ``end`` name two stored fields (``Attribute`` records of kind ``field``) whose
+``value_type`` is ``kind``; a record holds from the value of its start field until before the value of its end
+field, and an end that is absent or nil is open (no upper bound). It is structural and inherited: a type has a period
+when a type of its linearization states one, every type of the linearization that states one states the same map,
+every root of the linearization states it, and a relationship that is not identified never states one (its atoms never
+change, so their periods could never end). The stored data uses the existing value kinds (dates or datetimes in the
+two fields): no new record type and no new format version; a type whose record does not carry ``validity`` is read
+and written as before, byte for byte. A writer **MUST** refuse a write that leaves a record's start without a value
+or gives it an end that is not later than its start (``ProtoConstraintError`` named ``<type>.validity``, or the
+start field's required rule); for a relationship with an enforced key and a period, two atoms of one key value at the
+end of the key's first role are a duplicate only when their periods overlap (each starts before the other ends). A
+writer **MUST** refuse a module install that changes the period of a stored type while one record of it is stored. A
+query that reads at an instant (the agent interface's ``valid_at``) keeps, at every read of a member (an extent, a
+``via`` hop, an aggregate's members, a role a path follows), only the records whose period holds then; records of a
+type without a period are unaffected. An Entity or Relationship record, or an Extension, that carries ``validity`` uses
+``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes.
 
 **Lifecycles.** An ``Attribute`` of kind ``field`` with ``values`` may carry ``transitions`` (Task 21): each key a
 declared value, each listing one or more distinct declared values (a state without transitions is final and is not a
@@ -3181,7 +3216,8 @@ Every change since format 1 and how a reader of this revision treats data writte
        ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML
        additions of D84: ``Enumeration`` (alias 39), the ``enumerations`` of a ``SemanticCatalog`` or ``Module``, an
        ``Attribute``'s ``enumeration`` or ``transitions``, a type's ``abstract``, ``complete`` or ``disjoint_with``, a
-       ``Relationship``'s ``key_enforced`` and ``identified`` (D108), a ``Module``'s ``keys_enforced`` and
+       ``Relationship``'s ``key_enforced`` and ``identified`` (D108), an ``Entity``'s or a ``Relationship``'s
+       ``validity`` (D109), a ``Module``'s ``keys_enforced`` and
        ``invariants_enforced``, a ``Constraint``'s ``atoms_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8

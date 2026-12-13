@@ -32,6 +32,9 @@ Storage (spec section 6)
       immutable records hold no cycle.
     - A relationship atom is created by ``relate`` with every one of its roles: an atom never changes, so a
       participant it lacks could never be added.
+    - A record of a type with a period (``validity``, D109) stores its bounds in two fields of the period's kind; a
+      change in the world to an identified atom is :meth:`Operations.supersede` (its end set, a successor related
+      with the same roles from that instant), a correction an ``update``.
     - An atom of an **identified** relationship (``__identified__ = True``, D108) lives in a cell of its own, named
       ``<type name>#<32 hex digits>`` as an entity's, and every end that holds it holds the cell's handle (or the
       ``{member, key}`` entry with the handle as member, for an end with a maintained key).  It has the identity of
@@ -108,7 +111,9 @@ Versions and navigation
 The query engine (preflight F17, F18)
     :meth:`Operations.query` is the session's single query engine.  The tree is spec section 11's
     ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?,
-    "since"?}`` (``since``: the version a series started at, D105; catalog mode only).  A
+    "since"?, "valid_at"?}`` (``since``: the version a series started at, D105; ``valid_at``: the instant the query
+    reads the world at, D109, whose member reads :func:`~proto_db.semantic.expressions.reading_periods` filters;
+    both catalog mode only).  A
     ``from`` is a ``via`` from a cell or a root, a bare root, or a type's extent (``["extent", type name]``, every
     current entity of the type and its subtypes in cell name order, :meth:`Operations._extent`; catalog mode only,
     Task 22e).  When ``from`` ends in a ``many``
@@ -140,6 +145,7 @@ import base64
 import contextlib
 import contextvars
 import copy
+import datetime
 import functools
 from collections.abc import Mapping
 from typing import NamedTuple
@@ -166,17 +172,17 @@ from .classes import IntentContext
 from .migrations import check_value_type
 from .descriptors import RegistryReader
 from .statements import is_catalog_computed
-from .expressions import (AGGREGATES, Reader, counting_skipped, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
+from .expressions import (AGGREGATES, Periods, Reader, counting_skipped, in_period, instant_of_kind, reading_periods, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
-           "query_stored", "scrubbed", "is_evaluation_failure"]
+           "query_stored", "scrubbed", "is_evaluation_failure", "VALID_AT_WITHOUT_CATALOG"]
 
 #: The end cardinalities that hold one target; the others hold a collection.
 _SINGLE = frozenset({"one", "0..1"})
 #: The keys of a query tree (spec section 11).
 _QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "group_by", "order_by", "limit", "as_of",
-                         "since"})
+                         "since", "valid_at"})
 
 
 #: The refusal of a ``since`` where no catalog is read (raw mode, the stored structure alone): a definition lives in
@@ -184,6 +190,13 @@ _QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "gro
 SINCE_WITHOUT_CATALOG = ("A query's 'since' compares the definitions of the model at two versions, and without the "
                          "semantic catalog (raw mode, the stored structure alone) there are no definitions to compare: "
                          "query without 'since'")
+
+
+#: The refusal of a ``valid_at`` where no catalog is read (raw mode): the periods of the records are declared by the
+#: catalog (D109).
+VALID_AT_WITHOUT_CATALOG = ("A query's 'valid_at' reads the records whose period holds at that instant, and without "
+                            "the semantic catalog (raw mode, the stored structure alone) no type declares a period: "
+                            "query without 'valid_at'")
 
 
 def _invalid(detail: str) -> ProtoValidationError:
@@ -892,6 +905,11 @@ class _ConceptReader(_SessionReader):
             return self._convert(found)     # an atom or a bound version; a handle's cell is converted by cell()
         return found
 
+    def period(self, element):
+        """The period (``validity``, D109) the catalog declares for the type of ``element``, or ``None``."""
+        type_name = getattr(type(element), "__type_name__", None)
+        return self._schema.entity(type_name).get("validity") if self._schema.has(type_name) else None
+
     def _moved(self, element, name: str):
         """``(value, name)``: the value ``element`` stores for ``name`` under its storage key (an alias or a moved key,
         decision D78) and the element's current name, or ``(MISSING, current name)``; a retired name is refused."""
@@ -1583,6 +1601,64 @@ class Operations:
         return Version(self.session, atom, member if identified else None)
 
     @_atomic
+    def supersede(self, atom, at, changes: Mapping) -> Version:
+        """:meth:`SemanticSession.supersede`: end the period of the identified atom ``atom`` at ``at`` and relate its
+        successor from ``at`` with ``changes`` (D109)."""
+        where = "supersede"
+        if is_atom(atom) and not isinstance(atom, Version):
+            atom = Version(self.session, atom, None)
+        handle = self.handle(atom, where)
+        record, type_name = self.record(handle, where)
+        entity = self.schema.entity(type_name)
+        period = entity.get("validity")
+        if not period:
+            raise _invalid(f"{where}: {type_name!r} has no period, so nothing of it starts or ends in the world; "
+                           f"declare __validity__ = Validity(...) on it, or change it with update")
+        if "roles" not in entity:
+            raise _invalid(
+                f"{where}: {type_name!r} is an entity type, and an entity's period is its existence: it is never "
+                f"superseded by another entity.  End it with an update of its end field (update(handle, "
+                f"{period['end']}=...)); a change of its values is an update")
+        start, end = _constraints.period_of(entity, record, self.reader)
+        if not instant_of_kind(at, period["kind"]):
+            raise _invalid(f"{where}: the period of {type_name!r} is of {period['kind']}s, so the instant of the change "
+                           f"is a {period['kind']}, not {describe_operand(at)}")
+        inside = start is not MISSING and start is not None and start < at and \
+            (end is MISSING or end is None or at < end)
+        if not inside:
+            raise _invalid(f"{where}: the change happens at an instant inside the period of the atom (after its "
+                           f"{period['start']} and before its {period['end']}, when it has one), so that the atom "
+                           f"holds until then and its successor from then on")
+        roles = {role["name"] for role in entity["roles"]}
+        written = {}
+        for given_name, value in changes.items():
+            name = self.schema.written_name(type_name, given_name, where)
+            if name in roles:
+                raise _invalid(f"{where}: {name!r} is one of the roles of {type_name!r}; the successor keeps the roles "
+                               f"of the atom it supersedes (unrelate the atom and relate a new one to change them)")
+            if name in (period["start"], period["end"]):
+                raise _invalid(f"{where}: {name!r} bounds the period, which supersede sets: the atom ends at the "
+                               f"instant given and its successor starts there; correct a period with update")
+            written[name] = value
+        fields = {}
+        for name, element in self.schema.elements(type_name).items():
+            if _kind(element) != "field":
+                continue
+            value = _stored_step(record, self.schema.key(type_name, name))
+            if value is not MISSING:
+                fields[name] = value
+        fields.update(written)
+        fields[period["start"]] = at
+        fields.pop(period["end"], None)
+        if end is not MISSING and end is not None:
+            fields[period["end"]] = end
+        for name in roles:
+            value = _stored_step(record, self.schema.key(type_name, name))
+            fields[name] = _handle_of(value)
+        self.update(handle, {period["end"]: at})
+        return self.relate(type_name, fields)
+
+    @_atomic
     def unrelate(self, atom, given: Mapping) -> None:
         """Remove one relationship atom from every end that holds it (the inverse end of each of its roles), as an
         ordinary semantic write: each owner is read through the source (a CELL precondition, as ``relate`` reads it)
@@ -2005,6 +2081,8 @@ class Operations:
                                   "alone, start at a cell or a root"))
         if "since" in tree and (self.schema is None or self.session is None):
             raise _plain(_invalid(SINCE_WITHOUT_CATALOG))
+        if "valid_at" in tree and self.schema is None:
+            raise _plain(_invalid(VALID_AT_WITHOUT_CATALOG))
         if self.schema is not None:
             self.check_declared(tree)
         # Resolved before anything is read: a 'since' that names no earlier version of this one is refused first.
@@ -2018,9 +2096,79 @@ class Operations:
         finally:
             self.reader = session_reader
 
+    def _periods(self, tree) -> Periods | None:
+        """The periods the query ``tree`` reads (D109; catalog mode, else ``None``): every type with a period, the
+        tree's ``valid_at`` (``None`` when it has none), and the maintained aggregates over members with a period,
+        which a query at a date computes at that date."""
+        if self.schema is None:
+            return None
+        entities = self.schema.model["entities"]
+        periods = {name: entity["validity"] for name, entity in entities.items() if entity.get("validity")}
+        if not periods:
+            return None
+        recomputed = set()
+        for name, entity in entities.items():
+            for element in entity.get("attributes", ()):
+                if element.get("kind") != "computed_stored":
+                    continue
+                over = self.schema.element(name, element["expression"]["ast"][1])
+                target = None if over is None else over.get("target")
+                if target is not None and any(t in periods for t in self.schema.subtypes(target)):
+                    recomputed.add((name, element["name"]))
+        return Periods(tree.get("valid_at"), periods, recomputed)
+
+    def period_types(self, tree) -> list:
+        """The types with a period (D109) whose records the query ``tree`` reads, as the catalog tells before anything
+        is read, in name order: its members' type (``of_type``, or the type its ``from`` reaches) and its subtypes,
+        the targets of the roles its ``from`` crosses, and every type its terms (selected paths included) read or
+        reach through a role, through the expressions of the computed elements they read (catalog mode)."""
+        entities = self.schema.model["entities"]
+        found: set = set()
+
+        def add(type_name) -> None:
+            if isinstance(type_name, str) and self.schema.has(type_name):
+                found.update(t for t in self.schema.subtypes(type_name) if entities[t].get("validity"))
+        used, base = self._static_types(tree["from"])
+        base = tree.get("of_type") or base
+        add(base)
+        for owner, role in used:
+            add((self.schema.element(owner, role) or {}).get("target"))
+        members = sorted(self.schema.subtypes(base)) if base is not None and self.schema.has(base) else []
+        for read in _rules._tree_reads(self.schema.model, members, tree, select=True).found:
+            add(read.type_name)
+            if read.element is not None:
+                add(read.element.get("target"))
+        return sorted(found)
+
+    def _check_valid_at(self, tree) -> None:
+        """Refuse, before anything is read, a ``valid_at`` of another kind than the period of a type the query
+        reads (D109), and the operator ``valid_at`` on records of a type without a period or at an instant of another
+        kind (catalog mode)."""
+        entities = self.schema.model["entities"]
+        if "valid_at" in tree:
+            for type_name in self.period_types(tree):
+                kind = entities[type_name]["validity"]["kind"]
+                if not instant_of_kind(tree["valid_at"], kind):
+                    raise _plain(_invalid(f"A query's 'valid_at' is the instant it reads the world at, and the period "
+                                          f"of {type_name!r} is of {kind}s: give 'valid_at' as a {kind}, not "
+                                          f"{describe_operand(tree['valid_at'])}"))
+        base = tree.get("of_type") or self._static_types(tree["from"])[1]
+        terms = [(_WHERE, tree.get("where"))]
+        aggregate = tree.get("aggregate")
+        if aggregate and len(aggregate) > 1:
+            terms.append((_AGGREGATE, aggregate[1]))
+        terms += [(_GROUP, term) for term in tree.get("group_by") or ()]
+        terms += [(_ORDER, term) for term, _ in tree.get("order_by") or () if term != "aggregate"]
+        for part, term in terms:
+            found = None if term is None else _kinds.period_refusal(entities, base, term)
+            if found is not None:
+                raise _plain(_invalid(f"{part}: {found}"))
+
     def _query(self, tree, version, origin, where, select, aggregate, of_type, with_members, selection,
                since=None) -> dict:
-        with self.reading(), counting_skipped() as skipped:
+        periods = self._periods(tree)
+        reading = reading_periods(periods) if periods is not None else contextlib.nullcontext()
+        with self.reading(), counting_skipped() as skipped, reading:
             members, explain, member_type, used = self._members(origin, where)
             if of_type is not None:
                 allowed = self.schema.subtypes(of_type) if self.schema is not None else frozenset({of_type})
@@ -2066,6 +2214,10 @@ class Operations:
                   "terms": terms}
         caveats = [] if self.schema is None or self.session is None else \
             _rules.query_caveats(self.schema.model, types, tree, self.session.reports, self.session.write_reports)
+        if periods is not None and periods.instant is None:
+            # A read of records with a period at no date reads every period: said once per type (D109).
+            caveats += [{"kind": "valid_time_unrestricted", "type_name": type_name}
+                        for type_name in sorted(set(self.period_types(tree)) | periods.seen)]
         if since is not None:
             caveats += self.session._definition_caveats(self.schema.model, types, tree, since)
         caveats += _skipped_caveats(tree, skipped)
@@ -2085,6 +2237,7 @@ class Operations:
         if tree["from"][0] == "extent":
             self.schema.entity(tree["from"][1])
         self._check_declared(tree["from"], of_type, tree)
+        self._check_valid_at(tree)
 
     def _check_declared(self, origin, of_type, tree) -> None:
         """Refuse, before anything is read, a step of the ``from`` path or a term whose path names an attribute or
@@ -2179,7 +2332,8 @@ class Operations:
             if record is None or getattr(type(record), "__type_name__", None) not in kinds:
                 continue
             reached(None, name, record)
-            out.append((MutableObject(name), record))
+            if in_period(record):           # at a query's date, a record outside its period is not read (D109)
+                out.append((MutableObject(name), record))
         return out
 
     def _reached(self, raws, holder=None, step=None, out=None, seen=None) -> list:
@@ -2194,7 +2348,7 @@ class Operations:
                 followed = seen[key]
             else:
                 followed = seen[key] = self.reader.follow(raw)
-                if followed is not MISSING:
+                if followed is not MISSING and in_period(followed):
                     out.append((raw, followed))
             if holder is not None and followed is not MISSING:
                 reached(holder, step, followed)
@@ -2654,6 +2808,10 @@ def check_query(tree) -> None:
     of_type = tree.get("of_type")
     if of_type is not None and (not isinstance(of_type, str) or not of_type):
         raise _invalid(f"A query's 'of_type' is a type name, not {of_type!r}")
+    if "valid_at" in tree and not isinstance(tree["valid_at"], datetime.date):
+        raise _invalid(f"A query's 'valid_at' is the instant it reads the world at: a date or a datetime, of the kind "
+                       f"of the periods it reads (an agent gives it as ISO 8601 text), not "
+                       f"{describe_operand(tree['valid_at'])}")
     if "since" in tree:
         since = tree["since"]
         if not (isinstance(since, str) and since) and not (type(since) is int and since >= 0):
