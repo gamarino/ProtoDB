@@ -1,0 +1,194 @@
+{
+  "id": "h02",
+  "mode": "evolving",
+  "repetition": 5,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-sonnet-5-5/usage/run-385/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 57,
+      "response_bytes": 287
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 3250
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "verified_queries",
+      "request_bytes": 31,
+      "response_bytes": 2
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "query",
+      "request_bytes": 165,
+      "response_bytes": 158,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          [
+            "number"
+          ],
+          [
+            "business_unit",
+            "name"
+          ],
+          [
+            "business_unit",
+            "sales_basis"
+          ],
+          [
+            "state"
+          ],
+          [
+            "total"
+          ],
+          [
+            "date"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1999
+    },
+    {
+      "tool": "query",
+      "request_bytes": 118,
+      "response_bytes": 4412,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "number",
+          "business_unit.name",
+          "state",
+          "total",
+          "date"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEO1cbhCMYELskqts71LvYW6kcm9vdJLEEJuzKJh45UEFtp+4b6a0R7bOAAb3Nw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 260,
+      "response_bytes": 1605,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "where": [
+          "and",
+          [
+            "==",
+            [
+              "attr",
+              "business_unit",
+              "name"
+            ],
+            [
+              "const",
+              "Wholesale"
+            ]
+          ],
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "X"
+            ]
+          ],
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "H"
+            ]
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEO1cbhCMYELskqts71LvYW6kcm9vdJLEEJuzKJh45UEFtp+4b6a0R7bOAAb3Nw=="
+      }
+    }
+  ],
+  "stdout": "Under the previous definition, Wholesale's booked sales would be **12,676.81** today.\n\n- **Previous definition:** the sum of the unit's order totals, excluding cancelled orders and orders on hold for credit. The CFO set it under \"credit policy\": \"an order on hold for credit is not booked until credit releases it\" (model version 5).\n- **Current definition:** only cancelled orders are excluded. The sales director changed it in the \"sales review\" (version 7).\n- **Calculation:** I applied the previous rule to today's data (version 7). Five Wholesale orders qualify: 819.78 + 931.50 + 4,657.80 + 3,490.57 + 2,777.16.\n- **Difference:** one on-hold order (number 3, 2,976.70) is left out. Under the current definition the total would be 15,653.51.\n\nThe database doesn't say which currency each order total is in, so the query warned that it couldn't check that the amounts share one. The sum assumes they do. I wrote this query myself and it isn't one a person has verified (trust: unchecked).\n\nANSWER: 12676.81\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 15.548
+}

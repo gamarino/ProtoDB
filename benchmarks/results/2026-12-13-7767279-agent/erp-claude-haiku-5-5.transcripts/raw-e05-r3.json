@@ -1,0 +1,276 @@
+{
+  "id": "e05",
+  "mode": "raw",
+  "repetition": 3,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the current price of the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-23/server-2/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the current price of the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 30,
+      "response_bytes": 206
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 88
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 34,
+      "response_bytes": 169
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 230
+    },
+    {
+      "tool": "query",
+      "request_bytes": 179,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#d51b19bc5bec4852b55e671be74a791f"
+          ]
+        ],
+        "of_type": "erp.PriceListItem",
+        "select": [
+          [
+            "attr",
+            "product",
+            "name"
+          ],
+          [
+            "attr",
+            "price"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 193,
+      "response_bytes": 101,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#d51b19bc5bec4852b55e671be74a791f"
+          ],
+          "price_list"
+        ],
+        "of_type": "erp.PriceListItem",
+        "select": [
+          [
+            "attr",
+            "product",
+            "name"
+          ],
+          [
+            "attr",
+            "price"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 170,
+      "response_bytes": 490,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#d51b19bc5bec4852b55e671be74a791f"
+          ],
+          "price_list"
+        ],
+        "of_type": "erp.PriceListItem",
+        "select": [
+          "product.name",
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 203
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 170
+    },
+    {
+      "tool": "query",
+      "request_bytes": 112,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+          ]
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 112,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#21aea24c20ba4125bcf8b317d96aec97"
+          ]
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 112,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#ca7a39efa5914d27accc008e5548d387"
+          ]
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 112,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#deb7cc23177d470c9c67f692af25654e"
+          ]
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 133,
+      "response_bytes": 1003,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#d51b19bc5bec4852b55e671be74a791f"
+          ],
+          "items"
+        ],
+        "select": [
+          "product.name",
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 121,
+      "response_bytes": 645,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    }
+  ],
+  "stdout": "The current price of the widget is 24.67.\n\nThe price list (version 7, the latest) has one item for the widget at 24.67. That list has no effective dates, so I took it as the current price. The database has no product named \"widget\" as a catalog term; the name appears as a value on the product linked to that price-list item. The price list links to a currency cell, but I did not check which currency it is.\n\nANSWER: 24.67\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 15.953
+}

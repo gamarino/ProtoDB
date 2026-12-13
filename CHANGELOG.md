@@ -24,7 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interface as a data-dictionary control; an attributed history in the ERP build (`booked_sales` defined,
   redefined, an order booked, the definition reverted) and questions h01-h06 on it, answered as of a version or
   under an earlier definition. The question-set defect of the 2026-12-02 run is fixed: e10's truth is the defined
-  concept `booked_sales`, and e08 and e14 say that cancelled orders count.
+  concept `booked_sales`, and e08 and e14 say that cancelled orders count. Its run of 2026-12-13 (two models, five
+  repetitions, `docs/kit/semantic/agent-experiment.md`): the evolving arm answered 135 of 135 per model, the
+  catalog arm 115 (it declared h02-h05 not answerable, having no history), the raw arm 94 and 83.
 - `python -m proto_db.agent --read-only` (`build_server(read_only=True)`): the current interface without `propose`,
   so nothing an agent does through the server writes to the database.
 

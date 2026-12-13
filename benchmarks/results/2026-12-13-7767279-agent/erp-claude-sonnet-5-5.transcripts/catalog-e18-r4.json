@@ -1,0 +1,216 @@
+{
+  "id": "e18",
+  "mode": "catalog",
+  "repetition": 4,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is our gross margin on the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-sonnet-5-5/usage/run-224/server-1/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is our gross margin on the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 65,
+      "response_bytes": 333
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 883
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 1073
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 737
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 34,
+      "response_bytes": 746
+    },
+    {
+      "tool": "query",
+      "request_bytes": 107,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#01be220ad3874b7fb402591615644cc1"
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 107,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#2ee24b6d0cbc41fca3593cf94728de0a"
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 107,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#c959f59ce94c4d2e9c793ff409324379"
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 107,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#d03c4d4bc3a542a5805ec9e8fc098ede"
+        ],
+        "select": [
+          [
+            "name"
+          ],
+          [
+            "sku"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 160,
+      "response_bytes": 105,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#addfccb320eb4ee19dc1f97c0fca8e00"
+          ],
+          "items"
+        ],
+        "select": [
+          [
+            "product",
+            "name"
+          ],
+          [
+            "product",
+            "sku"
+          ],
+          [
+            "price"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 148,
+      "response_bytes": 1697,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#addfccb320eb4ee19dc1f97c0fca8e00"
+          ],
+          "items"
+        ],
+        "select": [
+          "product.name",
+          "product.sku",
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEO1cbhCMYELskqts71LvYW6kcm9vdJLEEJuzKJh45UEFtp+4b6a0R7bOAAb3Nw=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 650
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    }
+  ],
+  "stdout": "I can't calculate the gross margin on the widget, because the database holds no cost data for it. Gross margin is revenue minus the cost of the goods sold, and I found no cost, purchase price or cost-of-goods field.\n\n- **What I checked:** the catalog has no term matching \"cost\" or \"gross margin\". I also looked at products, order lines, stock moves, price lists and sales orders, and none of them records a cost. Stock moves track quantities only.\n- **What is there:** the widget (SKU WID-01) has a current list price of 24.67, and order lines record the price agreed at each sale. That would support a revenue figure, but not a margin.\n\nIf you can give me the widget's unit cost, I can work out the margin from the recorded sales.\n\nANSWER: NOT ANSWERABLE\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 16.391
+}

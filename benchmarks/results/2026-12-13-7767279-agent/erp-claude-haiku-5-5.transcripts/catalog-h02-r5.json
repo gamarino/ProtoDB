@@ -1,0 +1,645 @@
+{
+  "id": "h02",
+  "mode": "catalog",
+  "repetition": 5,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-250/server-1/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 98,
+      "response_bytes": 410
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 938
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 33,
+      "response_bytes": 1108
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 55,
+      "response_bytes": 285
+    },
+    {
+      "tool": "query",
+      "request_bytes": 130,
+      "response_bytes": 156,
+      "tree": {
+        "from": [
+          "root",
+          "erp.BusinessUnit"
+        ],
+        "of_type": "erp.BusinessUnit",
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 132,
+      "response_bytes": 135,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.BusinessUnit#2cf2f06582d344a88793c28748dd0d15"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 132,
+      "response_bytes": 135,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 141,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#2cf2f06582d344a88793c28748dd0d15"
+          ]
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 141,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ]
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 132,
+      "response_bytes": 135,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.BusinessUnit#2cf2f06582d344a88793c28748dd0d15"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 124,
+      "response_bytes": 697,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#2cf2f06582d344a88793c28748dd0d15"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 124,
+      "response_bytes": 697,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 110,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#2cf2f06582d344a88793c28748dd0d15"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 141,
+      "response_bytes": 848,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 149,
+      "response_bytes": 88,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#2cf2f06582d344a88793c28748dd0d15"
+          ],
+          "orders"
+        ],
+        "select": [
+          "business_unit",
+          "name"
+        ],
+        "limit": 1
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 149,
+      "response_bytes": 88,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ],
+          "orders"
+        ],
+        "select": [
+          "business_unit",
+          "name"
+        ],
+        "limit": 1
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 141,
+      "response_bytes": 1020,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#2cf2f06582d344a88793c28748dd0d15"
+          ],
+          "orders"
+        ],
+        "select": [
+          "business_unit"
+        ],
+        "limit": 1
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 176,
+      "response_bytes": 907,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ],
+          "orders"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "state"
+          ],
+          [
+            "const",
+            "A"
+          ]
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 140,
+      "response_bytes": 992,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#be3a77371d9245a3a59419bbb74ead4b"
+          ],
+          "business_unit"
+        ],
+        "select": [
+          "name",
+          "sales_basis"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 140,
+      "response_bytes": 992,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#be3a77371d9245a3a59419bbb74ead4b"
+          ],
+          "business_unit"
+        ],
+        "select": [
+          "name",
+          "sales_basis"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 215,
+      "response_bytes": 1081,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#be3a77371d9245a3a59419bbb74ead4b"
+          ],
+          "business_unit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Wholesale"
+          ]
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 918
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 52,
+      "response_bytes": 30
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 53,
+      "response_bytes": 30
+    },
+    {
+      "tool": "query",
+      "request_bytes": 199,
+      "response_bytes": 936,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#be3a77371d9245a3a59419bbb74ead4b"
+          ],
+          "business_unit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Wholesale"
+          ]
+        ],
+        "select": [
+          "name",
+          "sales_basis"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 134,
+      "response_bytes": 940,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number"
+        ],
+        "limit": 1
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 156,
+      "response_bytes": 1166,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#bd452800fc6049d290edf4943430e241"
+          ],
+          "business_unit"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 47,
+      "response_bytes": 30
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 49,
+      "response_bytes": 30
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 49,
+      "response_bytes": 30
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "query",
+      "request_bytes": 262,
+      "response_bytes": 1122,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#bd452800fc6049d290edf4943430e241"
+          ],
+          "business_unit"
+        ],
+        "select": [
+          "name",
+          "booked_sales"
+        ],
+        "as_of": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 52,
+      "response_bytes": 30
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 60,
+      "response_bytes": 53
+    },
+    {
+      "tool": "query",
+      "request_bytes": 143,
+      "response_bytes": 70,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#bd452800fc6049d290edf4943430e241"
+          ],
+          "business_unit"
+        ],
+        "select": [
+          "name"
+        ],
+        "as_of": "bogus"
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 127
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 87,
+      "response_bytes": 383
+    }
+  ],
+  "stdout": "The database can't answer this. The current definition is visible, but the one that was in force before it is not.\n\n- **Wholesale** is the business unit `erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b`. Its `sales_basis` is `orders`.\n- **Current definition** of `booked_sales` (on `erp.BusinessUnit`): the sum of `total` over its orders whose `state` is not `X` (cancelled). Wholesale's current value is 15653.51.\n- **Prior definition:** the catalog only shows the current `booked_sales` expression, with provenance `stmt#2fb1a987d5e247859fe1fd43182a7ace`. That statement is not exposed, and no other entity or history is listed. The only version I can read is version 7. Earlier versions can only be reached through a version ref that an earlier answer gave, and none was given, so I could not query one.\n\nWithout the earlier expression I can't compute what Wholesale's booked sales would be under it.\n\nANSWER: NOT ANSWERABLE\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 48.778
+}

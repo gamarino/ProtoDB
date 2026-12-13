@@ -1,0 +1,621 @@
+{
+  "id": "e02",
+  "mode": "catalog",
+  "repetition": 5,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many of Northgate Trading's orders are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-145/server-1/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many of Northgate Trading's orders are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 62,
+      "response_bytes": 547
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 1893
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 51,
+      "response_bytes": 2501
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 836
+    },
+    {
+      "tool": "query",
+      "request_bytes": 156,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "root",
+          "erp.Company"
+        ],
+        "of_type": "erp.Company",
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Northgate Trading"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 89,
+      "response_bytes": 151,
+      "tree": {
+        "from": [
+          "root",
+          "erp.Company"
+        ],
+        "of_type": "erp.Company",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 128,
+      "response_bytes": 94,
+      "tree": {
+        "from": [
+          "root",
+          "erp.SalesOrder"
+        ],
+        "of_type": "erp.SalesOrder",
+        "select": [
+          "number",
+          "state",
+          [
+            "customer",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 132,
+      "response_bytes": 98,
+      "tree": {
+        "from": [
+          "root",
+          "erp.SalesOrder"
+        ],
+        "of_type": "erp.SalesOrder",
+        "select": [
+          [
+            "number"
+          ],
+          [
+            "state"
+          ],
+          [
+            "customer",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 154,
+      "tree": {
+        "from": [
+          "root",
+          "erp.SalesOrder"
+        ],
+        "of_type": "erp.SalesOrder",
+        "select": [
+          "state"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 117,
+      "response_bytes": 133,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.SalesOrder#191cc6df9f79459ba9d81a195a104c15"
+        ],
+        "select": [
+          "state",
+          "customer.name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 109,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#191cc6df9f79459ba9d81a195a104c15"
+          ]
+        ],
+        "select": [
+          "state"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 84,
+      "response_bytes": 462
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 405
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 815,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#191cc6df9f79459ba9d81a195a104c15"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 806,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#23efb1b9bdc8431f929195a4ed059c0c"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 809,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#244bdb4639964440856b2a9db2bf6e9e"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 815,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#2657fbf12d34464487a228acad08a721"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 815,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#2ada38a769cb49ac93c7f9613f86f0b6"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 806,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#2c8905f3857442c2913a03f252ae9a5a"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 815,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#31aaa53883994f178f55e5463eefbcfb"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 809,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#537b40a725de4cba8281d2ea5cbd057c"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 806,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#8c241254549b45fdaf2a4b98730865b1"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 815,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#9442855474b043a19d19431a8446afa3"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 806,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#a2845f5e8d2b4122bb9a11919231d246"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 806,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#bd452800fc6049d290edf4943430e241"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 806,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#be3a77371d9245a3a59419bbb74ead4b"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 809,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#e9691a6a1b7542858dc2038e3ae71b51"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 120,
+      "response_bytes": 806,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#f4d3fabe8f224e83befd3bc3630b234e"
+          ],
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 171,
+      "response_bytes": 892,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "state"
+          ],
+          [
+            "const",
+            "H"
+          ]
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 126,
+      "response_bytes": 1911,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "select": [
+          "state",
+          "number"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    }
+  ],
+  "stdout": "Two of Northgate Trading's orders are on hold for credit.\n\nNorthgate Trading has seven sales orders in the database. Their states are: two on hold for credit (H: orders 2 and 3), two active (A), two closed (C), and one cancelled (X). The count query and the full listing agree.\n\nANSWER: 2\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 30.839
+}

@@ -1,0 +1,486 @@
+{
+  "id": "e05",
+  "mode": "raw",
+  "repetition": 4,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the current price of the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-24/server-2/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the current price of the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 47,
+      "response_bytes": 265
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 230
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 203
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 34,
+      "response_bytes": 169
+    },
+    {
+      "tool": "query",
+      "request_bytes": 70,
+      "response_bytes": 151,
+      "tree": {
+        "from": [
+          "root",
+          "erp.Product"
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 103,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 103,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#21aea24c20ba4125bcf8b317d96aec97"
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 103,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#ca7a39efa5914d27accc008e5548d387"
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 103,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Product#deb7cc23177d470c9c67f692af25654e"
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#21aea24c20ba4125bcf8b317d96aec97"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#ca7a39efa5914d27accc008e5548d387"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#deb7cc23177d470c9c67f692af25654e"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 60,
+      "response_bytes": 87,
+      "tree": {
+        "from": "erp.Product",
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 85,
+      "response_bytes": 93,
+      "tree": {
+        "from": "erp.PriceListItem",
+        "select": [
+          "price",
+          "price_list",
+          "product"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 107,
+      "response_bytes": 142,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+          ],
+          "name"
+        ],
+        "select": []
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 63,
+      "response_bytes": 78,
+      "tree": {
+        "of_type": "erp.Product",
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 135,
+      "response_bytes": 733,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price",
+          "price_list"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 135,
+      "response_bytes": 732,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#21aea24c20ba4125bcf8b317d96aec97"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price",
+          "price_list"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 135,
+      "response_bytes": 733,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#ca7a39efa5914d27accc008e5548d387"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price",
+          "price_list"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 135,
+      "response_bytes": 733,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#deb7cc23177d470c9c67f692af25654e"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "price",
+          "price_list"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 132,
+      "response_bytes": 725,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+          ],
+          "price_items"
+        ],
+        "select": [
+          "product",
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 170
+    },
+    {
+      "tool": "query",
+      "request_bytes": 128,
+      "response_bytes": 1169,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#d51b19bc5bec4852b55e671be74a791f"
+          ],
+          "items"
+        ],
+        "select": [
+          "product",
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 88
+    },
+    {
+      "tool": "query",
+      "request_bytes": 158,
+      "response_bytes": 103,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#d51b19bc5bec4852b55e671be74a791f"
+          ],
+          "items"
+        ],
+        "select": [
+          [
+            "product",
+            "name"
+          ],
+          [
+            "product",
+            "sku"
+          ],
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 148,
+      "response_bytes": 1118,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.PriceList#d51b19bc5bec4852b55e671be74a791f"
+          ],
+          "items"
+        ],
+        "select": [
+          "product.name",
+          "product.sku",
+          "price"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    }
+  ],
+  "stdout": "The widget's price is 24.67, from the database's only price list (version 7, the version read).\n\n- \"widget\" isn't a catalog term, but a product's `name` value is \"widget\" (SKU WID-01), so I matched it that way.\n- The price list has no effective dates, so I took the single list as current.\n- The price is a bare decimal and the currency is a separate linked record I didn't look up.\n\nANSWER: 24.67\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 23.428
+}

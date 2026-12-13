@@ -1,0 +1,171 @@
+{
+  "id": "h02",
+  "mode": "evolving",
+  "repetition": 3,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-383/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 57,
+      "response_bytes": 287
+    },
+    {
+      "tool": "history",
+      "request_bytes": 27,
+      "response_bytes": 180
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 47,
+      "response_bytes": 1387
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "verified_queries",
+      "request_bytes": 33,
+      "response_bytes": 2
+    },
+    {
+      "tool": "query",
+      "request_bytes": 85,
+      "response_bytes": 957,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 274,
+      "response_bytes": 1606,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ],
+          "orders"
+        ],
+        "of_type": "erp.SalesOrder",
+        "where": [
+          "and",
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "X"
+            ]
+          ],
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "H"
+            ]
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 159,
+      "response_bytes": 2192,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#fee41fd078644440a6b0d34b4656ae2b"
+          ],
+          "orders"
+        ],
+        "of_type": "erp.SalesOrder",
+        "select": [
+          "state",
+          "total"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    }
+  ],
+  "stdout": "The booked sales for Wholesale under the prior definition are **12676.81**.\n\n- **Current definition (version 7, in force):** the sum of order totals where the order state is not X. It was set by the sales director, who decided an order on hold is booked and the credit hold is reported separately.\n- **Definition just before it (version 5, set by the CFO):** the sum of order totals where the state is neither X nor H. The reason given was that an order on hold for credit is not booked until credit releases it.\n- **Wholesale's orders:** 8 orders are on the unit. Excluding the two X orders (2100.36, 1288.44) and the H order (2976.70) leaves five orders: 819.78 + 3490.57 + 931.50 + 4657.80 + 2777.16 = 12676.81. The database returned the same total, and I checked it by hand.\n\nThe query tool flagged that the total's unit (\"currency:order\") is not something the catalog can check. I assumed all order totals are in one currency, which is the usual case, but the database does not confirm it.\n\nANSWER: 12676.81\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 12.571
+}

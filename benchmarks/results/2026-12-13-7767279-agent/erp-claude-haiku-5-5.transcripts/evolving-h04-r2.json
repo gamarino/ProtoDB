@@ -1,0 +1,133 @@
+{
+  "id": "h04",
+  "mode": "evolving",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What did the Wholesale business unit's booked sales amount to right after the credit policy changed their definition, as the database stood then?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-392/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What did the Wholesale business unit's booked sales amount to right after the credit policy changed their definition, as the database stood then?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 88,
+      "response_bytes": 396
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 3250
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "query",
+      "request_bytes": 101,
+      "response_bytes": 1157,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 113,
+      "response_bytes": 75,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ],
+        "as_of": 5
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 2176
+    },
+    {
+      "tool": "query",
+      "request_bytes": 222,
+      "response_bytes": 1277,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ],
+        "as_of": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAVRkg=="
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 5,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAVRkg=="
+      }
+    }
+  ],
+  "stdout": "Wholesale's booked sales were **9899.65** right after the credit policy changed the definition.\n\n- **The change:** The CFO's \"credit policy\" statement (version 5) redefined `erp.BusinessUnit.booked_sales` to sum order totals excluding cancelled (X) and on-hold (H) orders. Its reason was that an order on hold for credit is not booked until credit releases it.\n- **The value then:** Reading the Wholesale business unit at version 5 gives 9899.65. The later sales-director change (version 7) went back to excluding only cancelled orders, which is why the current figure is 15653.51.\n- **Method:** I read the `booked_sales` history, then ran the business unit query as of version 5, using the version's ref because the tool would not accept the version number.\n- **Caveat:** The query trust is \"unchecked\" (it ran without a verified query), and the total is in the `currency:order` unit, which I did not convert.\n\nANSWER: 9899.65\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 13.277
+}

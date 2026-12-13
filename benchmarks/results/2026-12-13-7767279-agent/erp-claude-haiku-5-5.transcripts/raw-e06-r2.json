@@ -1,0 +1,246 @@
+{
+  "id": "e06",
+  "mode": "raw",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-27/server-2/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 803
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 44,
+      "response_bytes": 423
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 194
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 454
+    },
+    {
+      "tool": "query",
+      "request_bytes": 101,
+      "response_bytes": 133,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.SalesOrder#191cc6df9f79459ba9d81a195a104c15"
+        ],
+        "select": [
+          "number"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 203
+    },
+    {
+      "tool": "query",
+      "request_bytes": 177,
+      "response_bytes": 103,
+      "tree": {
+        "from": [
+          "of_type",
+          "erp.SalesOrder"
+        ],
+        "of_type": "erp.SalesOrder",
+        "where": [
+          "==",
+          [
+            "attr",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          "number",
+          "lines",
+          "state",
+          "date"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 164,
+      "response_bytes": 90,
+      "tree": {
+        "from": "erp.SalesOrder",
+        "of_type": "erp.SalesOrder",
+        "where": [
+          "==",
+          [
+            "attr",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          "number",
+          "lines",
+          "state",
+          "date"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 230
+    },
+    {
+      "tool": "query",
+      "request_bytes": 172,
+      "response_bytes": 1650,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1c62becb2f034bb18453e8cf911c16cf"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price",
+          "order.number",
+          "product.name",
+          "quantity"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 172,
+      "response_bytes": 1644,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#21aea24c20ba4125bcf8b317d96aec97"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price",
+          "order.number",
+          "product.name",
+          "quantity"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 172,
+      "response_bytes": 1362,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#ca7a39efa5914d27accc008e5548d387"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price",
+          "order.number",
+          "product.name",
+          "quantity"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 172,
+      "response_bytes": 1799,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#deb7cc23177d470c9c67f692af25654e"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price",
+          "order.number",
+          "product.name",
+          "quantity"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    }
+  ],
+  "stdout": "The unit price agreed for the gadget on order 1 is 40.56.\n\nOrder 1 has one gadget line, with `agreed_price` 40.56 and quantity 11. The database has no field literally named \"gadget\" or \"unit price\"; I matched \"gadget\" to the product name and \"unit price\" to `agreed_price` on `erp.OrderLine`. Order 1 also has a separate line for a different product (gizmo, 69.27), which I did not use.\n\nANSWER: 40.56\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 14.339
+}

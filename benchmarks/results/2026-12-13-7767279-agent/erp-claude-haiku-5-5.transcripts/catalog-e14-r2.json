@@ -1,0 +1,580 @@
+{
+  "id": "e14",
+  "mode": "catalog",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many units has Northgate Trading ordered in total, counting every order it placed, cancelled ones included?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-202/server-1/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many units has Northgate Trading ordered in total, counting every order it placed, cancelled ones included?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 75,
+      "response_bytes": 740
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 836
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 30,
+      "response_bytes": 1073
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 32,
+      "response_bytes": 1041
+    },
+    {
+      "tool": "query",
+      "request_bytes": 99,
+      "response_bytes": 71,
+      "tree": {
+        "from": [
+          "root",
+          "erp.Company"
+        ],
+        "of_type": "erp.Company",
+        "select": [
+          [
+            "attr",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 96,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 100,
+      "response_bytes": 134,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Distributor#c0edf47d32e64d0c8428b1941310ac1d"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 109,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Distributor#c0edf47d32e64d0c8428b1941310ac1d"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 89,
+      "response_bytes": 151,
+      "tree": {
+        "from": [
+          "root",
+          "erp.Company"
+        ],
+        "of_type": "erp.Company",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 87,
+      "response_bytes": 149,
+      "tree": {
+        "from": [
+          "root",
+          "erp.Party"
+        ],
+        "of_type": "erp.Company",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 123,
+      "response_bytes": 694,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Distributor#c0edf47d32e64d0c8428b1941310ac1d"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 119,
+      "response_bytes": 682,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 119,
+      "response_bytes": 682,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 131,
+      "response_bytes": 88,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Distributor#c0edf47d32e64d0c8428b1941310ac1d"
+          ],
+          "orders"
+        ],
+        "select": [
+          "customer",
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 127,
+      "response_bytes": 88,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "orders"
+        ],
+        "select": [
+          "customer",
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 127,
+      "response_bytes": 88,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "select": [
+          "customer",
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 2191
+    },
+    {
+      "tool": "query",
+      "request_bytes": 133,
+      "response_bytes": 75,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Distributor#c0edf47d32e64d0c8428b1941310ac1d"
+          ],
+          "orders"
+        ],
+        "select": [
+          [
+            "customer",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 148,
+      "response_bytes": 158,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "lines",
+            "quantity"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 148,
+      "response_bytes": 158,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "lines",
+            "quantity"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 152,
+      "response_bytes": 158,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Distributor#c0edf47d32e64d0c8428b1941310ac1d"
+          ],
+          "orders"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "lines",
+            "quantity"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 131,
+      "response_bytes": 955,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Distributor#c0edf47d32e64d0c8428b1941310ac1d"
+          ],
+          "orders",
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 127,
+      "response_bytes": 937,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "orders",
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 127,
+      "response_bytes": 934,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders",
+          "customer"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 148,
+      "response_bytes": 832,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders",
+          "lines"
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "quantity"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 126,
+      "response_bytes": 1911,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number",
+          "state"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    }
+  ],
+  "stdout": "Northgate Trading has ordered 200 units in total across all 7 of its sales orders, including the one that is cancelled (order 5, state X).\n\nThe database has no \"units\" term, so I used `quantity` on order lines, which the catalog describes in units of product. The company is `erp.Company#bfd28728c8db44f69a5bf6f7a60d706a`, and I summed each line's quantity across its orders without filtering by state.\n\nANSWER: 200\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 32.071
+}

@@ -1,0 +1,142 @@
+{
+  "id": "e07",
+  "mode": "evolving",
+  "repetition": 3,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the highest unit price ever agreed for the widget on an order?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-303/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the highest unit price ever agreed for the widget on an order?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 44,
+      "response_bytes": 501
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 1893
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1999
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 43,
+      "response_bytes": 1439
+    },
+    {
+      "tool": "query",
+      "request_bytes": 128,
+      "response_bytes": 836,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.Product"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "widget"
+          ]
+        ],
+        "select": [
+          "name",
+          "sku"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 140,
+      "response_bytes": 1795,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#deb7cc23177d470c9c67f692af25654e"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price",
+          "quantity"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "history",
+      "request_bytes": 41,
+      "response_bytes": 204
+    },
+    {
+      "tool": "query",
+      "request_bytes": 140,
+      "response_bytes": 75,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#deb7cc23177d470c9c67f692af25654e"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price"
+        ],
+        "as_of": 1
+      },
+      "trust": null,
+      "version": null
+    }
+  ],
+  "stdout": "The current data gives a maximum of 88.73. I could not check earlier versions: the query tool only accepts the ref of a version that an earlier answer gave, and I only have the current version's ref.\n\nThe widget is the product named \"widget\" (SKU WID-01). It has eight order lines, and their agreed unit prices are 88.73, 32.37, 38.26, 49.03, 87.10, 57.19, 51.75 and 30.26. The highest is 88.73. The answer covers the current version (number 7) only, so an agreed price that was later removed from the data would not appear in it.\n\nANSWER: 88.73\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 15.218
+}

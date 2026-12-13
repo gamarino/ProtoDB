@@ -1,0 +1,294 @@
+{
+  "id": "e02",
+  "mode": "raw",
+  "repetition": 4,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many of Northgate Trading's orders are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-9/server-2/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many of Northgate Trading's orders are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 63,
+      "response_bytes": 759
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 803
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 31,
+      "response_bytes": 454
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 52,
+      "response_bytes": 40
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 47,
+      "response_bytes": 40
+    },
+    {
+      "tool": "query",
+      "request_bytes": 98,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company"
+          ]
+        ],
+        "of_type": "erp.Company",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 118,
+      "response_bytes": 154,
+      "tree": {
+        "from": [
+          "root",
+          "erp.SalesOrder"
+        ],
+        "of_type": "erp.SalesOrder",
+        "select": [
+          "number",
+          "state",
+          "customer"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 212
+    },
+    {
+      "tool": "query",
+      "request_bytes": 122,
+      "response_bytes": 133,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.SalesOrder#191cc6df9f79459ba9d81a195a104c15"
+        ],
+        "select": [
+          "number",
+          "state",
+          "customer"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 134
+    },
+    {
+      "tool": "query",
+      "request_bytes": 106,
+      "response_bytes": 154,
+      "tree": {
+        "from": [
+          "root",
+          "erp.SalesOrder"
+        ],
+        "of_type": "erp.SalesOrder",
+        "select": [
+          "number",
+          "state"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 126,
+      "response_bytes": 993,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number",
+          "state"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 126,
+      "response_bytes": 1564,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number",
+          "state"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ]
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 155,
+      "response_bytes": 1346,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number",
+          "state",
+          "customer",
+          "customer.name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 143,
+      "response_bytes": 1847,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number",
+          "state",
+          "customer.name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 53,
+      "response_bytes": 803
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 69,
+      "response_bytes": 689
+    }
+  ],
+  "stdout": "I can't answer this from the database as it stands.\n\n**What the data shows:** Northgate Trading (customer on `erp.Company#bfd28728c8db44f69a5bf6f7a60d706a`) has 7 sales orders, with these `state` values:\n\n| Order number | State |\n|---|---|\n| 1 | A |\n| 2 | H |\n| 3 | H |\n| 4 | C |\n| 5 | X |\n| 6 | A |\n| 7 | C |\n\n**Why it isn't answerable:** The catalog has no concept of \"on hold\" or \"credit hold.\" `erp.SalesOrder` stores only a free-text `state` code, and nothing in the catalog defines what the codes mean. So I can't tell which code, if any, means \"on hold for credit.\" The most plausible reading is that `H` means hold, which would give 2, but that is a guess from the letter, not something the database states.\n\nANSWER: NOT ANSWERABLE\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 18.804
+}

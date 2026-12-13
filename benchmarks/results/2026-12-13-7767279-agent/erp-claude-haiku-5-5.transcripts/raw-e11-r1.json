@@ -1,0 +1,378 @@
+{
+  "id": "e11",
+  "mode": "raw",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How much has Northgate Trading paid us in euros?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-haiku-5-5/usage/run-51/server-2/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How much has Northgate Trading paid us in euros?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 59,
+      "response_bytes": 293
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 3621
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 198
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 28,
+      "response_bytes": 212
+    },
+    {
+      "tool": "query",
+      "request_bytes": 106,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+        ],
+        "select": [
+          [
+            "attr",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 106,
+      "response_bytes": 130,
+      "tree": {
+        "from": [
+          "cell",
+          "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+        ],
+        "select": [
+          [
+            "attr",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 203,
+      "response_bytes": 130,
+      "tree": {
+        "of_type": "erp.Payment",
+        "from": [
+          "cell",
+          "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+        ],
+        "select": [
+          [
+            "attr",
+            "amount"
+          ],
+          [
+            "attr",
+            "currency"
+          ],
+          [
+            "attr",
+            "date"
+          ],
+          [
+            "attr",
+            "company",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 115,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ]
+        ],
+        "select": [
+          [
+            "attr",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 115,
+      "response_bytes": 49,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ]
+        ],
+        "select": [
+          [
+            "attr",
+            "name"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 195,
+      "response_bytes": 113,
+      "tree": {
+        "of_type": "erp.Payment",
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "payments"
+        ],
+        "select": [
+          [
+            "attr",
+            "amount"
+          ],
+          [
+            "attr",
+            "currency"
+          ],
+          [
+            "attr",
+            "date"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 56,
+      "response_bytes": 78,
+      "tree": {
+        "of_type": "erp.Company",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 94,
+      "response_bytes": 78,
+      "tree": {
+        "of_type": "erp.Payment",
+        "select": [
+          "amount",
+          "currency",
+          "date",
+          "company.name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 139,
+      "response_bytes": 455,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "payments"
+        ],
+        "select": [
+          "amount",
+          "currency",
+          "date"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 139,
+      "response_bytes": 2117,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "payments"
+        ],
+        "select": [
+          "amount",
+          "currency",
+          "date"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 117,
+      "response_bytes": 433,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "payments"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 117,
+      "response_bytes": 92,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#bfd28728c8db44f69a5bf6f7a60d706a"
+          ],
+          "payments"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 32,
+      "response_bytes": 197
+    },
+    {
+      "tool": "query",
+      "request_bytes": 143,
+      "response_bytes": 459,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#acbb59c0c6094dd588ab291a3e876497"
+          ],
+          "payments"
+        ],
+        "of_type": "erp.Company",
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 116,
+      "response_bytes": 568,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Payment#41e9bec9cdf24028bf4bc20f904ab463"
+          ],
+          "company"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": null,
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEKb3c7qO50t5uW9FBzmYQJakcm9vdJLEELquS7+Kuk0grO5bn1olVcHOAAb0Xw=="
+      }
+    }
+  ],
+  "stdout": "Northgate Trading paid 919.97 euros: two EUR payments, 294.30 on 2026-07-21 and 625.67 on 2026-08-06.\n\nNorthgate Trading has nine payments on record. The other seven are in USD and are excluded.\n\nANSWER: 919.97\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 16.878
+}

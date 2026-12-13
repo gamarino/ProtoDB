@@ -1,0 +1,212 @@
+{
+  "id": "e06",
+  "mode": "evolving",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/run-work-claude-sonnet-5-5/usage/run-296/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 54,
+      "response_bytes": 629
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1999
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 3250
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 43,
+      "response_bytes": 1439
+    },
+    {
+      "tool": "query",
+      "request_bytes": 213,
+      "response_bytes": 147,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.OrderLine"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          [
+            "order",
+            "number"
+          ],
+          [
+            "product",
+            "name"
+          ],
+          [
+            "product",
+            "sku"
+          ],
+          [
+            "quantity"
+          ],
+          [
+            "agreed_price"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 194,
+      "response_bytes": 1357,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.OrderLine"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          "order.number",
+          "product.name",
+          "product.sku",
+          "quantity",
+          "agreed_price"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEO1cbhCMYELskqts71LvYW6kcm9vdJLEEJuzKJh45UEFtp+4b6a0R7bOAAb3Nw=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 147,
+      "response_bytes": 1145,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          "number",
+          "date",
+          "state",
+          "total"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEO1cbhCMYELskqts71LvYW6kcm9vdJLEEJuzKJh45UEFtp+4b6a0R7bOAAb3Nw=="
+      }
+    },
+    {
+      "tool": "verified_queries",
+      "request_bytes": 30,
+      "response_bytes": 2
+    },
+    {
+      "tool": "query",
+      "request_bytes": 168,
+      "response_bytes": 1645,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#fc573cab225a4338abe763d4ffe819c8"
+          ],
+          "lines"
+        ],
+        "select": [
+          "product.name",
+          "product.sku",
+          "quantity",
+          "agreed_price"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEO1cbhCMYELskqts71LvYW6kcm9vdJLEEJuzKJh45UEFtp+4b6a0R7bOAAb3Nw=="
+      }
+    }
+  ],
+  "stdout": "The agreed unit price for the gadget (SKU GAD-01) on order 1 was **40.56**, for a quantity of 11.\n\n- **Source:** this is `agreed_price` on the order line, which is the price agreed at the sale, not the product's current price.\n- **Check:** the order's two lines (11 \u00d7 40.56 for the gadget, 1 \u00d7 69.27 for the gizmo) add up to its stored total of 515.43.\n- **Trust:** the query result is **unchecked**, as no verified query covers order lines.\n- **Query quirk:** searching all order lines for order number 1 returned no rows. Reading the lines through order 1 itself returned both.\n\nANSWER: 40.56\n",
+  "stderr": "Warning: this sign-in ends between 2026-12-19 and 2026-12-22 (in 6 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 13.314
+}

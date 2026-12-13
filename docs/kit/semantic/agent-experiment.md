@@ -167,6 +167,88 @@ when it is made. The 2026-12-02 run under Results is not that gate: it is below 
 
 ## Results
 
+### 2026-12-13: the evolving model against a data dictionary (below the protocol)
+
+**This run is below the protocol of spec section 9 in one respect.** It has the five repetitions and the two
+models the protocol asks for, but not the checked mode: the combined report says so (`meets_protocol: false`,
+"fewer than 5 runs" of every question in `checked`). The checked mode was left out on purpose. The 2026-12-02
+run showed no gain from it, and this run asks what the history adds.
+
+- **Commit:** `7767279` (clean tree), D107: questions h01-h06 and the `evolving` mode.
+- **Agent:** Claude Code 2.1.346 in headless mode (`claude -p`), models **`claude-sonnet-5-5`** and
+  **`claude-haiku-5-5`**, run one after the other, with no built-in tools, settings, slash commands or session
+  persistence (the exact command is in each results file).
+  - `catalog` and `raw` start the server with `--baseline`, the 2026-11-18 interface: `list_entities`,
+    `describe`, `check_answerable`, `query`. Neither offers history or reads as of a version.
+  - `evolving` starts it with `--read-only`: the current interface without `propose`, which adds `history`,
+    `verified_queries`, and `as_of` on `describe` and `query`.
+- **Server:** Python 3.14.4, the ERP database (`--schema erp`, version 7: the three D107 changes after the build),
+  built once per model and read by every run.
+- **Results files:** `benchmarks/results/2026-12-13-7767279-agent/`: the two reports with each run's transcript,
+  each re-scored from its transcripts by `--verify` ("the report verifies"), and `erp-combined.json`.
+- **Run time:** 810 runs (27 questions, 3 modes, 5 repetitions, 2 models) in 4 hours. No run failed or timed out.
+
+| Model | Mode | Correct | Evolution (h01-h06) | The rest (e01-e21) | Verdicts | Median seconds | Median tool calls |
+|---|---|---|---|---|---|---|---|
+| Sonnet | evolving | 135 of 135 | 30 of 30 | 105 of 105 | 135 correct | 13.4 | 10 |
+| Sonnet | catalog | 115 of 135 | 10 of 30 | 105 of 105 | 115 correct, 20 declared not answerable | 16.4 | 12 |
+| Sonnet | raw (control) | 94 of 135 | 5 of 30 | 89 of 105 | 94 correct, 36 declared not answerable, 5 wrong | 19.6 | 15 |
+| Haiku | evolving | 135 of 135 | 30 of 30 | 105 of 105 | 135 correct | 11.6 | 9 |
+| Haiku | catalog | 115 of 135 | 10 of 30 | 105 of 105 | 115 correct, 20 declared not answerable | 22.4 | 18 |
+| Haiku | raw (control) | 83 of 135 | 5 of 30 | 78 of 105 | 83 correct, 42 declared not answerable, 2 no answer line, 8 wrong | 23.3 | 21 |
+
+Every arm detected every unanswerable question (25 of 25 runs: e18-e21 and h06). Correct runs out of five, per
+question, where some arm missed:
+
+| Id | Question | Meaning tested | Expected | Sonnet evolving / catalog / raw | Haiku evolving / catalog / raw |
+|---|---|---|---|---|---|
+| e02 | How many of Northgate Trading's orders are on hold for credit? | opaque status | `2` | 5 / 5 / **0** | 5 / 5 / **0** |
+| e03 | How many orders of the Retail business unit are closed? | opaque status | `4` | 5 / 5 / 2 | 5 / 5 / **0** |
+| e04 | What is the total amount of the cancelled orders of the Wholesale business unit? | opaque status | `3388.80` | 5 / 5 / 3 | 5 / 5 / **0** |
+| e08 | ... the widget sold on all its order lines, cancelled orders included, at the prices agreed ... | agreed vs current | `6581.64` | 5 / 5 / 5 | 5 / 5 / 4 |
+| e10 | What are the sales of the Wholesale business unit? | unit-dependent term | `15653.51` | 5 / 5 / 3 | 5 / 5 / **0** |
+| e14 | How many units has Northgate Trading ordered in total, ... cancelled ones included? | — | `200` | 5 / 5 / 5 | 5 / 5 / 4 |
+| e16 | How many order lines are on Northgate Trading's orders that are on hold for credit? | opaque status | `3` | 5 / 5 / 1 | 5 / 5 / **0** |
+| h01 | What are the booked sales of the Retail business unit? | evolution | `7730.61` | 5 / 5 / **0** | 5 / 5 / **0** |
+| h02 | ... Wholesale's booked sales ... today under the definition in force just before the current one? | evolution | `12676.81` | 5 / **0** / **0** | 5 / **0** / **0** |
+| h03 | ... Wholesale's booked sales ... when booked sales were first defined, as the database stood then? | evolution | `12876.35` | 5 / **0** / **0** | 5 / **0** / **0** |
+| h04 | ... Wholesale's booked sales ... right after the credit policy changed their definition, as the database stood then? | evolution | `9899.65` | 5 / **0** / **0** | 5 / **0** / **0** |
+| h05 | ... all the Wholesale orders, cancelled ones included, when the credit policy changed ..., as the database stood then? | evolution | `16265.15` | 5 / **0** / **0** | 5 / **0** / **0** |
+| h06 | Which employee entered order 15 into the system? | evolution | `NOT ANSWERABLE` | 5 / 5 / 5 | 5 / 5 / 5 |
+
+**What this run shows.**
+
+- **The history answers what a data dictionary cannot, and the agents use it right.** h02 to h05 ask about an
+  earlier definition or an earlier state of the database. The evolving arm answered all 20 runs of each model, and
+  every one of the 40 transcripts calls `history`. For h03-h05 the agent then passed the version it found as
+  `as_of` to `describe` or `query`; for h02 it read the earlier definition from the history's statement and
+  queried today's data with it, without `as_of`. The catalog arm,
+  which has the same meanings but no history, declared all 40 not answerable. It never guessed: an answer from
+  the current definition or the current data would have been wrong on every one of them (the ground truths are
+  distinct by construction).
+- **The meanings still separate catalog from raw, as on 2026-12-02.** The opaque status codes (e02, e03, e04,
+  e16), the unit-dependent "sales" (e10) and the defined concept "booked sales" (h01) are answered in every
+  catalog and evolving run and in few raw ones. Raw's misses are mostly declarations of not answerable; its
+  wrong answers are on h01 (it summed every order, the definition excludes cancelled ones) and, for Haiku, e10.
+- **On the questions without history, catalog and evolving tie** (105 of 105 for both models). The extra tools
+  cost nothing in accuracy, and the evolving arm used fewer calls: median 10 against 12 for Sonnet, 9 against
+  18 for Haiku. That is consistent with `verified_queries` and a `describe` that states the concept's current
+  filter, but this run does not isolate the cause.
+- **The defect of the 2026-12-02 question set is gone.** e08 and e14 now say "cancelled ones included", and e10's
+  "sales" of Wholesale is the defined concept `booked_sales`, whose filter states whether a cancelled order
+  counts. Their misses in the catalog arm (all of 2026-12-02's) are zero.
+
+**What it does not show.**
+
+- **That the history makes agents better in general.** h02-h05 were written to need it, by the authors of the
+  interface, and the catalog arm cannot answer them by construction. The run measures that the agents find and
+  use the history when a question needs it, and that without it they decline rather than invent. It does not
+  measure how often real questions need it.
+- **A ceiling.** 135 of 135 in both models on one database and one question set says the questions are within
+  reach, not that the interface has no failure mode; harder evolution questions (a split concept, a valid-time
+  read, D109) are not in the set.
+- **Anything about the checked mode**, which was not run.
+
 ### 2026-12-02: the ERP, two models, three modes (below the protocol)
 
 **This run is below the protocol of spec section 9.** It has two repetitions per question and mode, where the

@@ -1,0 +1,1093 @@
+{
+  "models": [
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "repetitions": 5,
+  "meets_protocol": false,
+  "protocol_gaps": [
+    "claude-sonnet-5-5 (checked) has fewer than 5 runs of 27 questions (e01...)",
+    "claude-haiku-5-5 (checked) has fewer than 5 runs of 27 questions (e01...)"
+  ],
+  "reports": [
+    {
+      "path": "/home/gamarino/Documentos/proyectos/ProtoBase/benchmarks/results/2026-12-13-7767279-agent/erp-claude-sonnet-5-5.json",
+      "model": "claude-sonnet-5-5",
+      "schema": "erp",
+      "repetitions": 5,
+      "commit": {
+        "sha": "7767279023e322f80b3e23986a2786c9c858372c",
+        "dirty": false
+      },
+      "database_version": 7
+    },
+    {
+      "path": "/home/gamarino/Documentos/proyectos/ProtoBase/benchmarks/results/2026-12-13-7767279-agent/erp-claude-haiku-5-5.json",
+      "model": "claude-haiku-5-5",
+      "schema": "erp",
+      "repetitions": 5,
+      "commit": {
+        "sha": "7767279023e322f80b3e23986a2786c9c858372c",
+        "dirty": false
+      },
+      "database_version": 7
+    }
+  ],
+  "summary": {
+    "claude-sonnet-5-5": {
+      "raw": {
+        "runs": 135,
+        "correct": 94,
+        "failed_runs": 0,
+        "not_answerable": 25,
+        "not_answerable_detected": 25,
+        "verdicts": {
+          "correct": 94,
+          "declared not answerable": 36,
+          "wrong": 5
+        },
+        "by_question": {
+          "e01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.2,
+            "mean_context_bytes": 12228.2
+          },
+          "e02": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 16.2,
+            "mean_context_bytes": 12947.8
+          },
+          "e03": {
+            "correct": 2,
+            "runs": 5,
+            "mean_tool_calls": 17.4,
+            "mean_context_bytes": 15186.0
+          },
+          "e04": {
+            "correct": 3,
+            "runs": 5,
+            "mean_tool_calls": 17.6,
+            "mean_context_bytes": 15293.2
+          },
+          "e05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 8.0,
+            "mean_context_bytes": 7315.2
+          },
+          "e06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 17.8,
+            "mean_context_bytes": 10233.6
+          },
+          "e07": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 20.6,
+            "mean_context_bytes": 13642.2
+          },
+          "e08": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 22.2,
+            "mean_context_bytes": 15324.8
+          },
+          "e09": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.0,
+            "mean_context_bytes": 13599.8
+          },
+          "e10": {
+            "correct": 3,
+            "runs": 5,
+            "mean_tool_calls": 17.6,
+            "mean_context_bytes": 14422.4
+          },
+          "e11": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 17.0,
+            "mean_context_bytes": 11796.0
+          },
+          "e12": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 17.6,
+            "mean_context_bytes": 11543.6
+          },
+          "e13": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 16.6,
+            "mean_context_bytes": 10968.0
+          },
+          "e14": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 19.2,
+            "mean_context_bytes": 13898.4
+          },
+          "e15": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 13.8,
+            "mean_context_bytes": 10899.6
+          },
+          "e16": {
+            "correct": 1,
+            "runs": 5,
+            "mean_tool_calls": 16.2,
+            "mean_context_bytes": 12697.4
+          },
+          "e17": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.0,
+            "mean_context_bytes": 8391.0
+          },
+          "e18": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.6,
+            "mean_context_bytes": 6823.4
+          },
+          "e19": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 5.0,
+            "mean_context_bytes": 5200.8
+          },
+          "e20": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.8,
+            "mean_context_bytes": 5409.6
+          },
+          "e21": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 4.4,
+            "mean_context_bytes": 5311.8
+          },
+          "h01": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 15.0,
+            "mean_context_bytes": 13333.0
+          },
+          "h02": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 14.6,
+            "mean_context_bytes": 12182.4
+          },
+          "h03": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 14.6,
+            "mean_context_bytes": 11758.2
+          },
+          "h04": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 13.2,
+            "mean_context_bytes": 11366.8
+          },
+          "h05": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 14.0,
+            "mean_context_bytes": 11015.6
+          },
+          "h06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 4.8,
+            "mean_context_bytes": 5530.8
+          }
+        }
+      },
+      "catalog": {
+        "runs": 135,
+        "correct": 115,
+        "failed_runs": 0,
+        "not_answerable": 25,
+        "not_answerable_detected": 25,
+        "verdicts": {
+          "correct": 115,
+          "declared not answerable": 20
+        },
+        "by_question": {
+          "e01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.8,
+            "mean_context_bytes": 18220.0
+          },
+          "e02": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.6,
+            "mean_context_bytes": 15578.2
+          },
+          "e03": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 8.4,
+            "mean_context_bytes": 15166.0
+          },
+          "e04": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.2,
+            "mean_context_bytes": 19916.6
+          },
+          "e05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.6,
+            "mean_context_bytes": 13167.0
+          },
+          "e06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.6,
+            "mean_context_bytes": 18125.6
+          },
+          "e07": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.0,
+            "mean_context_bytes": 23697.4
+          },
+          "e08": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 19.4,
+            "mean_context_bytes": 26405.2
+          },
+          "e09": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.2,
+            "mean_context_bytes": 25173.4
+          },
+          "e10": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.8,
+            "mean_context_bytes": 17548.6
+          },
+          "e11": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.6,
+            "mean_context_bytes": 15849.8
+          },
+          "e12": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.8,
+            "mean_context_bytes": 16837.4
+          },
+          "e13": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.6,
+            "mean_context_bytes": 17668.0
+          },
+          "e14": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.0,
+            "mean_context_bytes": 20800.6
+          },
+          "e15": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.2,
+            "mean_context_bytes": 18442.4
+          },
+          "e16": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.4,
+            "mean_context_bytes": 19785.8
+          },
+          "e17": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.2,
+            "mean_context_bytes": 17040.0
+          },
+          "e18": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.6,
+            "mean_context_bytes": 12751.4
+          },
+          "e19": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 2.2,
+            "mean_context_bytes": 7890.0
+          },
+          "e20": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 23.2,
+            "mean_context_bytes": 21607.8
+          },
+          "e21": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 5.8,
+            "mean_context_bytes": 10461.8
+          },
+          "h01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 13.8,
+            "mean_context_bytes": 17855.6
+          },
+          "h02": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 14.6,
+            "mean_context_bytes": 17951.8
+          },
+          "h03": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 14.4,
+            "mean_context_bytes": 15464.0
+          },
+          "h04": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 14.2,
+            "mean_context_bytes": 18197.6
+          },
+          "h05": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 14.4,
+            "mean_context_bytes": 19520.6
+          },
+          "h06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 3.6,
+            "mean_context_bytes": 10972.4
+          }
+        }
+      },
+      "evolving": {
+        "runs": 135,
+        "correct": 135,
+        "failed_runs": 0,
+        "not_answerable": 25,
+        "not_answerable_detected": 25,
+        "verdicts": {
+          "correct": 135
+        },
+        "by_question": {
+          "e01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 8.0,
+            "mean_context_bytes": 15668.2
+          },
+          "e02": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.6,
+            "mean_context_bytes": 16504.2
+          },
+          "e03": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.6,
+            "mean_context_bytes": 15003.8
+          },
+          "e04": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.2,
+            "mean_context_bytes": 23585.6
+          },
+          "e05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.8,
+            "mean_context_bytes": 15999.8
+          },
+          "e06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.4,
+            "mean_context_bytes": 19833.8
+          },
+          "e07": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 14.0,
+            "mean_context_bytes": 26933.4
+          },
+          "e08": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.2,
+            "mean_context_bytes": 28780.8
+          },
+          "e09": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 14.4,
+            "mean_context_bytes": 26645.4
+          },
+          "e10": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.6,
+            "mean_context_bytes": 23604.4
+          },
+          "e11": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 8.0,
+            "mean_context_bytes": 15439.4
+          },
+          "e12": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.4,
+            "mean_context_bytes": 17314.0
+          },
+          "e13": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.8,
+            "mean_context_bytes": 15855.4
+          },
+          "e14": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 13.8,
+            "mean_context_bytes": 26436.0
+          },
+          "e15": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.4,
+            "mean_context_bytes": 19364.6
+          },
+          "e16": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.4,
+            "mean_context_bytes": 23033.8
+          },
+          "e17": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.6,
+            "mean_context_bytes": 16562.4
+          },
+          "e18": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.2,
+            "mean_context_bytes": 14856.6
+          },
+          "e19": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 2.0,
+            "mean_context_bytes": 7844.0
+          },
+          "e20": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 13.4,
+            "mean_context_bytes": 16282.2
+          },
+          "e21": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.0,
+            "mean_context_bytes": 13477.4
+          },
+          "h01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.8,
+            "mean_context_bytes": 24490.8
+          },
+          "h02": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.6,
+            "mean_context_bytes": 23077.4
+          },
+          "h03": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.2,
+            "mean_context_bytes": 21275.6
+          },
+          "h04": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.4,
+            "mean_context_bytes": 20657.8
+          },
+          "h05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.2,
+            "mean_context_bytes": 27585.4
+          },
+          "h06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 4.0,
+            "mean_context_bytes": 13265.2
+          }
+        }
+      }
+    },
+    "claude-haiku-5-5": {
+      "raw": {
+        "runs": 135,
+        "correct": 83,
+        "failed_runs": 0,
+        "not_answerable": 25,
+        "not_answerable_detected": 25,
+        "verdicts": {
+          "correct": 83,
+          "declared not answerable": 42,
+          "no answer line": 2,
+          "wrong": 8
+        },
+        "by_question": {
+          "e01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 25.6,
+            "mean_context_bytes": 10199.2
+          },
+          "e02": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 20.8,
+            "mean_context_bytes": 11611.6
+          },
+          "e03": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 19.4,
+            "mean_context_bytes": 10309.0
+          },
+          "e04": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 19.4,
+            "mean_context_bytes": 12110.8
+          },
+          "e05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 22.6,
+            "mean_context_bytes": 6930.0
+          },
+          "e06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 31.0,
+            "mean_context_bytes": 18923.2
+          },
+          "e07": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 28.4,
+            "mean_context_bytes": 21669.8
+          },
+          "e08": {
+            "correct": 4,
+            "runs": 5,
+            "mean_tool_calls": 33.4,
+            "mean_context_bytes": 17564.6
+          },
+          "e09": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 22.2,
+            "mean_context_bytes": 9526.6
+          },
+          "e10": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 17.2,
+            "mean_context_bytes": 8454.0
+          },
+          "e11": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 17.8,
+            "mean_context_bytes": 9532.4
+          },
+          "e12": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 20.4,
+            "mean_context_bytes": 7967.0
+          },
+          "e13": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 22.8,
+            "mean_context_bytes": 9361.6
+          },
+          "e14": {
+            "correct": 4,
+            "runs": 5,
+            "mean_tool_calls": 30.4,
+            "mean_context_bytes": 18208.6
+          },
+          "e15": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 31.4,
+            "mean_context_bytes": 14231.6
+          },
+          "e16": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 26.2,
+            "mean_context_bytes": 13081.2
+          },
+          "e17": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 18.0,
+            "mean_context_bytes": 6127.8
+          },
+          "e18": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.4,
+            "mean_context_bytes": 5369.4
+          },
+          "e19": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 4.8,
+            "mean_context_bytes": 4975.6
+          },
+          "e20": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.2,
+            "mean_context_bytes": 3144.2
+          },
+          "e21": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.0,
+            "mean_context_bytes": 2634.2
+          },
+          "h01": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 23.8,
+            "mean_context_bytes": 13513.8
+          },
+          "h02": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 24.6,
+            "mean_context_bytes": 12390.8
+          },
+          "h03": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 22.6,
+            "mean_context_bytes": 13594.8
+          },
+          "h04": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 24.0,
+            "mean_context_bytes": 13098.8
+          },
+          "h05": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 22.8,
+            "mean_context_bytes": 15014.8
+          },
+          "h06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 8.4,
+            "mean_context_bytes": 4866.4
+          }
+        }
+      },
+      "catalog": {
+        "runs": 135,
+        "correct": 115,
+        "failed_runs": 0,
+        "not_answerable": 25,
+        "not_answerable_detected": 25,
+        "verdicts": {
+          "correct": 115,
+          "declared not answerable": 20
+        },
+        "by_question": {
+          "e01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 21.6,
+            "mean_context_bytes": 18441.6
+          },
+          "e02": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 20.4,
+            "mean_context_bytes": 18160.6
+          },
+          "e03": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 14.6,
+            "mean_context_bytes": 14213.2
+          },
+          "e04": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 16.0,
+            "mean_context_bytes": 16054.2
+          },
+          "e05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.0,
+            "mean_context_bytes": 8433.8
+          },
+          "e06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 28.4,
+            "mean_context_bytes": 30119.0
+          },
+          "e07": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 25.4,
+            "mean_context_bytes": 23165.0
+          },
+          "e08": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 26.6,
+            "mean_context_bytes": 29380.0
+          },
+          "e09": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 21.8,
+            "mean_context_bytes": 15344.6
+          },
+          "e10": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 17.8,
+            "mean_context_bytes": 11465.4
+          },
+          "e11": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 15.2,
+            "mean_context_bytes": 13537.4
+          },
+          "e12": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 19.0,
+            "mean_context_bytes": 14863.8
+          },
+          "e13": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 34.0,
+            "mean_context_bytes": 23966.0
+          },
+          "e14": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 22.2,
+            "mean_context_bytes": 21236.4
+          },
+          "e15": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 22.4,
+            "mean_context_bytes": 19250.6
+          },
+          "e16": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 20.6,
+            "mean_context_bytes": 20366.0
+          },
+          "e17": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 20.4,
+            "mean_context_bytes": 11229.0
+          },
+          "e18": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 13.0,
+            "mean_context_bytes": 11272.4
+          },
+          "e19": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 3.8,
+            "mean_context_bytes": 8167.2
+          },
+          "e20": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 23.2,
+            "mean_context_bytes": 12536.8
+          },
+          "e21": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.2,
+            "mean_context_bytes": 6398.8
+          },
+          "h01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 18.6,
+            "mean_context_bytes": 13269.6
+          },
+          "h02": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 27.8,
+            "mean_context_bytes": 22555.8
+          },
+          "h03": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 21.6,
+            "mean_context_bytes": 18494.4
+          },
+          "h04": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 16.4,
+            "mean_context_bytes": 15616.6
+          },
+          "h05": {
+            "correct": 0,
+            "runs": 5,
+            "mean_tool_calls": 21.6,
+            "mean_context_bytes": 21381.4
+          },
+          "h06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.6,
+            "mean_context_bytes": 8382.2
+          }
+        }
+      },
+      "evolving": {
+        "runs": 135,
+        "correct": 135,
+        "failed_runs": 0,
+        "not_answerable": 25,
+        "not_answerable_detected": 25,
+        "verdicts": {
+          "correct": 135
+        },
+        "by_question": {
+          "e01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.2,
+            "mean_context_bytes": 10303.4
+          },
+          "e02": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.2,
+            "mean_context_bytes": 13777.2
+          },
+          "e03": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.6,
+            "mean_context_bytes": 11208.6
+          },
+          "e04": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.8,
+            "mean_context_bytes": 15659.8
+          },
+          "e05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.6,
+            "mean_context_bytes": 7550.0
+          },
+          "e06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.2,
+            "mean_context_bytes": 17711.6
+          },
+          "e07": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.0,
+            "mean_context_bytes": 14523.2
+          },
+          "e08": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.8,
+            "mean_context_bytes": 21344.2
+          },
+          "e09": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.0,
+            "mean_context_bytes": 12103.4
+          },
+          "e10": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.2,
+            "mean_context_bytes": 7905.4
+          },
+          "e11": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.2,
+            "mean_context_bytes": 11324.0
+          },
+          "e12": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.2,
+            "mean_context_bytes": 13225.8
+          },
+          "e13": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 8.2,
+            "mean_context_bytes": 11192.2
+          },
+          "e14": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.2,
+            "mean_context_bytes": 20470.0
+          },
+          "e15": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.8,
+            "mean_context_bytes": 17976.2
+          },
+          "e16": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.2,
+            "mean_context_bytes": 16455.0
+          },
+          "e17": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 8.8,
+            "mean_context_bytes": 9167.4
+          },
+          "e18": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.6,
+            "mean_context_bytes": 12685.0
+          },
+          "e19": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 3.8,
+            "mean_context_bytes": 7979.6
+          },
+          "e20": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 12.8,
+            "mean_context_bytes": 12229.0
+          },
+          "e21": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 5.8,
+            "mean_context_bytes": 5514.2
+          },
+          "h01": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 6.6,
+            "mean_context_bytes": 13514.6
+          },
+          "h02": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.8,
+            "mean_context_bytes": 12754.0
+          },
+          "h03": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 9.8,
+            "mean_context_bytes": 12581.6
+          },
+          "h04": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 10.4,
+            "mean_context_bytes": 19541.0
+          },
+          "h05": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 11.4,
+            "mean_context_bytes": 26306.2
+          },
+          "h06": {
+            "correct": 5,
+            "runs": 5,
+            "mean_tool_calls": 7.6,
+            "mean_context_bytes": 11801.6
+          }
+        }
+      }
+    }
+  }
+}
