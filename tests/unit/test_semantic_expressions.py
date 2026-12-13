@@ -125,7 +125,7 @@ def test_root_and_cell_only_in_queries():
 
 
 def test_reserved_operators_are_not_supported_and_unknown_ones_invalid():
-    for op in ("exists", "all", "reach", "valid_at"):
+    for op in ("exists", "all", "reach"):
         with pytest.raises(ProtoNotSupportedError, match=repr(op)):
             check_ast([op, attr("x")])
         with pytest.raises(ProtoNotSupportedError, match=repr(op)):
@@ -559,8 +559,9 @@ def test_parse_divides_with_the_precedence_of_times():
             parse(text)
 
 
-def test_the_reserved_operators_are_four():
-    assert RESERVED == frozenset({"exists", "all", "reach", "valid_at"})
+def test_the_reserved_operators_are_three():
+    """``valid_at`` left the reserved operators when valid time was specified (D109)."""
+    assert RESERVED == frozenset({"exists", "all", "reach"})
 
 
 def test_min_max_refuse_a_term_without_an_order_whatever_the_member_count():

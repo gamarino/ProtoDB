@@ -26,7 +26,7 @@ TUTORIAL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.
                         "examples", "tutorial")
 
 #: Every registry module of the tutorials, in an order its dependencies allow, but for the alternatives.
-COMMON = ("erp_model", "erp_labels", "erp_crm", "erp_forecast", "erp_unknown", "erp_sales")
+COMMON = ("erp_model", "erp_labels", "erp_crm", "erp_forecast", "erp_unknown", "erp_sales", "erp_pricing")
 #: The two databases: COMMON and the first alternatives, COMMON and the second ones.
 VARIANTS = (("erp_rules", "erp_regions", "erp_positive_warned"), ("erp_regions_required", "erp_positive"))
 #: The alternatives of one element, which never compose: the first installed, the second refused.

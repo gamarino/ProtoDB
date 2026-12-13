@@ -66,7 +66,8 @@ _ENUMERATIONS = {
 #: The fields an ``Extension.entity`` map may state, with their value kinds: ``kind`` (``entity`` or
 #: ``relationship``, default ``entity``) and Entity fields, each with the encoding of the Entity field.
 _ENTITY_MAP_FIELDS = {"kind": _a.TEXT, **{name: _a.Entity._fields[name] for name in (
-    "meaning", "label", "help", "synonyms", "key", "supertypes", "certification") + _a.GENERALIZATION_FIELDS}}
+    "meaning", "label", "help", "synonyms", "key", "supertypes", "certification") + _a.GENERALIZATION_FIELDS},
+    "identified": _a.Relationship._fields["identified"], "validity": _a.Entity._fields["validity"]}
 _TOP_FIELDS = ("module_set", "modules", "entities")
 _TOP_OPTIONAL = ("code_entities", "enumerations", "code_enumerations", "ext")
 #: The spellings of a cardinality (D84): the four of format 6 (:data:`~proto_db.catalog.atoms.LEGACY_CARDINALITIES`),

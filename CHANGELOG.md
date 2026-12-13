@@ -19,6 +19,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- New entity types as data (decision D110, external review of 2026-12-13; amends D76, which refused a new type to a
+  data module): `SemanticSession.declare_type(type_name, *, supertypes=(), elements=(), entity=None)` proposes a
+  statement of the new kind `data_type` whose value is the Extension record of a data module declaring the type
+  (supertypes, fields, computed attributes by expression, roles, rules, descriptive fields). Accepted by a person, it
+  composes in the data layer, in commit order with the data extensions (a later `extend` may extend it), and its
+  records are created, read, updated, queried, noted and reclassified through the session like a code type's. The
+  record class is built from the catalog (`proto_db.semantic.classes.data_class`: a subclass of its supertypes'
+  classes, registered under the type's name), when a session composes the catalog and when a transaction or a
+  snapshot starts on a version that holds the type, so a process with no code for the type reads its records. A new
+  type's own fields may be required and its own rules enforced (it has no stored records); an inverse it adds to an
+  existing type is optional there. Refused: a name that is taken, perennial or the name of a class the code of the
+  process registers, a supertype that is unknown, retired or a relationship, an intent, a maintained aggregate, a
+  default, a record period (`validity`, a later step), and relationship types (code only). A data type is never
+  retracted nor replaced; the `retire` migration retires it. Code installed later that declares the same type name
+  is refused unless it states the same type (the stored catalog wins). The agent interface's `propose` takes kind
+  `data_type` (value `{"supertypes", "elements", "entity"}`), and its MCP description names it; an agent never
+  accepts. No new record type and no format version: format-spec "Data types" states that a type may be declared by
+  the catalog alone and that another implementation builds its record type from the catalog.
+- Valid time (decision D109, external review of 2026-12-13; amends D72, which had deferred it): an entity type or an
+  identified relationship declares a record period with `__validity__ = Validity(start="valid_from",
+  end="valid_to", kind="date")` (kind `date` or `datetime`), which gives it the two stored fields (start required,
+  end optional and open while absent) unless it declares them with that kind. Writes refuse a period whose end is
+  not later than its start (`<type>.validity`); a relationship key holds per period (two prices of one product in
+  one list may follow each other, never overlap). `SemanticSession.supersede(atom, at, **changes)` records a change
+  in the world (the atom's period ends at `at`, a successor with the same roles holds from `at`), while `update`
+  stays the correction. A query takes `valid_at` (a date or a datetime; ISO text from the agent interface) and reads
+  only the records whose period holds then, at every member read (extent, `via`, aggregates, nested concepts,
+  maintained aggregates computed at that date), composing with `as_of`; without it, a query that reads a type with a
+  period carries the caveat `valid_time_unrestricted`. The expression operator `["valid_at", instant]` (reserved
+  until now) tests a record's period in `where`, rules and defined concepts. The catalog's Entity and Relationship
+  records gain `validity`, written only when declared, so a catalog that does not use it is unchanged byte for byte;
+  `describe` states it and the MCP `query` description names `valid_at`. An install that changes the period of a
+  stored type is refused while one of its records is stored. Two conformance vectors were added (a Relationship
+  record with `identified`, an Entity record with `validity`); no existing vector changed.
+- Relationship identity (decision D108, external review of 2026-12-13): a relationship declared
+  `__identified__ = True` keeps each atom in a cell of its own (`<type>#<hex>`, as an entity) and its ends hold the
+  cell's handle. Such an atom is updated in place (`update`, with its invariants checked and its relationship key
+  checked at commit; its roles are never changed), carries notes, is read as of any version, may be the target of a
+  role of another relationship, is unrelated with its cell removed, and is a row with an `entity` in every answer
+  (`extent`, `via`, the agent's rows). The catalog's Relationship record gains `identified`, written only when true,
+  so a catalog that does not use it is unchanged byte for byte; `describe` states it. An install that changes the
+  identity of a stored relationship is refused while one of its atoms is stored. Relationships that are not
+  identified behave exactly as before.
 - The agent experiment measures what only the evolving model gives (decision D107, external review of 2026-12-13):
   an `evolving` arm (the current interface, read-only) beside the `catalog` arm, which keeps the 2026-11-18
   interface as a data-dictionary control; an attributed history in the ERP build (`booked_sales` defined,

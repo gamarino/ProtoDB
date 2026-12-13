@@ -28,7 +28,7 @@ attributes.
 
 Semantic classes (spec section 4, :mod:`proto_db.semantic.classes`): a subclass whose body holds a
 semantic element -- a semantic descriptor (``Field``, ``Computed``, ``Relation``, ...), an intent,
-one of :data:`SEMANTIC_DUNDERS` or ``__validity__`` -- or one of whose bases is a semantic class is
+one of :data:`SEMANTIC_DUNDERS` -- or one of whose bases is a semantic class is
 checked whole by :func:`proto_db.semantic.classes.prepare_semantic_class` before its type name is
 registered (a refused class registers nothing), then handed to
 :func:`~proto_db.semantic.classes.apply_semantic_class`, which moves its semantic elements into the
@@ -60,22 +60,12 @@ __all__ = ["DBObject", "MutableObject"]
 
 #: The semantic dunders of a class body (spec section 4): entity-level semantic declarations.  The
 #: registry keeps them apart from definitions (``proto_db.registry.Extension.semantic``).  ``__abstract__``,
-#: ``__disjoint_with__`` and ``__complete__`` declare the generalization of spec section 11 (D84).
+#: ``__disjoint_with__`` and ``__complete__`` declare the generalization of spec section 11 (D84); ``__identified__``
+#: declares that a relationship's atoms have identity, each in a cell of its own (D108); ``__validity__`` declares
+#: the record period of a type, its valid time (``proto_db.semantic.Validity``, D109; deferred by D72 until then).
 SEMANTIC_DUNDERS = frozenset({"__meaning__", "__label__", "__help__", "__synonyms__", "__key__",
                               "__certification__", "__constraints__", "__abstract__", "__disjoint_with__",
-                              "__complete__"})
-#: A semantic dunder the MVP refuses (D72): its presence still makes the class semantic, so the
-#: semantic layer names the refusal.
-_DEFERRED_DUNDERS = frozenset({"__validity__"})
-
-
-def deferred_dunder_refusal(where: str, name: str) -> Exception:
-    """The refusal of the deferred semantic dunder ``name`` in a declaration, the same in every spelling
-    (a semantic class, an ``Extension`` subclass, the ``extends`` decorator)."""
-    from ..errors import ProtoNotSupportedError
-    return ProtoNotSupportedError(
-        f"{where}: {name} declares the Validity descriptor (valid time), which is designed and deferred: "
-        f"it is not part of this release")
+                              "__complete__", "__identified__", "__validity__"})
 
 #: The checked declaration of each semantic class being created, from its check (before its type name is
 #: registered) to its application (after): keyed by the class, within the one ``class`` statement.
@@ -137,11 +127,14 @@ def _checked_parents(parents) -> tuple:
 def _is_semantic(cls) -> bool:
     """Whether the new subclass ``cls`` is a semantic class (spec section 4, R280, preflight F2): one
     of its bases is one, or its own body holds a semantic element.  Only the class's own namespace
-    and its bases are read."""
+    and its bases are read.  A record class built from the catalog for a data type (D110) is not one: it declares
+    nothing, every element of its type is the catalog's."""
+    if cls.__dict__.get("_data_type_class"):
+        return False
     if any(getattr(base, "_implicit_parent", None) is not None for base in cls.__bases__):
         return True
     for name, value in cls.__dict__.items():
-        if name in SEMANTIC_DUNDERS or name in _DEFERRED_DUNDERS:
+        if name in SEMANTIC_DUNDERS:
             return True
         if getattr(type(value), "__proto_descriptor__", False) or (
                 type(value) is types.FunctionType and value.__dict__.get("__proto_intent__") is not None):
@@ -172,6 +165,10 @@ class DBObject(Atom):
     #: ``__type_name__`` of a semantic class (set by :mod:`proto_db.semantic.classes`), ``None`` for
     #: every other class.
     _implicit_parent = None
+    #: The registry names an instance resolves as its implicit last parents, in order, when they are more than its
+    #: type name: the type name and the supertypes of a data type's record class (D110, which declares nothing in the
+    #: registry); ``None`` for every other class (its implicit parent alone).
+    _implicit_parents = None
 
     def __init_subclass__(cls, **kwargs):
         try:

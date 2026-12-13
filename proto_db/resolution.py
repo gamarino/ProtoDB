@@ -583,11 +583,17 @@ def _read(node, name):
 def _parents_of(node) -> tuple:
     """The parents of an object node (``()`` for none), never a class's ``parents``: its persisted
     parents, then, for an instance of a semantic class, its type name (the implicit last parent,
-    never persisted; not repeated when the persisted parents name it)."""
+    never persisted; not repeated when the persisted parents name it; for a data type's record class, its type name
+    and then its supertypes, D110)."""
     found = node._probe("_parents")
     implicit = getattr(type(node), "_implicit_parent", None)
     if implicit is None:
         return () if found is _ABSENT else found
+    several = type(node)._implicit_parents
+    if several is not None:     # a data type's record class: its type name, then its supertypes (D110)
+        if found is _ABSENT:
+            return several
+        return found + tuple(name for name in several if name not in found)
     if found is _ABSENT:
         return (implicit,)
     return found if implicit in found else found + (implicit,)

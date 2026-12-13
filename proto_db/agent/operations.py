@@ -41,7 +41,8 @@ Refusals instead of silent empty answers (spec section 11, R283)
 
 Rows
     A row of a query without an aggregate is ``{"entity": {"cell": name} | None, "type_name", "values"}``:
-    the cell of the entity it reads (``None`` for a relationship atom, which has no identity), its type, and
+    the cell of the entity it reads (an identified relationship's atom has one too, D108; ``None`` for an atom of
+    another relationship, which has no identity), its type, and
     its values.  Without ``select`` the values are the type's catalogued attributes (fields, computed
     attributes, maintained aggregates) and its ``one`` roles (raw mode: the record's stored attributes); with
     it, the selected paths.  A value the element does not have (MISSING) is left out.  A role's value is the
@@ -848,8 +849,9 @@ _BY_RULE = frozenset({"rule_exception"})
 
 #: The fields of the ER and UML additions (spec section 11, D84) that the 2026-11-18 interface did not have: the
 #: baseline description leaves them out (an entity's generalization, a field's enumeration name and lifecycle, and a
-#: relationship's key, Task 21), nor the ``not_computed`` of a stored qualified defined concept (D101).
-_ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level")
+#: relationship's key, Task 21), nor the ``not_computed`` of a stored qualified defined concept (D101), nor whether a
+#: relationship is ``identified`` (D108), nor a type's record period, ``validity`` (D109).
+_ADDED_ENTITY_FIELDS = ("abstract", "disjoint_with", "complete", "key_enforced", "key_level", "identified", "validity")
 _ADDED_ELEMENT_FIELDS = ("enumeration", "transitions", "value_type_enforced", "values_enforced", "not_computed")
 
 
@@ -1008,7 +1010,8 @@ def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
 #: ``hidden_label`` is not among them: a hidden label matches a term, and its text is never answered.
 HISTORY_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                            "alt_label", "value_meaning", "not_to_confuse_with", "mapping", "defined_concept", "origin",
-                           "verified_query", "rule_level", "rule_exception", "migration", "data_extension"})
+                           "verified_query", "rule_level", "rule_exception", "migration", "data_extension",
+                           "data_type"})
 
 #: A redaction whose content could not be judged (an element the model no longer has and no expression describes).
 _NOT_JUDGED = object()
@@ -1612,9 +1615,10 @@ def _referenced(db, tree: Mapping, raw: bool) -> tuple:
         return tree, None
     if raw:
         raise ProtoValidationError("Raw mode has no semantic catalog, so no verified queries")
-    if not set(tree) <= {"verified", "parameters", "as_of", "since"}:
+    if not set(tree) <= {"verified", "parameters", "as_of", "since", "valid_at"}:
         raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'parameters'?: "
-                                   "{name: value}, 'as_of'?: ref, 'since'?: version}; it takes nothing else")
+                                   "{name: value}, 'as_of'?: ref, 'since'?: version, 'valid_at'?: instant}; it takes "
+                                   "nothing else")
     snapshot = _snapshot(db, tree.get("as_of"))
     session = semantic(snapshot)
     _verified_catalog(session, "query")
@@ -1625,7 +1629,38 @@ def _referenced(db, tree: Mapping, raw: bool) -> tuple:
     bound = bind_parameters(found, tree.get("parameters"))
     [statement] = [item for item in session.statements(kind="verified_query", subject=found["subject"])
                    if item["id"] == tree["verified"]]
-    return {**bound, **{key: tree[key] for key in ("as_of", "since") if key in tree}}, (snapshot, statement)
+    return {**bound, **{key: tree[key] for key in ("as_of", "since", "valid_at") if key in tree}}, (snapshot, statement)
+
+
+def _with_instant(db, tree, raw: bool):
+    """``tree`` with its ``valid_at`` (D109) given as ISO 8601 text converted to the kind of the periods the query
+    reads, as the catalog of the version it reads declares them: a ``date`` (``"2026-06-01"``) or a ``datetime``
+    (``"2026-06-01T10:00:00"``; a date alone is its midnight).  A query that reads no type with a period (and raw
+    mode, which the engine then refuses) takes the kind the text spells.  A text that is not an instant of that kind,
+    or a query that reads periods of both kinds, is ``ProtoValidationError``.  Any other tree is returned as it is."""
+    if not isinstance(tree, Mapping) or not isinstance(tree.get("valid_at"), str):
+        return tree
+    text = tree["valid_at"]
+    kinds: set = set()
+    if not raw:
+        probe = {key: value for key, value in tree.items() if key != "valid_at"}
+        check_shape(probe)
+        session = semantic(_snapshot(db, tree.get("as_of")))
+        model = _verified_catalog(session, "query")
+        kinds = {model["entities"][type_name]["validity"]["kind"]
+                 for type_name in session._operations().period_types(probe)}
+    if len(kinds) > 1:
+        raise ProtoValidationError("A query's 'valid_at' is one instant, and this query reads periods of dates and of "
+                                   "datetimes: query the types of each kind apart")
+    kind = kinds.pop() if kinds else ("date" if len(text) == 10 else "datetime")
+    try:
+        instant = datetime.date.fromisoformat(text) if kind == "date" else datetime.datetime.fromisoformat(text)
+    except ValueError:
+        example = "'2026-06-01'" if kind == "date" else "'2026-06-01T10:00:00'"
+        raise ProtoValidationError(f"A query's 'valid_at' is the instant it reads the world at, and the periods it "
+                                   f"reads are of {kind}s: give it as ISO 8601 text such as {example}, not "
+                                   f"{text!r}") from None
+    return {**tree, "valid_at": instant}
 
 
 def _diagnosed(session, tree: Mapping, policy: _Strictest) -> list:
@@ -1655,6 +1690,7 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
     (a step of its ``from`` path, an attribute or a role a term reads) when no diagnostic is an error.  Raw mode has no catalog to check against: it answers ok,
     with no diagnostics."""
     tree, reference = _referenced(db, tree, raw)
+    tree = _with_instant(db, tree, raw)
     check_shape(tree)
     _check_raw_origin(tree, raw)
     if raw:
@@ -1693,6 +1729,7 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
     call and none is an error (warnings may come beside the rows); else ``{"basis": "unchecked"}``.  The experiment's
     baseline (``baseline``) answers without it."""
     tree, reference = _referenced(db, tree, raw)
+    tree = _with_instant(db, tree, raw)
     snapshot, run, session, policy, types = _screened(db, tree, "query", raw, reference and reference[0])
     found = _diagnosed(session, run, policy) if checked and not raw else []
     if any(d["severity"] == "error" for d in found):
@@ -1785,8 +1822,9 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool, definiti
     return {**out, "caveats": caveats} if caveats else out
 
 
-#: The caveat kinds without a rule that :func:`_caveats` knows to pass (D83); any other is dropped (fail closed).
-_RULELESS_CAVEATS = frozenset({"skipped_unknown"})
+#: The caveat kinds without a rule that :func:`_caveats` knows to pass (D83; a read of every period, D109); any other
+#: is dropped (fail closed).
+_RULELESS_CAVEATS = frozenset({"skipped_unknown", "valid_time_unrestricted"})
 
 
 def _caveats(found, policy: "_Strictest", definitions=None) -> list:

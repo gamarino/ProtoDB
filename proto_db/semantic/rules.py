@@ -128,10 +128,10 @@ def unchecked_reason(entity: Mapping, constraint: Mapping) -> str | None:
     """Why the operational rule ``constraint`` of ``entity``, at a level a commit checks, cannot be checked at commit
     (it reads beyond its entity's own attributes, so the records the commit writes do not determine it), or
     ``None``.  ``None`` too for a rule at another level."""
-    from .constraints import _unsupported
+    from .constraints import _unsupported, atoms_in_ends
     if effective_level(constraint) not in CHECKED_LEVELS:
         return None
-    if "roles" in entity:
+    if atoms_in_ends(entity):
         return ("a rule of a relationship is checked on its atoms only when it is structural (an atom never changes: "
                 "relate refuses a violating one), so no commit reports its atoms at this level; an audit counts them, "
                 "and a promotion makes it structural")
@@ -166,6 +166,7 @@ def commit_reports(model: Mapping, touched: Mapping, items: Iterable[Mapping], r
     rule order, without the version (the commit adds it under the root lock).  ``checked`` counts the touched
     entities of the rule's type (or a subtype) it evaluated, ``exempted`` those it skipped for an exception;
     ``violators`` is at most :data:`REPORT_SAMPLE` cell names, in code-point order."""
+    from .constraints import atoms_in_ends
     entities = model["entities"]
     items = list(items)
     tallies: dict = {}
@@ -174,7 +175,7 @@ def commit_reports(model: Mapping, touched: Mapping, items: Iterable[Mapping], r
         record = touched[cell]
         type_name = getattr(type(record), "__type_name__", None)
         entity = entities.get(type_name) if isinstance(type_name, str) else None
-        if entity is None or "roles" in entity:
+        if entity is None or atoms_in_ends(entity):
             continue
         for constraint in entity.get("constraints", ()):
             if effective_level(constraint) not in CHECKED_LEVELS or unchecked_reason(entity, constraint) is not None:
@@ -234,14 +235,14 @@ def _find_rule(model: Mapping, rule: str) -> tuple:
     """``(declaring type name, constraint)`` of the operational rule ``rule`` (``Type.constraint``) of ``model``.  A
     rule the catalog does not hold, a structural one (it refuses at commit, so there is nothing to audit) or one that
     cannot be checked is ``ProtoValidationError``."""
-    from .constraints import unenforced_reason
+    from .constraints import atoms_in_ends, unenforced_reason
     type_name, _, name = rule.rpartition(".")
     entity = model["entities"].get(type_name)
     constraint = None if entity is None else next(
         (c for c in entity.get("constraints", ()) if c["name"] == name and "inherited_from" not in c), None)
     if constraint is None:
         raise ProtoValidationError(f"The semantic catalog holds no rule {rule!r} (Type.constraint)")
-    relationship = "roles" in entity
+    relationship = atoms_in_ends(entity)
     if (reported_level(entity, constraint) if relationship else effective_level(constraint)) == "structural":
         raise ProtoValidationError(f"{rule!r} is a structural rule: the commit refuses what violates it, so there is "
                                    f"nothing to audit")
@@ -334,6 +335,7 @@ def _evaluated_over(session, label: str, type_name: str, constraint: Mapping, ex
 
 def _audit_over(snapshot, rule: str) -> tuple:
     """``(report, the cell names audited)`` of ``rule`` over ``snapshot``, the committed version alone."""
+    from .constraints import atoms_in_ends
     from .session import semantic
     session = semantic(snapshot)
     model = session._verified()
@@ -342,7 +344,7 @@ def _audit_over(snapshot, rule: str) -> tuple:
         stored, own = session._statement_items()
         return _evaluated_over(session, rule, required[0], required_constraint(*required), exempted(stored + own, rule))
     type_name, constraint = _find_rule(model, rule)
-    if "roles" in model["entities"][type_name]:
+    if atoms_in_ends(model["entities"][type_name]):      # an identified relationship's atoms are cells (D108)
         return _atoms_over(session, rule, type_name, constraint)
     stored, own = session._statement_items()
     return _evaluated_over(session, rule, type_name, constraint, exempted(stored + own, rule))

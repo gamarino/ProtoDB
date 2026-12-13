@@ -22,9 +22,28 @@ Semantic classes
     - it gains the class method ``describe(snapshot)``.
 
     Refused at class creation: a semantic element without a declared ``__type_name__`` (no silent
-    legacy name, preflight F2), no registry module or an ambiguous one, ``__validity__``
-    (``ProtoNotSupportedError``, D72), a ``Role`` outside a ``Relationship``, and malformed
-    declarations.  A refused class leaves no trace: its type name stays free.
+    legacy name, preflight F2), no registry module or an ambiguous one, a ``Role`` outside a
+    ``Relationship``, ``__identified__`` on an entity class, ``__validity__`` on a relationship class that is not
+    identified (its atoms could never end a period), and malformed declarations.  A refused class leaves no trace:
+    its type name stays free.
+
+Valid time (D109)
+    ``__validity__ = Validity(start, end, kind)`` declares a record period: the semantic declaration is
+    ``{"start", "end", "kind"}`` and the extension gains the two stored fields (:meth:`Validity.fields`) unless its
+    body declares them, each a ``Field`` of the period's kind (a different declaration is refused).  It is accepted in
+    every spelling (a semantic class, an ``Extension`` subclass, the decorator), as the other semantic dunders are.
+
+Record classes of data types (D110)
+    A type a ``data_type`` statement declares has no code, so its record class is built from the composed catalog
+    (:func:`data_class`): a subclass of its supertypes' classes (code or data; ``DBObject`` when it has none) whose
+    ``__type_name__`` is the type's name, registered under it, with the type as its implicit parent and its supertypes
+    after it (``_implicit_parents``), so ``create``, reads, queries, notes and reclassification find it as they find a
+    semantic class.  It declares nothing in the registry: every element of the type is the catalog's.  It is built
+    once per name and shape (its bases), when a session composes a catalog that holds the type and when a transaction
+    or a snapshot starts on a version whose stored catalog holds it (:func:`catalog_data_classes`), so the records of
+    the type decode in a process with no code for it.  A class the code registers under that name wins: a data class
+    never replaces it, and code imported later replaces a data class (the install then checks that the code states
+    the same type, ``statements._check_new_type``).
 
 ``Extension``
     ``class OrderDelivery(Extension): __extends__ = "acme.sales.Order"`` declares the D62 extension
@@ -48,21 +67,24 @@ Intents (spec sections 4 and 9, R278)
 from __future__ import annotations
 
 import contextvars
+import threading
 import types
+from collections import OrderedDict
 from collections.abc import Mapping
 
 from .. import registry as _registry
 from .. import resolution
 from ..catalog.atoms import RESERVED_INTENT_NAMES
 from ..core.atom import TYPE_NAME_PATTERN
-from ..core.dbobject import _DEFERRED_DUNDERS, SEMANTIC_DUNDERS, DBObject, deferred_dunder_refusal
+from ..core.dbobject import SEMANTIC_DUNDERS, DBObject
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import values_equal
 from ..purity import check_not_holding_root
-from .descriptors import Invariant, Role, _names, _text, language_map
+from .descriptors import PERIOD_KINDS, Field, Invariant, Role, Validity, _names, _text, language_map
 
 __all__ = ["Extension", "Relationship", "IntentContext", "IntentInvoker", "intent_context",
-           "prepare_semantic_class", "apply_semantic_class", "bind_intent"]
+           "prepare_semantic_class", "apply_semantic_class", "bind_intent", "data_class", "data_classes",
+           "is_data_class", "catalog_data_classes"]
 
 #: Class-body names that configure a declaration and are not elements.
 _CONFIG = frozenset({"__type_name__", "__type_aliases__", "__registry_module__"})
@@ -91,10 +113,14 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
             out[name] = language_map(here, value)
         elif name in ("__synonyms__", "__key__"):
             out[name] = tuple(_names(here, value))
-        elif name in ("__abstract__", "__complete__"):
+        elif name in ("__abstract__", "__complete__", "__identified__"):
             if type(value) is not bool:
                 raise ProtoValidationError(f"{here}: a bool, not {value!r}")
             out[name] = value
+        elif name == "__validity__":
+            if not isinstance(value, Validity):
+                raise ProtoValidationError(f"{here}: a Validity(start=..., end=..., kind=...), not {value!r}")
+            out[name] = value.item()
         elif name == "__disjoint_with__":
             names = tuple(_names(here, value))
             for type_name in names:
@@ -114,6 +140,29 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
         else:                               # the semantic layer's own entries (kind, supertypes)
             out[name] = value
     return out
+
+
+def _period_fields(where: str, semantic: Mapping, definitions: dict) -> None:
+    """Give ``definitions`` the two stored fields of the period ``semantic`` declares (``__validity__``, checked by
+    :func:`_check_semantic`), unless it declares them, each a ``Field`` of the period's kind (D109)."""
+    period = semantic.get("__validity__")
+    if period is None:
+        return
+    value_type = period["kind"]             # the catalog's value type of a date or a datetime field is its kind
+    created = Validity(period["start"], period["end"], period["kind"]).fields()
+    for name in (period["start"], period["end"]):
+        found = definitions.get(name)
+        if found is None:
+            here = _registry._check_definition_name(where, name, _registry._api_names())
+            definitions[name] = _registry._definition(here, created[name])
+            continue
+        kind, value = found
+        if kind != _registry.DESCRIPTOR or not isinstance(value, Field) or value.value_type != value_type:
+            raise ProtoValidationError(
+                f"{where}: __validity__ names {name!r} as a bound of its period, a field of kind {value_type!r} "
+                f"(a {PERIOD_KINDS[value_type].__name__}), and the class declares {name!r} otherwise ({value!r}); "
+                f"declare it as Field({PERIOD_KINDS[value_type].__module__}.{PERIOD_KINDS[value_type].__name__}), or "
+                f"leave it out and Validity declares it")
 
 
 def _check_elements(where: str, definitions: Mapping) -> bool:
@@ -154,6 +203,7 @@ def _check_decorated(where: str, registry_name: str, definitions: Mapping, seman
     F34): the normalized semantic dunders, with ``kind`` ``relationship`` when a participant role is
     declared."""
     out = _check_semantic(where, semantic)
+    _period_fields(where, out, definitions)
     if _check_elements(where, definitions):
         out["kind"] = "relationship"
     return out
@@ -206,9 +256,6 @@ def prepare_semantic_class(cls) -> tuple:
             f"{where}: a semantic class declares its __type_name__ (such as 'acme.sales.Order'); a legacy name is "
             f"never given to one")
     type_name = cls.__dict__["__type_name__"]
-    for name in _DEFERRED_DUNDERS:
-        if name in cls.__dict__:
-            raise deferred_dunder_refusal(where, name)
     handle = _registry_module(cls, where)
     definitions, semantic, moved = {}, {}, []
     for name, value in cls.__dict__.items():
@@ -221,11 +268,22 @@ def prepare_semantic_class(cls) -> tuple:
             definitions[name] = _registry._definition(here, value)
             moved.append(name)
     semantic = _check_semantic(where, semantic)
+    _period_fields(where, semantic, definitions)
     participant = _check_elements(where, definitions)
     relationship = issubclass(cls, Relationship)
     if participant and not relationship:
         raise ProtoValidationError(
             f"{where}: a Role is a role of a relationship; declare the class as a Relationship, or use Relation")
+    if "__identified__" in semantic and not relationship:
+        raise ProtoValidationError(
+            f"{where}: __identified__ gives the atoms of a relationship a cell of their own, and an entity has one "
+            f"already; declare the class as a Relationship, or remove __identified__")
+    if "__validity__" in semantic and relationship and semantic.get("__identified__") is not True \
+            and not any(issubclass(base, Relationship) and base is not Relationship for base in cls.__bases__):
+        raise ProtoValidationError(
+            f"{where}: __validity__ gives the records of the type a period, and an atom of a relationship without "
+            f"identity never changes, so its period could never end; declare __identified__ = True, so that each atom "
+            f"lives in a cell of its own, or remove __validity__")
     semantic["kind"] = "relationship" if relationship else "entity"
     supertypes = tuple(base.__dict__["__type_name__"] for base in cls.__bases__
                        if getattr(base, "_implicit_parent", None) is not None)
@@ -294,8 +352,6 @@ def _extension_class(cls) -> None:
         if name in SEMANTIC_DUNDERS:
             semantic[name] = value
             continue
-        if name in _DEFERRED_DUNDERS:
-            raise deferred_dunder_refusal(where, name)
         here = _registry._check_definition_name(where, name, api)
         definitions[name] = _registry._definition(here, value)
     semantic = _check_decorated(where, extends, definitions, semantic)
@@ -427,3 +483,108 @@ def _invoke(version, name: str, arguments: Mapping, context):
         if changes:
             context.update(context.target, **changes)
     return result
+
+
+# -- record classes of data types (D110) -------------------------------------------------------------------------
+
+#: Serializes the building of data classes (a recursive lock: a type's supertypes are built first).
+_DATA_LOCK = threading.RLock()
+
+
+def is_data_class(cls) -> bool:
+    """Whether ``cls`` is a record class built from the catalog for a data type (:func:`data_class`), not code's."""
+    return isinstance(cls, type) and bool(cls.__dict__.get("_data_type_class"))
+
+
+def _registered(type_name: str):
+    from ..core.atom import Atom
+    from ..errors import ProtoCorruptionError
+    try:
+        return Atom._class_for(type_name)
+    except ProtoCorruptionError:
+        return None
+
+
+def data_class(type_name: str, model: Mapping):
+    """The record class of the data type ``type_name`` of the composed catalog ``model`` (see "Record classes of
+    data types" in the module docstring), built and registered when this process has none of its shape; ``None``
+    when it cannot be built here: a supertype's class is missing (its code is not imported yet), or the name is a
+    class's the code registers for another type.  A class the code registers for the type itself is returned as it
+    is (code that states the type wins in the process; the catalog checks that it agrees)."""
+    from ..core.dbobject import DBObject
+    from .statements import is_data_type
+    entities = model["entities"]
+    with _DATA_LOCK:
+        current = _registered(type_name)
+        if current is not None and not is_data_class(current):
+            return current if getattr(current, "_implicit_parent", None) == type_name else None
+        supertypes = tuple(entities[type_name].get("supertypes", ()))
+        bases = []
+        for supertype in supertypes:
+            entity = entities.get(supertype)
+            base = data_class(supertype, model) if entity is not None and is_data_type(entity) \
+                else _registered(supertype)
+            if base is None or getattr(base, "_implicit_parent", None) != supertype:
+                return None
+            bases.append(base)
+        bases = tuple(bases) or (DBObject,)
+        if current is not None and current.__bases__ == bases and current._implicit_parents == (type_name, *supertypes):
+            return current
+        namespace = {"__type_name__": type_name, "_data_type_class": True, "__module__": __name__,
+                     "__qualname__": type_name.rpartition(".")[2],
+                     "__doc__": f"The record class of the data type {type_name!r}, built from the catalog."}
+        try:
+            cls = type(namespace["__qualname__"], bases, namespace)
+        except TypeError:           # no consistent Python MRO of the supertypes' classes: resolve by the catalog
+            cls = type(namespace["__qualname__"], (DBObject,), namespace)
+        cls._implicit_parent = type_name
+        cls._implicit_parents = (type_name, *supertypes)
+        cls.describe = classmethod(_describe)
+        return cls
+
+
+def data_classes(model: Mapping) -> None:
+    """Build the record class of every data type of the composed catalog ``model`` that this process lacks
+    (:func:`data_class`).  A type whose class cannot be built here is left for a later call."""
+    from .statements import is_data_type
+    for type_name, entity in model["entities"].items():
+        if is_data_type(entity):
+            data_class(type_name, model)
+
+
+#: The stored catalogs whose data classes are built (:func:`catalog_data_classes`), by the identity of the decoded
+#: catalog record, which the entry holds (so the identity is not reused while it is held): decoded records are
+#: shared across the transactions of a space (D53), and a pointer alone names a record of one storage only.
+#: Bounded; the oldest goes first.
+_BUILT: OrderedDict = OrderedDict()
+_BUILT_SIZE = 64
+
+
+def catalog_data_classes(objects) -> bool:
+    """Build the record classes of the data types of the stored ``__semanticCatalog`` of the roots dictionary
+    ``objects`` (a version's roots), once per stored catalog: what a transaction or a snapshot does when it starts, so
+    that a record of a data type decodes as its class even when it is read before any semantic session (D110).  A
+    catalog without data types (one with no ``code_entities``) is not decoded.  Best effort: a stored catalog that
+    cannot be read here is left to the semantic session, which reads it and reports what is wrong.  Return whether
+    every data type's class is built (``False`` while a supertype's code is not imported yet: a later call retries)."""
+    from ..catalog.atoms import semantic_catalog_root
+    from ..catalog.model import from_atoms
+    catalog = semantic_catalog_root(objects)
+    if catalog is None:
+        return True
+    with _DATA_LOCK:
+        if _BUILT.get(id(catalog)) is catalog:
+            return True
+    complete = True
+    if "code_entities" in catalog._state():
+        model = from_atoms(catalog)
+        data_classes(model)
+        from .statements import is_data_type
+        complete = all(_registered(name) is not None for name, entity in model["entities"].items()
+                       if is_data_type(entity))
+    if complete:
+        with _DATA_LOCK:
+            _BUILT[id(catalog)] = catalog
+            while len(_BUILT) > _BUILT_SIZE:
+                _BUILT.popitem(last=False)
+    return complete

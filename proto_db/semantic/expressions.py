@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import datetime
 import keyword
 from collections.abc import Collection
 from decimal import ROUND_HALF_EVEN, Context, Decimal, DecimalException, Inexact, InvalidOperation, MAX_EMAX, MAX_PREC, MIN_EMIN, \
@@ -60,7 +61,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_at
     values_equal
 
 __all__ = ["Reader", "checking", "checking_reached", "reached", "agent_rules", "total_rules", "refusing",
-           "counting_skipped", "PREDICATES",
+           "counting_skipped", "PREDICATES", "Periods", "reading_periods", "in_period", "instant_of_kind",
            "check_kinds", "check_ast", "evaluate", "to_planner", "dependencies", "parse", "unwrap_entry", "describe_operand",
            "ARITHMETIC", "COMPARISONS", "AGGREGATES", "RESERVED", "DIVISION_PRECISION", "MAX_EXPRESSION_DEPTH"]
 
@@ -75,8 +76,8 @@ COMPARISONS = frozenset({"==", "!=", "<", "<=", ">", ">="})
 #: The one-operand predicates on what a value is: absent (``MISSING``), ``UNKNOWN`` or ``NO_VALUE`` (D83).
 PREDICATES = frozenset({"is_missing", "is_unknown", "has_no_value"})
 #: Operators the format reserves and this revision does not specify: a reader that meets one raises
-#: ``ProtoNotSupportedError``.
-RESERVED = frozenset({"exists", "all", "reach", "valid_at"})
+#: ``ProtoNotSupportedError``.  ``valid_at`` was reserved until valid time was specified (D109).
+RESERVED = frozenset({"exists", "all", "reach"})
 #: The deepest nesting of operator lists an expression may have (the root node is at depth 1).
 MAX_EXPRESSION_DEPTH = 128
 
@@ -133,6 +134,13 @@ class Reader:
             return value["version"]
         return value
 
+    def period(self, element):
+        """The period (``validity``, D109: ``{"start", "end", "kind"}``) of the type of the record ``element``, or
+        ``None`` when it has none.  The base class knows no catalog: it answers the period the query being run reads
+        (:func:`reading_periods`), else ``None``."""
+        state = _PERIODS.get()
+        return None if state is None else state.periods.get(getattr(type(element), "__type_name__", None))
+
     def members(self, value):
         """The members a role's stored value holds, not yet followed: the elements of a ``many`` end
         (a List or a Set, in its iteration order), the single target of a ``one`` end, none for an absent
@@ -176,6 +184,97 @@ def reached(holder, step: str, member) -> None:
     check = _REACHED.get()
     if check is not None and member is not MISSING:
         check(holder, step, member)
+
+
+# -- valid time (D109) -------------------------------------------------------------------------------------------
+
+def instant_of_kind(value, kind: str) -> bool:
+    """Whether ``value`` is an instant of the period kind ``kind``: a ``date`` that is not a datetime for ``"date"``,
+    a ``datetime`` for ``"datetime"``."""
+    if kind == "datetime":
+        return isinstance(value, datetime.datetime)
+    return isinstance(value, datetime.date) and not isinstance(value, datetime.datetime)
+
+
+def _absent(value) -> bool:
+    return value is MISSING or value is None or value is UNKNOWN or value is NO_VALUE
+
+
+def period_holds(period, record, instant, owner: str) -> bool:
+    """Whether the record ``record`` of the type ``owner``, whose period is ``period`` (``{"start", "end", "kind"}``),
+    holds at ``instant``: ``start <= instant < end`` (an absent end is open; a record without a start never holds).
+    An instant of another kind than the period's is ``ProtoValidationError``."""
+    if not instant_of_kind(instant, period["kind"]):
+        error = ProtoValidationError(
+            f"The period of {owner!r} is of {period['kind']}s, and the instant it is read at is "
+            f"{describe_operand(instant)}: give the instant as a {period['kind']}")
+        error.semantic_plain = True
+        raise error
+    start, end = _stored_step(record, period["start"]), _stored_step(record, period["end"])
+    if _absent(start):
+        return False
+    try:
+        return start <= instant and (_absent(end) or instant < end)
+    except TypeError:
+        error = ProtoValidationError(
+            f"The period of {owner!r} and the instant it is read at do not compare (one has a time zone and the other "
+            f"has none): give the instant as the period's values are stored")
+        error.semantic_plain = True
+        raise error from None
+
+
+class Periods:
+    """The record periods a query reads (valid time, D109): ``periods`` maps every type with a period to its
+    ``validity``; ``instant`` is the query's ``valid_at`` (``None``: every period is read); ``recomputed`` holds the
+    ``(type name, attribute)`` of each maintained aggregate over members with a period, which a query at a date
+    computes over the members that hold then instead of reading the stored sum of every period.  ``seen`` collects the
+    types with a period whose records the query read."""
+
+    __slots__ = ("instant", "periods", "recomputed", "seen")
+
+    def __init__(self, instant, periods, recomputed=frozenset()):
+        self.instant, self.periods, self.recomputed = instant, periods, frozenset(recomputed)
+        self.seen: set = set()
+
+    def holds(self, record) -> bool:
+        """Whether the record ``record`` is read: always, unless its type has a period and the query reads at an
+        instant outside it."""
+        owner = getattr(type(record), "__type_name__", None)
+        period = self.periods.get(owner) if isinstance(owner, str) else None
+        if period is None:
+            return True
+        self.seen.add(owner)
+        return self.instant is None or period_holds(period, record, self.instant, owner)
+
+
+#: The periods the query being run in this context reads (:func:`reading_periods`), or ``None``.
+_PERIODS: contextvars.ContextVar = contextvars.ContextVar("proto_db_semantic_periods", default=None)
+
+
+@contextlib.contextmanager
+def reading_periods(state: Periods):
+    """While the block runs in this context, every member a query reads through a role, a ``via``, an aggregate, a
+    root or an extent, and every target a path follows, is kept only when ``state`` holds it (:meth:`Periods.holds`):
+    a query at a date (D109).  A cell named as an origin is read as it is."""
+    token = _PERIODS.set(state)
+    try:
+        yield state
+    finally:
+        _PERIODS.reset(token)
+
+
+def in_period(record) -> bool:
+    """Whether the query being run keeps ``record`` (:func:`reading_periods`); ``True`` outside one."""
+    state = _PERIODS.get()
+    return True if state is None else state.holds(record)
+
+
+def _recomputed(record, name: str) -> bool:
+    """Whether the query being run computes the maintained aggregate ``name`` of ``record`` at its date instead of
+    reading its stored value (:class:`Periods`)."""
+    state = _PERIODS.get()
+    return state is not None and state.instant is not None and \
+        (getattr(type(record), "__type_name__", None), name) in state.recomputed
 
 
 #: Whether the agent-query rules hold in this context (:func:`agent_rules`; :func:`total_rules` suspends them).
@@ -307,7 +406,7 @@ def _children(node, in_query: bool) -> list:
     if op in ARITHMETIC or op in COMPARISONS or op == "in":
         _arity(op, args, 2, 2)
         return args
-    if op in PREDICATES:
+    if op in PREDICATES or op == "valid_at":
         _arity(op, args, 1, 1)
         return args
     if op in ("and", "or"):
@@ -408,11 +507,22 @@ def _eval(node, element, reader: Reader, depth: int):
         return not _truth(op, _eval(operands[0], element, reader, below))
     if op in PREDICATES:
         return _eval(operands[0], element, reader, below) is _PREDICATE_VALUES[op]
+    if op == "valid_at":
+        return _valid_at(element, _eval(operands[0], element, reader, below), reader)
     if op == "in":
         return _contains(_eval(operands[0], element, reader, below), _eval(operands[1], element, reader, below))
     if op in ("via", "root"):
         return _members_of(node, element, reader)
     return _aggregate(op, node[1:], element, reader, depth)
+
+
+def _valid_at(element, instant, reader: Reader) -> bool:
+    """``["valid_at", instant]``: whether the period of the record ``element`` holds at ``instant`` (D109)."""
+    period = reader.period(element) if is_atom(element) else None
+    if period is None:
+        raise _operand_error(f"Operator 'valid_at' reads the period of the record, and {describe_operand(element)} "
+                             f"has no period (its type declares no __validity__)", element)
+    return period_holds(period, element, instant, getattr(type(element), "__type_name__", None))
 
 
 #: The value each predicate tests for.
@@ -431,7 +541,11 @@ def _read_path(element, steps, reader: Reader):
         if value is MISSING:
             return MISSING
         reached(holder, step, value)
+        if not in_period(value):
+            return MISSING                  # a target that does not hold at the query's date (D109)
     found = _stored_step(value, steps[-1])
+    if found is not MISSING and _recomputed(value, steps[-1]):
+        found = MISSING                     # a maintained aggregate over periods: computed at the date (D109)
     return reader.default(value, steps[-1]) if found is MISSING and is_atom(value) else found
 
 
@@ -560,7 +674,7 @@ def _reach(raws, found: list, seen: dict, reader: Reader, holder=None, step=None
             followed = seen[key]
         else:
             followed = seen[key] = reader.follow(raw)
-            if followed is not MISSING:
+            if followed is not MISSING and in_period(followed):
                 found.append(followed)
         if holder is not None and followed is not MISSING:
             reached(holder, step, followed)

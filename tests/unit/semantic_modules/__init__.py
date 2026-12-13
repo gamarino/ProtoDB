@@ -11,6 +11,7 @@ MAPPING = {
     "acme_sales": "docs.kit.semantic.acme_sales",
     "acme_delivery": "docs.kit.semantic.acme_delivery",
     "acme_rush": f"{_PACKAGE}.acme_rush",
+    "acme_service": f"{_PACKAGE}.acme_service",
     "acme_express": f"{_PACKAGE}.acme_express",
     "acme_zlate": f"{_PACKAGE}.acme_zlate",
     "acme_decorated": f"{_PACKAGE}.acme_decorated",
@@ -69,6 +70,8 @@ MAPPING = {
     **{name: f"{_PACKAGE}.acme_defchange_more" for name in ("dcd_base", "dcd_v2", "dcd_gov", "dcs_base", "dcs_v2",
                                                                "dcn_base", "dcn_sub", "dcn_rich", "dcm_base", "dcm_leaf",
                                                                "dcm_mi1", "dcm_mi2", "dcm_rich")},
+    **{name: f"{_PACKAGE}.acme_identified" for name in ("acme_idn", "acme_idn_plain", "acme_idn_flip", "acme_idn_sub")},
+    **{name: f"{_PACKAGE}.acme_valid_time" for name in ("acme_vt", "acme_vt_late")},
     **{f"semc_0{i}": f"{_PACKAGE}.semc_0{i}" for i in range(1, 9)},
 }
 #: The mapping of a writer whose code for ``acme_sales`` declares no semantic element (a database written

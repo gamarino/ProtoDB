@@ -181,6 +181,74 @@ stored entity first (chapter 11). And a data module reuses no name: a name a ren
 is refused to it as to a code module (principle E3), and a data extension, once accepted, is never retracted,
 since that would free the names it declared.
 
+## A new type as data
+
+The facts a business learns most often are not a field of a type it tracks but a thing it never tracked: a site
+visit, a warranty claim, a supplier's certificate. A data module may also declare a **[data type](glossary.md#data-type)**:
+a `data_type` statement, proposed with `declare_type`, that declares a new entity type with its supertypes, fields,
+computed attributes, roles and rules. Once a person accepts it, the type composes in the data layer like a type a
+module declares, and its records are created, read, queried, noted and reclassified through the session like any
+other.
+
+```python
+from datetime import date
+
+def propose_visits(tr):
+    return semantic(tr).declare_type("erp.SiteVisit", module="field_ops", entity={"meaning": "A visit to a client's site"},
+                                     elements=[
+        {"name": "day", "kind": "field", "value_type": "date", "required": True},
+        {"name": "minutes", "kind": "field", "value_type": "int"},
+        {"name": "opportunity", "target": "erp.Opportunity", "cardinality": "0..1", "inverse": "visits",
+         "inverse_cardinality": "many"},
+        {"name": "positive_minutes", "scope": "entity",
+         "expression": {"ast": [">", ["attr", "minutes"], ["const", 0]]}}])
+
+proposal = db.run(propose_visits, attribution={"agent": "claude", "on_behalf_of": "carla"})
+db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
+db.run(lambda tr: semantic(tr).create("erp.SiteVisit", day=date(2026, 9, 14), minutes=90, opportunity=licences))
+
+tr = db.new_transaction()
+s = semantic(tr)
+print(s.query({"from": ["via", ["cell", licences.name], "visits"], "select": ["day", "minutes"]})["rows"])
+print(s.describe("erp.SiteVisit")["provenance"][0])
+tr.abort()
+```
+
+Output:
+
+```text
+[{'day': datetime.date(2026, 9, 14), 'minutes': 90}]
+data:field_ops
+```
+
+No class was written for `erp.SiteVisit`: the record class is built from the catalog, as a subclass of its
+supertypes' classes, so a process that opens the database with no code for the type reads its records. Because
+the type is new, it has no stored records to break, and so its *own* fields may be required and its *own* rules
+enforced, which a data extension of an existing type may not do (above). What it adds to an existing type stays
+under the rules of a data extension: the inverse end `visits` it gives `erp.Opportunity` is optional there.
+
+```python
+def too_short(tr):
+    semantic(tr).create("erp.SiteVisit", day=date(2026, 9, 15), minutes=0)
+
+try:
+    db.run(too_short)
+except ProtoValidationError as error:
+    print("refused:", type(error).__name__)
+```
+
+Output:
+
+```text
+refused: ProtoConstraintError
+```
+
+The other guarantees of the catalog hold for a data type as for a code type. Its name is perennial: it is never
+retracted, a later data extension adds to it, and a migration retires it. Code installed later that declares a
+type of the same name is accepted only when it states the same type; otherwise the install is refused, since the
+stored catalog is the authority on what its records are. And a data type carries no behaviour: an intent, a
+maintained aggregate or a default is refused to it, as to any data module.
+
 ## Notes: a separate namespace
 
 Sometimes there is no declaration to make. The agent found a region in half the titles; nobody has decided
@@ -338,7 +406,7 @@ Output:
 
 ```text
 spreadsheet: EMEA
-the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 11
+the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 14
 ```
 
 ## Exercises

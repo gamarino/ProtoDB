@@ -220,8 +220,8 @@ def test_a_data_module_does_not_redefine_a_code_expression(db):
             {"name": "amount", "kind": "computed", "expression": {"ast": ["attr", "price"]}}])
 
 
-def test_a_data_module_extends_a_type_the_code_declares(db):
-    with pytest.raises(ProtoValidationError, match="code"):
+def test_a_data_module_extends_a_type_of_the_model(db):
+    with pytest.raises(ProtoValidationError, match="declare_type"):    # a new type is a data_type statement (D110)
         accepted_extension(db, "acme.sales.Nothing", elements=[SEGMENT])
 
 

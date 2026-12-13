@@ -32,6 +32,16 @@ Storage (spec section 6)
       immutable records hold no cycle.
     - A relationship atom is created by ``relate`` with every one of its roles: an atom never changes, so a
       participant it lacks could never be added.
+    - A record of a type with a period (``validity``, D109) stores its bounds in two fields of the period's kind; a
+      change in the world to an identified atom is :meth:`Operations.supersede` (its end set, a successor related
+      with the same roles from that instant), a correction an ``update``.
+    - An atom of an **identified** relationship (``__identified__ = True``, D108) lives in a cell of its own, named
+      ``<type name>#<32 hex digits>`` as an entity's, and every end that holds it holds the cell's handle (or the
+      ``{member, key}`` entry with the handle as member, for an end with a maintained key).  It has the identity of
+      an entity: ``update`` rewrites its cell (its fields only: a role would move it between ends, so ``unrelate``
+      and ``relate`` change one), it carries notes, it is read as of any version, a role of another relationship may
+      target it, and a row reading it names its cell.  ``unrelate`` removes the handle from every end and removes the
+      cell (earlier versions keep it); it is refused while an end of the atom holds something.
     - A ``many`` end (``many`` or ``1..*``) is an attribute holding a ``List`` (``ordered``) or a ``Set`` of
       its members: the handles of the entities, or the relationship atoms themselves.  It is absent until
       its first link, then keeps its collection (empty after the last unlink); it never holds nil.  A relationship atom
@@ -101,7 +111,9 @@ Versions and navigation
 The query engine (preflight F17, F18)
     :meth:`Operations.query` is the session's single query engine.  The tree is spec section 11's
     ``{"from", "of_type"?, "where"?, "select"?, "aggregate"?, "group_by"?, "order_by"?, "limit"?, "as_of"?,
-    "since"?}`` (``since``: the version a series started at, D105; catalog mode only).  A
+    "since"?, "valid_at"?}`` (``since``: the version a series started at, D105; ``valid_at``: the instant the query
+    reads the world at, D109, whose member reads :func:`~proto_db.semantic.expressions.reading_periods` filters;
+    both catalog mode only).  A
     ``from`` is a ``via`` from a cell or a root, a bare root, or a type's extent (``["extent", type name]``, every
     current entity of the type and its subtypes in cell name order, :meth:`Operations._extent`; catalog mode only,
     Task 22e).  When ``from`` ends in a ``many``
@@ -133,6 +145,7 @@ import base64
 import contextlib
 import contextvars
 import copy
+import datetime
 import functools
 from collections.abc import Mapping
 from typing import NamedTuple
@@ -159,17 +172,17 @@ from .classes import IntentContext
 from .migrations import check_value_type
 from .descriptors import RegistryReader
 from .statements import is_catalog_computed
-from .expressions import (AGGREGATES, Reader, counting_skipped, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
+from .expressions import (AGGREGATES, Periods, Reader, counting_skipped, in_period, instant_of_kind, reading_periods, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
-           "query_stored", "scrubbed", "is_evaluation_failure"]
+           "query_stored", "scrubbed", "is_evaluation_failure", "VALID_AT_WITHOUT_CATALOG"]
 
 #: The end cardinalities that hold one target; the others hold a collection.
 _SINGLE = frozenset({"one", "0..1"})
 #: The keys of a query tree (spec section 11).
 _QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "group_by", "order_by", "limit", "as_of",
-                         "since"})
+                         "since", "valid_at"})
 
 
 #: The refusal of a ``since`` where no catalog is read (raw mode, the stored structure alone): a definition lives in
@@ -177,6 +190,13 @@ _QUERY_KEYS = frozenset({"from", "of_type", "where", "select", "aggregate", "gro
 SINCE_WITHOUT_CATALOG = ("A query's 'since' compares the definitions of the model at two versions, and without the "
                          "semantic catalog (raw mode, the stored structure alone) there are no definitions to compare: "
                          "query without 'since'")
+
+
+#: The refusal of a ``valid_at`` where no catalog is read (raw mode): the periods of the records are declared by the
+#: catalog (D109).
+VALID_AT_WITHOUT_CATALOG = ("A query's 'valid_at' reads the records whose period holds at that instant, and without "
+                            "the semantic catalog (raw mode, the stored structure alone) no type declares a period: "
+                            "query without 'valid_at'")
 
 
 def _invalid(detail: str) -> ProtoValidationError:
@@ -346,7 +366,7 @@ class _EndIndex:
         self.member_type = element["target"]
         self.inverse = element.get("inverse")
         self.ordered = bool(element.get("ordered"))
-        self.records = schema.is_relationship(self.member_type)
+        self.records = schema.is_relationship(self.member_type) and not schema.identified(self.member_type)
         self.indexes, self.key, self.refusal = [], None, None
         where = f"The end {end!r} of {owner!r}"
         if element.get("binding", "identity") != "identity":
@@ -386,8 +406,10 @@ class _EndIndex:
                             f"one of them lacks")
             return
         if plain and not self.records:
+            held = "the handles of the identified relationship's atoms" if schema.identified(self.member_type) \
+                else "entity handles"
             self.refusal = (f"{where}: the index paths {[p for _, p in plain]} index stored attributes of records, and "
-                            f"this end holds entity handles")
+                            f"this end holds {held}")
             return
         self.indexes = [(self.key.index, "key")] if self.key is not None else plain
 
@@ -529,6 +551,10 @@ class Schema:
     def is_relationship(self, type_name: str) -> bool:
         return "roles" in self.model["entities"].get(type_name, {})
 
+    def identified(self, type_name: str) -> bool:
+        """Whether ``type_name`` is an identified relationship: its atoms live in cells of their own (D108)."""
+        return bool(self.model["entities"].get(type_name, {}).get("identified"))
+
     def element(self, type_name: str, name: str):
         return self._elements.get(type_name, {}).get(name)
 
@@ -624,7 +650,8 @@ class Schema:
 
 class Version:
     """A version of an entity or a relationship atom, as a semantic session gives it (see "Versions and
-    navigation" in the module docstring).  Immutable."""
+    navigation" in the module docstring).  Immutable.  The version of an atom of an identified relationship has
+    an ``entity``, its cell's handle (D108)."""
 
     __slots__ = ("_session", "_record", "_entity", "_bound", "_stored")
 
@@ -645,7 +672,8 @@ class Version:
 
     @property
     def entity(self) -> MutableObject | None:
-        """The handle of the entity this is a version of; ``None`` for a relationship atom."""
+        """The handle of the entity this is a version of (or of the identified relationship atom, D108); ``None`` for
+        an atom of a relationship that is not identified."""
         return self._entity
 
     @property
@@ -673,7 +701,8 @@ class Version:
     def _identity(self, where: str) -> MutableObject:
         if self._entity is None:
             raise ProtoValidationError(f"{where}: a relationship atom has no identity, so it carries no notes; name an "
-                                       f"entity")
+                                       f"entity, or declare the relationship __identified__ = True so that its atoms "
+                                       f"live in cells of their own")
         return self._entity
 
     def __getitem__(self, name: str):
@@ -876,6 +905,11 @@ class _ConceptReader(_SessionReader):
             return self._convert(found)     # an atom or a bound version; a handle's cell is converted by cell()
         return found
 
+    def period(self, element):
+        """The period (``validity``, D109) the catalog declares for the type of ``element``, or ``None``."""
+        type_name = getattr(type(element), "__type_name__", None)
+        return self._schema.entity(type_name).get("validity") if self._schema.has(type_name) else None
+
     def _moved(self, element, name: str):
         """``(value, name)``: the value ``element`` stores for ``name`` under its storage key (an alias or a moved key,
         decision D78) and the element's current name, or ``(MISSING, current name)``; a retired name is refused."""
@@ -1032,7 +1066,8 @@ class Operations:
         if isinstance(value, Version) and value.entity is not None:
             return value.entity
         if isinstance(value, Version):
-            raise _invalid(f"{where}: a relationship atom has no identity; name an entity")
+            raise _invalid(f"{where}: a relationship atom has no identity; name an entity, or declare the relationship "
+                           f"__identified__ = True so that its atoms live in cells of their own")
         raise _invalid(f"{where}: an entity is given by its handle (MutableObject) or a version obtained from the "
                        f"session, not {type(value).__name__}")
 
@@ -1360,9 +1395,11 @@ class Operations:
             if element.get("kind") != "computed_stored":
                 continue
             over = self.schema.element(type_name, element["expression"]["ast"][1])
-            if self.schema.is_relationship(type_name) or over is None or single_end(over):
+            if self.schema.is_relationship(type_name) and not self.schema.identified(type_name) or over is None \
+                    or single_end(over):
                 raise ProtoNotSupportedError(f"{where}: the maintained aggregate {element['name']!r} of {type_name!r} "
-                                             f"is maintained over a many end of an entity only")
+                                             f"is maintained over a many end of an entity or of an identified "
+                                             f"relationship only (the atoms of another relationship never change)")
             out[element["name"]] = 0       # the integer 0 of the format; a read gives it in its kind (D89)
         return out
 
@@ -1411,6 +1448,9 @@ class Operations:
             if element is None:
                 raise _invalid(f"{where}: {type_name!r} has no attribute or role {name!r}")
             kind = _kind(element)
+            if kind == "role" and element.get("participant"):
+                raise _invalid(f"{where}: {name!r} is a role of the relationship {type_name!r}, and an atom keeps its "
+                               f"roles (a new one would move it between ends): unrelate it and relate a new atom")
             if kind == "role":
                 raise _invalid(f"{where}: {name!r} is a role of {type_name!r}; change it with link and unlink")
             if kind != "field":
@@ -1533,7 +1573,8 @@ class Operations:
         if stray:
             raise _invalid(f"{where}: {stray} are ends of {type_name!r}, not its roles; a relationship atom is "
                            f"created with its roles and fields")
-        self._initial_aggregates(type_name, where)
+        identified = self.schema.identified(type_name)
+        aggregates = self._initial_aggregates(type_name, where)
         values, owners, holders = {}, [], []
         for name in roles:
             element = self.schema.element(type_name, name)
@@ -1546,15 +1587,76 @@ class Operations:
                 self.schema.end_index(target_type, inverse).check()
                 owners.append((handle, inverse))
         with self.reading():
-            atom = cls(**self.schema.keys(type_name, fields), **values)
-            # A rule the model calls structural holds on every atom (Task 22c): an atom never changes, so its
-            # invariants are checked here, where it is created, and again at the commit that adds it.
-            # The error names the entity of the atom's first role (an atom has no identity of its own).
-            _constraints.check_atom(self.schema.model, type_name, atom, holders[0].name, self.reader)
+            atom = cls(**self.schema.keys(type_name, fields), **values, **(aggregates if identified else {}))
+            if not identified:
+                # A rule the model calls structural holds on every atom (Task 22c): an atom never changes, so its
+                # invariants are checked here, where it is created, and again at the commit that adds it.
+                # The error names the entity of the atom's first role (an atom has no identity of its own).  An
+                # identified atom is a cell: the operation checks it as it checks an entity it writes (D108).
+                _constraints.check_atom(self.schema.model, type_name, atom, holders[0].name, self.reader)
+        member = self.session._store().new_mutable(self.session._new_cell(type_name), atom) if identified else atom
         for handle, inverse in owners:
             record, target_type = self.record(handle, where)
-            self._write(handle, record, self._with_member(record, target_type, inverse, atom, atom, True, fresh=True))
-        return Version(self.session, atom, None)
+            self._write(handle, record, self._with_member(record, target_type, inverse, member, atom, True, fresh=True))
+        return Version(self.session, atom, member if identified else None)
+
+    @_atomic
+    def supersede(self, atom, at, changes: Mapping) -> Version:
+        """:meth:`SemanticSession.supersede`: end the period of the identified atom ``atom`` at ``at`` and relate its
+        successor from ``at`` with ``changes`` (D109)."""
+        where = "supersede"
+        if is_atom(atom) and not isinstance(atom, Version):
+            atom = Version(self.session, atom, None)
+        handle = self.handle(atom, where)
+        record, type_name = self.record(handle, where)
+        entity = self.schema.entity(type_name)
+        period = entity.get("validity")
+        if not period:
+            raise _invalid(f"{where}: {type_name!r} has no period, so nothing of it starts or ends in the world; "
+                           f"declare __validity__ = Validity(...) on it, or change it with update")
+        if "roles" not in entity:
+            raise _invalid(
+                f"{where}: {type_name!r} is an entity type, and an entity's period is its existence: it is never "
+                f"superseded by another entity.  End it with an update of its end field (update(handle, "
+                f"{period['end']}=...)); a change of its values is an update")
+        start, end = _constraints.period_of(entity, record, self.reader)
+        if not instant_of_kind(at, period["kind"]):
+            raise _invalid(f"{where}: the period of {type_name!r} is of {period['kind']}s, so the instant of the change "
+                           f"is a {period['kind']}, not {describe_operand(at)}")
+        inside = start is not MISSING and start is not None and start < at and \
+            (end is MISSING or end is None or at < end)
+        if not inside:
+            raise _invalid(f"{where}: the change happens at an instant inside the period of the atom (after its "
+                           f"{period['start']} and before its {period['end']}, when it has one), so that the atom "
+                           f"holds until then and its successor from then on")
+        roles = {role["name"] for role in entity["roles"]}
+        written = {}
+        for given_name, value in changes.items():
+            name = self.schema.written_name(type_name, given_name, where)
+            if name in roles:
+                raise _invalid(f"{where}: {name!r} is one of the roles of {type_name!r}; the successor keeps the roles "
+                               f"of the atom it supersedes (unrelate the atom and relate a new one to change them)")
+            if name in (period["start"], period["end"]):
+                raise _invalid(f"{where}: {name!r} bounds the period, which supersede sets: the atom ends at the "
+                               f"instant given and its successor starts there; correct a period with update")
+            written[name] = value
+        fields = {}
+        for name, element in self.schema.elements(type_name).items():
+            if _kind(element) != "field":
+                continue
+            value = _stored_step(record, self.schema.key(type_name, name))
+            if value is not MISSING:
+                fields[name] = value
+        fields.update(written)
+        fields[period["start"]] = at
+        fields.pop(period["end"], None)
+        if end is not MISSING and end is not None:
+            fields[period["end"]] = end
+        for name in roles:
+            value = _stored_step(record, self.schema.key(type_name, name))
+            fields[name] = _handle_of(value)
+        self.update(handle, {period["end"]: at})
+        return self.relate(type_name, fields)
 
     @_atomic
     def unrelate(self, atom, given: Mapping) -> None:
@@ -1564,15 +1666,23 @@ class Operations:
         or a read gave it; ``given`` is then empty), or the relationship's type name with every role and, to tell
         atoms apart, some of its fields in ``given``: exactly one atom must match.  The commit checks what any write
         is checked against (a lower bound of an end, ``one`` or ``1..*``, and the rest of the catalog).  A stored atom
-        record (an intent's receiver reads its ends as records) is taken as its version."""
+        record (an intent's receiver reads its ends as records) is taken as its version.  An atom of an identified
+        relationship (D108) is also given by its cell's handle; its handle leaves every end and its cell is removed
+        (:meth:`_unrelate_identified`)."""
         if is_atom(atom) and not isinstance(atom, Version):
             atom = Version(self.session, atom, None)
+        if isinstance(atom, MutableObject):
+            atom = self.get(atom)
         if isinstance(atom, Version):
             where = "unrelate"
             if given:
                 raise _invalid(f"{where}: an atom given by its version takes nothing else")
             if atom.entity is not None:
-                raise _invalid(f"{where}: {atom.entity.name!r} is an entity, not a relationship atom")
+                record, type_name = self.record(atom.entity, where)
+                if not self.schema.identified(type_name):
+                    raise _invalid(f"{where}: {atom.entity.name!r} is an entity, not a relationship atom")
+                self._unrelate_identified(atom.entity, record, type_name, where)
+                return
             record = atom.record
             type_name = getattr(type(record), "__type_name__", None)
             entity = self.schema.entity(type_name) if self.schema.has(type_name) else None
@@ -1601,13 +1711,19 @@ class Operations:
             if not ends:
                 raise _invalid(f"{where}: no end holds the atoms of {type_name!r} (no role has an inverse)")
             owner, owner_record, owner_type, end = ends[0]
-            matches = [a for a in _constraints._end_atoms(owner_record, self.schema.element(owner_type, end))
+            matches = [(name, a) for name, a in _constraints._end_members(
+                           owner_record, self.schema.element(owner_type, end), self.reader)
                        if all(_handle_of(_stored_step(a, r)) == targets[r] for r in roles)
                        and all(_same_value(self._evaluate(["attr", f], a), v) for f, v in fields.items())]
             if len(matches) != 1:
                 raise _invalid(f"{where}: {len(matches)} atoms of {type_name!r} match the roles and fields given; "
                                f"exactly one must (give more fields, or the atom's version)")
-            wanted = _identity(matches[0])
+            name, found = matches[0]
+            if name is not None:            # an identified atom, read from its cell (D108)
+                handle = MutableObject(name)
+                self._unrelate_identified(handle, found, getattr(type(found), "__type_name__", None), where)
+                return
+            wanted = _identity(found)
         else:
             raise _invalid(f"unrelate takes the version of a relationship atom or a relationship's type name, not "
                            f"{type(atom).__name__}")
@@ -1618,6 +1734,28 @@ class Operations:
                 raise _invalid(f"{where}: the end {end!r} of {owner.name!r} does not hold the atom (it was unrelated, "
                                f"or never related)")
             self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, found, found, False))
+
+    def _unrelate_identified(self, handle: MutableObject, record, type_name: str, where: str) -> None:
+        """Remove the identified atom ``handle`` (whose record is ``record``, of ``type_name``) from every end that
+        holds it, moving their aggregates, and remove its cell (earlier versions keep it; D108).  Refused while one of
+        the atom's own ends holds something: an atom of another relationship that names it, or a link, would be left
+        designating a cell that no longer exists."""
+        for name, element in self.schema.elements(type_name).items():
+            if "target" not in element or element.get("participant"):
+                continue
+            value = _stored_step(record, self.schema.key(type_name, name))
+            held = not _unset(value) and (single_end(element) or value.count > 0)
+            if held:
+                what = "the atoms of a relationship that names it" if self.schema.is_relationship(element["target"]) \
+                    else "links to it"
+                raise _invalid(f"{where}: the end {name!r} of {handle.name!r} holds {what}; unrelate or unlink them "
+                               f"first, then unrelate the atom")
+        entity = self.schema.entity(type_name)
+        ends = self._atom_ends(type_name, entity, {r["name"]: _handle_of(_stored_step(record, r["name"]))
+                                                   for r in entity["roles"]}, where)
+        for owner, owner_record, owner_type, end in ends:
+            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, handle, record, False))
+        self.session._store().remove_mutable(handle.name)
 
     def _atom_ends(self, type_name: str, entity: Mapping, targets: Mapping, where: str) -> list:
         """``(owner handle, owner record, owner type, end name)`` of each end that holds the atoms of ``type_name``:
@@ -1699,13 +1837,14 @@ class Operations:
         model = self.schema.model["entities"]
         broken = []             # (holder type, end name, the role of the atoms it holds or None, declared target)
         for owner, entity in model.items():
-            if entity.get("retired") or "roles" in entity:
+            # An identified relationship's atoms are cells (D108): their roles are read there, as an entity's ends.
+            if entity.get("retired") or _constraints.atoms_in_ends(entity):
                 continue
             for element in self.schema.elements(owner).values():
                 if "target" not in element or element.get("inherited_from"):
                     continue
                 target = element["target"]
-                if self.schema.is_relationship(target):
+                if self.schema.is_relationship(target) and not self.schema.identified(target):
                     for role in model[target].get("roles", ()):
                         if role.get("inverse") or role["name"] == element.get("inverse"):
                             continue
@@ -1942,6 +2081,8 @@ class Operations:
                                   "alone, start at a cell or a root"))
         if "since" in tree and (self.schema is None or self.session is None):
             raise _plain(_invalid(SINCE_WITHOUT_CATALOG))
+        if "valid_at" in tree and self.schema is None:
+            raise _plain(_invalid(VALID_AT_WITHOUT_CATALOG))
         if self.schema is not None:
             self.check_declared(tree)
         # Resolved before anything is read: a 'since' that names no earlier version of this one is refused first.
@@ -1955,9 +2096,79 @@ class Operations:
         finally:
             self.reader = session_reader
 
+    def _periods(self, tree) -> Periods | None:
+        """The periods the query ``tree`` reads (D109; catalog mode, else ``None``): every type with a period, the
+        tree's ``valid_at`` (``None`` when it has none), and the maintained aggregates over members with a period,
+        which a query at a date computes at that date."""
+        if self.schema is None:
+            return None
+        entities = self.schema.model["entities"]
+        periods = {name: entity["validity"] for name, entity in entities.items() if entity.get("validity")}
+        if not periods:
+            return None
+        recomputed = set()
+        for name, entity in entities.items():
+            for element in entity.get("attributes", ()):
+                if element.get("kind") != "computed_stored":
+                    continue
+                over = self.schema.element(name, element["expression"]["ast"][1])
+                target = None if over is None else over.get("target")
+                if target is not None and any(t in periods for t in self.schema.subtypes(target)):
+                    recomputed.add((name, element["name"]))
+        return Periods(tree.get("valid_at"), periods, recomputed)
+
+    def period_types(self, tree) -> list:
+        """The types with a period (D109) whose records the query ``tree`` reads, as the catalog tells before anything
+        is read, in name order: its members' type (``of_type``, or the type its ``from`` reaches) and its subtypes,
+        the targets of the roles its ``from`` crosses, and every type its terms (selected paths included) read or
+        reach through a role, through the expressions of the computed elements they read (catalog mode)."""
+        entities = self.schema.model["entities"]
+        found: set = set()
+
+        def add(type_name) -> None:
+            if isinstance(type_name, str) and self.schema.has(type_name):
+                found.update(t for t in self.schema.subtypes(type_name) if entities[t].get("validity"))
+        used, base = self._static_types(tree["from"])
+        base = tree.get("of_type") or base
+        add(base)
+        for owner, role in used:
+            add((self.schema.element(owner, role) or {}).get("target"))
+        members = sorted(self.schema.subtypes(base)) if base is not None and self.schema.has(base) else []
+        for read in _rules._tree_reads(self.schema.model, members, tree, select=True).found:
+            add(read.type_name)
+            if read.element is not None:
+                add(read.element.get("target"))
+        return sorted(found)
+
+    def _check_valid_at(self, tree) -> None:
+        """Refuse, before anything is read, a ``valid_at`` of another kind than the period of a type the query
+        reads (D109), and the operator ``valid_at`` on records of a type without a period or at an instant of another
+        kind (catalog mode)."""
+        entities = self.schema.model["entities"]
+        if "valid_at" in tree:
+            for type_name in self.period_types(tree):
+                kind = entities[type_name]["validity"]["kind"]
+                if not instant_of_kind(tree["valid_at"], kind):
+                    raise _plain(_invalid(f"A query's 'valid_at' is the instant it reads the world at, and the period "
+                                          f"of {type_name!r} is of {kind}s: give 'valid_at' as a {kind}, not "
+                                          f"{describe_operand(tree['valid_at'])}"))
+        base = tree.get("of_type") or self._static_types(tree["from"])[1]
+        terms = [(_WHERE, tree.get("where"))]
+        aggregate = tree.get("aggregate")
+        if aggregate and len(aggregate) > 1:
+            terms.append((_AGGREGATE, aggregate[1]))
+        terms += [(_GROUP, term) for term in tree.get("group_by") or ()]
+        terms += [(_ORDER, term) for term, _ in tree.get("order_by") or () if term != "aggregate"]
+        for part, term in terms:
+            found = None if term is None else _kinds.period_refusal(entities, base, term)
+            if found is not None:
+                raise _plain(_invalid(f"{part}: {found}"))
+
     def _query(self, tree, version, origin, where, select, aggregate, of_type, with_members, selection,
                since=None) -> dict:
-        with self.reading(), counting_skipped() as skipped:
+        periods = self._periods(tree)
+        reading = reading_periods(periods) if periods is not None else contextlib.nullcontext()
+        with self.reading(), counting_skipped() as skipped, reading:
             members, explain, member_type, used = self._members(origin, where)
             if of_type is not None:
                 allowed = self.schema.subtypes(of_type) if self.schema is not None else frozenset({of_type})
@@ -2003,6 +2214,10 @@ class Operations:
                   "terms": terms}
         caveats = [] if self.schema is None or self.session is None else \
             _rules.query_caveats(self.schema.model, types, tree, self.session.reports, self.session.write_reports)
+        if periods is not None and periods.instant is None:
+            # A read of records with a period at no date reads every period: said once per type (D109).
+            caveats += [{"kind": "valid_time_unrestricted", "type_name": type_name}
+                        for type_name in sorted(set(self.period_types(tree)) | periods.seen)]
         if since is not None:
             caveats += self.session._definition_caveats(self.schema.model, types, tree, since)
         caveats += _skipped_caveats(tree, skipped)
@@ -2022,6 +2237,7 @@ class Operations:
         if tree["from"][0] == "extent":
             self.schema.entity(tree["from"][1])
         self._check_declared(tree["from"], of_type, tree)
+        self._check_valid_at(tree)
 
     def _check_declared(self, origin, of_type, tree) -> None:
         """Refuse, before anything is read, a step of the ``from`` path or a term whose path names an attribute or
@@ -2116,7 +2332,8 @@ class Operations:
             if record is None or getattr(type(record), "__type_name__", None) not in kinds:
                 continue
             reached(None, name, record)
-            out.append((MutableObject(name), record))
+            if in_period(record):           # at a query's date, a record outside its period is not read (D109)
+                out.append((MutableObject(name), record))
         return out
 
     def _reached(self, raws, holder=None, step=None, out=None, seen=None) -> list:
@@ -2131,7 +2348,7 @@ class Operations:
                 followed = seen[key]
             else:
                 followed = seen[key] = self.reader.follow(raw)
-                if followed is not MISSING:
+                if followed is not MISSING and in_period(followed):
                     out.append((raw, followed))
             if holder is not None and followed is not MISSING:
                 reached(holder, step, followed)
@@ -2591,6 +2808,10 @@ def check_query(tree) -> None:
     of_type = tree.get("of_type")
     if of_type is not None and (not isinstance(of_type, str) or not of_type):
         raise _invalid(f"A query's 'of_type' is a type name, not {of_type!r}")
+    if "valid_at" in tree and not isinstance(tree["valid_at"], datetime.date):
+        raise _invalid(f"A query's 'valid_at' is the instant it reads the world at: a date or a datetime, of the kind "
+                       f"of the periods it reads (an agent gives it as ISO 8601 text), not "
+                       f"{describe_operand(tree['valid_at'])}")
     if "since" in tree:
         since = tree["since"]
         if not (isinstance(since, str) and since) and not (type(since) is int and since >= 0):

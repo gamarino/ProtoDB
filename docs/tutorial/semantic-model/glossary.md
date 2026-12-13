@@ -184,7 +184,14 @@ version, read from the commits' *attribution*: the attribution's `source` when t
 
 ### data module
 A module whose content is data: a `data_extension` *statement* that declares fields, roles, computed attributes
-or operational rules without code. Taught in [12](12-data-modules-and-notes.md).
+or operational rules without code, or a `data_type` statement that declares a new entity type. Taught in
+[12](12-data-modules-and-notes.md).
+
+### data type
+An entity type declared by a `data_type` *statement* (`declare_type`) instead of by code: its supertypes, fields,
+computed attributes, roles and rules. Once accepted, its records are created, read, queried, noted and reclassified
+like a code type's, and their class is built from the catalog, so a process with no code for the type reads them.
+Its name is perennial: a migration retires it, nothing retracts it. Taught in [12](12-data-modules-and-notes.md).
 
 ### defined_concept
 A *statement* kind that adds a read-only attribute evaluated from an expression; replacing it changes what every
@@ -292,6 +299,11 @@ did, why, in which version and under whose *attribution*, screened like `describ
 the model as an earlier version declared it. Taught in [15](15-agent-over-the-model.md).
 
 ## I
+
+### identified relationship
+A relationship declared `__identified__ = True`: each of its atoms lives in a cell of its own, so it is updated in
+place, read as of any version, carries notes and may be the target of another relationship's role. Taught in
+[13a](13a-identity-and-valid-time.md).
 
 ### install
 `tr.install_module(name)`: a commit that composes the module (and those it depends on) into the *catalog*. An
@@ -549,6 +561,12 @@ the company's currency"); when the source is a path of the entity, `check_query`
 and when it cannot check the unit (the source is not a path, or reaches an entity), it says "unit not checked". Taught in [1](01-declaring-a-model.md) and [8](08-one-question-one-tree.md).
 
 ## V
+
+### valid time
+When a fact was true in the world, as opposed to when the database learned it (the *version*, read with an *as-of
+read*). A type declares a period with `__validity__ = Validity(...)`; a query reads the world at a date with
+`valid_at`; a change in the world is a `supersede`, a correction an `update`. Taught in
+[13a](13a-identity-and-valid-time.md).
 
 ### validation report
 The result of an *audit*: the rule, the version checked, counts of checked, conforming and exempted entities, and

@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``09d5e5440f5cafc2bb4dd5fddaf65a310e211685ccbf67c3a2dd527f37c28768``. ``test_conformance.py`` checks that the committed files
+of that list file is ``096d186457b2ae4d086586b44a38a1fe1bff388c4024864364573681366f5cdf``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1752,12 +1752,19 @@ parents (no ``p``).
      - ``type_name``; ``supertypes``; ``meaning``; ``label``; ``help``; ``synonyms``; ``key``;
        ``attributes`` (refs to Attribute and Role records); ``intents``; ``constraints``;
        ``certification``; ``provenance``; ``retired`` (D78: a ``retire`` migration composed it; like ``level``
-       it puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_).
+       it puts the record in the feature ``semantic_evolution``, version 8, `Migrations`_). ``validity`` (D109; a
+       ``@map`` ``{start, end, kind}``, omitted when the type has no period), written after ``key_enforced`` and
+       before ``ext``: the record period of the type (`Valid time`_); it too puts the record in
+       ``semantic_evolution``, version 8.
    * - ``proto_db.catalog.Relationship``
      - The Entity fields plus ``roles``: refs to its Role records, two or more, each with
        ``participant`` true. Its ``attributes`` hold its other elements. Its ``key`` (Task 21, D84) is enforced when
        ``key_enforced`` is true (bool, omitted when false), which puts the record in the feature
        ``semantic_evolution``, version 8; a key without it is described only (`Generalization and enumerations`_).
+       ``identified`` (D108; bool, omitted when false), written after ``key_enforced`` and before ``ext``: each atom
+       of the relationship lives in a cell of its own and every end holds its handle (`Relationship identity`_); it
+       too puts the record in ``semantic_evolution``, version 8. ``validity`` (D109), written after ``identified``
+       and before ``ext``: the record period of an identified relationship (`Valid time`_), as an Entity's.
    * - ``proto_db.catalog.Attribute``
      - ``name``; ``inherited_from``; ``kind`` (``field``, ``computed`` or ``computed_stored``);
        ``value_type``; ``values``; ``required``; ``default``; ``unit``; ``indexed``;
@@ -2060,7 +2067,16 @@ Traversal ``["via", origin, role, role...]``
     ``key`` (its key, absent when the key is MISSING); the hop takes the ``member``, so a traversal
     yields members, never entries.
 
-Reserved, not specified by this revision: ``exists``, ``all``, ``reach`` and ``valid_at``. A reader that meets an operator it does not implement
+Valid time ``["valid_at", instant]`` (D109)
+    A predicate on the current element: true when the element is a record of a type with a period (`Valid time`_)
+    whose start is at or before ``instant`` and whose end, when it has one, is after it (``start <= instant < end``);
+    false when the record has no start. ``instant`` is an expression whose value is of the period's kind (a date that
+    is not a datetime, or a datetime); a value of another kind, and an element whose type declares no period, raise
+    ``ProtoValidationError``. A writer refuses it, when the expression is installed or a query is checked, on records
+    of a type that declares no period.
+
+Reserved, not specified by this revision: ``exists``, ``all`` and ``reach`` (``valid_at`` was reserved until D109
+specified it). A reader that meets an operator it does not implement
 **MUST** raise ``ProtoNotSupportedError``. A text form (``"committed <= credit_limit"``) is a
 convenience of one language that is parsed into this tree; it is never stored.
 
@@ -2121,7 +2137,9 @@ read it as specified.
   never by their canonical bytes. Over a ``one`` end, or on a relationship, a maintained aggregate
   is not specified by this revision.
 * **Relationships.** A relationship atom is created with every one of its roles and its required
-  fields; an atom never changes, so a role it lacks could never be added later.
+  fields; an atom never changes, so a role it lacks could never be added later. The atom of an identified
+  relationship (`Relationship identity`_) is the exception: it lives in a cell, its fields are updated as an
+  entity's (never its roles), and its cell is removed when it is unrelated.
 * **Version-bound roles** (``binding="version"``). The ``version`` of a bound reference is the
   target's **field version**, current when the operation is applied in the transaction's view,
   and validated at commit by the precondition on the target's cell. The rule
@@ -2422,6 +2440,26 @@ included; of a type it states only ``meaning``, ``label``, ``help`` and ``synony
 ``catalog/data-extensions-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with the
 statements of ``data_extensions_model.json`` (README step 21).
 
+**Data types** (D110). A ``data_type`` statement (subject the name of a new entity type, a type name of the
+grammar of `Type names (D57)`_ that no type and no enumeration of the model holds; no ``qualifiers``) has as ``value`` a ref
+to an Extension record whose ``module`` is ``data:<module>``, whose ``extends`` is the subject and whose ``entity``
+map states the kind ``entity`` (the default, so a stored record may omit it), optionally ``supertypes`` (entity types
+of the model: a type of the code layer or a data type that composes before it) and the descriptive entity-level
+fields. It is single-valued, and a writer never retracts nor replaces one. Layer 2 folds the ``data_type`` and
+``data_extension`` statements in force together, in commit order, each as the Module item described under data
+extensions, so a data type composes as a type a module declares (its supertypes linearize as a module's, its
+elements are inherited by its subtypes, a role's inverse end is created on its target), and a later data extension
+may extend it. The rules of a data extension hold for its elements, but for the elements a data type declares on
+itself in its own statement, which may be ``required`` fields, roles with cardinality ``one`` or ``1..*`` and
+enforced constraints (a new type has no stored records); an inverse end it creates on another type follows the
+data-extension rule. Its entity's ``provenance`` starts with ``data:<module>``. A type may thus be declared **by the
+catalog alone**: no code declares it, and records of it are written under its name as every record is. A reader
+that has no class of its own for a type of the composed catalog whose ``provenance`` starts with ``data:`` MUST
+build its record type from the catalog (the type's elements, its supertypes' types as its parents), and MUST NOT
+read its records as opaque atoms of another implementation. When the code layer also declares the type (code
+installed after the data type was accepted), the composition is malformed unless that code states the same
+supertypes and the same elements, each with the same structural fields (the stored catalog wins).
+
 **Rule statements** (D77). ``rule_level`` (subject ``Type.constraint``, ``value`` one of ``described``,
 ``warned``, ``audited``) sets the ``level`` of that rule and of the copies of it in subtypes by the precedence of
 ``definition`` (the most specific element wins whatever the commit order), on a rule whose ``enforced`` is false
@@ -2553,6 +2591,44 @@ its composed Constraint carries ``atoms_enforced``: composed from a Module item 
 ``tighten`` of the rule, whose ``to`` states it after an audit of the stored atoms. A Module item a writer stored
 before relationship invariants were enforced has none, so its invariants stay described (an upgrade never makes stored
 data stricter) until such a ``tighten`` enforces them.
+
+.. _Relationship identity:
+
+**Relationship identity.** A ``Relationship`` record (and the ``entity`` map of an ``Extension`` of a relationship)
+may carry ``identified`` (D108; bool, default false, omitted when false). It is structural and inherited: a type is identified when a type of
+its linearization states it, every root of its linearization (a type without supertypes) then states it, and an
+entity type never states it. Each atom of an identified relationship is a record of the relationship's type in a
+mutable cell of its own, named ``<type name>#<32 hex digits>`` as an entity's cell (R260); every end that holds the
+atom holds the cell's ``MutableObject`` handle (for an end with a maintained key, the entry ``{member, key}`` whose
+``member`` is the handle), never the atom. The value kinds are those of entities: no new record type and no new
+format version. A relationship whose record does not carry ``identified`` stores its atoms inside the ends, as
+before, byte for byte. A writer **MUST** refuse a module install that changes ``identified`` on a stored relationship
+while one atom of it is stored (the stored atoms would have to move between ends and cells, which no migration of this
+revision does), and a ``relation_to_relationship`` migration to an identified relationship. A Relationship record or
+an Extension that carries ``identified`` uses ``semantic_evolution`` beside ``catalog`` (version 8), decided from its
+bytes.
+
+.. _Valid time:
+
+**Valid time.** An ``Entity`` record, a ``Relationship`` record that carries ``identified``, and the ``entity`` map
+of an ``Extension`` of either may carry ``validity`` (D109): a ``@map`` ``{"start": name, "end": name, "kind":
+"date" | "datetime"}``, omitted when the type has no period. It declares the record period of the type, half-open
+``[start, end)``: ``start`` and ``end`` name two stored fields (``Attribute`` records of kind ``field``) whose
+``value_type`` is ``kind``; a record holds from the value of its start field until before the value of its end
+field, and an end that is absent or nil is open (no upper bound). It is structural and inherited: a type has a period
+when a type of its linearization states one, every type of the linearization that states one states the same map,
+every root of the linearization states it, and a relationship that is not identified never states one (its atoms never
+change, so their periods could never end). The stored data uses the existing value kinds (dates or datetimes in the
+two fields): no new record type and no new format version; a type whose record does not carry ``validity`` is read
+and written as before, byte for byte. A writer **MUST** refuse a write that leaves a record's start without a value
+or gives it an end that is not later than its start (``ProtoConstraintError`` named ``<type>.validity``, or the
+start field's required rule); for a relationship with an enforced key and a period, two atoms of one key value at the
+end of the key's first role are a duplicate only when their periods overlap (each starts before the other ends). A
+writer **MUST** refuse a module install that changes the period of a stored type while one record of it is stored. A
+query that reads at an instant (the agent interface's ``valid_at``) keeps, at every read of a member (an extent, a
+``via`` hop, an aggregate's members, a role a path follows), only the records whose period holds then; records of a
+type without a period are unaffected. An Entity or Relationship record, or an Extension, that carries ``validity`` uses
+``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes.
 
 **Lifecycles.** An ``Attribute`` of kind ``field`` with ``values`` may carry ``transitions`` (Task 21): each key a
 declared value, each listing one or more distinct declared values (a state without transitions is final and is not a
@@ -3160,8 +3236,9 @@ Every change since format 1 and how a reader of this revision treats data writte
        ``aliases`` or ``retired`` and an ``Entity`` or ``Relationship`` that carries ``retired``; the ER and UML
        additions of D84: ``Enumeration`` (alias 39), the ``enumerations`` of a ``SemanticCatalog`` or ``Module``, an
        ``Attribute``'s ``enumeration`` or ``transitions``, a type's ``abstract``, ``complete`` or ``disjoint_with``, a
-       ``Relationship``'s ``key_enforced``, a ``Module``'s ``keys_enforced`` and ``invariants_enforced``, a
-       ``Constraint``'s ``atoms_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
+       ``Relationship``'s ``key_enforced`` and ``identified`` (D108), an ``Entity``'s or a ``Relationship``'s
+       ``validity`` (D109), a ``Module``'s ``keys_enforced`` and
+       ``invariants_enforced``, a ``Constraint``'s ``atoms_enforced`` and a ``Role``'s bounded cardinality (`Generalization and enumerations`_; `Evolving semantic model (format 8)`_). A record of one of them is version 8, and so is every later root of its space; data that
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it

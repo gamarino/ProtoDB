@@ -198,7 +198,8 @@ Evolving the model:
 10. [Rules and reports](docs/tutorial/semantic-model/10-rules-and-reports.md).
 11. [Migrations](docs/tutorial/semantic-model/11-migrations.md).
 12. [Data modules and notes](docs/tutorial/semantic-model/12-data-modules-and-notes.md).
-13. [Richer models](docs/tutorial/semantic-model/13-richer-models.md).
+13. [Richer models](docs/tutorial/semantic-model/13-richer-models.md), with
+    [relationships with identity, and valid time](docs/tutorial/semantic-model/13a-identity-and-valid-time.md).
 
 The capstone and the agents:
 
