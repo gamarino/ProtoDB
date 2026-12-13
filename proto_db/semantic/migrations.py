@@ -114,7 +114,7 @@ __all__ = ["MIGRATION_OPS", "MIGRATION_STATES", "BUILT_OPS", "ConversionReader",
            "aliases_of", "value_kind", "storage_key", "declared", "check_declarable", "check_free_name", "names_read",
            "filed_names", "is_retired", "reused_names", "concept_names", "subject_type", "type_migrations", "pending",
            "in_force_migration", "family_cells", "family_records", "left_to_convert", "backfill", "backfill_batch",
-           "dry_run", "check_promotable", "promote", "check_tightened"]
+           "dry_run", "conversion_failures", "check_promotable", "promote", "check_tightened"]
 
 #: The operations this revision declares and composes (a ``reclassify`` is a data write, not a statement).
 BUILT_OPS = ("rename", "change_type", "retire", "relax", "tighten", "attribute_to_role", "relation_to_relationship",
@@ -2255,8 +2255,31 @@ def audit_transaction(session) -> list:
                      if not accepts_value(element, _stored_value(element, record))]
         if violators and typed_refusal is None:
             typed_refusal = (type_name, element, violators)
+    conversion_refusal = None
+    for item in own:
+        if not _converts_fallibly(item):
+            continue
+        type_name = subject_type(final["entities"], item["subject"])
+        if type_name is None:
+            continue
+        if type_name not in families:
+            families[type_name] = family_records(final, type_name, snapshot)
+        failures = conversion_failures(session, item["value"], families[type_name][1], final)
+        if failures and conversion_refusal is None:
+            conversion_refusal = (item, failures, len(families[type_name][1]))
     for names, _ in families.values():
         _read_through(transaction, names)
+    if conversion_refusal is not None:
+        item, failures, checked = conversion_refusal
+        count = len(failures)
+        sample = ", ".join(cell for cell, _ in failures[:5]) + (", ..." if count > 5 else "")
+        raise ProtoValidationError(
+            f"The {item['value']['op']!r} migration of {item['subject']!r} cannot be accepted: its conversion fails on "
+            f"{count} of the {checked} stored record(s) of its type at version {snapshot.version} ({sample}); the "
+            f"first fails with: {failures[0][1]}.  An accepted migration is never retracted, and every read of a "
+            f"record whose conversion fails is refused, so a conversion is accepted only when it converts every stored "
+            f"record.  Declare the migration again with a conversion that handles them (migrations.dry_run lists "
+            f"each failure), or first give those records values the conversion accepts")
     if typed_refusal is not None and refusal is None:
         type_name, element, violators = typed_refusal
         count = len(violators)
@@ -2304,6 +2327,50 @@ def audit_transaction(session) -> list:
                 continue                    # a rule: audited above, with every rule this transaction makes stricter
             check_promotable(session, item["subject"], change, final)
     return Reaudited([(type_name, constraint) for type_name, constraint, _ in found], typed)
+
+
+#: The operations whose conversion of a stored record can fail: an expression's result of the wrong kind, a role's
+#: target that does not exist, a member that is not a valid atom.  A ``rename`` or a ``retire`` only moves a key.
+_FALLIBLE = frozenset({"change_type", "attribute_to_role", "relation_to_relationship", "promote_note"})
+
+
+def _converts_fallibly(item: Mapping) -> bool:
+    """Whether the statement item ``item`` is the first acceptance of a migration whose conversion can fail on a
+    stored record (a replacement only moves the state forward, so a migration is audited once, when it starts to
+    compose)."""
+    return (item["kind"] == "migration" and item["status"] == "accepted" and item["value"]["state"] == "declared"
+            and item["value"]["op"] in _FALLIBLE)
+
+
+def conversion_failures(session, target: Mapping, records, model: Mapping) -> list:
+    """``(cell, error)`` of each stored record of ``records`` (``(name, record)`` pairs) whose conversion by the
+    migration ``target`` fails, in the order given, under ``model`` and the migrations of ``session``.  The migrations
+    before ``target`` in composition order convert the record first; a record one of them already fails to convert is
+    not counted against ``target`` (it is refused on read whatever ``target`` states).  What a conversion reads beyond
+    the record (a role target's existence, the entity's notes) is read through ``session``'s source, so through a
+    transaction it records its precondition."""
+    failures = []
+    for name, record in records:
+        found = session._migrations(type(record).__type_name__, model)
+        if not any(_same_migration(m, target) for m in found):
+            found = [*found, target]
+        reader = session._conversion_reader(MutableObject(name), model)
+        current = record
+        for migration in found:
+            mine = _same_migration(migration, target)
+            try:
+                if not applies(migration, current, reader):
+                    if mine:
+                        break
+                    continue
+                current = _converted(migration, current, reader)
+            except (ProtoValidationError, ProtoNotSupportedError) as error:
+                if mine:
+                    failures.append((name, str(error)))
+                break
+            if mine:
+                break
+    return failures
 
 
 class Reaudited(NamedTuple):

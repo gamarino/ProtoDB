@@ -323,12 +323,19 @@ def test_a_conversion_reads_the_note_under_its_name(db, cells):
 
 
 def test_a_note_of_another_kind_is_refused_on_read_and_reported_by_a_dry_run(db, cells):
+    """A stored note of another kind refuses the acceptance (D106), and a dry run of the proposal names it; once the
+    entity holds the field, the note no longer converts and the acceptance goes through.  (No note of the field can be
+    written after the extension declares it, so the acceptance sees every note the promotion will convert.)"""
     db.run(lambda tr: semantic(tr).note(cells["bob"], "visits", "many"))
     accepted_extension(db, CUSTOMER, elements=[{"name": "visits", "kind": "field", "value_type": "int"}])
-    sid = promoted_note(db, CUSTOMER, "visits")
-    with pytest.raises(ProtoValidationError, match="new kind"):
-        read(db).get(cells["bob"]).visits
-    assert [f["cell"] for f in migrations.dry_run(db, sid)["failures"]] == [cells["bob"].name]
+    with pytest.raises(ProtoValidationError, match="cannot be accepted.*new kind"):
+        promoted_note(db, CUSTOMER, "visits")
+    proposal = db.run(lambda tr: semantic(tr).declare_migration("promote_note", f"{CUSTOMER}.visits"),
+                      attribution=ann)
+    assert [f["cell"] for f in migrations.dry_run(db, proposal)["failures"]] == [cells["bob"].name]
+    db.run(lambda tr: semantic(tr).update(cells["bob"], visits=2))
+    db.run(lambda tr: semantic(tr).accept(proposal), attribution=ann)
+    assert read(db).get(cells["bob"]).visits == 2
 
 
 def test_a_promotion_takes_a_stored_field(db, cells):

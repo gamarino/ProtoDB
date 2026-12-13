@@ -283,13 +283,16 @@ def test_a_change_of_type_back_to_an_earlier_kind_is_not_ambiguous(db, items):
 def test_a_conversion_whose_result_no_write_would_accept_is_refused(db, items):
     """The conversion's result is judged by the one acceptance predicate of a value type (I3; Task 22e,
     ``accepts_value``): a value no write would accept is never stored or returned."""
-    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["const", "many"])
+    with pytest.raises(ProtoValidationError, match="cannot be accepted.*new kind"):
+        changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["const", "many"])     # every stored item fails
+    changed_type(db, "acme.inv.Item.qty", "decimal", conversion=["attr", "qty"])           # an int is widened
+    db.run(lambda tr: tr.set_mutable(items[0].name, tr.get_mutable(items[0].name).with_(qty=1.5)))  # raw, old key
     s = semantic(db.new_transaction())
     with pytest.raises(ProtoValidationError, match="new kind"):
         s.get(items[0]).qty
     with pytest.raises(ProtoValidationError, match="new kind"):
         db.run(lambda tr: semantic(tr).update(items[0], qty=Decimal("1")))
-    assert raw(db, items[0]).qty == 3
+    assert raw(db, items[0]).qty == 1.5
 
 
 def test_a_conversion_whose_result_is_an_int_for_a_decimal_is_widened_like_a_write(db, items):

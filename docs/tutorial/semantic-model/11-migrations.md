@@ -362,6 +362,34 @@ Nothing was converted, all three deals failed, and the database is at the versio
 migration that converts cleanly reports the conversions instead, with a sample of the stored keys before and
 after each.
 
+The dry run is advice; the acceptance does not depend on anyone reading it. A migration is never retracted, and a
+record whose conversion fails is refused on every read, so a conversion that fails on stored data would leave the
+type unreadable with no way back through the model. The acceptance therefore runs the same evaluation as part of
+its commit, over every stored record of the type, and is refused while one fails, naming how many:
+
+```python
+from proto_db.errors import ProtoValidationError
+
+try:
+    db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
+except ProtoValidationError as refusal:
+    print(str(refusal).split(" at version")[0])
+print(db.history()[0].version == version)
+```
+
+Output:
+
+```text
+The 'change_type' migration of 'erp.Opportunity.contract_value' cannot be accepted: its conversion fails on 3 of the 3 stored record(s) of its type
+True
+```
+
+Like the promotion audit later in this chapter, it reads the type's cells through the accepting transaction, so a
+record written in the old shape while it runs conflicts the commit, whose retry audits it too. A record that only a
+raw write puts back in an old shape after the acceptance, or whose role target is removed before the backfill
+reaches it, still fails on read, as the backfill section showed; the acceptance cannot see the future, only the
+data it accepts over.
+
 ## Reclassification
 
 Some changes are not of a field but of what an entity *is*: an `Opportunity` that turned out to be a `Project`,

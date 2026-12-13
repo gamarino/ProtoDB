@@ -198,7 +198,20 @@ _expect("""
 a value of the kind 'decimal', not a 'int'
 """)
 
-# -- 11-migrations.md, line 392 ----------------------------------------
+# -- 11-migrations.md, line 370 ----------------------------------------
+from proto_db.errors import ProtoValidationError
+
+try:
+    db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "carla"})
+except ProtoValidationError as refusal:
+    print(str(refusal).split(" at version")[0])
+print(db.history()[0].version == version)
+_expect("""
+The 'change_type' migration of 'erp.Opportunity.contract_value' cannot be accepted: its conversion fails on 3 of the 3 stored record(s) of its type
+True
+""")
+
+# -- 11-migrations.md, line 420 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_sales"))
 globex = db.run(lambda tr: semantic(tr).create("erp.Company", name="Globex"))
 db.run(lambda tr: semantic(tr).reclassify(globex, "erp.KeyAccount"), attribution={"agent": "carla"})
@@ -217,7 +230,7 @@ erp.KeyAccount True Rosa Vega
 refused: the cell is named for 'erp.Company', and holds an entity of that type or one of its subtypes; 'erp.Party' is not one
 """)
 
-# -- 11-migrations.md, line 442 ----------------------------------------
+# -- 11-migrations.md, line 470 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 RULE = "erp.Opportunity.positive_amount"
@@ -257,7 +270,7 @@ proposed accepted True True 1
 refused: positive_amount
 """)
 
-# -- 11-migrations.md, line 514 ----------------------------------------
+# -- 11-migrations.md, line 542 ----------------------------------------
 import os
 import pathlib
 import subprocess
@@ -330,7 +343,7 @@ amount_cap structural, never promoted:
   Nothing stricter takes effect over stored data without an audit: declare it at level 'warned', or promote it (promote('erp.Opportunity.amount_cap', reason=...), audited over the stored data), and then the file may declare it.
 """)
 
-# -- 11-migrations.md, line 602 ----------------------------------------
+# -- 11-migrations.md, line 630 ----------------------------------------
 files_space = ObjectSpace(FileStorage(promoted.name))
 files_space.open_database("erp").run(
     lambda tr: semantic(tr).promote("erp.Opportunity.amount_cap", reason="large deals need two approvals, always"),
@@ -350,7 +363,7 @@ amount_cap audited, between the two:
   to hold it at level 'audited', accept a 'relax' migration of erp.Opportunity.amount_cap to level 'audited' (declare_migration("relax", ...) and accept), which records who loosened it and why, and then the file may declare it.
 """)
 
-# -- 11-migrations.md, line 641 ----------------------------------------
+# -- 11-migrations.md, line 669 ----------------------------------------
 old = semantic(db.snapshot_at(next(entry for entry in db.history() if entry.version == 2)))
 print([a["name"] for a in old.describe("erp.Opportunity")["attributes"] if a["name"] in ("amount", "contract_value")])
 print(old.get(deals[0]).amount)
@@ -359,7 +372,7 @@ _expect("""
 1000
 """)
 
-# -- 11-migrations.md, line 665 ----------------------------------------
+# -- 11-migrations.md, line 693 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("1100")))
 except ProtoValidationError as error:
@@ -368,7 +381,7 @@ _expect("""
 refused: 'amount' is an alias of 'contract_value' of 'erp.Opportunity', and its rename is complete: an alias is read, never written; write 'contract_value'
 """)
 
-# -- 11-migrations.md, line 690 ----------------------------------------
+# -- 11-migrations.md, line 718 ----------------------------------------
 try:
     db.run(lambda tr: semantic(tr).declare_migration("rename", "erp.Opportunity.contract_value",
                                                      to={"name": "amount"}),

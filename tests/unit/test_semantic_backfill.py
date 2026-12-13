@@ -266,6 +266,60 @@ def test_a_dry_run_reports_the_failures(db, items):
     assert all("new kind" in f["error"] for f in report["failures"]) and report["sample"] == []
 
 
+def _retyped_to_text(db, conversion) -> str:
+    return db.run(lambda tr: semantic(tr).declare_migration(
+        "change_type", "acme.inv.Item.qty", to={"value_type": "str"}, conversion=conversion))
+
+
+def test_a_migration_whose_conversion_fails_is_not_accepted(db, items):
+    """A migration is never retracted and a record whose conversion fails is refused on every read, so the acceptance
+    audits the conversion over the stored records and refuses it while one fails, naming how many and the way out.
+    Nothing is written: every item still reads, by the old kind."""
+    sid = _retyped_to_text(db, ["attr", "qty"])                 # gives an int for a text field
+    assert len(migrations.dry_run(db, sid)["failures"]) == 2
+    version = db.history()[0].version
+    with pytest.raises(ProtoValidationError, match=r"cannot be accepted: its conversion fails on 2 of the 2 stored") \
+            as refused:
+        db.run(lambda tr: semantic(tr).accept(sid), attribution=ann)
+    assert "dry_run" in str(refused.value) and "not a 'str'" in str(refused.value)
+    assert db.history()[0].version == version
+    tr = db.new_transaction()
+    assert sorted(semantic(tr).get(h).qty for h in items) == [3, 5]
+
+
+def test_a_migration_whose_conversion_converts_every_record_is_accepted(db, items):
+    """The same change of type with a conversion that gives text for every record is accepted and reads converted."""
+    sid = _retyped_to_text(db, ["const", "many"])
+    db.run(lambda tr: semantic(tr).accept(sid), attribution=ann)
+    assert semantic(db.new_transaction()).get(items[0]).qty == "many"
+
+
+def test_a_record_written_before_the_acceptance_conflicts_it(db, items):
+    """The audit reads the type's cells through the transaction: a record committed meanwhile in the old shape
+    conflicts the acceptance, whose retry audits it too."""
+    sid = _retyped_to_text(db, ["const", "many"])
+    tr = db.new_transaction(attribution=ann)
+    semantic(tr).accept(sid)
+    db.run(lambda other: semantic(other).create(ITEM, qty=7, label="late"))
+    with pytest.raises(ProtoConflictError):
+        tr.commit()
+
+
+def test_an_earlier_failing_migration_does_not_block_a_later_one(db, items):
+    """A record that an earlier migration already fails to convert is not counted against a later one: the later
+    migration does not cause the failure, and refusing it would not repair the record."""
+    sid = db.run(lambda tr: semantic(tr).declare_migration(
+        "change_type", "acme.inv.Item.qty", to={"value_type": "decimal"}, conversion=["+", ["attr", "qty"], ["const", 0]]))
+    db.run(lambda tr: semantic(tr).accept(sid), attribution=ann)
+    broken = items[0]
+    db.run(lambda tr: tr.set_mutable(broken.name, tr.get_mutable(broken.name).with_(qty="abc")))  # raw, old key
+    with pytest.raises(ProtoValidationError):
+        semantic(db.new_transaction()).get(broken).qty
+    later = _retyped_to_text(db, ["const", "many"])
+    db.run(lambda tr: semantic(tr).accept(later), attribution=ann)
+    assert semantic(db.new_transaction()).get(items[1]).qty == "many"
+
+
 def test_a_dry_run_as_of_an_earlier_version(db, items):
     before = db.history()[0]
     db.run(lambda tr: semantic(tr).create(ITEM, qty=9, label="later"))
@@ -288,9 +342,16 @@ def test_attribute_to_role_links_the_target(db, items_with_owner_names):
 
 
 def test_attribute_to_role_refuses_a_target_of_another_type(db, cells):
+    """A stored record naming a cell of another type refuses the acceptance; one written in the old shape after it
+    (a raw write) refuses its read."""
     item = db.run(lambda tr: semantic(tr).create(ITEM, qty=1, owner_name=cells["widget"].name))
+    with pytest.raises(ProtoValidationError, match="cannot be accepted.*acme.sales.Customer"):
+        role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
+                      conversion=["attr", "owner_name"])
+    db.run(lambda tr: tr.set_mutable(item.name, tr.get_mutable(item.name).with_(owner_name=None)))
     role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
                   conversion=["attr", "owner_name"])
+    db.run(lambda tr: tr.set_mutable(item.name, tr.get_mutable(item.name).with_(owner_name=cells["widget"].name)))
     with pytest.raises(ProtoValidationError, match="acme.sales.Customer"):
         semantic(db.new_transaction()).get(item).owner
 
@@ -493,13 +554,19 @@ def test_a_field_turned_into_a_role_is_refused_naming_its_migration(db, items_wi
 
 
 def test_a_conversion_never_creates_a_dangling_link(db, cells):
-    """A converted cell name that does not exist fails the record's conversion: the backfill is refused and
+    """A converted cell name that does not exist fails the record's conversion: the acceptance is refused while a
+    stored record names one; a record written in the old shape after it (a raw write) makes the backfill refused, and
     nothing of its batch is written (fix round 2)."""
     missing = "acme.sales.Customer#" + "0" * 32
     good = db.run(lambda tr: semantic(tr).create(ITEM, qty=1, owner_name=cells["bob"].name))
     bad = db.run(lambda tr: semantic(tr).create(ITEM, qty=1, owner_name=missing))
+    with pytest.raises(ProtoValidationError, match="cannot be accepted: its conversion fails on 1 of the 2"):
+        role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
+                      conversion=["attr", "owner_name"])
+    db.run(lambda tr: tr.set_mutable(bad.name, tr.get_mutable(bad.name).with_(owner_name=None)))
     sid = role_migrated(db, "acme.inv.Item.owner_name", to={"name": "owner", "target": "acme.sales.Customer"},
                         conversion=["attr", "owner_name"])
+    db.run(lambda tr: tr.set_mutable(bad.name, tr.get_mutable(bad.name).with_(owner_name=missing)))
     with pytest.raises(ProtoValidationError, match="does not exist"):
         migrations.backfill(db, sid, attribution=ann)
     assert raw(db, good).owner_name == cells["bob"].name and raw(db, bad).owner_name == missing

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A migration whose conversion fails on stored data is no longer accepted (decision D106, external review of
+  2026-12-13). A `change_type` with a conversion of the wrong kind was accepted although its dry run reported a
+  failure on every record, after which every semantic read and write of the type failed with no way back through
+  the model (a migration is never retracted). The acceptance's commit now evaluates the conversion of each
+  `change_type`, `attribute_to_role`, `relation_to_relationship` and `promote_note` it accepts over the stored
+  records of the type family (`migrations.conversion_failures`, in `audit_transaction`) and is refused while one
+  fails, naming how many and the way out. Records written concurrently in the old shape conflict the commit.
+
 ### Added
 
 - A caveat on answers that span a definition change (issue #8, decision D105; suggested by Jan Gajowiak): a query
