@@ -664,10 +664,18 @@ class HistoryEntry:
         return f"HistoryEntry(version={self.version}, committed_at={self.committed_at.isoformat()})"
 
 
-#: ``(roots, catalog)`` of the version :func:`_data_type_classes` last saw with every data type class built (or no
-#: catalog): a transaction that starts on the same roots, or on another version with the same catalog object, skips
-#: the work.  One pair, replaced, never a growing cache.
-_CATALOG_SEEN = (None, None)
+#: Weak references to ``(roots, catalog)`` of the version :func:`_data_type_classes` last saw with every data type
+#: class built (or no catalog): a transaction that starts on the same roots, or on another version with the same
+#: catalog object, skips the work.  Weak, so that the shortcut never keeps a version's roots or catalog alive.
+_CATALOG_SEEN = (lambda: None, lambda: None)
+
+
+def _weak(value):
+    """A weak reference to ``value``, or a reference that is never alive when it cannot be weakly referenced."""
+    try:
+        return weakref.ref(value)
+    except TypeError:
+        return lambda: None
 
 
 def _data_type_classes(objects) -> None:
@@ -677,16 +685,17 @@ def _data_type_classes(objects) -> None:
     semantic catalog imports the semantic layer.  Best effort: a catalog that cannot be read here is reported by the
     semantic session that reads it."""
     global _CATALOG_SEEN
-    if objects is _CATALOG_SEEN[0]:
+    seen_objects, seen_catalog = _CATALOG_SEEN
+    if objects is seen_objects():
         return                  # the roots the last transaction started on, its classes built (the common case)
     catalog = objects.get_at(SEMANTIC_CATALOG_ROOT, None)
-    if catalog is None or catalog is _CATALOG_SEEN[1]:
-        _CATALOG_SEEN = (objects, catalog)
+    if catalog is None or catalog is seen_catalog():
+        _CATALOG_SEEN = (_weak(objects), seen_catalog if catalog is None else _weak(catalog))
         return
     from .semantic.classes import catalog_data_classes
     try:
         if catalog_data_classes(objects):
-            _CATALOG_SEEN = (objects, catalog)
+            _CATALOG_SEEN = (_weak(objects), _weak(catalog))
     except ProtoDBError as e:
         logger.debug("The data type classes of a semantic catalog were not built (%s); the semantic session reports "
                      "it", e)
