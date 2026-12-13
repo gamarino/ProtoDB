@@ -560,20 +560,21 @@ _BUILT: OrderedDict = OrderedDict()
 _BUILT_SIZE = 64
 
 
-def catalog_data_classes(objects) -> None:
+def catalog_data_classes(objects) -> bool:
     """Build the record classes of the data types of the stored ``__semanticCatalog`` of the roots dictionary
     ``objects`` (a version's roots), once per stored catalog: what a transaction or a snapshot does when it starts, so
     that a record of a data type decodes as its class even when it is read before any semantic session (D110).  A
     catalog without data types (one with no ``code_entities``) is not decoded.  Best effort: a stored catalog that
-    cannot be read here is left to the semantic session, which reads it and reports what is wrong."""
+    cannot be read here is left to the semantic session, which reads it and reports what is wrong.  Return whether
+    every data type's class is built (``False`` while a supertype's code is not imported yet: a later call retries)."""
     from ..catalog.atoms import semantic_catalog_root
     from ..catalog.model import from_atoms
     catalog = semantic_catalog_root(objects)
     if catalog is None:
-        return
+        return True
     with _DATA_LOCK:
         if _BUILT.get(id(catalog)) is catalog:
-            return
+            return True
     complete = True
     if "code_entities" in catalog._state():
         model = from_atoms(catalog)
@@ -586,3 +587,4 @@ def catalog_data_classes(objects) -> None:
             _BUILT[id(catalog)] = catalog
             while len(_BUILT) > _BUILT_SIZE:
                 _BUILT.popitem(last=False)
+    return complete
