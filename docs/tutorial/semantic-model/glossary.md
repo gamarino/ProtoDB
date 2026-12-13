@@ -293,6 +293,11 @@ the model as an earlier version declared it. Taught in [15](15-agent-over-the-mo
 
 ## I
 
+### identified relationship
+A relationship declared `__identified__ = True`: each of its atoms lives in a cell of its own, so it is updated in
+place, read as of any version, carries notes and may be the target of another relationship's role. Taught in
+[13a](13a-identity-and-valid-time.md).
+
 ### install
 `tr.install_module(name)`: a commit that composes the module (and those it depends on) into the *catalog*. An
 install that would make stored data violate the model is refused by its *audit*. Taught in
@@ -549,6 +554,12 @@ the company's currency"); when the source is a path of the entity, `check_query`
 and when it cannot check the unit (the source is not a path, or reaches an entity), it says "unit not checked". Taught in [1](01-declaring-a-model.md) and [8](08-one-question-one-tree.md).
 
 ## V
+
+### valid time
+When a fact was true in the world, as opposed to when the database learned it (the *version*, read with an *as-of
+read*). A type declares a period with `__validity__ = Validity(...)`; a query reads the world at a date with
+`valid_at`; a change in the world is a `supersede`, a correction an `update`. Taught in
+[13a](13a-identity-and-valid-time.md).
 
 ### validation report
 The result of an *audit*: the rule, the version checked, counts of checked, conforming and exempted entities, and

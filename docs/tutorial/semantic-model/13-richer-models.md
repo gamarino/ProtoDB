@@ -393,7 +393,9 @@ ends. Two lines for the same product on the same order are two atoms, and the mo
 wrong. The obvious fixes both fail. A check in the form that adds lines protects that form only; a script, an
 import or an intent written next year adds the second line anyway. Giving every relationship an identity and a
 unique index on it would be a format change of its own and a new kind of stored object, for a rule that is about
-the order, not about the line.
+the order, not about the line. (A relationship that needs an identity of its own, because it changes, is annotated
+or is pointed at, declares one: [page 13a](13a-identity-and-valid-time.md). It is opt-in, so the lines here stay
+atoms.)
 
 The design is smaller. A relationship **may declare a key**, `__key__ = ("order", "product")`: its first name is
 a role, and the key is unique among the relationships that one entity of that role holds, here among the lines of
@@ -560,11 +562,10 @@ so a lifecycle given later to a field that has data needs no audit, only the wri
 
 ## What is deferred, and why
 
-Two things the diagrams draw are recorded as **deferred**, not forgotten.
+One thing the diagrams draw is recorded as **deferred**, not forgotten. (A second, relationships that play roles
+in other relationships, was deferred here and is now built: a relationship declared `__identified__` has an
+identity, and another relationship's role may target it; [page 13a](13a-identity-and-valid-time.md).)
 
-* **Relationships that play roles in other relationships.** A relationship that is itself related to things
-  needs an identity, so that something can point at it. That is a format change (a new kind of stored object)
-  and a design of its own, and the ERP has no case that needs it.
 * **Weak entities**, whose identity depends on another entity's. In this model entities already have identities
   of their own, and the dependent case is a relationship with a key (above) and a cardinality, which the ERP
   uses.

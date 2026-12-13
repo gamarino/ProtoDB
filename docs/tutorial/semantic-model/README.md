@@ -95,6 +95,8 @@ stated, and models that change without a rewrite.
     values the type does not declare.
 13. [Richer models](13-richer-models.md): multiplicity bounds, enumerations, abstract types, relationship keys,
     lifecycles, and what is deferred.
+    - 13a. [Relationships with identity, and valid time](13a-identity-and-valid-time.md): an agreement corrected,
+      annotated and quoted; a price that changes in the world from a date, read at a date and as of a version.
 
 ### The capstone
 
