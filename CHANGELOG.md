@@ -19,6 +19,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- New entity types as data (decision D110, external review of 2026-12-13; amends D76, which refused a new type to a
+  data module): `SemanticSession.declare_type(type_name, *, supertypes=(), elements=(), entity=None)` proposes a
+  statement of the new kind `data_type` whose value is the Extension record of a data module declaring the type
+  (supertypes, fields, computed attributes by expression, roles, rules, descriptive fields). Accepted by a person, it
+  composes in the data layer, in commit order with the data extensions (a later `extend` may extend it), and its
+  records are created, read, updated, queried, noted and reclassified through the session like a code type's. The
+  record class is built from the catalog (`proto_db.semantic.classes.data_class`: a subclass of its supertypes'
+  classes, registered under the type's name), when a session composes the catalog and when a transaction or a
+  snapshot starts on a version that holds the type, so a process with no code for the type reads its records. A new
+  type's own fields may be required and its own rules enforced (it has no stored records); an inverse it adds to an
+  existing type is optional there. Refused: a name that is taken, perennial or the name of a class the code of the
+  process registers, a supertype that is unknown, retired or a relationship, an intent, a maintained aggregate, a
+  default, a record period (`validity`, a later step), and relationship types (code only). A data type is never
+  retracted nor replaced; the `retire` migration retires it. Code installed later that declares the same type name
+  is refused unless it states the same type (the stored catalog wins). The agent interface's `propose` takes kind
+  `data_type` (value `{"supertypes", "elements", "entity"}`), and its MCP description names it; an agent never
+  accepts. No new record type and no format version: format-spec "Data types" states that a type may be declared by
+  the catalog alone and that another implementation builds its record type from the catalog.
 - Valid time (decision D109, external review of 2026-12-13; amends D72, which had deferred it): an entity type or an
   identified relationship declares a record period with `__validity__ = Validity(start="valid_from",
   end="valid_to", kind="date")` (kind `date` or `datetime`), which gives it the two stored fields (start required,

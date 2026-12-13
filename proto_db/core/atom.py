@@ -392,7 +392,9 @@ def register_atom_class(cls: type) -> type:
 
     Called automatically for every :class:`Atom` subclass.  Registering the same
     class again is a no-op; a different class with an already registered name or
-    alias raises ``ProtoUserError``.
+    alias raises ``ProtoUserError``, but over a record class built from a semantic
+    catalog for a data type (D110), which a class of the code, or a data class of
+    another shape, replaces.
     """
     name = cls.__dict__.get("__type_name__")
     if not isinstance(name, str) or not name:
@@ -401,7 +403,7 @@ def register_atom_class(cls: type) -> type:
     with _registry_lock:
         for key in (name,) + aliases:
             current = _registry.get(key)
-            if current is not None and current is not cls:
+            if current is not None and current is not cls and not current.__dict__.get("_data_type_class"):
                 raise ProtoUserError(f"Atom type name {key!r} is already registered by {current!r}")
         for key in (name,) + aliases:
             _registry[key] = cls

@@ -127,7 +127,10 @@ def _checked_parents(parents) -> tuple:
 def _is_semantic(cls) -> bool:
     """Whether the new subclass ``cls`` is a semantic class (spec section 4, R280, preflight F2): one
     of its bases is one, or its own body holds a semantic element.  Only the class's own namespace
-    and its bases are read."""
+    and its bases are read.  A record class built from the catalog for a data type (D110) is not one: it declares
+    nothing, every element of its type is the catalog's."""
+    if cls.__dict__.get("_data_type_class"):
+        return False
     if any(getattr(base, "_implicit_parent", None) is not None for base in cls.__bases__):
         return True
     for name, value in cls.__dict__.items():
@@ -162,6 +165,10 @@ class DBObject(Atom):
     #: ``__type_name__`` of a semantic class (set by :mod:`proto_db.semantic.classes`), ``None`` for
     #: every other class.
     _implicit_parent = None
+    #: The registry names an instance resolves as its implicit last parents, in order, when they are more than its
+    #: type name: the type name and the supertypes of a data type's record class (D110, which declares nothing in the
+    #: registry); ``None`` for every other class (its implicit parent alone).
+    _implicit_parents = None
 
     def __init_subclass__(cls, **kwargs):
         try:

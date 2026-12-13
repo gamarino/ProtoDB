@@ -664,6 +664,22 @@ class HistoryEntry:
         return f"HistoryEntry(version={self.version}, committed_at={self.committed_at.isoformat()})"
 
 
+def _data_type_classes(objects) -> None:
+    """Build the record classes of the data types the semantic catalog of the version's roots ``objects`` declares
+    (D110; :func:`proto_db.semantic.classes.catalog_data_classes`), before any record of the version is decoded: a
+    record of such a type then decodes as its class in a process with no code for it.  Only a version that holds a
+    semantic catalog imports the semantic layer.  Best effort: a catalog that cannot be read here is reported by the
+    semantic session that reads it."""
+    if objects.get_at(SEMANTIC_CATALOG_ROOT, None) is None:
+        return
+    from .semantic.classes import catalog_data_classes
+    try:
+        catalog_data_classes(objects)
+    except ProtoDBError as e:
+        logger.debug("The data type classes of a semantic catalog were not built (%s); the semantic session reports "
+                     "it", e)
+
+
 class Snapshot:
     """A read-only view of one committed version of a database (Task 8.4b, D56).
 
@@ -693,6 +709,7 @@ class Snapshot:
         self._database = database
         self._root = root
         self._registry = _ABSENT
+        _data_type_classes(root.objects)        # the records of the catalog's data types decode as their class
 
     @property
     def registry(self) -> Optional[_registry.Registry]:
@@ -3091,6 +3108,7 @@ class Transaction:
         self._db_root = database._root_in(self, record)
         self._objects = self._db_root.objects
         self._mutables = self._db_root.mutables
+        _data_type_classes(self._objects)       # the records of the catalog's data types decode as their class
         # The preconditions this transaction declared (spec sections 4-6): roots (ROOT, ROOT_PRESENCE,
         # ROOT_NAMES, WHOLE) and mutable cells (CELL, CELL_NAMES); every expected value is the base's (R8).
         self._read_log = ReadLog(self._base_whole_token)

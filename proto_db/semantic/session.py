@@ -59,6 +59,7 @@ from . import migrations as _migrations
 from . import notes as _notes
 from . import rules as _rules
 from . import statements as _statements
+from . import classes as _classes
 from .classes import _RUNNING
 from . import entities as _entities
 from . import store as _store
@@ -74,8 +75,9 @@ _NOT_COMPUTED = ("stated under qualifiers, so no query computes this definition:
 
 #: The statement kinds that change what an element is or means, and so explain a ``definition_changed`` caveat (D105):
 #: a definition (its meaning, qualified or not), a defined concept (its expression), a migration (its name, type or
-#: structure) and a data extension (the elements a data module declares).  Labels, notes and rule levels are not.
-DEFINING_KINDS = frozenset({"definition", "defined_concept", "migration", "data_extension"})
+#: structure), a data extension (the elements a data module declares) and a data type (the type and the elements it
+#: declares, D110).  Labels, notes and rule levels are not.
+DEFINING_KINDS = frozenset({"definition", "defined_concept", "migration", "data_extension", "data_type"})
 #: What a statement record did that changed what is in force (:func:`~proto_db.semantic.statements.act`), and so
 #: belongs in a ``definition_changed`` caveat: an open proposal and a withdrawn one changed nothing (fix round 1, M2).
 TOOK_EFFECT = frozenset({"accepted", "replaced", "retracted"})
@@ -84,10 +86,10 @@ TOOK_EFFECT = frozenset({"accepted", "replaced", "retracted"})
 def _statement_keys(item: Mapping, model: Mapping, since_model: Mapping, by_id: Mapping) -> set:
     """The ``(type, element name)`` the statement record ``item`` is about, in either catalog: its subject
     (``Type.name``; no defining kind takes a ``Type.name=value`` subject) resolved in ``model`` and in ``since_model``;
-    for a data extension (subject a type), each element its value states, or that of the statement it closes (a
-    withdrawal or a retraction holds no value)."""
+    for a data extension or a data type (subject a type), each element its value states, or that of the statement it
+    closes (a withdrawal or a retraction holds no value)."""
     found: set = set()
-    if item["kind"] == "data_extension":
+    if item["kind"] in _statements.DATA_KINDS:
         value = item["value"]
         if value is None and item["supersedes"] is not None:
             value = (by_id.get(item["supersedes"]) or {}).get("value")
@@ -218,6 +220,7 @@ class SemanticSession:
         model = self._verified()
         memo = self._schema
         if memo is None or memo[0] is not model:
+            _classes.data_classes(model)        # the record classes of the catalog's data types (D110)
             memo = self._schema = (model, _entities.Schema(model, self._closed_aliases(), self._retirements()))
         return _entities.Operations(self, self._source, memo[1])
 
@@ -335,6 +338,28 @@ class SemanticSession:
         self._writing()
         value = _statements.extension_item(type_name, elements, entity=entity, module=module)
         item = {"id": _statements.new_statement_id(), "kind": "data_extension", "subject": type_name, "value": value,
+                "status": "proposed"}
+        return self._write_statement(item, changes=False)
+
+    def declare_type(self, type_name: str, *, supertypes: Sequence[str] = (), elements: Sequence[Mapping] = (),
+                     entity: Mapping | None = None, module: str = "data") -> str:
+        """Propose a new entity type as data (decision D110): a statement of kind ``data_type`` about ``type_name``
+        (a free type name, such as ``acme.service.Visit``) whose value is the Extension record of the data module
+        ``data:<module>`` that declares the type with ``supertypes`` (entity types of the model, code or data),
+        ``elements`` (fields, computed attributes by expression, roles and rules, as :meth:`extend` takes them) and
+        the descriptive entity-level fields ``entity`` (``meaning``, ``label``, ``help``, ``synonyms``); return its
+        id.  :meth:`accept` makes it compose in layer 2, in commit order with the data extensions, after the code
+        modules and before every other statement; its records are then created, read, queried, noted and
+        reclassified through the session as a code type's, their class built from the catalog.  The type's own
+        fields may be required and its own rules enforced (it has no stored records); what it adds to existing
+        types follows the data-extension rules (an inverse on an existing type is optional there).  Refused
+        (``ProtoValidationError``): a name that is taken or perennial, a supertype that is unknown, retired or a
+        relationship, behaviour (an intent), a maintained aggregate, a default.  Never retracted nor replaced: a
+        data type is retired by a migration, and extended by :meth:`extend`."""
+        self._writing()
+        value = _statements.data_type_item(type_name, supertypes=supertypes, elements=elements, entity=entity,
+                                           module=module)
+        item = {"id": _statements.new_statement_id(), "kind": "data_type", "subject": type_name, "value": value,
                 "status": "proposed"}
         return self._write_statement(item, changes=False)
 
@@ -980,7 +1005,7 @@ class SemanticSession:
         (:func:`~proto_db.semantic.migrations.audit_transaction`)."""
         tr = self._transaction()
         everything = None
-        if item["kind"] == "data_extension":
+        if item["kind"] in _statements.DATA_KINDS:
             stored, own = self._statement_items()
             everything = stored + own
         _statements.check_statement(self._verified(), item, statements=everything)
@@ -1010,7 +1035,11 @@ class SemanticSession:
         self._writing()
         if isinstance(evidence, (str, bytes)) or not isinstance(evidence, Sequence):
             raise ProtoValidationError("evidence is a sequence of references, each a str")
-        item = {"id": _statements.new_statement_id(), "kind": kind, "subject": subject, "value": canonical(value),
+        if kind == "data_type":     # the agent interface's spelling of declare_type (D110)
+            value = _statements.data_type_value(subject, value)
+        else:
+            value = canonical(value)
+        item = {"id": _statements.new_statement_id(), "kind": kind, "subject": subject, "value": value,
                 "status": "proposed"}
         if qualifiers:
             if not isinstance(qualifiers, Mapping):
@@ -1034,7 +1063,7 @@ class SemanticSession:
         self._writing()
         target = self._target(statement_id, "proposed")
         item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
-        if item["kind"] == "data_extension":
+        if item["kind"] in _statements.DATA_KINDS:
             item["value"] = _statements.mark_data_extension(item["value"])     # its value types enforced (Task 22e)
         item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
         if reason is not None:
@@ -1069,6 +1098,9 @@ class SemanticSession:
         if target["kind"] == "data_extension":
             raise ProtoValidationError(f"The data extension {statement_id!r} is never replaced: what it declared stays "
                                        f"declared; extend the type again, or declare a migration")
+        if target["kind"] == "data_type":
+            raise ProtoValidationError(f"The data type {statement_id!r} is never replaced: the type and the names it "
+                                       f"declared stay declared; extend the type (extend), or declare a migration")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         value = _state_change(target, value) if target["kind"] == "migration" else canonical(value)
         if target["kind"] == "migration" and value["state"] == "complete":
@@ -1092,6 +1124,10 @@ class SemanticSession:
         if target["kind"] == "data_extension":
             raise ProtoValidationError(f"The data extension {statement_id!r} is never retracted: the names it "
                                        f"declared are perennial; retire an element with a migration")
+        if target["kind"] == "data_type":
+            raise ProtoValidationError(f"The data type {statement_id!r} is never retracted: its name and the names it "
+                                       f"declared are perennial; retire the type with a migration "
+                                       f"(declare_migration(\"retire\", {target['subject']!r}))")
         item = {key: target[key] for key in ("kind", "subject", "qualifiers") if key in target}
         item.update({"id": _statements.new_statement_id(), "status": "retracted", "supersedes": statement_id,
                      "reason": reason})

@@ -332,8 +332,11 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "value_meaning | not_to_confuse_with | mapping | defined_concept | origin | verified_query, "
                      "\"subject\": an element path (Type, Type.name, Type.attr=value), \"value\": what the kind "
                      "states (a definition is {language tag: text}), \"qualifiers\"?: {...}, \"evidence\"?: "
-                     "[reference, ...], \"reason\"?: text}.  Answers {\"id\"}.  The proposal changes nothing anyone "
-                     "reads until accepted.")
+                     "[reference, ...], \"reason\"?: text}.  A new entity type is kind data_type, subject its type "
+                     "name (such as acme.service.Visit), value {\"supertypes\"?: [type name, ...], \"elements\": "
+                     "[fields, computed attributes by expression, roles, rules], \"entity\"?: {\"meaning\", "
+                     "\"label\", ...}}.  Answers {\"id\"}.  The proposal changes nothing anyone reads until "
+                     "accepted.")
         @recorded
         def propose(statement: dict) -> str:
             return _dump(follow(lambda: operations.propose(db, operations.from_json(statement), raw=raw, attribution={

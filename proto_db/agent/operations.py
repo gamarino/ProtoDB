@@ -1010,7 +1010,8 @@ def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
 #: ``hidden_label`` is not among them: a hidden label matches a term, and its text is never answered.
 HISTORY_KINDS = frozenset({"definition", "scope_note", "example", "history_note", "editorial_note", "pref_label",
                            "alt_label", "value_meaning", "not_to_confuse_with", "mapping", "defined_concept", "origin",
-                           "verified_query", "rule_level", "rule_exception", "migration", "data_extension"})
+                           "verified_query", "rule_level", "rule_exception", "migration", "data_extension",
+                           "data_type"})
 
 #: A redaction whose content could not be judged (an element the model no longer has and no expression describes).
 _NOT_JUDGED = object()

@@ -11,6 +11,7 @@ MAPPING = {
     "acme_sales": "docs.kit.semantic.acme_sales",
     "acme_delivery": "docs.kit.semantic.acme_delivery",
     "acme_rush": f"{_PACKAGE}.acme_rush",
+    "acme_service": f"{_PACKAGE}.acme_service",
     "acme_express": f"{_PACKAGE}.acme_express",
     "acme_zlate": f"{_PACKAGE}.acme_zlate",
     "acme_decorated": f"{_PACKAGE}.acme_decorated",

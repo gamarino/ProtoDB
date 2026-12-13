@@ -184,7 +184,14 @@ version, read from the commits' *attribution*: the attribution's `source` when t
 
 ### data module
 A module whose content is data: a `data_extension` *statement* that declares fields, roles, computed attributes
-or operational rules without code. Taught in [12](12-data-modules-and-notes.md).
+or operational rules without code, or a `data_type` statement that declares a new entity type. Taught in
+[12](12-data-modules-and-notes.md).
+
+### data type
+An entity type declared by a `data_type` *statement* (`declare_type`) instead of by code: its supertypes, fields,
+computed attributes, roles and rules. Once accepted, its records are created, read, queried, noted and reclassified
+like a code type's, and their class is built from the catalog, so a process with no code for the type reads them.
+Its name is perennial: a migration retires it, nothing retracts it. Taught in [12](12-data-modules-and-notes.md).
 
 ### defined_concept
 A *statement* kind that adds a read-only attribute evaluated from an expression; replacing it changes what every

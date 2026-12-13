@@ -33,6 +33,18 @@ Valid time (D109)
     body declares them, each a ``Field`` of the period's kind (a different declaration is refused).  It is accepted in
     every spelling (a semantic class, an ``Extension`` subclass, the decorator), as the other semantic dunders are.
 
+Record classes of data types (D110)
+    A type a ``data_type`` statement declares has no code, so its record class is built from the composed catalog
+    (:func:`data_class`): a subclass of its supertypes' classes (code or data; ``DBObject`` when it has none) whose
+    ``__type_name__`` is the type's name, registered under it, with the type as its implicit parent and its supertypes
+    after it (``_implicit_parents``), so ``create``, reads, queries, notes and reclassification find it as they find a
+    semantic class.  It declares nothing in the registry: every element of the type is the catalog's.  It is built
+    once per name and shape (its bases), when a session composes a catalog that holds the type and when a transaction
+    or a snapshot starts on a version whose stored catalog holds it (:func:`catalog_data_classes`), so the records of
+    the type decode in a process with no code for it.  A class the code registers under that name wins: a data class
+    never replaces it, and code imported later replaces a data class (the install then checks that the code states
+    the same type, ``statements._check_new_type``).
+
 ``Extension``
     ``class OrderDelivery(Extension): __extends__ = "acme.sales.Order"`` declares the D62 extension
     ``module.extends("acme.sales.Order")`` with the class body as definitions (descriptors, intents,
@@ -55,7 +67,9 @@ Intents (spec sections 4 and 9, R278)
 from __future__ import annotations
 
 import contextvars
+import threading
 import types
+from collections import OrderedDict
 from collections.abc import Mapping
 
 from .. import registry as _registry
@@ -69,7 +83,8 @@ from ..purity import check_not_holding_root
 from .descriptors import PERIOD_KINDS, Field, Invariant, Role, Validity, _names, _text, language_map
 
 __all__ = ["Extension", "Relationship", "IntentContext", "IntentInvoker", "intent_context",
-           "prepare_semantic_class", "apply_semantic_class", "bind_intent"]
+           "prepare_semantic_class", "apply_semantic_class", "bind_intent", "data_class", "data_classes",
+           "is_data_class", "catalog_data_classes"]
 
 #: Class-body names that configure a declaration and are not elements.
 _CONFIG = frozenset({"__type_name__", "__type_aliases__", "__registry_module__"})
@@ -468,3 +483,106 @@ def _invoke(version, name: str, arguments: Mapping, context):
         if changes:
             context.update(context.target, **changes)
     return result
+
+
+# -- record classes of data types (D110) -------------------------------------------------------------------------
+
+#: Serializes the building of data classes (a recursive lock: a type's supertypes are built first).
+_DATA_LOCK = threading.RLock()
+
+
+def is_data_class(cls) -> bool:
+    """Whether ``cls`` is a record class built from the catalog for a data type (:func:`data_class`), not code's."""
+    return isinstance(cls, type) and bool(cls.__dict__.get("_data_type_class"))
+
+
+def _registered(type_name: str):
+    from ..core.atom import Atom
+    from ..errors import ProtoCorruptionError
+    try:
+        return Atom._class_for(type_name)
+    except ProtoCorruptionError:
+        return None
+
+
+def data_class(type_name: str, model: Mapping):
+    """The record class of the data type ``type_name`` of the composed catalog ``model`` (see "Record classes of
+    data types" in the module docstring), built and registered when this process has none of its shape; ``None``
+    when it cannot be built here: a supertype's class is missing (its code is not imported yet), or the name is a
+    class's the code registers for another type.  A class the code registers for the type itself is returned as it
+    is (code that states the type wins in the process; the catalog checks that it agrees)."""
+    from ..core.dbobject import DBObject
+    from .statements import is_data_type
+    entities = model["entities"]
+    with _DATA_LOCK:
+        current = _registered(type_name)
+        if current is not None and not is_data_class(current):
+            return current if getattr(current, "_implicit_parent", None) == type_name else None
+        supertypes = tuple(entities[type_name].get("supertypes", ()))
+        bases = []
+        for supertype in supertypes:
+            entity = entities.get(supertype)
+            base = data_class(supertype, model) if entity is not None and is_data_type(entity) \
+                else _registered(supertype)
+            if base is None or getattr(base, "_implicit_parent", None) != supertype:
+                return None
+            bases.append(base)
+        bases = tuple(bases) or (DBObject,)
+        if current is not None and current.__bases__ == bases and current._implicit_parents == (type_name, *supertypes):
+            return current
+        namespace = {"__type_name__": type_name, "_data_type_class": True, "__module__": __name__,
+                     "__qualname__": type_name.rpartition(".")[2],
+                     "__doc__": f"The record class of the data type {type_name!r}, built from the catalog."}
+        try:
+            cls = type(namespace["__qualname__"], bases, namespace)
+        except TypeError:           # no consistent Python MRO of the supertypes' classes: resolve by the catalog
+            cls = type(namespace["__qualname__"], (DBObject,), namespace)
+        cls._implicit_parent = type_name
+        cls._implicit_parents = (type_name, *supertypes)
+        cls.describe = classmethod(_describe)
+        return cls
+
+
+def data_classes(model: Mapping) -> None:
+    """Build the record class of every data type of the composed catalog ``model`` that this process lacks
+    (:func:`data_class`).  A type whose class cannot be built here is left for a later call."""
+    from .statements import is_data_type
+    for type_name, entity in model["entities"].items():
+        if is_data_type(entity):
+            data_class(type_name, model)
+
+
+#: The stored catalogs whose data classes are built (:func:`catalog_data_classes`), by the identity of the decoded
+#: catalog record, which the entry holds (so the identity is not reused while it is held): decoded records are
+#: shared across the transactions of a space (D53), and a pointer alone names a record of one storage only.
+#: Bounded; the oldest goes first.
+_BUILT: OrderedDict = OrderedDict()
+_BUILT_SIZE = 64
+
+
+def catalog_data_classes(objects) -> None:
+    """Build the record classes of the data types of the stored ``__semanticCatalog`` of the roots dictionary
+    ``objects`` (a version's roots), once per stored catalog: what a transaction or a snapshot does when it starts, so
+    that a record of a data type decodes as its class even when it is read before any semantic session (D110).  A
+    catalog without data types (one with no ``code_entities``) is not decoded.  Best effort: a stored catalog that
+    cannot be read here is left to the semantic session, which reads it and reports what is wrong."""
+    from ..catalog.atoms import semantic_catalog_root
+    from ..catalog.model import from_atoms
+    catalog = semantic_catalog_root(objects)
+    if catalog is None:
+        return
+    with _DATA_LOCK:
+        if _BUILT.get(id(catalog)) is catalog:
+            return
+    complete = True
+    if "code_entities" in catalog._state():
+        model = from_atoms(catalog)
+        data_classes(model)
+        from .statements import is_data_type
+        complete = all(_registered(name) is not None for name, entity in model["entities"].items()
+                       if is_data_type(entity))
+    if complete:
+        with _DATA_LOCK:
+            _BUILT[id(catalog)] = catalog
+            while len(_BUILT) > _BUILT_SIZE:
+                _BUILT.popitem(last=False)

@@ -2440,6 +2440,26 @@ included; of a type it states only ``meaning``, ``label``, ``help`` and ``synony
 ``catalog/data-extensions-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with the
 statements of ``data_extensions_model.json`` (README step 21).
 
+**Data types** (D110). A ``data_type`` statement (subject the name of a new entity type, a type name of the
+grammar of `Type names (D57)`_ that no type and no enumeration of the model holds; no ``qualifiers``) has as ``value`` a ref
+to an Extension record whose ``module`` is ``data:<module>``, whose ``extends`` is the subject and whose ``entity``
+map states the kind ``entity`` (the default, so a stored record may omit it), optionally ``supertypes`` (entity types
+of the model: a type of the code layer or a data type that composes before it) and the descriptive entity-level
+fields. It is single-valued, and a writer never retracts nor replaces one. Layer 2 folds the ``data_type`` and
+``data_extension`` statements in force together, in commit order, each as the Module item described under data
+extensions, so a data type composes as a type a module declares (its supertypes linearize as a module's, its
+elements are inherited by its subtypes, a role's inverse end is created on its target), and a later data extension
+may extend it. The rules of a data extension hold for its elements, but for the elements a data type declares on
+itself in its own statement, which may be ``required`` fields, roles with cardinality ``one`` or ``1..*`` and
+enforced constraints (a new type has no stored records); an inverse end it creates on another type follows the
+data-extension rule. Its entity's ``provenance`` starts with ``data:<module>``. A type may thus be declared **by the
+catalog alone**: no code declares it, and records of it are written under its name as every record is. A reader
+that has no class of its own for a type of the composed catalog whose ``provenance`` starts with ``data:`` MUST
+build its record type from the catalog (the type's elements, its supertypes' types as its parents), and MUST NOT
+read its records as opaque atoms of another implementation. When the code layer also declares the type (code
+installed after the data type was accepted), the composition is malformed unless that code states the same
+supertypes and the same elements, each with the same structural fields (the stored catalog wins).
+
 **Rule statements** (D77). ``rule_level`` (subject ``Type.constraint``, ``value`` one of ``described``,
 ``warned``, ``audited``) sets the ``level`` of that rule and of the copies of it in subtypes by the precedence of
 ``definition`` (the most specific element wins whatever the commit order), on a rule whose ``enforced`` is false
