@@ -148,6 +148,17 @@ def _sum(name: str) -> list:
     return ["sum", ["attr", name]]
 
 
+#: The definition of ``booked_sales`` the CFO's credit policy stated, before the sales director reverted it: an order
+#: neither cancelled nor on hold for credit (``docs/kit/semantic/erp_experiment.py``, ``NOT_CANCELLED_NOR_ON_HOLD``).
+_NOT_CANCELLED_NOR_ON_HOLD = ["and", ["!=", ["attr", "state"], ["const", "X"]], ["!=", ["attr", "state"], ["const", "H"]]]
+
+
+def _booked(unit: str, **parts) -> dict:
+    """The tree of the business unit ``unit``'s ``booked_sales`` (the defined concept), with ``parts`` (``as_of``)."""
+    return {"from": ["extent", "erp.BusinessUnit"], "where": _equals(("name",), unit), "select": ["booked_sales"],
+            **parts}
+
+
 #: The ERP questions' ground-truth queries, by name (as :data:`QUESTIONS`, over the ERP's starting cells).
 ERP_QUESTIONS = {
     "company_order_count": lambda cells: _from(cells, "company", "orders", aggregate=["count"]),
@@ -165,7 +176,7 @@ ERP_QUESTIONS = {
                                                        aggregate=["max", ["attr", "agreed_price"]]),
     "widget_agreed_value": lambda cells: _from(cells, "widget", "order_lines", aggregate=_sum("amount")),
     "retail_invoiced": lambda cells: _from(cells, "retail", "invoices", aggregate=_sum("amount")),
-    "wholesale_ordered": lambda cells: _from(cells, "wholesale", "orders", aggregate=_sum("total")),
+    "wholesale_sales": lambda cells: _booked("Wholesale"),
     "company_paid_eur": lambda cells: _from(cells, "company", "payments", where=_equals(("currency",), "EUR"),
                                             aggregate=_sum("amount")),
     "company_paid_usd": lambda cells: _from(cells, "company", "payments", where=_equals(("currency",), "USD"),
@@ -176,4 +187,13 @@ ERP_QUESTIONS = {
     "company_lines_on_hold": lambda cells: _from(cells, "company", "orders", "lines",
                                                  where=_equals(("order", "state"), "H"), aggregate=["count"]),
     "retail_invoice_count": lambda cells: _from(cells, "retail", "invoices", aggregate=["count"]),
+    # The questions on evolution (h01-h05): booked sales now, under an earlier definition, and as reported then.
+    "retail_booked_sales": lambda cells: _booked("Retail"),
+    "wholesale_booked_sales_previous_definition": lambda cells: _from(
+        cells, "wholesale", "orders", where=_NOT_CANCELLED_NOR_ON_HOLD, aggregate=_sum("total")),
+    "wholesale_booked_sales_as_first_defined": lambda cells: _booked("Wholesale", as_of=cells["as_of_glossary"]),
+    "wholesale_booked_sales_after_credit_policy": lambda cells: _booked("Wholesale",
+                                                                        as_of=cells["as_of_credit_policy"]),
+    "wholesale_orders_total_at_credit_policy": lambda cells: _from(cells, "wholesale", "orders", aggregate=_sum("total"),
+                                                                  as_of=cells["as_of_credit_policy"]),
 }

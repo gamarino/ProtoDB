@@ -22,7 +22,7 @@ Every behaviour first prints its working directory and how many entries it holds
 
 With ``--touch-mcp`` the agent first starts the server of the configuration (the MCP SDK's stdio client), calls
 ``list_entities`` and prints ``tools seen: <sorted names>`` (the client's ``list_tools``) and ``mode seen:
-catalog``, ``raw`` or ``checked`` (``check_query`` among the tools), from what the server answered, which shows
+catalog``, ``raw``, ``checked`` (``check_query`` among the tools) or ``evolving`` (``history`` among them), from what the server answered, which shows
 that the harness's configuration starts the server, in the mode of the run.  That one call is what the server's usage
 log counts for the run: ``tool_calls`` is 1 and ``context_bytes`` is the prompt plus the answer of
 ``list_entities``; an agent without ``--touch-mcp`` never starts the server and reports 0 tool calls.
@@ -79,6 +79,8 @@ def _touch(config_path: str) -> str:
     print(f"list_entities -> {json.dumps(listed)[:200]}")
     if "entities" not in listed:
         return "raw"
+    if "history" in tools:
+        return "evolving"
     return "checked" if "check_query" in tools else "catalog"
 
 

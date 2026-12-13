@@ -23,5 +23,6 @@ def erp_db(tmp_path):
 
 @pytest.fixture
 def erp_cells(erp_db):
-    """The starting cells of the ERP questions, by role (``erp_experiment.starting_cells``)."""
-    return erp_experiment.starting_cells(erp_db)
+    """The starting cells of the ERP questions, by role (``erp_experiment.starting_cells``), and the refs of the
+    versions the questions on evolution read (``erp_experiment.version_refs``)."""
+    return erp_experiment.question_cells(erp_db)

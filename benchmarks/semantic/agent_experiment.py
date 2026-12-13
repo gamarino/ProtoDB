@@ -4,7 +4,7 @@ sections 3 and 15; Task 12; preflight F19, F33, F36).
 ::
 
     python -m benchmarks.semantic.agent_experiment --agent-cmd "<template>" --out FILE --model NAME
-        [--workdir DIR] [--modes catalog,raw,checked] [--questions q01,q02,...] [--timeout SECONDS]
+        [--workdir DIR] [--modes catalog,raw,checked,evolving] [--questions q01,q02,...] [--timeout SECONDS]
         [--schema acme|erp] [--repetitions N]
     python -m benchmarks.semantic.agent_experiment --verify FILE
     python -m benchmarks.semantic.agent_experiment --combine OUT FILE FILE...
@@ -20,7 +20,9 @@ of spec section 9; :func:`run_experiment`'s is 1) in each mode of the MCP server
   synonyms, units or computed attributes (spec section 11);
 - ``checked`` (mode C, ``--checked``): the catalog mode plus ``check_query``: the server serves the tool, and ``query``
   answers the diagnostics of :mod:`proto_db.semantic.diagnostics` instead of rows when one is an error (spec section
-  8.2; D80).  Diagnostics run in this mode only, so ``catalog`` stays the baseline of the 2026-11-18 run.
+  8.2; D80).  Diagnostics run in this mode only, so ``catalog`` stays the baseline of the 2026-11-18 run;
+- ``evolving`` (D107): the current interface (``history``, ``describe`` and ``query`` as of a version), served
+  ``--read-only``; the three modes above serve the 2026-11-18 interface, so ``catalog`` is a data dictionary.
 
 The database is built by the demo (:func:`docs.kit.semantic.semantic_demo.build_database`, steps 3 and 4) in
 ``--workdir`` (default ``FILE`` without its extension, plus ``.work``), or reused when it is already there.  The
@@ -97,7 +99,7 @@ SCHEMAS = ("acme", "erp")
 TUTORIAL = os.path.join(REPO, "examples", "tutorial")
 #: The repetitions per question of the experiment's protocol (spec section 9), and the models it needs.
 PROTOCOL_REPETITIONS, PROTOCOL_MODELS = 5, 2
-MODES = ("catalog", "raw", "checked")
+MODES = ("catalog", "raw", "checked", "evolving")
 SERVER = "proto_db"
 #: Seconds the harness waits for the output of an agent it killed on a timeout.
 KILL_GRACE = 10
@@ -118,7 +120,7 @@ def _queries():
 #: The axes of the questions of the ERP experiment (spec section 9): the complexity of the question, and the
 #: kind of meaning it depends on (``None``: none).
 COMPLEXITIES = (1, 2, 3)
-MEANINGS = (None, "agreed_vs_current", "unit_dependent_term", "opaque_status", "implicit_unit")
+MEANINGS = (None, "agreed_vs_current", "unit_dependent_term", "opaque_status", "implicit_unit", "evolution")
 
 
 def _truth_table(erp: bool) -> dict:
@@ -228,7 +230,7 @@ def ground_truth(space_path: str, questions: list, schema: str = "acme") -> dict
         db = space.open_database(_database_name(schema))
         if schema == "erp":
             from docs.kit.semantic import erp_experiment
-            return ground_truth_in(db, questions, erp_experiment.starting_cells(db), erp=True)
+            return ground_truth_in(db, questions, erp_experiment.question_cells(db), erp=True)
         return ground_truth_in(db, questions, starting_cells(db))
     finally:
         space.close()
@@ -316,7 +318,10 @@ def write_mcp_config(directory: str, space_path: str, mode: str, *, schema: str 
     command, *flags = _server_command()
     mapping = [arg for name, target in _mapping(schema).items() for arg in ("--mapping", f"{name}={target}")]
     args = [*flags, "-m", "proto_db.agent", "--path", space_path, "--database", _database_name(schema), *mapping]
-    args.append("--baseline")      # the 2026-11-18 interface in every mode (spec section 9)
+    if mode == "evolving":
+        args.append("--read-only")  # the current interface (history, describe and query as of a version), no propose
+    else:
+        args.append("--baseline")  # the 2026-11-18 interface (spec section 9): the catalog arm is a data dictionary
     if mode in ("raw", "checked"):
         args.append(f"--{mode}")
     if usage_log is not None:
@@ -651,7 +656,7 @@ def main(argv=None) -> int:
     parser.add_argument("--out", help="the results file (JSON)")
     parser.add_argument("--model", help="the model the agent runs (named in the results)")
     parser.add_argument("--workdir", help="where the demo's database is built or reused")
-    parser.add_argument("--modes", default=",".join(MODES), help="catalog, raw and checked (default: all three)")
+    parser.add_argument("--modes", default=",".join(MODES), help="catalog, raw, checked and evolving (default: all four)")
     parser.add_argument("--questions", help="comma-separated question ids (default: all)")
     parser.add_argument("--timeout", type=float, default=600, help="seconds per agent run (default 600)")
     parser.add_argument("--truth-out", help="write the ground truth here first: for the planted agents only")

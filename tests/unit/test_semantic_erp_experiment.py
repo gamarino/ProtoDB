@@ -12,6 +12,8 @@ import os
 
 import pytest
 
+from proto_db.agent import operations
+
 from benchmarks.semantic import agent_experiment as experiment
 from docs.kit.semantic import erp_experiment
 from proto_db import FileStorage, MutableObject, ObjectSpace
@@ -44,7 +46,7 @@ def role_paths(db, source: str, target: str, depth: int) -> list:
 def ground_truths(db) -> dict:
     """The experiment's ground truth over ``questions-erp.json``: per question id, the expected answer."""
     questions = experiment.load_questions(QUESTIONS, erp=True)
-    truth = experiment.ground_truth_in(db, questions, erp_experiment.starting_cells(db), erp=True)
+    truth = experiment.ground_truth_in(db, questions, erp_experiment.question_cells(db), erp=True)
     return {q: t["expected"] for q, t in truth.items()}
 
 
@@ -82,6 +84,30 @@ def test_every_erp_question_has_its_axes():
 def test_every_erp_truth_is_non_zero_and_distinct(erp_db):
     truths = [t for t in ground_truths(erp_db).values() if t != "not_answerable"]
     assert all(t not in ("0", "0.00") for t in truths) and len(set(truths)) == len(truths)
+
+
+def test_the_history_holds_two_redefinitions_with_an_order_between(erp_db):
+    """The questions on evolution read this history (D107): booked_sales defined by the glossary, redefined by the
+    credit policy, an order booked, the definition reverted by the sales director; each change attributed and
+    with its reason."""
+    statements = operations.history(erp_db, "erp.BusinessUnit.booked_sales")["statements"]
+    decided = [(st["status"], st["attribution"]["agent"], st["version"]["number"]) for st in statements
+               if st["status"] != "proposed"]
+    assert [(status, agent) for status, agent, _ in decided] == [
+        ("accepted", "sales-glossary"), ("replaced", "cfo"), ("replaced", "sales-director")]
+    assert all(st["reason"] for st in statements if st["status"] == "replaced")
+    first, credit, reversal = (number for _, _, number in decided)
+    assert first < credit < reversal - 1         # a commit between the two redefinitions: the late order
+
+
+def test_the_evolution_questions_tell_the_definitions_and_versions_apart(erp_db):
+    """Each question on evolution has its own answer: the current definition, the previous one on today's data,
+    and the figures as they stood at the first definition and at the credit policy; so an agent that reads the
+    wrong version or the wrong definition is scored wrong."""
+    truths = ground_truths(erp_db)
+    evolution = [truths[q] for q in ("e10", "h02", "h03", "h04", "h05")]
+    assert len(set(evolution)) == 5
+    assert truths["h06"] == "not_answerable"
 
 
 def test_the_loader_refuses_a_question_without_its_axes(tmp_path):

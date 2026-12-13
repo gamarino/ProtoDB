@@ -68,12 +68,26 @@ STATEMENTS = (
             "invoices it issues (erp.Invoice.amount)"}, {"business_unit": RETAIL}),
     ("definition", "erp.SalesOrder.total",
      {"en": "The amount of the order: the Wholesale unit counts as its sales (revenue) the total of the orders it "
-            "books"}, {"business_unit": WHOLESALE}),
+            "books, erp.BusinessUnit.booked_sales"}, {"business_unit": WHOLESALE}),
+    ("defined_concept", "erp.BusinessUnit.booked_sales", ["sum", "orders", ["attr", "total"], ["!=", ["attr", "state"],
+                                                                                            ["const", "X"]]], None),
     ("value_meaning", "erp.SalesOrder.state=A", {"en": "Active: accepted and being fulfilled"}, None),
     ("value_meaning", "erp.SalesOrder.state=H", {"en": "On hold for credit"}, None),
     ("value_meaning", "erp.SalesOrder.state=X", {"en": "Cancelled"}, None),
     ("value_meaning", "erp.SalesOrder.state=C", {"en": "Closed: fulfilled and invoiced"}, None),
 )
+#: What an order counts in ``booked_sales`` under each definition the database's history holds: every order but a
+#: cancelled one (the glossary's), then neither a cancelled nor an on-hold one (the credit policy), then the first
+#: again (the sales director's reversal).
+NOT_CANCELLED = ["!=", ["attr", "state"], ["const", "X"]]
+NOT_CANCELLED_NOR_ON_HOLD = ["and", NOT_CANCELLED, ["!=", ["attr", "state"], ["const", "H"]]]
+#: The commits after the glossary, in order: (attribution, what it does, reason).  The history the experiment's
+#: questions on evolution read: two redefinitions of ``booked_sales`` with an order booked between them.
+CREDIT_POLICY = {"agent": "cfo", "activity": "credit policy"}
+NEW_ORDER = {"agent": "order-desk", "activity": "order entry"}
+REVERSAL = {"agent": "sales-director", "activity": "sales review"}
+#: The order booked between the two redefinitions: (number, customer, business unit, state, products).
+LATE_ORDER = (15, DISTRIBUTOR, WHOLESALE, "A", ("gadget", "widget"))
 #: The deliveries: (order number, packages, index of the warehouse).
 SHIPMENTS = ((1, 3, 0), (3, 2, 1), (4, 4, 0))
 #: The orders that were invoiced: the ones neither cancelled nor on hold.
@@ -160,6 +174,48 @@ def _accept_statements(tr) -> None:
         s.accept(s.propose(kind, subject, value, qualifiers=qualifiers))
 
 
+def _redefine(expression, reason: str):
+    """A commit that replaces the definition of ``booked_sales`` in force with ``expression``, for ``reason``."""
+    def run(tr) -> None:
+        from proto_db.semantic.statements import in_force
+        s = semantic(tr)
+        [current] = in_force(s.statements(subject="erp.BusinessUnit.booked_sales", kind="defined_concept"))
+        s.replace(current["id"], expression, reason=reason)
+    return run
+
+
+def _late_order(rng: random.Random, cells: dict):
+    """A commit that books :data:`LATE_ORDER` with its lines (no invoice: it is active and not yet invoiced), from
+    the starting ``cells`` (:func:`starting_cells`): the customer's contact and opportunity are those of its first
+    order."""
+    def run(tr) -> None:
+        s = semantic(tr)
+        number, customer, unit, state, names = LATE_ORDER
+        assert customer == DISTRIBUTOR and unit == WHOLESALE
+        company = MutableObject(cells["distributor"])
+        first = min(s.get(company).orders, key=lambda order: s.get(order).number)
+        order = s.create("erp.SalesOrder", number=number, date=date(2026, 6, 1), state=state, customer=company,
+                         contact=s.get(first).contact, opportunity=s.get(first).opportunity,
+                         business_unit=MutableObject(cells["wholesale"]))
+        for name in names:
+            s.relate("erp.OrderLine", order=order, product=MutableObject(cells[name]),
+                     quantity=Decimal(rng.randrange(1, 40)), agreed_price=_money(rng, 15, 95))
+    return run
+
+
+def evolve(db) -> None:
+    """The history after the glossary (:data:`CREDIT_POLICY`, :data:`NEW_ORDER`, :data:`REVERSAL`): the CFO
+    redefines ``booked_sales`` to leave out orders on hold for credit, an order is booked, and the sales director
+    reverts the definition.  Deterministic (its own ``random.Random``)."""
+    rng = random.Random(SEED + 1)
+    db.run(_redefine(["sum", "orders", ["attr", "total"], NOT_CANCELLED_NOR_ON_HOLD],
+                     "an order on hold for credit is not booked until credit releases it"), attribution=CREDIT_POLICY)
+    db.run(_late_order(rng, starting_cells(db)), attribution=NEW_ORDER)
+    db.run(_redefine(["sum", "orders", ["attr", "total"], NOT_CANCELLED],
+                     "an order on hold is booked: the credit hold is reported apart, not taken out of the sales"),
+           attribution=REVERSAL)
+
+
 def build(space_path: str) -> None:
     """Create the space at ``space_path`` (a ``FileStorage`` directory) with the database ``erp``: the two
     modules installed, the data in one commit (every order with its lines), then the accepted statements of
@@ -172,8 +228,24 @@ def build(space_path: str) -> None:
         rng = random.Random(SEED)
         db.run(lambda tr: _populate(tr, rng))
         db.run(_accept_statements, attribution=GLOSSARY)
+        evolve(db)
     finally:
         space.close()
+
+
+def version_refs(db) -> dict:
+    """The ``ref`` of the versions the questions on evolution read ``as_of``, found as an agent finds them: the
+    version number of a statement of ``booked_sales`` in ``history``, then ``describe(..., as_of=number)``, which
+    gives its ``ref``.  ``as_of_glossary``: the version that first defined it; ``as_of_credit_policy``: the version
+    the CFO's redefinition produced."""
+    from proto_db.agent import operations
+    statements = operations.history(db, "erp.BusinessUnit.booked_sales")["statements"]
+
+    def ref_of(attribution: dict) -> str:
+        [number] = {st["version"]["number"] for st in statements if st["attribution"] == attribution
+                    and st["status"] in ("accepted", "replaced")}
+        return operations.describe(db, "erp.BusinessUnit", as_of=number)["version"]["ref"]
+    return {"as_of_glossary": ref_of(GLOSSARY), "as_of_credit_policy": ref_of(CREDIT_POLICY)}
 
 
 def starting_cells(db) -> dict:
@@ -200,3 +272,8 @@ def starting_cells(db) -> dict:
                 "wholesale": named("erp.BusinessUnit", "name", WHOLESALE)}
     finally:
         tr.abort()
+
+
+def question_cells(db) -> dict:
+    """What the questions' ground-truth queries start from: :func:`starting_cells` and :func:`version_refs`."""
+    return {**starting_cells(db), **version_refs(db)}

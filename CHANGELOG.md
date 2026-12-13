@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The agent experiment measures what only the evolving model gives (decision D107, external review of 2026-12-13):
+  an `evolving` arm (the current interface, read-only) beside the `catalog` arm, which keeps the 2026-11-18
+  interface as a data-dictionary control; an attributed history in the ERP build (`booked_sales` defined,
+  redefined, an order booked, the definition reverted) and questions h01-h06 on it, answered as of a version or
+  under an earlier definition. The question-set defect of the 2026-12-02 run is fixed: e10's truth is the defined
+  concept `booked_sales`, and e08 and e14 say that cancelled orders count.
+- `python -m proto_db.agent --read-only` (`build_server(read_only=True)`): the current interface without `propose`,
+  so nothing an agent does through the server writes to the database.
+
 - A caveat on answers that span a definition change (issue #8, decision D105; suggested by Jan Gajowiak): a query
   tree takes `since`, the version a series started at (a `ref` or a version number), and the answer carries a
   `definition_changed` caveat for each element it reads whose definition differs between the catalog at `since` and

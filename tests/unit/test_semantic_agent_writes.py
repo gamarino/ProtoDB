@@ -85,6 +85,15 @@ def test_an_agent_cannot_accept(db):
         {"list_entities", "describe", "check_answerable", "query", "propose", "verified_queries", "history"}
 
 
+def test_a_read_only_server_offers_no_write(db):
+    """A read-only server (the experiment's evolving arm, D107) offers every read of the current interface and no
+    propose, and its instructions say that it cannot write."""
+    server = build_server(db, read_only=True)
+    assert {t.name for t in asyncio.run(server.list_tools())} == \
+        {"list_entities", "describe", "check_answerable", "query", "verified_queries", "history"}
+    assert "propose states" not in server.instructions and "read-only" in server.instructions
+
+
 def test_the_server_writes_its_own_attribution(db):
     server = build_server(db, agent_name="claude", on_behalf_of="ann")
     asyncio.run(server.call_tool("propose", {"statement": {"kind": "definition", "subject": CUSTOMER,

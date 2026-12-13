@@ -55,6 +55,8 @@ def main(argv=None) -> int:
     parser.add_argument("--baseline", action="store_true", help="serve exactly the 2026-11-18 interface (four tools "
                         "and its describe answers; no propose, no verified_queries, no history, no trust, no "
                         "grounding): the agent experiment's baseline")
+    parser.add_argument("--read-only", action="store_true", help="offer no propose: nothing an agent does through the "
+                        "server writes to the database")
     args = parser.parse_args(argv)
     if args.max_open_proposals is not None and args.max_open_proposals < 1:
         parser.error(f"--max-open-proposals takes a positive number, not {args.max_open_proposals}")
@@ -70,7 +72,7 @@ def main(argv=None) -> int:
     mcp_server.serve(args.path, args.database, mapping=parse_mapping(args.mapping), raw=args.raw, checked=args.checked,
                      log=args.log, usage_log=args.usage_log, agent_name=args.agent_name,
                      on_behalf_of=args.on_behalf_of, baseline=args.baseline, log_trees=args.log_trees,
-                     max_open_proposals=limit)
+                     max_open_proposals=limit, read_only=args.read_only)
     return 0
 
 

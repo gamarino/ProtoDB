@@ -25,6 +25,10 @@ model and the commit.
     finds wrong with a query tree before it runs (`mixed_units`, `undeclared_value`, `wrong_direction`,
     `many_step`, `caveat`), and `query`, which answers the diagnostics instead of rows when one is an error. The
     diagnostics run in this mode only, so `catalog` is still the baseline of the 2026-11-18 run.
+  - *evolving* (D107): the current interface, read-only (`--read-only`: no `propose`): the catalog plus `history`,
+    `describe` as of a version and `query` with `as_of` and `since`. The other three arms serve the 2026-11-18
+    interface (`--baseline`), so `catalog` is a data dictionary: today's meanings, nothing about how they changed.
+    `evolving` against `catalog` measures what the history adds; `catalog` against `raw`, what the meanings add.
 - **The agent** is the operator's: any headless agent that takes an MCP configuration. It should be restricted
   to the server's four tools (no files, shell or web). Each run starts in a fresh empty directory outside the
   results and the work directory (`--agent-dir`), and nothing on its command line names the arm (the
@@ -57,6 +61,13 @@ model and the commit.
   questions of `benchmarks/semantic/questions-erp.json`, whose answers depend on meaning the stored structure does
   not say (the price agreed at a sale against the current price, what "sales" counts in each business unit, the
   codes of an order's state, a currency or weight unit absent from the field name).
+- **History (D107).** The ERP build ends with an attributed history: the glossary defines `booked_sales` (a
+  business unit's orders, cancelled ones excluded), the CFO's credit policy redefines it (on-hold orders left out),
+  order 15 is booked, and the sales director reverts the definition. Questions h01-h06 (`meaning` `evolution`) ask
+  for booked sales today (h01, the control), under the previous definition on today's data (h02), as the database
+  stood when first defined and after the credit policy (h03, h04), the orders' total at the credit policy (h05), and
+  who entered order 15 (h06, not answerable). Their ground truths read `as_of` the version an agent finds through
+  `history` and `describe(as_of=number)` (`erp_experiment.version_refs`).
 - **Two axes.** Each ERP question carries its *complexity* (1: one hop; 2: a filter or aggregate over one hop; 3:
   a path of several roles) and the *meaning* it depends on; the schema is the second axis, schema complexity
   (the demo's 7 types against the ERP's 26).
