@@ -65,7 +65,7 @@ TUTORIALS = {
 CHAPTER = re.compile(r"^(\d\d[a-z]?)-([a-z0-9-]+)\.md$")
 FENCE_OPEN = re.compile(r"^```(\S*)\s*$")
 FENCE_CLOSE = re.compile(r"^```\s*$")
-#: The languages README.md's five-minute example may show without running them: a shell command (the clone line).
+#: The languages README.md's five-minute example may show without running them: a shell command (the install line).
 DISPLAY_ONLY = ("bash", "shell", "sh")
 
 
@@ -387,8 +387,8 @@ def test_the_readme_five_minute_example_runs(tmp_path):
 
 
 def test_a_shell_block_is_shown_never_run_and_only_in_the_readme(tmp_path):
-    """The README's clone line is a ``bash`` block, shown and never run; a chapter still refuses one."""
-    assert any(b[1] in DISPLAY_ONLY and "git clone" in b[3] for b in parse_blocks(readme_hook()))
+    """The README's install line is a ``bash`` block, shown and never run; a chapter still refuses one."""
+    assert any(b[1] in DISPLAY_ONLY and "pip install" in b[3] for b in parse_blocks(readme_hook()))
     page = tmp_path / "page.md"
     page.write_text("```bash\nexit 3\n```\n\n```python\nprint(1)\n```\n\nOutput:\n\n```text\n1\n```\n",
                     encoding="utf-8")

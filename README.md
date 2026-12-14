@@ -3,12 +3,20 @@
 [![PyPI version](https://img.shields.io/pypi/v/proto_db.svg)](https://pypi.org/project/proto_db/)
 [![Python Version](https://img.shields.io/pypi/pyversions/proto_db.svg)](https://pypi.org/project/proto_db/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Project Status](https://img.shields.io/badge/status-unreleased_(after_2.0.0rc5)-orange.svg)](#status)
+[![Project Status](https://img.shields.io/badge/status-release_candidate_(2.0.0rc6)-orange.svg)](#status)
 
 `proto_db` is an embedded, transactional, object-oriented database for Python. It stores immutable,
 persistent collections with secondary indexes, runs queries through an index-aware planner, and
 commits serializable transactions whose conflicts are as narrow as a dictionary key, a set element or a
 cell, all in-process, without a separate server.
+
+On top of the database sits a **semantic layer**: a model of the business (entities, relationships, rules, and the
+definitions of terms such as "booked sales") stored in the database itself, enforced on every semantic write, and
+read the same way by programs, reports and AI agents. The model evolves by ordinary commits that say who changed it
+and why, and every earlier version of the data and of the model stays readable. A fact can state the period in which
+it held in the world, so the database tells a correction from a change; a new type or definition can be added as
+data, without code; and an MCP server lets an agent read the model, check its queries against it and propose
+changes that a person accepts. The database stands on its own; the semantic layer is what the project is for.
 
 ### Five minutes: one definition, every consumer
 
@@ -16,10 +24,10 @@ cell, all in-process, without a separate server.
 of record and governs the facts stored as its instances. Here a business definition lives in the model, once: which
 deals are *booked*. A program's query, a report and an AI agent's checked query all name `booked`; none restates its
 condition. Then finance changes the definition, once, by an ordinary commit that carries its author and its reason,
-and every consumer follows. The statements it uses are unreleased, so run it from a checkout, not from 2.0.0rc5:
+and every consumer follows. It needs 2.0.0rc6 or later:
 
 ```bash
-git clone https://github.com/gamarino/ProtoDB && cd ProtoDB && pip install -e .
+pip install --pre "proto_db>=2.0.0rc6"
 ```
 
 ```python
@@ -92,23 +100,26 @@ what it loses), but it is not the main goal, nor the only way to evaluate `proto
 
 ### Status
 
-`2.0.0rc5` is the published release candidate of the 2.0 rebuild (design:
-`docs/superpowers/specs/2026-11-01-protodb-v2-design.md`, decisions: `docs/decisions.md`). It replaced conflict
-detection per root by the **precondition concurrency model** (decision D73, `docs/source/concurrency-model.rst`), a
-behaviour-incompatible change listed in the CHANGELOG, and the spaces it writes cannot be opened by earlier releases
-(format 7). This tree is unreleased work after it: the **evolving semantic model** (see [An evolving semantic
-model](#an-evolving-semantic-model)), listed under "Unreleased" in the CHANGELOG; a checkout reports the version
-`2.0.0rc6.dev0`, so it never claims to be 2.0.0rc5. Its new records use format 8 and
-cluster protocol 17: a space whose commits use them (attribution, statements, reports, migrations, enumerations),
-and every database where this revision installs a semantic module that declares a stored field, cannot be opened by
-2.0.0rc5 or earlier, which refuse it with `ProtoNotSupportedError`; nodes of protocols 16 and 17 do not exchange
-messages. The 0.1 implementation has been removed; the API below is the 2.0 API. Everything this page lists is
-implemented and covered by the test suite, which runs on CPython 3.14t (free-threaded) and with the GIL. The cluster
-is new: it is documented, tested and measured in this repository and has no production history. Open defects are
-listed where they apply (see the cluster item under Features). The performance suite has run (results by workload in
-`docs/source/performance.rst`), at a commit before the precondition model: none of its figures measures the
-precondition model's commit path, and they are to be re-measured before 2.0.0; the API may still change before
-2.0.0 is released.
+`2.0.0rc6` is the published release candidate of the 2.0 rebuild (design:
+`docs/superpowers/specs/2026-11-01-protodb-v2-design.md`, decisions: `docs/decisions.md`). It brings the
+**semantic layer** onto the **precondition concurrency model** of 2.0.0rc5 (decision D73,
+`docs/source/concurrency-model.rst`): the evolving semantic model, relationships with identity, valid time and
+lineage, new types as data, and the agent interface (see [An evolving semantic model](#an-evolving-semantic-model));
+the CHANGELOG lists every change. Its new records use format 8 and cluster protocol 17: a space whose commits use
+them (attribution, statements, reports, migrations, enumerations), and every database where it installs a semantic
+module that declares a stored field, cannot be opened by 2.0.0rc5 or earlier, which refuse it with
+`ProtoNotSupportedError`; nodes of protocols 16 and 17 do not exchange messages. A checkout after a release reports a
+`.dev0` version of the next one, so it never claims to be a published release. The 0.1 implementation has been
+removed; the API below is the 2.0 API. Everything this page lists is implemented and covered by the test suite, which
+runs on CPython 3.14t (free-threaded) and with the GIL.
+
+`proto_db` has no production installations yet. The stored format and the API may still change before 2.0.0, and
+the decisions most likely to be revisited (relationship identity, valid time and lineage) are opt-in, so a model
+that does not declare them is not affected. The cluster is new: it is documented, tested and measured in this
+repository and has no production history. Open defects are listed where they apply (see the cluster item under
+Features). The performance suite has run (results by workload in `docs/source/performance.rst`), at a commit before
+the precondition model: none of its figures measures the precondition model's commit path, and they are to be
+re-measured before 2.0.0.
 
 ### A note on names
 
@@ -269,12 +280,14 @@ If you read only one thing before the code, read
     read-modify-write transactions, fairness is not yet guaranteed (open defect D-LIVE-2).
   - *Reads*: a local read is a committed snapshot that may lag; a linearizable read is a barrier commit,
     which adds a permanent version per read (see the cluster tutorial).
-- **Semantic model** (an MVP): a registry module declares entities, fields, relations navigable from both
-  sides, relationships with roles, computed attributes, maintained aggregates, invariants and intents;
-  installing it writes a catalog into the database that any program or agent can read (see the semantic model
-  tutorial). Declared value types are enforced on semantic writes, and a named enumeration declared `enforced`
-  refuses other values; a catalog stored before this revision stays described until promoted. The model governs
-  the facts stored in `proto_db` (model-first, see
+- **Semantic layer**: a registry module declares entities, fields, relations navigable from both sides,
+  relationships with roles, computed attributes, maintained aggregates, invariants and intents; installing it
+  writes a catalog into the database that any program or agent can read (see the semantic model tutorial).
+  Declared value types are enforced on semantic writes, and a named enumeration declared `enforced` refuses other
+  values. Queries are one JSON tree (filters, paths through relations, aggregates, grouping, `as_of` a version,
+  `valid_at` a date) checked against the model before they run. The model evolves by statements and declared
+  migrations (see [An evolving semantic model](#an-evolving-semantic-model)), and an MCP server exposes it to
+  agents. The model governs the facts stored in `proto_db` (model-first, see
   [the five-minute example](#five-minutes-one-definition-every-consumer)); data left in another system stays
   governed by that system.
 - **Extensible models**: a `DBObject` may have parents (other records, or registry names); `o.x` and
@@ -287,8 +300,8 @@ If you read only one thing before the code, read
 
 ## An evolving semantic model
 
-A model changes with the business, and this tree lets it change without a rewrite and without losing its past
-(unreleased; design:
+A model changes with the business, and the semantic layer lets it change without a rewrite and without losing its
+past (design:
 [the evolving semantic model specification](docs/superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
 reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.rst)):
 
@@ -303,12 +316,24 @@ reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.r
   structural only after an audit finds no violator, and a change of a concept a structural rule reads is audited
   the same way ([chapter 10](docs/tutorial/semantic-model/10-rules-and-reports.md)).
 - **Migrations converted on read.** Renames keep the old name as an alias, and a declared conversion, a pure
-  function, is applied when an old value is read, so stored data is not rewritten
+  function, is applied when an old value is read, so stored data is not rewritten. A migration whose conversion
+  fails on a stored record is refused at acceptance, naming the record
   ([chapter 11](docs/tutorial/semantic-model/11-migrations.md)).
+- **New types and extensions as data.** A data module adds fields and rules to a type without code, and a
+  `data_type` statement declares a whole new entity type: proposed (by a person or an agent) and accepted like any
+  statement, its records are created, queried and read back by a process that has no code for it
+  ([chapter 12](docs/tutorial/semantic-model/12-data-modules-and-notes.md)).
 - **Richer models (ER and UML).** Multiplicity bounds, abstract and complete types, disjoint subtypes,
   relationship keys, named enumerations and lifecycles; a stricter rule over stored data takes effect only after
   an audit of the stored entities
   ([chapter 13](docs/tutorial/semantic-model/13-richer-models.md)).
+- **Relationships with identity, valid time and lineage.** A relationship may be declared identified, so it is
+  updated in place, annotated and pointed at by other relationships. A type may declare a valid-time period: a
+  query reads the world at a date (`valid_at`) as well as the database as of a version (`as_of`), and a change in
+  the world (`supersede`) is told apart from a correction (`update`). A superseded record and its successor are
+  linked in a lineage, and a role chooses whether it stays with the record it was given or follows the lineage to
+  the one in force at the date it is read
+  ([13a](docs/tutorial/semantic-model/13a-identity-and-valid-time.md)). All three are opt-in.
 - **Agents that propose and check their queries.** An agent writes only proposals, under its own attribution, and
   a person accepts them; it asks the model to diagnose a query before trusting its rows
   ([chapter 15](docs/tutorial/semantic-model/15-agent-over-the-model.md)).
@@ -316,9 +341,12 @@ reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.r
 The agent interface is an MCP server (`python -m proto_db.agent`) whose answers state a trust basis the server
 computes, not one the agent claims; `python -m proto_db.agent.evaluate` scores an agent's recorded answers against
 the model's verified queries ([15a](docs/tutorial/semantic-model/15a-evaluating-an-agent.md)). The
-[agent experiment kit](docs/kit/semantic/agent-experiment.md) compares an agent's answers with and without the
-catalog; it records one run (one per question and mode), and the experiment at the scale of its protocol
-(repeated runs, several models) has not been run, so this page quotes no figure from it.
+[agent experiment kit](docs/kit/semantic/agent-experiment.md) compares an agent's answers with the evolving model,
+with a data dictionary (the current meanings, no history) and with the bare stored structure. In its run of
+2026-12-13 (27 questions about an ERP, two models, five runs each), the evolving model was answered correctly 135 of
+135 times per model, the data dictionary 115 (it declared the four questions that need the history not answerable,
+never guessing) and the bare structure 94 and 83. The questions that need the history were written to need it: the
+run shows that agents use the history when a question needs it, not how often real questions do.
 
 ## Installation
 
@@ -329,7 +357,7 @@ pip install --pre proto_db
 ```
 
 Until 2.0.0 is final, the published versions are release candidates, so `pip` needs `--pre` (or an
-explicit version such as `proto_db==2.0.0rc5`). Start with a single-node space: under heavy load the
+explicit version such as `proto_db==2.0.0rc6`). Start with a single-node space: under heavy load the
 cluster reports outcomes as unknown, or times out, more often than it should (see the CHANGELOG's known
 limitations). On Python 3.14, end the process after a Ctrl-C that interrupted `proto_db` code: the
 interrupt can leave one of its locks held (see the concurrency model).
@@ -525,6 +553,9 @@ The Sphinx site is under `docs/source` (build it with `python -m sphinx -W -b ht
   backup), an ERP example ("as of" queries, an audit with no audit table, stable paginated reports), a CAD
   example (reusing decoded objects across transactions), a cluster tutorial (local against linearizable
   reads) and extensible models (parents, modules and the runtime registry).
+- **The semantic layer**: the evolving model's reference (`docs/source/semantic-evolution.rst`), the semantic
+  model tutorial and its [glossary](docs/tutorial/semantic-model/glossary.md), and the
+  [agent experiment kit](docs/kit/semantic/agent-experiment.md).
 - **Design**: concepts, architecture, the concurrency and isolation model, the index framework, the query
   planner, durability and recovery, objects across transactions, the storage format.
 - **Reference**: the API (generated from the docstrings of the `proto_db` package, whose module docstring

@@ -25,6 +25,22 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install build
 
+      # README.md links its tutorials and documents relatively, which GitHub resolves and PyPI does not: the
+      # published description links them at the release's tag instead. Only the build's copy changes.
+      - name: Link the README's relative links at the release tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os, re
+          base = f"https://github.com/gamarino/ProtoDB/blob/{os.environ['TAG']}/"
+          with open("README.md", encoding="utf-8") as f:
+              text = f.read()
+          text = re.sub(r"\]\((?!https?://|#|mailto:)([^)\s]+)\)", lambda m: f"]({base}{m.group(1)})", text)
+          with open("README.md", "w", encoding="utf-8") as f:
+              f.write(text)
+          PY
+
       - name: Build distributions
         run: |
           python -m build

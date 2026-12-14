@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "proto_db"
 version = "2.0.0rc6.dev0"
-description = "proto_db is an embedded, transactional, object-oriented database for Python."
+description = "An embedded, transactional, object-oriented database for Python, with a semantic layer: an evolving business model stored in the database, enforced on writes, and read by programs, reports and AI agents."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
 authors = [
     { name = "Gustavo Marino", email = "gamarino@numaes.com" }
 ]
-keywords = ["database", "embedded", "transactional", "object-oriented", "ACID", "ORM-free", "NoSQL"]
+keywords = ["database", "embedded", "transactional", "object-oriented", "ACID", "ORM-free", "NoSQL", "semantic-layer", "ontology", "knowledge-model", "bitemporal", "valid-time", "MCP", "AI-agents"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -23,6 +23,8 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: Free Threading",
     "Topic :: Database",
+    "Topic :: Database :: Database Engines/Servers",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
@@ -51,6 +53,9 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/gamarino/ProtoDB"
 "Bug Tracker" = "https://github.com/gamarino/ProtoDB/issues"
+Documentation = "https://github.com/gamarino/ProtoDB/tree/master/docs"
+"Semantic model tutorial" = "https://github.com/gamarino/ProtoDB/tree/master/docs/tutorial/semantic-model"
+Changelog = "https://github.com/gamarino/ProtoDB/blob/master/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["."]
