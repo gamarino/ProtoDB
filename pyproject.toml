@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "proto_db"
-version = "2.0.0rc6"
+version = "2.0.0rc7.dev0"
 description = "An embedded, transactional, object-oriented database for Python, with a semantic layer: an evolving business model stored in the database, enforced on writes, and read by programs, reports and AI agents."
 readme = "README.md"
 license = { file = "LICENSE" }
