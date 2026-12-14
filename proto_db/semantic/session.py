@@ -44,6 +44,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import copy
+import datetime
 import uuid
 from collections.abc import Mapping, Sequence
 
@@ -108,31 +109,43 @@ def _statement_keys(item: Mapping, model: Mapping, since_model: Mapping, by_id: 
     return found
 
 
-def semantic(source) -> "SemanticSession":
+def semantic(source, *, valid_at=None) -> "SemanticSession":
     """The semantic session of ``source``, a ``Transaction`` or a ``Snapshot``; anything else is
-    ``ProtoUserError``."""
+    ``ProtoUserError``.  ``valid_at`` (a ``date`` or a ``datetime``; D111) is the session's valid-time date: the
+    instant a role bound by lineage is read at, the instant at which navigation of a ``many`` end keeps the members
+    whose period holds, and the ``valid_at`` of a query that gives none.  Without it a lineage role reads now, and
+    navigation and queries read every period (D109)."""
     from ..transactions import Snapshot, Transaction
     if not isinstance(source, (Transaction, Snapshot)):
         raise ProtoUserError(f"A semantic session reads a read snapshot (a Transaction or a Snapshot), not a "
                              f"{type(source).__name__}")
-    return SemanticSession(source)
+    if valid_at is not None and not isinstance(valid_at, datetime.date):
+        raise ProtoValidationError(f"A session's 'valid_at' is the instant it reads the world at: a date or a "
+                                   f"datetime, of the kind of the periods it reads, not {type(valid_at).__name__}")
+    return SemanticSession(source, valid_at)
 
 
 class SemanticSession:
     """The semantic catalog of one database version (see the module docstring).  Open it with
     :func:`semantic`.  Its answers are neutral data (dicts, lists, strings and canonical values)."""
 
-    __slots__ = ("_source", "_model", "_schema", "_migrated", "_conversions")
+    __slots__ = ("_source", "_model", "_schema", "_migrated", "_conversions", "_valid_at")
 
-    def __init__(self, source):
-        """Bind the session to ``source`` (use :func:`semantic`)."""
+    def __init__(self, source, valid_at=None):
+        """Bind the session to ``source`` (use :func:`semantic`), reading the world at ``valid_at`` (D111)."""
         self._source = source
+        self._valid_at = valid_at
         self._model = None          # (stamp, verified model): see _stamp
         self._schema = None         # (verified model, its Schema)
         self._migrated = None       # (verified model, [(type, migration item)] in composition order, per-type memo)
         self._conversions = {}      # (atom pointer, migration ids) -> converted record: one object per version
 
     # -- the source -------------------------------------------------------------------------------------
+
+    @property
+    def valid_at(self):
+        """The session's valid-time date (D111; :func:`semantic`), or ``None``."""
+        return self._valid_at
 
     def _transaction(self):
         """The transaction a write operation writes in; a session over a snapshot is read-only."""
@@ -742,9 +755,18 @@ class SemanticSession:
 
     def navigate(self, source, role: str):
         """The role ``role`` of ``source`` (a handle or a version): a version for a ``one`` end (the bound
-        version for ``binding="version"``), ``None`` when nothing is linked, or the
-        :class:`~proto_db.semantic.entities.Members` of a ``many`` end (members, never entries)."""
+        version for ``binding="version"``; for ``binding="lineage"``, the member of the target's lineage whose period
+        holds at the session's ``valid_at``, else now, or ``None`` when none does), ``None`` when nothing is linked, or
+        the :class:`~proto_db.semantic.entities.Members` of a ``many`` end (members, never entries; with a session
+        ``valid_at``, only the members whose period holds then, when they have one: D111)."""
         return self._operations().navigate(source, role)
+
+    def lineage(self, handle) -> list:
+        """The lineage of ``handle`` (a handle or a version of a record of a type with a period; D111): every member
+        that precedes it or succeeds it through the links ``supersede`` writes, itself included, in the order of
+        their periods (then by cell name), each ``{"entity": handle, "start": ..., "end": ... (None when open),
+        "predecessors": (handles...), "successors": (handles...)}``.  A record never superseded is a lineage of one."""
+        return self._operations().lineage(handle)
 
     def query(self, tree, *, members: bool = False, selection=None) -> dict:
         """Run the query ``tree`` (spec section 11) on the session's version: ``{"rows", "explain", "version",
@@ -780,14 +802,24 @@ class SemanticSession:
         a period are unaffected, and ``as_of`` composes with it (the database as it stood at a version, about the
         world at an instant).  Without ``valid_at``, a query that reads a type with a period reads every period and
         carries, after the rule caveats, ``{"kind": "valid_time_unrestricted", "type_name"}`` once per such type, in
-        name order.  A ``valid_at`` of another kind than a period the query reads is refused before reading."""
+        name order.  A ``valid_at`` of another kind than a period the query reads is refused before reading.  A query
+        without ``valid_at`` on a session opened with one takes the session's (the answer's ``query`` states it), and
+        a path step through a role bound by lineage reads the member of the lineage that holds at the query's
+        ``valid_at``, else now (D111)."""
         return self._query(tree, members=members, selection=selection)
+
+    def _dated(self, tree):
+        """``tree`` with the session's ``valid_at`` when it gives none (D111)."""
+        if self._valid_at is None or not isinstance(tree, Mapping) or "valid_at" in tree:
+            return tree
+        return {**tree, "valid_at": self._valid_at}
 
     def _query(self, tree, *, members: bool = False, selection=None, units: bool = True) -> dict:
         """:meth:`query`; ``units=False`` leaves the unit findings out, for a caller that has them already or drops
         them (the agent's checked mode and the experiment's baseline), so their probe is never paid twice."""
         from .diagnostics import refuse_before_reading, unit_findings
         _entities.check_query(tree)
+        tree = self._dated(tree)
         with self._explaining_qualified():
             warnings = refuse_before_reading(self, tree)
             answer = self._operations().query(tree, with_members=members, selection=selection)
@@ -806,6 +838,7 @@ class SemanticSession:
         run.  What the
         agent-facing ``check_query`` refuses beside its diagnostics, so that it refuses what ``query`` refuses."""
         _entities.check_query(tree)
+        tree = self._dated(tree)
         with self._explaining_qualified():
             self._operations().check_declared(tree)
         if "since" in tree:

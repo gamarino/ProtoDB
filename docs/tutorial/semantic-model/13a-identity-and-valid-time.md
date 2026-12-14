@@ -189,7 +189,7 @@ def quote(tr):
     ann = s.create("erp.User", login="ann", name="Ann Lee")
     pat = s.create("erp.Person", name="Pat Doe", company="Globex")
     deal = s.create("erp.Opportunity", number=1, title="Widgets", amount=Decimal(500), owner=ann, contact=pat)
-    s.relate("erp.PriceQuote", opportunity=deal, agreement=agreement, quantity=Decimal(20))
+    s.relate("erp.PriceQuote", opportunity=deal, agreement=agreement, current=agreement, quantity=Decimal(20))
     return deal
 
 deal = db.run(quote)
@@ -206,14 +206,58 @@ Output:
 20 at 24.67 valid from 2026-01-01
 ```
 
+## Following what succeeded it
+
+The quote also wants the list price as it stands, to show how far the quoted price has drifted. Pointing at January
+cannot give it: January's agreement ended in June, and June's is another cell. `supersede` therefore records that
+June's agreement succeeds January's (a **lineage** link, in both cells), and a role chooses what it follows.
+`agreement` is bound by identity, as before: it stays at the cell it was given. `current` is declared
+`Role("erp.PriceAgreement", binding="lineage")`: it was given the same January cell, and reading it follows the
+lineage to the agreement in force at the date read.
+
+The date read is the session's. `semantic(tr, valid_at=...)` opens a session that reads the world at that date;
+without one, a lineage role reads at today's date.
+
+```python
+tr = db.new_transaction()
+for day in (date(2026, 3, 15), date(2026, 7, 1)):
+    s = semantic(tr, valid_at=day)
+    [quoted] = s.get(deal).price_quotes
+    print(day, "quoted:", quoted.agreement.price, "| current:", quoted.current.price,
+          "| the widget's agreements:", [str(a.price) for a in s.get(erp["widget"]).agreements])
+for member in semantic(tr).lineage(agreement):
+    print(member["start"], "to", member["end"], "succeeds", len(member["predecessors"]), "agreement(s)")
+tr.abort()
+```
+
+Output:
+
+```text
+2026-03-15 quoted: 24.67 | current: 24.67 | the widget's agreements: ['24.67']
+2026-07-01 quoted: 24.67 | current: 26.00 | the widget's agreements: ['26.00']
+2026-01-01 to 2026-06-01 succeeds 0 agreement(s)
+2026-06-01 to None succeeds 1 agreement(s)
+```
+
+In July the quote still says it was made at 24.67, and its current price is June's 26.00: the same stored cell, read
+two ways, and the declaration says which. The session's date also keeps, of a `many` end it navigates, the members
+whose period holds then (the widget's `agreements` in July are June's alone), and it is the `valid_at` of a query that
+gives none. `lineage` lists the agreements that succeeded one another, in the order of their periods.
+
 ## What it costs, and what it does not do
 
 - An identified atom is a cell: one more stored object per atom, and a commit that changes an end with a key reads
   the end's atoms. Declare it where the relationship changes, is annotated or is pointed at; leave the rest as atoms.
 - A stored relationship does not become identified, and a stored type does not gain a period, by editing the
   module: the install is refused while records exist. Converting them is a migration that is not built yet.
-- `valid_at` is a key of a query. Reading an entity through a session (`get`, navigation) reads the record as
-  stored, whatever its period.
+- `valid_at` is a key of a query and of a session (`semantic(tr, valid_at=...)`). A session's date is the date a
+  lineage-bound role reads at and the date of each query that gives none, and it keeps, of a `many` end it
+  navigates, the members whose period holds then. `get` of a handle reads the record as stored, whatever its period:
+  a cell is one record. A session without a date reads every period, except through a lineage-bound role, which
+  reads at today's date.
 - The period is the record's, not each field's: a change in the world is a new record from a date.
 
-Decisions D108 and D109 (`docs/decisions.md`) give the rules in full.
+- Only `supersede` writes lineage links, one successor per change. Splitting one agreement into several, or merging
+  several into one, is not built yet; a lineage role refuses to pick when more than one member holds at the date.
+
+Decisions D108, D109 and D111 (`docs/decisions.md`) give the rules in full.

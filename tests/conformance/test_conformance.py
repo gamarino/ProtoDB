@@ -769,6 +769,27 @@ def test_identity_and_validity_record_vectors(name, tag, field):
     assert again == data
 
 
+def test_lineage_role_record_vector():
+    """README step 26 (D111): a Role (alias 30) whose ``binding`` is ``lineage`` uses ``semantic_evolution`` beside
+    ``catalog`` (version 8; a reader that knows only the bindings ``identity`` and ``version`` refuses it), decodes to
+    the listed state and re-encodes byte for byte."""
+    entry = MANIFEST["lineage"]["lineage_role"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 30 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == ["catalog", "semantic_evolution"]
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 8
+    with pytest.raises(ProtoValidationError):
+        fmt.atom_version(payload, {"catalog"})
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert state["binding"] == "lineage"
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+
+
 def test_rules_database_segments():
     """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
     37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""

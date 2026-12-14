@@ -57,7 +57,7 @@ RULE_LEVELS = ("described", "warned", "audited")
 _ENUMERATIONS = {
     "kind": frozenset({"field", "computed", "computed_stored"}),
     "scope": frozenset({"attribute", "entity", "relation", "aggregate"}),
-    "binding": frozenset({"identity", "version"}),
+    "binding": frozenset({"identity", "version", "lineage"}),
     "value_type": VALUE_KINDS,
     "sensitivity": SENSITIVITIES,
     "on_delete": ON_DELETE,

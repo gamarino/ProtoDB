@@ -57,8 +57,9 @@ __all__ = ["Field", "Enum", "Computed", "Aggregate", "Relation", "RelationTo", "
 
 # SENSITIVITIES (``internal`` when not stated) and ON_DELETE (catalogued only: the MVP deletes no entity;
 # ``restrict`` when not stated) are the catalog model's enumerations, so a reader refuses a stored value outside them.
-#: The values of ``binding``.
-BINDINGS = frozenset({"identity", "version"})
+#: The values of ``binding``: ``identity`` (the cell given), ``version`` (the field version current when linked) and
+#: ``lineage`` (the member of the target's lineage whose period holds at the date read, D111).
+BINDINGS = frozenset({"identity", "version", "lineage"})
 #: The relation spellings (spec section 5): the end at the declaring entity, then the end at the target.
 PAIR_CARDINALITIES = types.MappingProxyType({"many-to-one": ("one", "many"), "one-to-many": ("many", "one"),
                                              "one-to-one": ("one", "one"), "many-to-many": ("many", "many")})

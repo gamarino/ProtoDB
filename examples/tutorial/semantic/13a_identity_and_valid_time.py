@@ -158,7 +158,7 @@ def quote(tr):
     ann = s.create("erp.User", login="ann", name="Ann Lee")
     pat = s.create("erp.Person", name="Pat Doe", company="Globex")
     deal = s.create("erp.Opportunity", number=1, title="Widgets", amount=Decimal(500), owner=ann, contact=pat)
-    s.relate("erp.PriceQuote", opportunity=deal, agreement=agreement, quantity=Decimal(20))
+    s.relate("erp.PriceQuote", opportunity=deal, agreement=agreement, current=agreement, quantity=Decimal(20))
     return deal
 
 deal = db.run(quote)
@@ -169,6 +169,23 @@ print(quoted.quantity, "at", quoted.agreement.price, "valid from", quoted.agreem
 tr.abort()
 _expect("""
 20 at 24.67 valid from 2026-01-01
+""")
+
+# -- 13a-identity-and-valid-time.md, line 221 ----------------------------------------
+tr = db.new_transaction()
+for day in (date(2026, 3, 15), date(2026, 7, 1)):
+    s = semantic(tr, valid_at=day)
+    [quoted] = s.get(deal).price_quotes
+    print(day, "quoted:", quoted.agreement.price, "| current:", quoted.current.price,
+          "| the widget's agreements:", [str(a.price) for a in s.get(erp["widget"]).agreements])
+for member in semantic(tr).lineage(agreement):
+    print(member["start"], "to", member["end"], "succeeds", len(member["predecessors"]), "agreement(s)")
+tr.abort()
+_expect("""
+2026-03-15 quoted: 24.67 | current: 24.67 | the widget's agreements: ['24.67']
+2026-07-01 quoted: 24.67 | current: 26.00 | the widget's agreements: ['26.00']
+2026-01-01 to 2026-06-01 succeeds 0 agreement(s)
+2026-06-01 to None succeeds 1 agreement(s)
 """)
 
 print("13a_identity_and_valid_time: OK")

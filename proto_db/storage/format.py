@@ -83,7 +83,8 @@ WRITE_FORMAT_VERSION = 4
 #: ``atoms_enforced`` of a ``Constraint``, ``invariants_enforced`` of a ``Module``; Task 22e:
 #: ``value_type_enforced`` of an ``Attribute``, ``value_types_enforced`` of a ``Module`` and of an
 #: ``Extension``; D108: ``identified`` of a ``Relationship`` or in an ``Extension``'s ``entity``; D109: ``validity`` of
-#: an ``Entity`` or a ``Relationship`` or in an ``Extension``'s ``entity``), or a record of any
+#: an ``Entity`` or a ``Relationship`` or in an ``Extension``'s ``entity``; D111: a ``Role`` whose ``binding`` is
+#: ``lineage``), or a record of any
 #: type one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
@@ -151,8 +152,10 @@ _EVOLVED_FIELDS = {**{tag: _LEVELLED_CONSTRAINT_FIELDS + ("atoms_enforced",) for
 _EXTENSION_TAGS = frozenset({"proto_db.catalog.Extension", 26})
 #: The type tags of ``proto_db.catalog.Role``, and the cardinalities of format 6: a Role whose ``cardinality`` or
 #: ``inverse_cardinality`` is another value (a bound, D84; the same set as
-#: ``proto_db.catalog.atoms.LEGACY_CARDINALITIES``) uses the feature ``semantic_evolution``.
+#: ``proto_db.catalog.atoms.LEGACY_CARDINALITIES``), or whose ``binding`` is ``lineage`` (D111; the same value as
+#: ``proto_db.catalog.atoms.LINEAGE_BINDING``), uses the feature ``semantic_evolution``.
 _ROLE_TAGS = frozenset({"proto_db.catalog.Role", 30})
+_LINEAGE_BINDING = "lineage"
 _LEGACY_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
 #: The wire forms of the value kinds ``UNKNOWN`` and ``NO_VALUE`` (D83): a record one of whose attribute values is
 #: one of them uses the feature ``semantic_evolution``.  They are valid only as the direct value of an attribute,
@@ -177,7 +180,7 @@ def payload_features(payload: dict) -> frozenset:
     a record of any type one of whose attribute values is ``{"@unknown": 0}`` or ``{"@novalue": 0}`` uses
     ``semantic_evolution`` (D83); so does a catalog record that carries an ER or UML addition (D84: the fields of
     :data:`_EVOLVED_FIELDS`, a generalization field in an Extension's ``entity`` map, a bound as a Role's
-    cardinality)."""
+    cardinality, a ``lineage`` binding of a Role, D111)."""
     tag = payload.get("t")
     keyed = type(tag) in (int, str)
     used = _TAG_FEATURES.get(tag, _NONE) if keyed else _NONE
@@ -189,8 +192,9 @@ def payload_features(payload: dict) -> frozenset:
         elif keyed and tag in _EXTENSION_TAGS and any(name in _map_keys(state.get("entity"))
                                                      for name in _GENERALIZATION_FIELDS + ("identified", "validity")):
             used = used | _SEMANTIC_EVOLUTION
-        elif keyed and tag in _ROLE_TAGS and any(name in state and state[name] not in _LEGACY_CARDINALITIES
-                                                 for name in ("cardinality", "inverse_cardinality")):
+        elif keyed and tag in _ROLE_TAGS and (state.get("binding") == _LINEAGE_BINDING or any(
+                name in state and state[name] not in _LEGACY_CARDINALITIES for name in ("cardinality",
+                                                                                        "inverse_cardinality"))):
             used = used | _SEMANTIC_EVOLUTION
         elif any(type(value) is dict and len(value) == 1 and next(iter(value)) in _ABSENCE_TAGS
                  for value in state.values()):

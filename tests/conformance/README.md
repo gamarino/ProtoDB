@@ -27,6 +27,7 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `statements_model.json` | The statements of the statements vector over `catalog_model.json` (`catalog`): a definition of `conformance.sales.Customer` accepted and then replaced, a definition of `conformance.sales.Order.total` accepted, replaced, and restored by the retraction of its replacement, a definition of `conformance.sales.RushOrder.total` committed before it (the subtype's own statement wins), and a definition of `conformance.sales.Product` accepted and then retracted; their ids do not sort in commit order |
 | `vectors/catalog/migrations-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the migration statements of `migrations_model.json` (D78): a rename, a change of type and a retirement composed into the catalog |
 | `vectors/catalog/identified-relationship-record.msgpack`, `validity-entity-record.msgpack` | The atom envelopes of a `proto_db.catalog.Relationship` that carries `identified` (D108) and of a `proto_db.catalog.Entity` that carries `validity` (D109) |
+| `vectors/catalog/lineage-role-record.msgpack` | The atom envelope of a `proto_db.catalog.Role` whose `binding` is `lineage` (D111) |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
 | `vectors/catalog/promote-note-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the `promote_note` statements of `promote_note_model.json` (D82): a promotion leaves its field as it is, its statement joining the field's provenance |
@@ -295,6 +296,11 @@ A reader passes when, for every entry of `manifest.json`:
     `validity_entity` an `Entity` atom (alias 27) that carries `validity` (`{start, end, kind}`): each uses
     `semantic_evolution` beside `catalog`, so its record is version 8. Decode each to the listed `state` and re-encode
     it byte for byte; a reader of format 7 refuses its version.
+26. `lineage`: a role bound by lineage (format spec, "Lineage"; D111). `lineage_role` is a `Role` atom (alias 30)
+    whose `binding` is `lineage`: it uses `semantic_evolution` beside `catalog`, so its record is version 8. Decode it
+    to the listed `state` and re-encode it byte for byte; a reader of format 7 refuses its version. The lineage links
+    of a data record (`~predecessors`, `~successors`) are tuples of handles, existing value kinds, and need no vector
+    of their own.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

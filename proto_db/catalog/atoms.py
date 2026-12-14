@@ -19,7 +19,8 @@ carries ``aliases``, ``retired`` or ``storage``, and an :class:`Entity` or a :cl
 (what a migration composes, spec section 7.2), use ``semantic_evolution`` beside ``catalog`` as well, and so does a
 :class:`Relationship` that carries ``identified`` (its atoms live in cells of their own, D108), an :class:`Entity` or
 a :class:`Relationship` that carries ``validity`` (its record period, D109), or an :class:`Extension` whose
-``entity`` states one of them.
+``entity`` states one of them, and a :class:`Role` whose ``binding`` is ``lineage`` (it follows the lineage of its
+target, D111).
 
 The ER and UML additions (spec section 11, decision D84) follow the same rule: :class:`Enumeration` (alias 39) is a
 named enumeration, a ``semantic_evolution`` type; a :class:`SemanticCatalog` or a :class:`Module` that carries
@@ -77,7 +78,7 @@ __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Modul
            "validation_report_problem", "commit_report_root", "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES", "NOTES_ROOT", "notes_root", "notes_value", "entity_notes", "Enumeration",
-           "GENERALIZATION_FIELDS", "LEGACY_CARDINALITIES", "evolved_fields", "field_default"]
+           "GENERALIZATION_FIELDS", "LEGACY_CARDINALITIES", "LINEAGE_BINDING", "evolved_fields", "field_default"]
 
 #: The root holding the semantic catalog (a :class:`SemanticCatalog`).
 SEMANTIC_CATALOG_ROOT = "__semanticCatalog"
@@ -137,6 +138,9 @@ VALUE_TYPE_ENFORCED = "value_type_enforced"
 #: The cardinalities of format 6: a Role whose ``cardinality`` or ``inverse_cardinality`` is another value (a bound,
 #: D84) uses the feature ``semantic_evolution`` beside ``catalog``.
 LEGACY_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
+#: The ``binding`` of a Role that follows the lineage of its target (D111): a Role that carries it uses the feature
+#: ``semantic_evolution`` beside ``catalog``, so a reader that knows only ``identity`` and ``version`` refuses it.
+LINEAGE_BINDING = "lineage"
 
 # -- value kinds of the fields (format-spec, "Field encodings") ------------------------------------
 #: A ``str``.
@@ -280,7 +284,7 @@ def evolved_fields(type_name: str) -> tuple:
 def _evolved(type_name: str, state: Mapping) -> bool:
     """Whether the record state ``state`` of the catalog type ``type_name`` uses ``semantic_evolution`` (see the module
     docstring): it carries a field of :func:`evolved_fields`, or, for an Extension, its ``entity`` states a
-    generalization field, or, for a Role, a cardinality is a bound."""
+    generalization field, or, for a Role, a cardinality is a bound or the binding follows a lineage (D111)."""
     if any(name in state for name in evolved_fields(type_name)):
         return True
     if type_name == "proto_db.catalog.Extension":
@@ -288,8 +292,9 @@ def _evolved(type_name: str, state: Mapping) -> bool:
         return isinstance(entity, Mapping) and any(name in entity for name in GENERALIZATION_FIELDS
                                                    + ("identified", "validity"))
     if type_name == "proto_db.catalog.Role":
-        return any(name in state and state[name] not in LEGACY_CARDINALITIES
-                   for name in ("cardinality", "inverse_cardinality"))
+        return state.get("binding") == LINEAGE_BINDING or any(
+            name in state and state[name] not in LEGACY_CARDINALITIES
+            for name in ("cardinality", "inverse_cardinality"))
     return False
 
 

@@ -166,7 +166,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``096d186457b2ae4d086586b44a38a1fe1bff388c4024864364573681366f5cdf``. ``test_conformance.py`` checks that the committed files
+of that list file is ``dbba65a25816e0da5a5b462f673868c5b36077fa052ccadaff0733cb28f357dd``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1779,7 +1779,8 @@ parents (no ``p``).
    * - ``proto_db.catalog.Role``
      - The Attribute fields plus ``target``, ``inverse``, ``cardinality``,
        ``inverse_cardinality``, ``participant``, ``ordered``, ``index_by``, ``binding`` and
-       ``on_delete``.
+       ``on_delete``. A ``binding`` of ``lineage`` (D111) puts the record in the feature ``semantic_evolution``,
+       version 8 (`Lineage`_).
    * - ``proto_db.catalog.Intent``
      - ``name``; ``inherited_from``; ``meaning``; ``parameters``, a ``@tup`` of ``(name, value_type)`` pairs;
        ``requires`` (a ref to an Expression); ``commutes_with``; ``effects``; ``languages``;
@@ -1871,7 +1872,7 @@ refs):
 - ``cardinality`` and ``inverse_cardinality`` are the two ends of the relation as ``str``, one of ``one``, ``many``,
   ``0..1`` and ``1..*``: ``cardinality`` is the end at the role's own entity, ``inverse_cardinality`` the end at its
   ``target``. A declaration written as a pair (``many-to-one``, ``one-to-many``, ``one-to-one``, ``many-to-many``)
-  is stored as these two. ``binding`` is ``identity`` or ``version``. ``kind`` is ``field``, ``computed`` or
+  is stored as these two. ``binding`` is ``identity``, ``version`` or ``lineage`` (D111, `Lineage`_). ``kind`` is ``field``, ``computed`` or
   ``computed_stored``. ``scope`` is ``attribute``, ``entity``, ``relation`` or ``aggregate``. ``sensitivity`` is
   ``public``, ``internal``, ``personal`` or ``secret``; ``on_delete`` is ``restrict``, ``cascade`` or ``unlink``.
   A stored value outside its enumeration makes the catalog malformed: a reader **MUST** refuse it, never read
@@ -2098,7 +2099,7 @@ read it as specified.
 * **Fields.** A field is an attribute of the record under its name. A field with a catalogued
   default may be absent; a reader then reads the default.
 * **``one`` ends.** A role or relation of cardinality ``one`` or ``0..1`` is an attribute holding
-  the target's handle, or, for ``binding="version"``, a **bound reference**: the canonical map
+  the target's handle (also for ``binding="lineage"``, `Lineage`_), or, for ``binding="version"``, a **bound reference**: the canonical map
   ``{"@map": [["entity", {"@mut": name}], ["version", {"@ref": [segment, offset, tag]}]]}``, with
   the keys in that order, where ``entity`` is the target's handle and ``version`` a nested
   reference to the bound record (see **Version-bound roles** below). A writer **MUST** leave a
@@ -2629,6 +2630,32 @@ query that reads at an instant (the agent interface's ``valid_at``) keeps, at ev
 ``via`` hop, an aggregate's members, a role a path follows), only the records whose period holds then; records of a
 type without a period are unaffected. An Entity or Relationship record, or an Extension, that carries ``validity`` uses
 ``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes.
+
+.. _Lineage:
+
+**Lineage.** A change in the world to an identified atom with a period ends it and relates a successor in a new cell
+(`Valid time`_); the two are joined by **lineage links** (D111). The cell record of the successor holds its
+predecessors under the key ``~predecessors``, and the record of the atom it succeeds holds its successors under
+``~successors``, each a ``@tup`` of ``@mut`` handles in the order they were written (a key that holds ``~`` is never a
+declared name, `Migrations`_). The links are system data of the record, not attributes of its type: they are never
+listed in the catalog, a write of the record's fields keeps them, and a record that no change succeeded or preceded
+holds neither key. One predecessor may hold several successors and one successor several predecessors (the shapes a
+split and a merge will write); ``proto_db`` writes one of each per change. A writer **MUST NOT** remove the cell of a
+member that holds successors, and when it removes the last member of a lineage it **MUST** remove that member's handle
+from the ``~successors`` of its predecessors (removing the key when none is left). The links use existing value kinds:
+no new record type, no format feature and no new format version; a database in which nothing was superseded stores
+nothing new.
+
+A ``Role`` record whose ``binding`` is ``lineage`` declares a ``one`` end (``one`` or ``0..1``) whose target has
+records with an identity (an entity type, or an identified relationship) and a period; a writer **MUST** refuse it
+anywhere else. Its stored value is the handle it was given, as for ``identity``. A reader that follows it reads the
+member of the target's **lineage** whose period holds at the date read: from the cell stored, backward through
+``~predecessors`` while the date is before a member's start, forward through ``~successors`` while it is at or after a
+member's end. No member holding then reads as nothing (a lapsed fact); more than one (only after a split) **MUST** be
+refused, naming them, never one picked. The date read is the query's ``valid_at``, else the reading session's date,
+else now (today for a period of dates, the current UTC instant for one of datetimes). A Role record with
+``binding`` ``lineage`` uses ``semantic_evolution`` beside ``catalog`` (version 8), decided from its bytes, so a
+reader that knows only ``identity`` and ``version`` refuses it instead of reading the end as pinned.
 
 **Lifecycles.** An ``Attribute`` of kind ``field`` with ``values`` may carry ``transitions`` (Task 21): each key a
 declared value, each listing one or more distinct declared values (a state without transitions is final and is not a

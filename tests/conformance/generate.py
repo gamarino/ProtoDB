@@ -1287,6 +1287,21 @@ def gen_identity_validity(manifest):
         "validity_entity": _catalog_record_entry(entity, VALIDITY_RECORD_OID, "catalog/validity-entity-record.msgpack")}
 
 
+#: The oid of the catalog record of a role bound by lineage (D111).
+LINEAGE_RECORD_OID = bytes.fromhex("5eed000000004000800000000000d111")
+
+
+def gen_lineage(manifest):
+    """``vectors/catalog/lineage-role-record.msgpack``: the atom envelope of a ``proto_db.catalog.Role`` whose
+    ``binding`` is ``lineage`` (D111: it follows the member of its target's lineage whose period holds at the date
+    read).  It uses ``semantic_evolution`` beside ``catalog``, so the record is version 8."""
+    from proto_db.catalog.atoms import Role
+    role = Role(name="standing", target="conformance.sales.PriceAgreement", cardinality="one", participant=True,
+                binding="lineage", provenance=("conformance.catalog_sales",))
+    manifest["lineage"] = {"lineage_role": _catalog_record_entry(role, LINEAGE_RECORD_OID,
+                                                                 "catalog/lineage-role-record.msgpack")}
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -1970,6 +1985,7 @@ def main():
     gen_uml(manifest)
     gen_keys_lifecycles(manifest)
     gen_identity_validity(manifest)
+    gen_lineage(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

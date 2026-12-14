@@ -62,6 +62,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_at
 
 __all__ = ["Reader", "checking", "checking_reached", "reached", "agent_rules", "total_rules", "refusing",
            "counting_skipped", "PREDICATES", "Periods", "reading_periods", "in_period", "instant_of_kind",
+           "reading_instant", "period_holds",
            "check_kinds", "check_ast", "evaluate", "to_planner", "dependencies", "parse", "unwrap_entry", "describe_operand",
            "ARITHMETIC", "COMPARISONS", "AGGREGATES", "RESERVED", "DIVISION_PRECISION", "MAX_EXPRESSION_DEPTH"]
 
@@ -133,6 +134,12 @@ class Reader:
                 and isinstance(value["entity"], MutableObject):
             return value["version"]
         return value
+
+    def follow_role(self, holder, step: str, value):
+        """The element the stored value ``value`` of the role ``step`` of the record ``holder`` designates: what
+        :meth:`follow` gives.  A reader over a catalog follows a role bound by lineage to the member of its target's
+        lineage whose period holds at the date read (D111)."""
+        return self.follow(value)
 
     def period(self, element):
         """The period (``validity``, D109: ``{"start", "end", "kind"}``) of the type of the record ``element``, or
@@ -267,6 +274,14 @@ def in_period(record) -> bool:
     """Whether the query being run keeps ``record`` (:func:`reading_periods`); ``True`` outside one."""
     state = _PERIODS.get()
     return True if state is None else state.holds(record)
+
+
+def reading_instant(default=None):
+    """The instant a role bound by lineage is read at (D111): the date of the query being run in this context (its
+    ``valid_at``, which a session's date fills when the query gives none), else ``default`` (the session's date, or
+    ``None``: now)."""
+    state = _PERIODS.get()
+    return state.instant if state is not None and state.instant is not None else default
 
 
 def _recomputed(record, name: str) -> bool:
@@ -537,7 +552,7 @@ def _read_path(element, steps, reader: Reader):
         stored = _stored_step(value, step)
         if stored is MISSING and is_atom(value):
             stored = reader.absent(value, step)
-        holder, value = value, reader.follow(stored)
+        holder, value = value, reader.follow_role(value, step, stored)
         if value is MISSING:
             return MISSING
         reached(holder, step, value)
@@ -673,7 +688,7 @@ def _reach(raws, found: list, seen: dict, reader: Reader, holder=None, step=None
         if key in seen:
             followed = seen[key]
         else:
-            followed = seen[key] = reader.follow(raw)
+            followed = seen[key] = reader.follow(raw) if holder is None else reader.follow_role(holder, step, raw)
             if followed is not MISSING and in_period(followed):
                 found.append(followed)
         if holder is not None and followed is not MISSING:

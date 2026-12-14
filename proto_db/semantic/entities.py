@@ -35,6 +35,15 @@ Storage (spec section 6)
     - A record of a type with a period (``validity``, D109) stores its bounds in two fields of the period's kind; a
       change in the world to an identified atom is :meth:`Operations.supersede` (its end set, a successor related
       with the same roles from that instant), a correction an ``update``.
+    - **Lineage** (D111): ``supersede`` also records that the successor succeeds the atom.  The cell record of the
+      successor holds its predecessors under the key ``~predecessors``, the atom's its successors under
+      ``~successors``, each a tuple of cell handles (:data:`PREDECESSORS`, :data:`SUCCESSORS`; a key that holds
+      ``~`` is never a declared name).  They are system data of the record, not elements of the type: no other
+      operation writes them (``unrelate`` of the last member of a lineage takes it out of its predecessors'
+      successors), every rewrite of the record keeps them, and a record never superseded stores neither.  A ``one``
+      end bound by ``lineage`` stores the handle it was given, as one bound by identity; reading it follows the
+      links to the member whose period holds at the date read (:func:`resolve_lineage`): the session's
+      ``valid_at`` or a query's, else now.
     - An atom of an **identified** relationship (``__identified__ = True``, D108) lives in a cell of its own, named
       ``<type name>#<32 hex digits>`` as an entity's, and every end that holds it holds the cell's handle (or the
       ``{member, key}`` entry with the handle as member, for an end with a maintained key).  It has the identity of
@@ -98,7 +107,9 @@ Versions and navigation
     the stored ``DBObject``, ``version.entity`` the identity handle (``None`` for a relationship atom), and
     attribute access reads the record (fields, defaults, computed attributes, through the session's
     registry), except that a role navigates: a ``one`` end gives the target's current version (its bound
-    version for ``binding="version"``), a ``many`` end gives :class:`Members`.  ``version["name"]`` reads an
+    version for ``binding="version"``, the member of its lineage that holds at the date read for
+    ``binding="lineage"``), a ``many`` end gives :class:`Members` (for a session with a ``valid_at``, only the members
+    whose period holds then, when they have one; D111).  ``version["name"]`` reads an
     attribute named like ``entity`` or ``record``.
 
     An intent of the version's type (``order.add_line``) is a :class:`BoundIntent`: calling it invokes the
@@ -172,7 +183,8 @@ from .classes import IntentContext
 from .migrations import check_value_type
 from .descriptors import RegistryReader
 from .statements import is_catalog_computed
-from .expressions import (AGGREGATES, Periods, Reader, counting_skipped, in_period, instant_of_kind, reading_periods, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
+from .expressions import (AGGREGATES, Periods, Reader, counting_skipped, in_period, instant_of_kind, period_holds,
+                          reading_instant, reading_periods, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
@@ -794,20 +806,24 @@ class SessionContext(IntentContext):
 
 class Members:
     """The members of a ``many`` end, as versions, in the stored collection's order (row 44: a
-    maintained-key end yields its members, never its entries)."""
+    maintained-key end yields its members, never its entries).  Navigated by a session with a ``valid_at`` (D111),
+    an end whose members have a period gives only those whose period holds then (``holds``, a test of a member's
+    record); its length, positions and membership are those of the members it gives."""
 
-    __slots__ = ("_session", "_collection", "_ordered", "_entries")
+    __slots__ = ("_session", "_collection", "_ordered", "_entries", "_holds")
 
-    def __init__(self, session, collection, ordered: bool, entries: bool):
+    def __init__(self, session, collection, ordered: bool, entries: bool, holds=None):
         self._session = session
         self._collection = collection
         self._ordered = ordered
         self._entries = entries
+        self._holds = holds
 
     @property
     def collection(self):
         """The stored ``List`` or ``Set`` (for a maintained-key end, of entries); ``None`` while the end
-        holds nothing."""
+        holds nothing.  It is the stored collection, every period included, also when the members are read at a
+        date."""
         return self._collection
 
     @property
@@ -819,7 +835,9 @@ class Members:
         return element.member if self._entries else element
 
     def __len__(self) -> int:
-        return 0 if self._collection is None else self._collection.count
+        if self._collection is None:
+            return 0
+        return self._collection.count if self._holds is None else sum(1 for _ in self)
 
     def __iter__(self):
         if self._collection is None:
@@ -827,7 +845,7 @@ class Members:
         operations = self._session._operations()
         for element in self._collection.elements():
             found = operations.version_of(self._raw(element))
-            if found is not None:
+            if found is not None and (self._holds is None or self._holds(found.record)):
                 yield found
 
     def __getitem__(self, index: int):
@@ -835,6 +853,8 @@ class Members:
             raise ProtoUserError("The members of an unordered end have no positions")
         if self._collection is None:
             raise IndexError(index)
+        if self._holds is not None:
+            return list(self)[index]
         return self._session._operations().version_of(self._raw(self._collection.get_at(index)))
 
     def __contains__(self, item) -> bool:
@@ -846,7 +866,13 @@ class Members:
             return False
         if self._collection is None:
             return False
-        return any(_identity(self._raw(e)) == wanted for e in self._collection.elements())
+        for element in self._collection.elements():
+            if _identity(self._raw(element)) == wanted:
+                if self._holds is None:
+                    return True
+                found = self._session._operations().version_of(self._raw(element))
+                return found is not None and self._holds(found.record)
+        return False
 
     def __repr__(self):
         return f"<Members ({'ordered' if self._ordered else 'unordered'}, {len(self)})>"
@@ -888,12 +914,15 @@ def evaluate_concept(element: Mapping, record, name: str, reader):
 
 class _ConceptReader(_SessionReader):
     """The session's reader over a catalog: a defined concept, which no code declares, is evaluated from its
-    expression (:func:`evaluate_concept`); every other default is the registry chain's."""
+    expression (:func:`evaluate_concept`); every other default is the registry chain's.  A role bound by lineage is
+    followed to the member that holds at the date read (:meth:`follow_role`): the query's, else ``valid_at`` (the
+    session's date), else now."""
 
-    def __init__(self, source, schema: "Schema", convert=None):
+    def __init__(self, source, schema: "Schema", convert=None, valid_at=None):
         super().__init__(source)
         self._schema = schema
         self._convert = convert         # the session's conversion of a stored record (D78), or None
+        self._valid_at = valid_at       # the session's valid-time date (D111), or None
 
     def cell(self, name: str):
         found = super().cell(name)
@@ -904,6 +933,18 @@ class _ConceptReader(_SessionReader):
         if self._convert is not None and not isinstance(value, MutableObject) and isinstance(found, DBObject):
             return self._convert(found)     # an atom or a bound version; a handle's cell is converted by cell()
         return found
+
+    def follow_role(self, holder, step: str, value):
+        """What :meth:`follow` gives, except through a role bound by lineage (D111): the member of the lineage of the
+        cell ``value`` names whose period holds at the date read (:func:`resolve_lineage`), ``MISSING`` when none
+        does."""
+        if isinstance(value, MutableObject) and is_atom(holder):
+            type_name = getattr(type(holder), "__type_name__", None)
+            element = self._schema.lookup(type_name, step) if self._schema.has(type_name) else None
+            if element is not None and element.get("binding") == "lineage":
+                found = resolve_lineage(self, self._schema, value, reading_instant(self._valid_at))
+                return MISSING if found is None else found[1]
+        return self.follow(value)
 
     def period(self, element):
         """The period (``validity``, D109) the catalog declares for the type of ``element``, or ``None``."""
@@ -1021,6 +1062,108 @@ class StoredReader(Reader):
         return self._source.get_root_object(name)
 
 
+# -- lineage (D111) ----------------------------------------------------------------------------------------------------
+
+#: The key under which the cell record of a successor holds its predecessors (a tuple of cell handles; D111).
+PREDECESSORS = "~predecessors"
+#: The key under which the cell record of a superseded atom holds its successors (a tuple of cell handles; D111).
+SUCCESSORS = "~successors"
+#: Both lineage keys: system data of a record, never elements of its type.
+LINEAGE_KEYS = (PREDECESSORS, SUCCESSORS)
+
+
+def lineage_links(record, key: str) -> tuple:
+    """The handles ``record`` holds under the lineage key ``key`` (:data:`PREDECESSORS` or :data:`SUCCESSORS`), in
+    the order they were written; ``()`` when it holds none."""
+    found = _stored_step(record, key)
+    return () if _unset(found) else tuple(found)
+
+
+def with_links(record, key: str, links: tuple):
+    """A new, unsaved version of ``record`` holding ``links`` under the lineage key ``key``, or not holding the key
+    when ``links`` is empty (a record outside every lineage stores neither key)."""
+    if links:
+        return record.with_(**{key: tuple(links)})
+    state = record._state()
+    if key not in state:
+        return record
+    legacy = record._take_legacy(state)
+    del state[key]
+    new = type(record)._from_state(state, record.context)._carry(legacy)
+    parents = record._persisted_parents()
+    if parents:
+        object.__setattr__(new, "_parents", parents)
+    return new
+
+
+def _bounds(period: Mapping, record) -> tuple:
+    """``(start, end)`` of ``record``'s period as stored, each ``None`` when it holds no value."""
+    out = []
+    for bound in ("start", "end"):
+        value = _stored_step(record, period[bound])
+        out.append(None if value is MISSING or value is None or value is UNKNOWN or value is NO_VALUE else value)
+    return tuple(out)
+
+
+def _now(period: Mapping, record):
+    """The instant "now" for ``record``'s period: today (in UTC) for a period of dates; the current UTC instant for a
+    period of datetimes, naive when the record's start is (a naive and an aware datetime do not compare)."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if period["kind"] == "date":
+        return now.date()
+    start = _bounds(period, record)[0]
+    return now.replace(tzinfo=None) if isinstance(start, datetime.datetime) and start.tzinfo is None else now
+
+
+def resolve_lineage(reader, schema: "Schema", handle: MutableObject, instant=None):
+    """``(handle, record)`` of the member of the lineage of ``handle`` whose period holds at ``instant`` (``None``:
+    now, :func:`_now`), or ``None`` when no member holds then (a lapsed fact, or a cell that no longer exists).  Cells
+    are read through ``reader`` (converted, and through a transaction recorded as reads).  From the cell given, the
+    search walks backward through predecessors while the instant is before a member's start, and forward through
+    successors while it is at or after a member's end; the periods along a lineage follow one another, as
+    ``supersede`` writes them.  More than one member holding at the instant (a lineage that a split made) is
+    ``ProtoValidationError`` naming them: a role follows one member, never a silent pick."""
+    record = reader.cell(handle.name)
+    if record is None:
+        return None
+    type_name = getattr(type(record), "__type_name__", None)
+    period = schema.entity(type_name).get("validity") if schema.has(type_name) else None
+    if not period:
+        raise _invalid(f"The role bound by lineage designates {handle.name!r}, a {type_name!r}, which has no period; "
+                       f"a lineage is read at a date")
+    if instant is None:
+        instant = _now(period, record)
+    holding, seen, frontier = [], {handle.name}, [(handle, record)]
+    while frontier:
+        following = []
+        for member, member_record in frontier:
+            owner = getattr(type(member_record), "__type_name__", None)
+            if period_holds(period, member_record, instant, owner):
+                holding.append((member, member_record))
+                continue
+            start = _bounds(period, member_record)[0]
+            backward = start is not None and instant < start
+            for link in lineage_links(member_record, PREDECESSORS if backward else SUCCESSORS):
+                if link.name in seen:
+                    continue
+                seen.add(link.name)
+                found = reader.cell(link.name)
+                if found is not None:
+                    following.append((link, found))
+        frontier = following
+    if len(holding) > 1:
+        names = sorted(member.name for member, _ in holding)
+        raise _plain(_invalid(
+            f"The lineage of {handle.name!r} has {len(holding)} members whose period holds at "
+            f"{_instant_text(instant)}: {names}; a role bound by lineage follows one of them.  Read the lineage "
+            f"(SemanticSession.lineage) and name the member meant, or read at another date"))
+    return holding[0] if holding else None
+
+
+def _instant_text(instant) -> str:
+    return instant.isoformat() if isinstance(instant, datetime.date) else repr(instant)
+
+
 class Operations:
     """The operations of one semantic session (see the module docstring); built per call by the session.
     With ``schema=None`` it is the query engine over stored structure alone (:func:`query_stored`)."""
@@ -1032,8 +1175,14 @@ class Operations:
         self.source = source
         self.schema = schema
         if reader is None:
-            reader = _SessionReader(source) if schema is None else _ConceptReader(source, schema, self._convert)
+            reader = _SessionReader(source) if schema is None else \
+                _ConceptReader(source, schema, self._convert, self.valid_at)
         self.reader = reader
+
+    @property
+    def valid_at(self):
+        """The session's valid-time date (D111), or ``None``."""
+        return None if self.session is None else self.session.valid_at
 
     def _convert(self, record, entity: MutableObject | None = None, *, notes: bool = True):
         """``record`` as the migrations of its type describe it (the session's conversion, decision D78); ``entity``
@@ -1160,7 +1309,7 @@ class Operations:
         if element is not None and is_catalog_computed(element):
             with self.reading():
                 found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema,
-                                                                               self._convert))
+                                                                               self._convert, self.valid_at))
             return None if found is MISSING else _kinds.in_kind(found, self.schema.computed_kind(type_name, name))
         with self.reading():
             found = record[name]
@@ -1180,9 +1329,31 @@ class Operations:
             raise _invalid(f"{type_name!r} has no role {role!r}")
         value = _stored_step(record, role)
         if single_end(element):
+            if element.get("binding") == "lineage" and isinstance(value, MutableObject):
+                found = resolve_lineage(self.reader, self.schema, value, self.valid_at)
+                return None if found is None else Version(self.session, found[1], found[0])
             return self.version_of(value)
         info = self.schema.end_index(type_name, role)
-        return Members(self.session, None if _unset(value) else value, info.ordered, info.entries)
+        return Members(self.session, None if _unset(value) else value, info.ordered, info.entries,
+                       self._holding(element["target"]))
+
+    def _holding(self, member_type: str):
+        """The test :class:`Members` keeps a member by when the session reads at a date (D111): whether the member's
+        period holds at the session's ``valid_at``; ``None`` when the session has no date or no type of the members
+        has a period."""
+        instant = self.valid_at
+        if instant is None:
+            return None
+        periods = {t: self.schema.entity(t)["validity"] for t in self.schema.subtypes(member_type)
+                   if self.schema.has(t) and self.schema.entity(t).get("validity")}
+        if not periods:
+            return None
+
+        def holds(record) -> bool:
+            owner = getattr(type(record), "__type_name__", None)
+            period = periods.get(owner)
+            return period is None or period_holds(period, record, instant, owner)
+        return holds
 
     # -- evaluation ---------------------------------------------------------------------------------------
 
@@ -1603,7 +1774,7 @@ class Operations:
     @_atomic
     def supersede(self, atom, at, changes: Mapping) -> Version:
         """:meth:`SemanticSession.supersede`: end the period of the identified atom ``atom`` at ``at`` and relate its
-        successor from ``at`` with ``changes`` (D109)."""
+        successor from ``at`` with ``changes`` (D109), linking the two in their lineage (D111)."""
         where = "supersede"
         if is_atom(atom) and not isinstance(atom, Version):
             atom = Version(self.session, atom, None)
@@ -1656,7 +1827,51 @@ class Operations:
             value = _stored_step(record, self.schema.key(type_name, name))
             fields[name] = _handle_of(value)
         self.update(handle, {period["end"]: at})
-        return self.relate(type_name, fields)
+        successor = self.relate(type_name, fields).entity
+        self.link_lineage(handle, successor)
+        return self.get(successor)
+
+    @_atomic
+    def link_lineage(self, predecessor: MutableObject, successor: MutableObject) -> None:
+        """Record that the cell ``successor`` succeeds the cell ``predecessor`` (D111): each record gains the other's
+        handle, at the end of its :data:`SUCCESSORS` and :data:`PREDECESSORS`.  Its fields, roles and aggregates are
+        unchanged.  :meth:`supersede` calls it; a split or a merge will (one predecessor with several successors, or
+        several predecessors with one)."""
+        for handle, key, other in ((predecessor, SUCCESSORS, successor), (successor, PREDECESSORS, predecessor)):
+            record, _ = self.record(handle, "lineage")
+            held = lineage_links(record, key)
+            if other not in held:
+                self.session._store().set_mutable(handle.name, with_links(record, key, held + (other,)))
+
+    @_consistent
+    def lineage(self, handle) -> list:
+        """:meth:`SemanticSession.lineage`: the members of the lineage of ``handle`` (D111), in the order of their
+        periods."""
+        handle = self.handle(handle, "lineage")
+        record, type_name = self.record(handle, "lineage")
+        period = self.schema.entity(type_name).get("validity")
+        if not period:
+            raise _invalid(f"lineage: {handle.name!r} is a {type_name!r}, which has no period, so it has no lineage "
+                           f"(a lineage joins the records that succeed one another in the world)")
+        members, pending = {handle.name: (handle, record)}, [(handle, record, key) for key in LINEAGE_KEYS]
+        while pending:
+            _, member_record, key = pending.pop()
+            for link in lineage_links(member_record, key):
+                if link.name in members:
+                    continue
+                found = self.source.get_mutable(link.name)
+                if found is None:
+                    continue
+                found = self._convert(found, link)
+                members[link.name] = (link, found)
+                pending.append((link, found, key))
+        out = []
+        for member, member_record in members.values():
+            start, end = _bounds(period, member_record)
+            out.append({"entity": member, "start": start, "end": end,
+                        "predecessors": lineage_links(member_record, PREDECESSORS),
+                        "successors": lineage_links(member_record, SUCCESSORS)})
+        return sorted(out, key=lambda m: (order_key(m["start"]), m["entity"].name))
 
     @_atomic
     def unrelate(self, atom, given: Mapping) -> None:
@@ -1739,7 +1954,9 @@ class Operations:
         """Remove the identified atom ``handle`` (whose record is ``record``, of ``type_name``) from every end that
         holds it, moving their aggregates, and remove its cell (earlier versions keep it; D108).  Refused while one of
         the atom's own ends holds something: an atom of another relationship that names it, or a link, would be left
-        designating a cell that no longer exists."""
+        designating a cell that no longer exists.  An atom of a lineage (D111) is removed only as its last member
+        (refused while it has successors, which would be left without a predecessor), and leaves the successors of its
+        predecessors: the undo of a ``supersede``."""
         for name, element in self.schema.elements(type_name).items():
             if "target" not in element or element.get("participant"):
                 continue
@@ -1750,6 +1967,18 @@ class Operations:
                     else "links to it"
                 raise _invalid(f"{where}: the end {name!r} of {handle.name!r} holds {what}; unrelate or unlink them "
                                f"first, then unrelate the atom")
+        successors = lineage_links(record, SUCCESSORS)
+        if successors:
+            raise _invalid(f"{where}: {handle.name!r} has the successors {[s.name for s in successors]} in its "
+                           f"lineage, which would be left succeeding nothing; unrelate them first (the last member of a lineage "
+                           f"is unrelated first), or correct the atom with update")
+        for predecessor in lineage_links(record, PREDECESSORS):
+            found = self.source.get_mutable(predecessor.name)
+            if found is None:
+                continue
+            found = self._convert(found, predecessor)
+            kept = tuple(s for s in lineage_links(found, SUCCESSORS) if s != handle)
+            self.session._store().set_mutable(predecessor.name, with_links(found, SUCCESSORS, kept))
         entity = self.schema.entity(type_name)
         ends = self._atom_ends(type_name, entity, {r["name"]: _handle_of(_stored_step(record, r["name"]))
                                                    for r in entity["roles"]}, where)
@@ -1805,7 +2034,7 @@ class Operations:
         declared = {self.schema.key(type_name, name) for name in elements}
         state = record._state()
         legacy = record._take_legacy(state)
-        stray = sorted(key for key in state if key not in declared)
+        stray = sorted(key for key in state if key not in declared and key not in LINEAGE_KEYS)
         if stray:
             raise _invalid(f"{where}: the record holds {stray}, which {type_name!r} does not declare; a "
                            f"reclassification keeps every stored value")
@@ -2089,7 +2318,7 @@ class Operations:
         since = None if "since" not in tree else self.session._since_version(tree["since"])
         session_reader = self.reader
         if self.schema is not None and type(session_reader) is _ConceptReader:
-            self.reader = _QueryReader(self.source, self.schema, self._convert)
+            self.reader = _QueryReader(self.source, self.schema, self._convert, self.valid_at)
         try:
             return self._query(tree, version, origin, where, select, aggregate, of_type, with_members, selection,
                                since)
@@ -2151,7 +2380,8 @@ class Operations:
                 if not instant_of_kind(tree["valid_at"], kind):
                     raise _plain(_invalid(f"A query's 'valid_at' is the instant it reads the world at, and the period "
                                           f"of {type_name!r} is of {kind}s: give 'valid_at' as a {kind}, not "
-                                          f"{describe_operand(tree['valid_at'])}"))
+                                          f"{describe_operand(tree['valid_at'])} (a query that gives none reads at "
+                                          f"its session's)"))
         base = tree.get("of_type") or self._static_types(tree["from"])[1]
         terms = [(_WHERE, tree.get("where"))]
         aggregate = tree.get("aggregate")
@@ -2337,9 +2567,9 @@ class Operations:
         return out
 
     def _reached(self, raws, holder=None, step=None, out=None, seen=None) -> list:
-        """Append to ``out`` each ``(stored value, member)`` of ``raws`` not yet ``seen``, followed; with a
-        ``holder``, every member is reported as reached through its ``step``
-        (:func:`~proto_db.semantic.expressions.reached`)."""
+        """Append to ``out`` each ``(stored value, member)`` of ``raws`` not yet ``seen``, followed (through a role
+        bound by lineage, to the member that holds at the date read, D111); with a ``holder``, every member is reported
+        as reached through its ``step`` (:func:`~proto_db.semantic.expressions.reached`)."""
         out = [] if out is None else out
         seen = {} if seen is None else seen
         for raw in raws:
@@ -2347,7 +2577,8 @@ class Operations:
             if key in seen:
                 followed = seen[key]
             else:
-                followed = seen[key] = self.reader.follow(raw)
+                followed = seen[key] = self.reader.follow(raw) if holder is None else \
+                    self.reader.follow_role(holder, step, raw)
                 if followed is not MISSING and in_period(followed):
                     out.append((raw, followed))
             if holder is not None and followed is not MISSING:

@@ -19,6 +19,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Lineage, identity across periods (decision D111, external review of 2026-12-13; amends D108 and D109). `supersede`
+  now records that the successor succeeds the atom: the successor's cell record holds its predecessors under the key
+  `~predecessors`, the atom's its successors under `~successors`, each a tuple of cell handles (system data of the
+  record, never a field; no other operation writes them, a correction keeps them, and `unrelate` of the last member
+  of a lineage takes it out of its predecessors' successors, refused while the atom has successors). A role may
+  declare `binding="lineage"` beside `identity` and `version`: a `one` end whose target has an identity and a period
+  (refused otherwise at composition); it stores the handle it was given, and reading it follows the lineage, forward
+  or backward, to the member whose period holds at the date read, `None` when none does, refused naming the
+  candidates when several do (a split, not built yet). The date read is the session's: `semantic(source,
+  valid_at=...)` (`SemanticSession.valid_at`) sets it for lineage roles, keeps, of a `many` end navigated, the members
+  whose period holds then, and is the `valid_at` of a query that gives none; without it a lineage role reads now
+  (today, or the current UTC instant for a period of datetimes), and `get` of a handle still reads the cell as stored.
+  A query's path step or `via` through a lineage role resolves at the query's `valid_at`.
+  `SemanticSession.lineage(handle)` lists a lineage in the order of its periods (`{"entity", "start", "end",
+  "predecessors", "successors"}`). The MCP `query` description names the lineage binding. Format: a `Role` record
+  whose `binding` is `lineage` uses `semantic_evolution` (version 8; conformance vector step 26); the links use
+  existing value kinds, so a database where nothing was superseded writes nothing new (format-spec "Lineage"). The
+  tutorial page 13a shows a quote whose `current` agreement follows June's change while its `agreement` stays at
+  January's. Split and merge are not built.
 - New entity types as data (decision D110, external review of 2026-12-13; amends D76, which refused a new type to a
   data module): `SemanticSession.declare_type(type_name, *, supertypes=(), elements=(), entity=None)` proposes a
   statement of the new kind `data_type` whose value is the Extension record of a data module declaring the type

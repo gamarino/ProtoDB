@@ -128,7 +128,11 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "holds at that instant (and composes with 'as_of': what the database knew then, about the world at that "
     "instant); without it, the query reads every period and carries a caveat {\"kind\": "
     "\"valid_time_unrestricted\", \"type_name\"} for each such type, so a sum over it adds every period.  "
-    "[\"valid_at\", [\"const\", {\"date\": \"2026-06-01\"}]] is the same test, as a predicate on the record read.") + (
+    "[\"valid_at\", [\"const\", {\"date\": \"2026-06-01\"}]] is the same test, as a predicate on the record read.  "
+    "A role whose describe states \"binding\": \"lineage\" follows what succeeded its target in the world: a path "
+    "or a via through it reads the record of the target's lineage whose period holds at 'valid_at' (at the current "
+    "date when the query gives none), and nothing when none holds then; a role bound by identity keeps the record it "
+    "was given.") + (
     "  'trust' says how the answer was produced, decided by the server: {\"basis\": \"verified\", "
     "\"verified_query\": id, \"verified_by\": attribution, \"verified_in\": version} for a verified query run by "
     "reference, {\"basis\": \"checked\"} when this call checked the tree and found no error (check_query's "

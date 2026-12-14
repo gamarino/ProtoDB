@@ -92,9 +92,10 @@ The agent interface as it was on 2026-11-18 (`describe(..., baseline=True)`, the
 a later *agent experiment* compares like with like. Taught in [8](08-one-question-one-tree.md).
 
 ### binding
-How a *role* refers to an entity: by identity (the default; it reads the current *version*) or by version
-(`binding="version"`; it reads the version the entity had when the link was made). Taught in
-[2](02-entities-and-relations.md).
+How a *role* refers to an entity: by identity (the default; it reads the current *version*), by version
+(`binding="version"`; it reads the version the entity had when the link was made) or by lineage
+(`binding="lineage"`; it reads the member of the target's *lineage* in force at the date read). Taught in
+[2](02-entities-and-relations.md) and [13a](13a-identity-and-valid-time.md).
 
 ## C
 
@@ -337,6 +338,12 @@ then the other accepted statements. Only the code layer is verified against the 
 The allowed transitions of a field's values (`transitions=`), enforced on every write that changes it. Taught in
 [13](13-richer-models.md).
 
+### lineage
+The records that succeeded one another in the world: `supersede` ends a record's period and links its successor to
+it, in both cells. A role declared `binding="lineage"` follows those links to the member whose period holds at the
+date read (the session's `valid_at`, a query's, or today); `lineage(handle)` lists them in order. Taught in
+[13a](13a-identity-and-valid-time.md).
+
 ### link, unlink
 The session operations that change a *relation*; both ends move together in the same transaction. Taught in
 [2](02-entities-and-relations.md).
@@ -565,7 +572,8 @@ and when it cannot check the unit (the source is not a path, or reaches an entit
 ### valid time
 When a fact was true in the world, as opposed to when the database learned it (the *version*, read with an *as-of
 read*). A type declares a period with `__validity__ = Validity(...)`; a query reads the world at a date with
-`valid_at`; a change in the world is a `supersede`, a correction an `update`. Taught in
+`valid_at`, and a session opened with `semantic(tr, valid_at=...)` reads it at that date; a change in the world is a
+`supersede` (which links the two records in a *lineage*), a correction an `update`. Taught in
 [13a](13a-identity-and-valid-time.md).
 
 ### validation report

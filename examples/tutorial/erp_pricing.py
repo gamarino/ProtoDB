@@ -1,4 +1,4 @@
-"""The registry module ``erp_pricing``: relationship identity and valid time (decisions D108, D109).
+"""The registry module ``erp_pricing``: relationship identity, valid time and lineage (decisions D108, D109, D111).
 
 Page 13a of the semantic model tutorial (``docs/tutorial/semantic-model/13a-identity-and-valid-time.md``) installs it.
 
@@ -8,7 +8,9 @@ Page 13a of the semantic model tutorial (``docs/tutorial/semantic-model/13a-iden
   ``valid_from``, required, and ``valid_to``, open when absent).  Its key, the price list and the product, holds
   per period: two agreements for one product in one list may not overlap in time.
 * ``erp.PriceQuote`` relates an opportunity to the agreement it was quoted at: a relationship whose role targets another
-  relationship, which only an identified one can be.
+  relationship, which only an identified one can be.  Its ``agreement`` is bound by identity (the quote keeps the
+  agreement it was made at); its ``current`` is bound by lineage: it follows what succeeded that agreement in the
+  world, to the agreement in force at the date read.
 """
 from decimal import Decimal
 
@@ -39,4 +41,6 @@ class PriceQuote(Relationship):
     __meaning__ = "A quantity of a product quoted to an opportunity at a price agreement"
     opportunity = Role("erp.Opportunity", inverse="price_quotes")
     agreement = Role("erp.PriceAgreement", inverse="price_quotes")
+    current = Role("erp.PriceAgreement", binding="lineage",
+                   meaning="The agreement in force at the date read, in the lineage of the agreement quoted")
     quantity = Field(Decimal, required=True, meaning="The quantity quoted")

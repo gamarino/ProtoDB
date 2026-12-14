@@ -36384,6 +36384,61 @@
    ]
   }
  },
+ "lineage": {
+  "lineage_role": {
+   "file": "catalog/lineage-role-record.msgpack",
+   "tag": 30,
+   "type": "proto_db.catalog.Role",
+   "oid": "5eed000000004000800000000000d111",
+   "features": [
+    "catalog",
+    "semantic_evolution"
+   ],
+   "version": 8,
+   "state": [
+    [
+     "name",
+     {
+      "str": "standing"
+     }
+    ],
+    [
+     "target",
+     {
+      "str": "conformance.sales.PriceAgreement"
+     }
+    ],
+    [
+     "cardinality",
+     {
+      "str": "one"
+     }
+    ],
+    [
+     "participant",
+     {
+      "bool": true
+     }
+    ],
+    [
+     "binding",
+     {
+      "str": "lineage"
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.catalog_sales"
+       }
+      ]
+     }
+    ]
+   ]
+  }
+ },
  "rules_database": {
   "dir": "rules/space",
   "segments": [

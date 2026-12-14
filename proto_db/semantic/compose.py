@@ -77,6 +77,12 @@ Valid time (D109)
     relationship that is not identified (an atom that never changes could never end its period), and when the two
     fields are not stored fields of its kind.
 
+Lineage (D111)
+    A role bound by ``lineage`` follows, when it is read, the member of its target's lineage whose period holds at the
+    date read.  It is a ``one`` end (``one`` or ``0..1``), and its target has records with an identity (an entity type,
+    or an identified relationship) and a period: otherwise nothing of the target ever succeeds anything
+    (:func:`_check_lineage`).
+
 Declared value types (Task 22e)
     A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
     stored field, :func:`mark_enforcing`) enforces the value type of every stored field whose ``provenance`` names it,
@@ -903,6 +909,29 @@ def _check_agreement(entities: Mapping, owns: Mapping) -> None:
                                    f"{field} ({found!r}, where this end implies {expected!r})")
 
 
+def _check_lineage(entities: Mapping) -> None:
+    """A role bound by lineage (D111) is a ``one`` end whose target has records with an identity and a period (see
+    "Lineage")."""
+    for type_name, entity in entities.items():
+        for element in entity.get("attributes", []) + entity.get("roles", []):
+            if _element_type(element) != "role" or element.get("binding") != "lineage":
+                continue
+            where = f"type {type_name!r}, role {element['name']!r}, binding 'lineage'"
+            target_name = element["target"]
+            target = entities.get(target_name, {})
+            if element.get("cardinality") not in ("one", "0..1"):
+                raise _invalid(f"{where}: a role bound by lineage follows one member of its target's lineage, so it is "
+                               f"a one end ('one' or '0..1'), not {element.get('cardinality')!r}; bind a many end by "
+                               f"identity")
+            if "roles" in target and not target.get("identified"):
+                raise _invalid(f"{where}: the atoms of the relationship {target_name!r} have no identity, so none of "
+                               f"them succeeds another; declare it __identified__ = True, or bind the role by identity")
+            if not target.get("validity"):
+                raise _invalid(f"{where}: {target_name!r} has no period, so nothing of it starts or ends in the world "
+                               f"and its lineage has one member; declare __validity__ = Validity(...) on it, or bind "
+                               f"the role by identity")
+
+
 def _check_aggregates(entities: Mapping) -> None:
     """Maintained aggregates read only neutral declarations of their members (spec section 10)."""
     for type_name, entity in entities.items():
@@ -1033,6 +1062,7 @@ def compose_modules(modules: Mapping) -> dict:
     rank = {module: position for position, module in enumerate(order)}
     entities = {name: _compose_type(name, owns, lins, rank) for name in sorted(owns, key=lambda n: owns[n].first)}
     _check_agreement(entities, owns)
+    _check_lineage(entities)
     _check_aggregates(entities)
     _check_relationship_keys(entities)
     _compose_disjointness(entities, owns, lins)
