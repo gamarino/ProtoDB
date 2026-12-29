@@ -189,7 +189,8 @@ from ..semantic.store import checked_stored_model
 from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
-__all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
+__all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "impact",
+           "verified_queries",
            "history", "whoami", "intents", "apply_intent", "intent_requests", "to_json", "from_json", "snapshot_of",
            "version_of", "refusal"]
 
@@ -1154,7 +1155,7 @@ OPEN_PROPOSALS_LIMIT = 100
 
 @_boundary("propose")
 def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
-            max_open: int = OPEN_PROPOSALS_LIMIT, dry_run: bool = False) -> dict:
+            max_open: int = OPEN_PROPOSALS_LIMIT, dry_run: bool = False, impact: bool = False) -> dict:
     """Write ``statement`` (``kind``, ``subject``, ``value`` and optionally ``qualifiers``, ``evidence`` and
     ``reason``; typed values as :func:`from_json` reads them) as a statement ``proposed`` under ``attribution``,
     and answer ``{"id"}``.  The only write of the agent interface: a status, a ``supersedes`` or any other field
@@ -1173,14 +1174,89 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
     "refusal"}``, the version read and the refusal the real call would meet on it (``None``: the proposal would be
     stored), served inside the caller's scope as :func:`refusal` serves one.  Every check of the real call is made, the
     open proposals are counted as for it, and the proposal's commit is evaluated by
-    :meth:`~proto_db.transactions.Database.dry_run` (:func:`_dry_proposal`)."""
+    :meth:`~proto_db.transactions.Database.dry_run` (:func:`_dry_proposal`).
+
+    With ``impact`` (W10, D148) the answer also carries ``impact``, the proposal's impact report as :func:`impact` serves
+    it: computed after the proposal is stored, on the version that stored it; with ``dry_run``, on the version read, of
+    the proposal as given (``change`` ``{"statement": None}``), and ``None`` when the proposal would be refused.  Without
+    it nothing is computed and the answer is as before."""
     if type(dry_run) is not bool:
         raise _refuse("argument.invalid", f"dry_run is true or false, not {dry_run!r}")
+    if type(impact) is not bool:
+        raise _refuse("argument.invalid", f"impact is true or false, not {impact!r}")
     if dry_run:
-        return _dry_proposal(db, statement, attribution=attribution, raw=raw, max_open=max_open)
+        answer = _dry_proposal(db, statement, attribution=attribution, raw=raw, max_open=max_open)
+        if impact:
+            answer["impact"] = None if answer["refusal"] is not None else _impact_view(
+                db, lambda tr: semantic(tr)._accept(_proposed(tr, statement, attribution, max_open), reason=None,
+                                                    policy=False),
+                attribution=attribution, label={"statement": None})
+        return answer
     _check_proposal(statement, raw=raw, max_open=max_open)
-    return {"id": db.run(lambda tr: _proposed(tr, statement, attribution, max_open), attribution=attribution,
-                         principal=_caller())}
+    answer = {"id": db.run(lambda tr: _proposed(tr, statement, attribution, max_open), attribution=attribution,
+                           principal=_caller())}
+    if impact:
+        answer["impact"] = _impact_view(db, answer["id"])
+    return answer
+
+
+@_boundary("impact")
+def impact(db, statement: str, *, raw: bool = False) -> dict:
+    """The impact report of the open proposal ``statement`` (its id, as :func:`propose` answered it; W10, D143 to D148):
+    what accepting it would do on the current version, computed now (:func:`~proto_db.semantic.impact.impact_report`)
+    and served as JSON through the surface table.  ``{"version", "change", "complete", "not_run", "withheld",
+    "verified_queries", "unchanged", "rules", "scopes", "principals", "intents", "migrations", "acceptance"}``.
+
+    A verified query is listed only when :func:`verified_queries` would offer it under both the current model and the
+    one the proposal would make (a tree that reads a withheld attribute is left out), and its figure is its rows for an
+    aggregate, ``{"count"}`` for a listing (whose values reach an agent only through :func:`query`'s screen).  For a
+    caller with a principal the report is its part (D146): figures in its slice under today's declarations, its own
+    entry of ``principals``, and no ``acceptance``, ``rules`` or ``migrations`` (``withheld`` names them).  A
+    statement that is not an open proposal the caller reads is refused (``proposal.unknown``), with one message for a
+    missing one, a closed one and one the caller's statements do not show.  The call's evaluation budget bounds it."""
+    if raw:
+        raise _refuse("mode.not_available", "Raw mode has no semantic catalog: there is no proposal to report on")
+    if not isinstance(statement, str):
+        raise _refuse("argument.invalid", f"statement is the id of a proposal, not {type(statement).__name__}",
+                      field="statement")
+    session = _semantic(_snapshot(db))
+    stored, own = session._in_slice(*session._statement_items())
+    items = stored + own
+    closed = {item["supersedes"] for item in items if item.get("supersedes")}
+    if not any(item["id"] == statement and item["status"] == "proposed" and statement not in closed
+               for item in items):
+        raise _refuse("proposal.unknown", f"{statement!r} names no open proposal this caller reads",
+                      field="statement")
+    return _impact_view(db, statement)
+
+
+def _impact_view(db, change, *, attribution: Mapping | None = None, label: Mapping | None = None) -> dict:
+    """The impact report of ``change`` (a proposal's id, or a function of a transaction) as an agent receives it (see
+    :func:`impact`), for the caller of the call in progress."""
+    from ..semantic.impact import impact_report
+    caller = _caller()
+    trees: dict = {}
+
+    def offered(item, before, after) -> bool:
+        policy = _Strictest(_Withholding(after), _Withholding(before))
+        if not _readable([item], policy):
+            return False
+        trees[item["id"]] = item["tree"]
+        return True
+    report = impact_report(db, change, attribution=attribution, principal=caller, offered=offered,
+                           refusal=lambda error: refusal(error, db=db, principal=caller), label=label)
+
+    def figure(statement_id, found):
+        if found is None or "refusal" in found:
+            return found
+        tree = trees.get(statement_id) or {}
+        if tree.get("aggregate") is None:
+            return {"count": len(found["rows"])}
+        return {"rows": to_json(found["rows"])}
+    report["verified_queries"] = [{**entry, "before": figure(entry["id"], entry["before"]),
+                                   "after": figure(entry["id"], entry["after"])}
+                                  for entry in report["verified_queries"]]
+    return to_json(report)
 
 
 def _check_proposal(statement, *, raw: bool, max_open: int) -> None:

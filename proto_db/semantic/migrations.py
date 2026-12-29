@@ -114,7 +114,7 @@ from .expressions import AGGREGATES, Reader, check_ast, evaluate, total_rules
 __all__ = ["MIGRATION_OPS", "MIGRATION_STATES", "BUILT_OPS", "ConversionReader", "applies", "convert",
            "aliases_of", "value_kind", "storage_key", "declared", "check_declarable", "check_free_name", "names_read",
            "filed_names", "is_retired", "reused_names", "concept_names", "subject_type", "type_migrations", "pending",
-           "in_force_migration", "family_cells", "family_records", "left_to_convert", "backfill", "backfill_batch",
+           "in_force_migration", "family_cells", "family_records", "conversion_impact", "left_to_convert", "backfill", "backfill_batch",
            "dry_run", "conversion_failures", "check_promotable", "promote", "check_tightened"]
 
 #: The operations this revision declares and composes (a ``reclassify`` is a data write, not a statement).
@@ -1750,13 +1750,17 @@ def family_records(model: Mapping, type_name: str, snapshot) -> tuple:
     """``(names, records)`` of the type family of ``type_name`` in ``snapshot`` (a ``Snapshot``), read without a
     precondition: ``names`` every cell, in name order, whose type prefix is a supertype of the type or of one of its
     subtypes (:func:`_family`), and ``records`` the ``(name, record)`` pairs among them whose record is of the type
-    or a subtype.  Where every entity of a type is, under reclassification and multiple inheritance."""
+    or a subtype.  Where every entity of a type is, under reclassification and multiple inheritance.  Each record
+    read is charged to the evaluation budget of the call, when there is one (D123, D147): an audit's scan is work the
+    budget bounds, as every member an evaluation reaches."""
+    from .expressions import charged
     prefixes, kinds = _family(model, type_name)
     names = list(_snapshot_names(snapshot, prefixes))
     records = []
     for name in names:
         record = snapshot.get_mutable(name)
         if getattr(type(record), "__type_name__", None) in kinds:
+            charged(record)
             records.append((name, record))
     return names, records
 
@@ -2467,6 +2471,37 @@ def conversion_failures(session, target: Mapping, records, model: Mapping) -> li
             if mine:
                 break
     return failures
+
+
+def conversion_impact(session, item: Mapping, *, sample: int = 20) -> dict | None:
+    """What accepting the migration statement ``item`` would do to the stored records of the version ``session`` (a
+    session over a snapshot) reads, by D106's own audit: ``{"converted", "failed", "failures": [{"cell", "error"}]}``,
+    the records it would convert, those whose conversion it would fail on (:func:`conversion_failures`: a record an
+    earlier migration already fails to convert is not counted against it) and up to ``sample`` of those, in cell name
+    order.  ``None`` when its subject is not in the model of that version.  Every record read is charged to the
+    evaluation budget of the call (:func:`family_records`).  Nothing is written and no precondition is recorded."""
+    model = session._verified()
+    type_name = subject_type(model["entities"], item["subject"])
+    if type_name is None:
+        return None
+    target = item["value"]
+    _, records = family_records(model, type_name, session._source)
+    failures = conversion_failures(session, target, records, model)
+    failed = {name for name, _ in failures}
+    converted = 0
+    for name, record in records:
+        if name in failed:
+            continue
+        found = session._migrations(type(record).__type_name__, model)
+        if not any(_same_migration(m, target) for m in found):
+            found = [*found, target]
+        try:
+            if pending(record, found, target, session._conversion_reader(MutableObject(name), model)):
+                converted += 1
+        except (ProtoValidationError, ProtoNotSupportedError):
+            continue                # an earlier migration fails on it: refused on read whatever this one states
+    return {"converted": converted, "failed": len(failures),
+            "failures": [{"cell": name, "error": error} for name, error in failures[:sample]]}
 
 
 def recompute_converted_aggregates(session) -> None:

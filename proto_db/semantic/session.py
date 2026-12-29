@@ -1214,11 +1214,12 @@ class SemanticSession:
                                        f"that nothing supersedes is replaced or retracted")
         return found
 
-    def _write_statement(self, item: dict, *, changes: bool) -> str:
+    def _write_statement(self, item: dict, *, changes: bool, policy: bool = True) -> str:
         """Check ``item`` against the catalog the transaction sees, evaluate the acceptance policy when it changes
         the in-force set (outside every lock), and add it to the transaction; return its id.  What the change makes
         stricter over the stored data is audited once, by the commit, over the transaction's final composition
-        (:func:`~proto_db.semantic.migrations.audit_transaction`)."""
+        (:func:`~proto_db.semantic.migrations.audit_transaction`).  ``policy=False`` leaves the acceptance policy out:
+        only an impact report's acceptance, made in a dry run that is never committed, writes so (D144)."""
         tr = self._transaction()
         everything = None
         if item["kind"] in _statements.DATA_KINDS:
@@ -1227,7 +1228,7 @@ class SemanticSession:
         _statements.check_statement(self._verified(), item, statements=everything)
         if item["kind"] == "verified_query" and item["status"] in ("proposed", "accepted"):
             _statements.check_verified_reads(self, item["value"])
-        if changes:
+        if changes and policy:
             _statements.run_accept_policy(tr._database.space.accept_policy, item, tr.attribution)
         tr._add_statement(item, changes=changes)
         return item["id"]
@@ -1276,6 +1277,11 @@ class SemanticSession:
         of the transaction (:func:`~proto_db.semantic.migrations.audit_transaction`, spec section 6.4).  The acceptance
         of a ``data_extension`` enforces the value types of the stored fields it states
         (:func:`~proto_db.semantic.statements.mark_data_extension`), audited the same way (Task 22e)."""
+        return self._accept(statement_id, reason=reason, policy=True)
+
+    def _accept(self, statement_id: str, *, reason: str | None, policy: bool) -> str:
+        """:meth:`accept`; ``policy=False`` leaves the acceptance policy out, for the acceptance an impact report
+        evaluates in a dry run that is never committed (:mod:`proto_db.semantic.impact`, D144)."""
         self._writing()
         target = self._target(statement_id, "proposed")
         item = {key: target[key] for key in ("kind", "subject", "value", "qualifiers", "evidence") if key in target}
@@ -1284,7 +1290,7 @@ class SemanticSession:
         item.update({"id": _statements.new_statement_id(), "status": "accepted", "supersedes": statement_id})
         if reason is not None:
             item["reason"] = reason
-        return self._write_statement(item, changes=True)
+        return self._write_statement(item, changes=True, policy=policy)
 
     def promote(self, rule: str, *, reason: str, to: Mapping | None = None) -> str:
         """Promote ``rule`` to structural in this transaction (spec section 6.4; decisions D77, D78): an operational

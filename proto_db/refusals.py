@@ -119,6 +119,9 @@ REFUSALS: dict = {
     "proposal.limit": Refusal(
         "A person makes room by accepting or withdrawing an open proposal (history lists them); propose again "
         "after that.", _LATER),
+    "proposal.unknown": Refusal(
+        "impact reports on an open proposal by the id propose answered; history lists the statements of a subject, "
+        "with their status.", _CHANGE),
     # -- migrations -------------------------------------------------------------------------------------------------
     "migration.conversion_failed": Refusal(
         "migrations.dry_run lists each record the conversion fails on: declare the migration again with a "

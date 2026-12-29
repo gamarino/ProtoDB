@@ -126,7 +126,14 @@ def _every_answer(db) -> dict:
                   operations.query(db, raw, raw=True)],
         "check_query": [operations.check_query(db, extent), operations.check_query(db, raw, raw=True)],
         "propose": [operations.propose(db, {"kind": "example", "subject": ORDER, "value": {"en": "order 7"}},
-                                       attribution={"agent": "mcp-agent"})],
+                                       attribution={"agent": "mcp-agent"}),
+                    operations.propose(db, {"kind": "example", "subject": ORDER, "value": {"en": "order 8"}},
+                                       attribution={"agent": "mcp-agent"}, impact=True),
+                    operations.propose(db, {"kind": "example", "subject": ORDER, "value": {"en": "order 9"}},
+                                       attribution={"agent": "mcp-agent"}, impact=True, dry_run=True)],
+        "impact": [operations.impact(db, db.run(lambda tr: semantic(tr).propose("verified_query", ORDER, {
+            "question": "How many orders?", "tree": {"from": ["extent", ORDER], "aggregate": ["count"]}}),
+            attribution={"agent": "analyst"}))],
         "whoami": [operations.whoami(db)],      # unscoped; a scoped answer is in test_semantic_scopes.py
     }
     return out

@@ -33,7 +33,7 @@ from collections.abc import Mapping
 from ..catalog.atoms import Entity, Relationship
 from ..errors import ProtoUnexpectedError
 
-__all__ = ["SCOPED", "MODEL", "REFUSED", "CLASSES", "TOOLS", "REFUSAL", "Unscoped", "Scoped", "POLICY",
+__all__ = ["SCOPED", "MODEL", "REFUSED", "CLASSES", "TOOLS", "REFUSAL", "IMPACT", "Unscoped", "Scoped", "POLICY",
            "SCOPED_POLICY", "served",
            "served_refusal", "arguments",
            "unclassified_fields", "unclassified_arguments", "unclassified_tools"]
@@ -59,6 +59,17 @@ _DESCRIBE = {**_CATALOG_FIELDS,
 REFUSAL: dict = {"code": MODEL, "rule": MODEL, "field": MODEL, "hint": MODEL, "retry": MODEL, "message": SCOPED,
                  "entity": SCOPED, "values": SCOPED}
 
+#: The fields of an impact report (W10, D148).  What reads only the model (the statement it reports on, the version, the
+#: scope declarations and agent modes that change, the sections a scoped caller is not given) is the same for every
+#: caller; the figures, the principals, whether it ran in full and what it did not run are computed inside the caller's
+#: slice; the acceptance, the rules and the migrations count every slice, and a scoped caller is never served them
+#: (:class:`Scoped` withholds them even if an operation produced them, fail closed).
+IMPACT: dict = {"version": MODEL, "change": MODEL, "complete": SCOPED, "not_run": SCOPED, "withheld": MODEL,
+                "verified_queries": SCOPED, "unchanged": SCOPED, "rules": SCOPED, "scopes": MODEL,
+                "principals": SCOPED, "intents": MODEL, "migrations": SCOPED, "acceptance": SCOPED}
+#: The sections of an impact report a scoped caller is never served.
+_IMPACT_WITHHELD = frozenset({"acceptance", "rules", "migrations"})
+
 #: Every argument and every answer field of every agent tool (see the module docstring).  ``raw`` is refused for a
 #: scoped caller in every tool: raw mode reads the stored structure, and scopes are declarations of the catalog.
 TOOLS: dict = {
@@ -81,10 +92,16 @@ TOOLS: dict = {
         "answer": {"[]": MODEL},
     },
     "propose": {
-        "arguments": {"statement": MODEL, "attribution": MODEL, "raw": REFUSED, "max_open": MODEL, "dry_run": MODEL},
+        "arguments": {"statement": MODEL, "attribution": MODEL, "raw": REFUSED, "max_open": MODEL, "dry_run": MODEL,
+                      "impact": MODEL},
         # A dry run (D137) answers the version it read and the refusal the real call would meet, a refusal's fields
-        # classified as every refusal's are.
-        "answer": {"id": MODEL, "dry_run": MODEL, "version": MODEL, "refusal": REFUSAL},
+        # classified as every refusal's are; with impact, the proposal's impact report (D148).
+        "answer": {"id": MODEL, "dry_run": MODEL, "version": MODEL, "refusal": REFUSAL, "impact": IMPACT},
+    },
+    # The impact report of an open proposal (W10, D148), recomputed on every call.
+    "impact": {
+        "arguments": {"statement": MODEL, "raw": REFUSED},
+        "answer": IMPACT,
     },
     "check_answerable": {
         "arguments": {"terms": MODEL, "raw": REFUSED, "baseline": MODEL},
@@ -152,7 +169,8 @@ class Scoped(Unscoped):
     answered it."""
 
     #: The ``scoped`` fields of a tool's answer withheld from a scoped caller, by tool.
-    WITHHELD = {"describe": frozenset({"reports", "write_reports"})}
+    WITHHELD = {"describe": frozenset({"reports", "write_reports"}), "impact": _IMPACT_WITHHELD,
+                "propose": frozenset(f"impact.{name}" for name in _IMPACT_WITHHELD)}
     #: The note kinds of ``describe`` withheld from a scoped caller: they name entities of any slice.
     WITHHELD_NOTES = frozenset({"rule_exception"})
 

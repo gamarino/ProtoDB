@@ -269,6 +269,7 @@ SCENARIOS = {
     "proposal.limit": lambda db, mp: [operations.propose(
         db, {"kind": "definition", "subject": ORDER, "value": {"en": f"An order {n}"}}, attribution={"agent": "a"},
         max_open=1) for n in range(2)],
+    "proposal.unknown": lambda db, mp: operations.impact(db, "stmt#" + "0" * 32),
     "catalog.mismatch": lambda db, mp: (_failing(mp, ProtoValidationError("stored Ann")),
                                         operations.describe(db, ORDER)),
     "store.corrupt": lambda db, mp: (_failing(mp, ProtoCorruptionError("bytes of Ann")), operations.describe(db, ORDER)),
