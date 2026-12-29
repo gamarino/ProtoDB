@@ -228,7 +228,8 @@ def test_opening_an_intent_to_agents_is_listed_even_when_the_budget_is_spent(db)
         report = impact_report(db, lambda tr: tr.install_module("erp_actions"), records=budget)
         opened = {entry["intent"]: entry for entry in report["intents"]}
         assert opened["erp.Opportunity.reassess"] == {"intent": "erp.Opportunity.reassess", "before": None,
-                                                      "after": "allowed", "opens": True}
+                                                      "after": "allowed", "opens": True, "runs_as_before": None,
+                                                      "runs_as_after": "caller", "widens": False}
         assert opened["erp.Opportunity.win"]["after"] == "propose" and opened["erp.Opportunity.win"]["opens"]
         assert "erp.Opportunity.move_to" not in opened
 

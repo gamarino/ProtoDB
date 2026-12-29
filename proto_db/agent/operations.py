@@ -1364,9 +1364,10 @@ def _acting_caller(what: str):
 def intents(db, entity) -> dict:
     """The intents of the type of ``entity`` (a cell, ``{"cell": name}`` or the name) and whether the caller may apply
     each one there now (W4, D139): ``{"entity": {"cell"}, "type_name", "version", "intents": [{"name", "intent":
-    "Type.name", "meaning", "parameters": [[name, kind]], "agent": "never" | "propose" | "allowed", "applicable",
-    "refusal"}]}``.  ``applicable`` is evaluated on the current record under the caller's roles and scope, in the order
-    ``apply_intent`` checks: a role must open the intent, its ``agent`` mode must not be ``never`` (``propose``:
+    "Type.name", "meaning", "parameters": [[name, kind]], "agent": "never" | "propose" | "allowed", "runs_as":
+    "caller" | "definer", "applicable", "refusal"}]}``.  ``runs_as`` (D149) says whether the intent's body reads in
+    the caller's slice (``caller``) or every record (``definer``).  ``applicable`` is evaluated on the current record
+    under the caller's roles and scope, in the order ``apply_intent`` checks: a role must open the intent, its ``agent`` mode must not be ``never`` (``propose``:
     applying it records a request a person decides), and its ``requires`` must hold.  For one that is not applicable,
     ``refusal`` is the refusal ``apply_intent`` would meet, in the shape of every refusal (the failed ``requires`` with
     the values it read, inside the caller's slice), so an agent never has to try an intent to learn that it does not
@@ -1386,7 +1387,8 @@ def intents(db, entity) -> dict:
             listed.append({"name": element["name"], "intent": _intents.intent_name(type_name, element["name"]),
                            "meaning": element.get("meaning"),
                            "parameters": [list(pair) for pair in element.get("parameters", ())],
-                           "agent": _intents.mode(element), "applicable": error is None,
+                           "agent": _intents.mode(element), "runs_as": _intents.runs_as(element),
+                           "applicable": error is None,
                            "refusal": None if error is None else refusal(error, db=db, principal=caller)})
         return {"entity": {"cell": cell}, "type_name": type_name, "version": _version(snapshot), "intents": listed}
     return scrubbed("intents", read, log=_LOG)

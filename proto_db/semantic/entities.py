@@ -817,6 +817,54 @@ class SessionContext(IntentContext):
         self._operations.unrelate(atom, self._given(roles_and_fields))
 
 
+class CallerContext(SessionContext):
+    """The :class:`SessionContext` of an intent that runs in its caller's slice (``runs_as="caller"``, the default;
+    D149): every read the body makes reads as the scoped ``reads`` (the :class:`Operations` of the caller's session)
+    reads.  ``get`` reads a record out of the slice as absent, the versions it gives (and those ``relate`` gives)
+    navigate and evaluate in the slice, and the body runs with the slice as the read in progress, so a computed
+    attribute it reads on its receiver is computed there.  Its writes are made by ``operations``, the unscoped
+    operations of the same transaction, with no read in progress: what a write evaluates (the propagation of maintained
+    aggregates, the checks of the operation and of the commit) reads every record, as for an intent that runs with its
+    definer's rights (D139).  ``invoke`` applies an intent called on one of its versions as part of this intent."""
+
+    def __init__(self, operations: "Operations", target: MutableObject, receiver, reads: "Operations"):
+        super().__init__(operations, target, receiver)
+        self.reads = reads
+
+    def get(self, handle):
+        return self.reads.get(self._entity(handle))
+
+    def invoke(self, target, name: str, arguments: Mapping):
+        """An intent called on a version this context gave, while the intent runs: part of it, in the same slice."""
+        with _scopes.reading_scope(None):
+            return self._operations.invoke(target, name, arguments, caller=self.reads)
+
+    def create(self, type_name: str, **fields):
+        with _scopes.reading_scope(None):
+            return super().create(type_name, **fields)
+
+    def update(self, handle, **changes):
+        with _scopes.reading_scope(None):
+            super().update(handle, **changes)
+
+    def link(self, source, role: str, target):
+        with _scopes.reading_scope(None):
+            super().link(source, role, target)
+
+    def unlink(self, source, role: str, target):
+        with _scopes.reading_scope(None):
+            super().unlink(source, role, target)
+
+    def relate(self, type_name: str, **roles_and_fields):
+        with _scopes.reading_scope(None):
+            found = super().relate(type_name, **roles_and_fields)
+        return Version(self.reads.session, found._record, found._entity, found._bound, found._stored)
+
+    def unrelate(self, atom, /, **roles_and_fields):
+        with _scopes.reading_scope(None):
+            super().unrelate(atom, **roles_and_fields)
+
+
 class Members:
     """The members of a ``many`` end, as versions, in the stored collection's order (row 44: a
     maintained-key end yields its members, never its entries).  Navigated by a session with a ``valid_at`` (D111),
@@ -2163,13 +2211,18 @@ class Operations:
     # -- intents (spec sections 4 and 9; R278) -----------------------------------------------------------
 
     @_atomic
-    def invoke(self, target, name: str, arguments: Mapping):
+    def invoke(self, target, name: str, arguments: Mapping, caller: "Operations | None" = None):
         """Invoke the intent ``name`` on the entity ``target`` (a handle or a version) with ``arguments`` (by
         parameter name): its ``requires`` is checked on the target's current version, then its
         implementation, found by D62 resolution (so ``_super()`` works), runs with :func:`intent_context`
         bound to a :class:`SessionContext` over these operations.  A result that is a new version of the
         receiver (``self.with_(...)``) updates the target, and the target's current version is returned;
-        any other result is returned as it is."""
+        any other result is returned as it is.
+
+        ``caller`` (D149), the scoped operations of the session that applies the intent, runs the body in that
+        session's slice (:class:`CallerContext`): its receiver is the target's record without the maintained
+        aggregates it stores (they count every slice), so a read of one computes it in the slice; every other part of
+        the call (the ``requires`` here, the writes, the checks) reads with these operations."""
         from .classes import _invoke
         if not isinstance(name, str) or not name:
             raise _invalid(f"An intent is named by a non-empty str, not {name!r}")
@@ -2180,11 +2233,26 @@ class Operations:
         if element is None:
             raise _invalid(f"{where}: {type_name!r} has no intent named {name!r}")
         self._check_requires(handle, record, type_name, element)
-        with self.reading():
-            result = _invoke(record, name, arguments, SessionContext(self, handle, record))
+        if caller is None or caller.scope is None:
+            with self.reading():
+                result = _invoke(record, name, arguments, SessionContext(self, handle, record))
+        else:
+            receiver = caller._receiver(record, type_name)
+            with caller.reading():
+                result = _invoke(receiver, name, arguments, CallerContext(self, handle, receiver, caller))
         if isinstance(result, DBObject) and type(result) is type(record):
             return self.get(handle)
         return result
+
+    def _receiver(self, record, type_name: str):
+        """``record`` as the receiver of an intent that runs in this scoped session's slice (D149): without the
+        maintained aggregates it stores, which count every slice, so that reading one on the receiver computes it in
+        the slice (as :meth:`attribute` does); ``record`` itself when its type maintains none."""
+        stored = [name for name, element in self.schema.elements(type_name).items()
+                  if element.get("kind") == "computed_stored"]
+        if not stored:
+            return record
+        return record._without(*(self.schema.key(type_name, name) for name in stored))
 
     def _check_requires(self, handle: MutableObject, record, type_name: str, element: Mapping) -> None:
         """The intent's ``requires`` on ``record``, the target's current version: false (MISSING counts

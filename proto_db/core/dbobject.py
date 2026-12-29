@@ -400,6 +400,19 @@ class DBObject(Atom):
             _osa(new, "_parents", parents)
         return new
 
+    def _without(self, *names) -> "DBObject":
+        """A new version without the own attributes ``names`` (the others, the class, the context and the parents
+        kept), not saved: what reads as their absence.  Used by the semantic layer for a receiver read in a slice."""
+        state = self._state()
+        legacy = self._take_legacy(state)
+        for name in names:
+            state.pop(name, None)
+        new = type(self)._from_state(state, self.context)._carry(legacy)
+        parents = self._persisted_parents()
+        if parents:
+            _osa(new, "_parents", parents)
+        return new
+
     def with_parents(self, *parents) -> "DBObject":
         """Return a new version with the same attributes and ``parents`` instead of this one's
         (none when called without arguments): a new atom with a new ``oid``, not saved."""

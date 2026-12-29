@@ -87,6 +87,18 @@ DEFINING_KINDS = frozenset({"definition", "defined_concept", "migration", "data_
 TOOK_EFFECT = frozenset({"accepted", "replaced", "retracted"})
 
 
+def _runs_as(model: Mapping, opened) -> dict:
+    """``{Type.intent: "caller" | "definer"}`` for each intent of ``opened`` (``Type.intent`` names a role lists) that
+    the catalog ``model`` declares on ``Type`` (D149)."""
+    out = {}
+    for listed in opened:
+        type_name, _, name = listed.rpartition(".")
+        for element in model["entities"].get(type_name, {}).get("intents", ()):
+            if element["name"] == name:
+                out[listed] = _intents.runs_as(element)
+    return out
+
+
 def _scopes_dimensions() -> tuple:
     from .descriptors import SCOPE_DIMENSIONS
     return SCOPE_DIMENSIONS
@@ -203,8 +215,9 @@ class SemanticSession:
 
     def whoami(self) -> dict:
         """Who a scoped session reads as (D116): ``{"principal": handle, "name", "kind", "answerable": handle or None,
-        "credential": identifier or None, "roles": [{"name", "readable": [type names], "intents": [Type.intent] (only
-        when the role opens any, D139)}], "readable": [every type its
+        "credential": identifier or None, "roles": [{"name", "readable": [type names], "intents": [Type.intent] and
+        "runs_as": {Type.intent: "caller" | "definer"} (only when the role opens any, D139, D149; an intent the catalog
+        does not declare on that type is in no ``runs_as``)}], "readable": [every type its
         roles open, subtypes included, that the catalog declares a scope for], "bindings": {dimension: [values]},
         "unbound": [the dimensions it is unrestricted on], "withheld": [the sensitivities never served to agents]}``.
         The one read of the system module a scoped session makes.  An unscoped session is ``ProtoUserError``."""
@@ -217,7 +230,8 @@ class SemanticSession:
         return {"principal": principal.handle, "name": principal.name, "kind": principal.kind,
                 "answerable": principal.answerable, "credential": principal.credential,
                 "roles": [{"name": name, "readable": list(listed),
-                           **({"intents": list(principal.role_intents[i])}
+                           **({"intents": list(principal.role_intents[i]),
+                               "runs_as": _runs_as(model, principal.role_intents[i])}
                               if i < len(principal.role_intents) and principal.role_intents[i] else {})}
                           for i, (name, listed) in enumerate(principal.roles)],
                 "readable": opened, "bindings": {d: list(v) for d, v in principal.bindings.items()},
@@ -864,12 +878,16 @@ class SemanticSession:
         ``intents``), a principal of kind ``agent`` may apply only an intent declared ``agent="allowed"``, and every
         entity the arguments name must be one it reads, and its ``requires`` must hold on what the principal reads; a
         target that does not exist, one out of scope and an intent no role opens are refused alike
-        (``intent.unavailable``).  The intent then runs with every record in view, so every structural check reads all
-        the data, and the commit is made as the principal (W5).  See :mod:`proto_db.semantic.intents`."""
-        if _RUNNING.get() is None:
+        (``intent.unavailable``).  The intent's body then reads in the principal's slice, unless the intent declares
+        ``runs_as="definer"`` (D149); its writes and every structural check read all the data, and the commit is made
+        as the principal (W5).  See :mod:`proto_db.semantic.intents`."""
+        running = _RUNNING.get()
+        if running is None:
             if self._principal is not None:
                 return _intents.invoke_as(self, target, intent, arguments)
             self._writing()
+        elif isinstance(running, _entities.CallerContext) and running.reads.session is self:
+            return running.invoke(target, intent, arguments)    # a version of an intent run in the caller's slice
         return self._operations().invoke(target, intent, arguments)
 
     def navigate(self, source, role: str):

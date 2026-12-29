@@ -4,7 +4,9 @@
 - ``touches`` (an int, default 0) and ``bump()``, ``agent="allowed"``: adds one to ``touches`` while the order is open,
   so two applications show as 2 (the idempotency tests count them);
 - ``cancel(reason)``, ``agent="propose"``: an agent requests it and a person decides, while the order is open;
-- ``reassign(customer)``, ``agent="allowed"``: names an entity in its arguments (the argument scope tests).
+- ``reassign(customer)``, ``agent="allowed"``: names an entity in its arguments (the argument scope tests).  It runs in
+  its caller's slice (D149) and unlinks the current customer through the order's stored reference, which names it
+  without reading it, so it also moves an order whose customer is in a slice the caller does not read.
 
 - ``look()``, ``agent="never"`` stated: composed as an intent that states no mode.
 
@@ -34,7 +36,7 @@ class ActingOrder(Extension):
             parameters={"customer": "acme.sales.Customer"})
     def reassign(self, customer):
         context = intent_context()
-        current = context.get(self).customer
+        current = self.customer         # the stored reference: the customer may be one the caller does not read
         if current is not None:
             context.unlink(self, "customer", current)
         context.link(self, "customer", customer)

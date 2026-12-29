@@ -1,5 +1,5 @@
-"""Intents applied as a principal: what a role opens, the requests a person decides and the idempotency keys
-(agent-ready work, step 2, W4; decisions D138 to D141).
+"""Intents applied as a principal: what a role opens, whose rights the body runs with, the requests a person decides
+and the idempotency keys (agent-ready work, step 2, W4 and M7b; decisions D138 to D141 and D149).
 
 What may be applied, and by whom
     An intent declares ``agent`` (:data:`~proto_db.semantic.descriptors.AGENT_MODES`; D138): ``never`` (the default),
@@ -19,13 +19,24 @@ What may be applied, and by whom
     A target that does not exist, one out of the principal's scope and an intent its roles do not open are refused
     alike (``intent.unavailable``, one message), so a refusal never says whether a record of another slice exists.
 
-    The intent then runs as the module that declares it wrote it, with every record in view: its effects, the
-    propagation of maintained aggregates and every structural check (its ``requires`` again, cardinality, keys,
-    enforced invariants) read all the data, so no guarantee depends on who applies the intent.  The grant is the
-    authority (the role opens the intent; the intent's code decides its effects), as a stored procedure runs with its
-    definer's rights.  What reaches the caller stays in its slice: a refusal raised while the intent runs is told by its
-    code, rule, field and hint, never by the values it read; the target's new version is read in the slice.  Every
-    other write of a scoped session stays refused (``scope.read_only``, D116).
+    The intent then runs (D149, amending D139).  An intent declares whose rights its body runs with, ``runs_as``
+    (:data:`~proto_db.semantic.descriptors.RUNS_AS`; :func:`runs_as`):
+
+    - ``caller`` (the default): every read the body makes is the principal's.  ``intent_context().get`` reads a record
+      out of the slice as absent, the versions it gives navigate and evaluate in the slice, and a maintained aggregate
+      read on the receiver is computed in the slice (the stored figure counts every slice), so the body can neither read
+      a record the caller does not read nor copy what such a record holds into one it does.  The receiver's stored
+      references are cell handles, as stored: a handle names a record and reads nothing of it.
+    - ``definer``: the body reads every record, as the module that declares it would (D139 before this amendment),
+      like a stored procedure with its definer's rights; an explicit escalation, catalogued and listed by the impact
+      report as a widening.
+
+    In both, what the body writes is written as the module wrote it, and every check of a write (the propagation of
+    maintained aggregates, the ``requires`` again, cardinality, keys, enforced invariants) reads all the data, so no
+    guarantee depends on who applies the intent; a rule over records the caller does not read may therefore refuse
+    it.  What reaches the caller stays in its slice: a refusal raised while the intent runs is told by its code, rule,
+    field and hint, never by the values it read; the target's new version is read in the slice.  Every other write of a
+    scoped session stays refused (``scope.read_only``, D116).
 
 Requests (D140)
     For an intent declared ``propose``, an agent records a :data:`REQUEST_TYPE` (:func:`record_request`): the target,
@@ -57,7 +68,7 @@ from ..refusals import REFUSAL_ATTRIBUTE, refused
 from ..values import MISSING, MutableObject
 from .descriptors import AGENT_MODES
 
-__all__ = ["KEY_TYPE", "REQUEST_TYPE", "DECISION_TYPE", "mode", "intent_name", "check_grant", "check_arguments",
+__all__ = ["KEY_TYPE", "REQUEST_TYPE", "DECISION_TYPE", "mode", "runs_as", "intent_name", "check_grant", "check_arguments",
            "unavailable", "invoke_as", "act", "applicability", "check_key", "key_cell", "decision_cell", "call_digest", "read_key", "record_key",
            "record_request", "requests", "request_of", "accept_request", "refuse_request"]
 
@@ -76,6 +87,11 @@ def mode(element: Mapping) -> str:
     """The ``agent`` mode of the composed intent ``element`` (``never`` when it states none; D138)."""
     found = element.get("agent", "never")
     return found if found in AGENT_MODES else "never"
+
+
+def runs_as(element: Mapping) -> str:
+    """Whose rights the composed intent ``element`` runs with (D149): ``definer`` when it states it, else ``caller``."""
+    return "definer" if element.get("runs_as") == "definer" else "caller"
 
 
 def intent_name(type_name: str, name: str) -> str:
@@ -163,8 +179,8 @@ def _check_requires(session, handle: MutableObject, type_name: str, element: Map
 
 
 def _contained(error: BaseException, session, intent: str) -> BaseException:
-    """``error``, raised while the intent ``intent`` ran with every record in view, as the scoped ``session``'s caller
-    is told it: its code, rule, field and hint (model text, D113), its entity when the caller reads it, never the
+    """``error``, raised while the intent ``intent`` ran (its checks reading every record), as the scoped ``session``'s
+    caller is told it: its code, rule, field and hint (model text, D113), its entity when the caller reads it, never the
     values it read nor the message built from them (they may come from records out of the caller's slice)."""
     marked = getattr(error, REFUSAL_ATTRIBUTE, None) or {}
     entity = marked.get("entity")
@@ -180,16 +196,19 @@ def _contained(error: BaseException, session, intent: str) -> BaseException:
     return contained
 
 
-def _run(session, handle: MutableObject, name: str, arguments: Mapping):
-    """Run the authorized intent ``name`` on ``handle`` with every record in view (D139): its effects, the
-    propagation of maintained aggregates and every structural check (``requires``, cardinality, keys, enforced
-    invariants) read all the data, so a guarantee never depends on who applies the intent.  A refusal it raises is
-    :func:`_contained`; any other failure (a conflict, a storage failure) propagates unchanged."""
+def _run(session, handle: MutableObject, name: str, arguments: Mapping, element: Mapping):
+    """Run the authorized intent ``name`` (the composed intent ``element``) on ``handle`` (D139, D149): its body in
+    the scoped ``session``'s slice when it runs as its caller (the default), with every record in view when it runs as
+    its definer; either way its writes, the propagation of maintained aggregates and every structural check
+    (``requires``, cardinality, keys, enforced invariants) read all the data, so a guarantee never depends on who
+    applies the intent.  A refusal it raises is :func:`_contained`; any other failure (a conflict, a storage failure)
+    propagates unchanged."""
     from . import semantic
     from .entities import Version, is_evaluation_failure
     whole = semantic(session._source, valid_at=session.valid_at)
+    caller = None if runs_as(element) == "definer" else session._operations()
     try:
-        result = whole._operations().invoke(handle, name, arguments)
+        result = whole._operations().invoke(handle, name, arguments, caller=caller)
     except Exception as error:     # noqa: BLE001 -- only a refusal is contained
         if not is_evaluation_failure(error):
             raise
@@ -211,7 +230,7 @@ def invoke_as(session, target, name: str, arguments: Mapping, *, as_agent: bool 
     _, type_name, element = check_grant(session, handle, name, as_agent=as_agent)
     check_arguments(session, name, element, handle, arguments)
     _check_requires(session, handle, type_name, element)
-    return _run(session, handle, name, arguments)
+    return _run(session, handle, name, arguments, element)
 
 
 def act(session, target, name: str, arguments: Mapping, *, attribution=None, idempotency_key: str | None = None):
@@ -234,7 +253,7 @@ def act(session, target, name: str, arguments: Mapping, *, attribution=None, ide
         return "requested", record_request(session._source, session.principal.handle.name, target=handle.name,
                                            intent=intent_name(type_name, name), arguments=arguments,
                                            attribution=attribution, idempotency_key=idempotency_key)
-    return "applied", _run(session, handle, name, arguments)
+    return "applied", _run(session, handle, name, arguments, element)
 
 
 def applicability(session, handle: MutableObject, *, as_agent: bool = True) -> tuple:

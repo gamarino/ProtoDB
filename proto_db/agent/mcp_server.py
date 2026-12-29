@@ -618,7 +618,8 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
             @server.tool(name="impact", description="What accepting an open proposal would do, computed now on "
                          "the current data (statement: the id propose answered): the verified queries whose figures "
                          "move, with the figure before and after; the types whose scope changes; the principals whose "
-                         "view widens (yours only, when you have a key); the intents whose agent mode changes; and the "
+                         "view widens (yours only, when you have a key); the intents whose agent mode changes, or that "
+                         "now run with their definer's rights (widens); and the "
                          "rules and migrations it affects, for a caller without a key.  complete is false when the "
                          "call's budget stopped it: not_run names what it did not run and why, and no figure it did "
                          "not finish is shown.  Nothing is written; ask again to recompute it.")
@@ -651,7 +652,8 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
         @server.tool(name="intents", description="The intents of an entity you read (entity: its cell, as "
                      "{\"cell\": name} or the name) and whether you may apply each one there now: name, intent "
                      "(Type.name), meaning, parameters ([[name, kind]]), agent (never: people only; propose: applying "
-                     "it records a request a person decides; allowed: you apply it), applicable, and for one that is "
+                     "it records a request a person decides; allowed: you apply it), runs_as (caller: it reads only what "
+                     "you read; definer: it reads every record), applicable, and for one that is "
                      "not, the refusal apply_intent would meet (its code, hint and, for a requires that does not hold, "
                      "the values it read).  Ask this before apply_intent: you never need to try an intent to learn it "
                      "does not apply.")

@@ -17,7 +17,10 @@ What it lists
       and whether the change ``widens`` what a bound caller may read of it;
     - ``principals``: each principal whose visible slice widens (``widened``: a type it may now read, ``readable``,
       or read more of, ``wider``) or who may now apply an intent it could not (``intents``);
-    - ``intents``: each intent whose agent mode changes (D138), ``opens`` when agents may do more with it;
+    - ``intents``: each intent whose agent mode changes (D138), ``opens`` when agents may do more with it, or whose
+      ``runs_as`` changes (D149), ``widens`` when its body now reads every record where it read in its caller's slice
+      (a new intent declared ``definer`` included); each entry gives both: ``before`` and ``after`` (the agent mode),
+      ``runs_as_before`` and ``runs_as_after`` (``None`` where the type declares no such intent);
     - ``migrations``: each migration the change accepts, with the stored records it converts and those it fails on,
       counted by D106's own audit (:func:`~proto_db.semantic.migrations.conversion_impact`);
     - ``acceptance``: what the commit of the change would do, evaluated by the dry run (W3, D134): its ``refusal``
@@ -40,7 +43,7 @@ Bounded (D145)
     reason (``budget`` and the ``field`` spent, ``parameters`` for a verified query that needs values, ``relationship``
     for a rule over an identified relationship's atoms), and ``complete`` is false.  What reads the model and the
     principals only (``scopes``, ``intents``, ``principals``) is charged nothing and is computed first, so a change that
-    widens a scoped caller's view or opens an intent to agents is always listed.
+    widens a scoped caller's view, opens an intent to agents or lets one run with its definer's rights is always listed.
 
 A scoped caller (D146)
     With ``principal``, the report is the part that principal's scope reads: the figures are computed in its slice,
@@ -350,13 +353,26 @@ def _scope_changes(before: Mapping, after: Mapping) -> list:
     return out
 
 
+def _declared(model: Mapping, intent: str):
+    """The composed intent ``intent`` (``Type.name``) of ``model``, or ``None`` when the type declares no such
+    intent."""
+    type_name, _, name = intent.rpartition(".")
+    entity = model["entities"].get(type_name)
+    return None if entity is None else next((i for i in entity.get("intents", ()) if i["name"] == name), None)
+
+
 def _mode(model: Mapping, intent: str):
     """The agent mode of ``intent`` (``Type.name``) in ``model``: ``never`` when it states none, ``None`` when the type
     declares no such intent."""
-    type_name, _, name = intent.rpartition(".")
-    entity = model["entities"].get(type_name)
-    found = None if entity is None else next((i for i in entity.get("intents", ()) if i["name"] == name), None)
+    found = _declared(model, intent)
     return None if found is None else found.get("agent", "never")
+
+
+def _runs_as(model: Mapping, intent: str):
+    """Whose rights ``intent`` (``Type.name``) runs with in ``model`` (D149): ``caller`` when it states none, ``None``
+    when the type declares no such intent."""
+    found = _declared(model, intent)
+    return None if found is None else found.get("runs_as", "caller")
 
 
 def _intent_changes(before: Mapping, after: Mapping) -> list:
@@ -369,9 +385,14 @@ def _intent_changes(before: Mapping, after: Mapping) -> list:
         for name in sorted(set(names)):
             intent = f"{type_name}.{name}"
             old, new = _mode(before, intent), _mode(after, intent)
-            if old != new and not (old in (None, "never") and new in (None, "never")):
-                out.append({"intent": intent, "before": old, "after": new,
-                            "opens": _OPENNESS[new] > _OPENNESS[old]})
+            old_rights, new_rights = _runs_as(before, intent), _runs_as(after, intent)
+            moved = old != new and not (old in (None, "never") and new in (None, "never"))
+            escalated = old_rights != new_rights and not (old_rights in (None, "caller")
+                                                          and new_rights in (None, "caller"))
+            if moved or escalated:
+                out.append({"intent": intent, "before": old, "after": new, "opens": _OPENNESS[new] > _OPENNESS[old],
+                            "runs_as_before": old_rights, "runs_as_after": new_rights,
+                            "widens": new_rights == "definer" and old_rights != "definer"})
     return out
 
 

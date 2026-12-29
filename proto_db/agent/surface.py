@@ -125,7 +125,8 @@ TOOLS: dict = {
         "arguments": {"entity": SCOPED},
         "answer": {"entity": SCOPED, "type_name": SCOPED, "version": MODEL,
                    "intents": {"[]": {"name": MODEL, "intent": MODEL, "meaning": MODEL, "parameters": MODEL,
-                                      "agent": MODEL, "applicable": SCOPED, "refusal": REFUSAL}}},
+                                      "agent": MODEL, "runs_as": MODEL, "applicable": SCOPED,
+                                      "refusal": REFUSAL}}},
     },
     # The one business write of the agent interface (W4, D139 to D141): an intent the caller's roles open, applied in
     # its slice, or requested from a person.  What it answers is about records the caller reads.
