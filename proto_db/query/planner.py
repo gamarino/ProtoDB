@@ -219,6 +219,12 @@ class _Planner:
         forced = [i for i, c in enumerate(conjuncts) if _has_near(c)]
         for i in forced:
             if access[i] is None:
+                reasons = [reason for term in iter_terms(conjuncts[i]) if term.op == NEAR
+                           for _, index in self.indexes
+                           for reason in (getattr(index, "unsupported_reason", lambda t: None)(term),) if reason]
+                if reasons:
+                    raise ProtoNotSupportedError(
+                        f"No index supports the 'near[]' term in {conjuncts[i]!r}: {'; '.join(reasons)} (D156)")
                 raise ProtoNotSupportedError(
                     f"No index supports the 'near[]' term in {conjuncts[i]!r}, and a 'near[]' term cannot be "
                     f"evaluated by a filter; add a vector index on its path")
@@ -258,6 +264,10 @@ class _Planner:
         """The cheapest access path answering ``conjunct`` exactly without a full scan, else None."""
         if isinstance(conjunct, Term):
             if conjunct.op == NEAR:
+                for _, index in self.indexes:
+                    check = getattr(index, "check_term", None)
+                    if check is not None:
+                        check(conjunct)                 # a vector of zeros under cosine is refused (D156)
                 options = [_Candidate(VectorSearch(index, conjunct), (name,))
                            for name, index in self.indexes if index.supports(conjunct)]
             else:

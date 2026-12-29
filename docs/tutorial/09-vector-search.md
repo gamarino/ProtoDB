@@ -189,10 +189,11 @@ for something else.
 Not every deal has an embedding: the model may not have run yet on a new deal, or a bug may store a vector of
 the wrong length. Such a deal is not refused. It stays in the collection, the index counts it as invalid, and
 no search ever returns it. A query vector of another dimension than the index's, on the other hand, is refused,
-because the index cannot answer it and `near` cannot be checked element by element:
+because the index cannot answer it and `near` cannot be checked element by element, and so is a query vector of
+zeros under cosine, which has no direction to compare:
 
 ```python
-from proto_db import ProtoNotSupportedError
+from proto_db import ProtoNotSupportedError, ProtoValidationError
 
 def add_deal(collection, number, **attributes):
     return collection.set_at(number, tr.new_object(number=number, topic="services", stage="lead", **attributes))
@@ -207,7 +208,11 @@ print("ever returned:", {d.number for d in from_collection(edge).where(F.vec.nea
 try:
     from_collection(edge).where(F.vec.near((1.0, 2.0), k=3)).to_list()
 except ProtoNotSupportedError as error:
-    print(type(error).__name__ + ":", str(error).split(" in Term")[0])
+    print(type(error).__name__ + ":", str(error).rsplit(": ", 1)[1])
+try:
+    from_collection(edge).where(F.vec.near((0.0,) * DIM, k=3)).to_list()
+except ProtoValidationError as error:
+    print(type(error).__name__ + ":", str(error).split(":")[0])
 ```
 
 Output:
@@ -215,16 +220,17 @@ Output:
 ```text
 603 deals | 600 valid vectors | 3 invalid
 ever returned: set()
-ProtoNotSupportedError: No index supports the 'near[]' term
+ProtoNotSupportedError: the vector index 'by_meaning' on vec holds vectors of dimension 8, and the query vector has 2 numbers (D156)
+ProtoValidationError: The query vector of the 'near[]' term on vec is all zeros
 ```
 
 <!-- glossary-ok: term -->
 `k=603` asks for every deal, and still none of the three comes back. The index keeps the three in a group of
 their own, so it accounts for every element of the collection (600 valid and 3 invalid make the 603 deals): a
-deal is never silently lost from the index, only kept out of the search. The refusal names the term and ends
-with a generic advice, "add a vector index on its path", although `vec` has one: the index exists, but its
-dimension is 8. The same message answers a query that asks for another metric than the index's. The collection
-`edge` was never stored: the transaction is still open and is ended later.
+deal is never silently lost from the index, only kept out of the search. The refusal names the index and both
+dimensions, and a query that asks for another metric than the index's is told both metrics the same way
+(decision D156). The vector of zeros is refused before anything is searched. The collection `edge` was never
+stored: the transaction is still open and is ended later.
 
 ## Choosing a backend
 
@@ -438,12 +444,13 @@ closed
   that the two never disagree) is the application's work. When the model changes, every embedding must be
   recomputed: vectors from two models are not comparable.
 * **The dimension and the metric are fixed by the index.** A query of another dimension is refused, as the edge
-  example showed, and so is a query that asks for another metric than the index's (`near(..., metric="l2")`), with
-  the same generic message. To change either, remove the index and add a new one, as `recall` does; the new
+  example showed, and so is a query that asks for another metric than the index's (`near(..., metric="l2")`); the
+  refusal names the index and what it expects. To change either, remove the index and add a new one, as `recall` does; the new
   index is built over the whole collection.
-* **A vector of zeros is not refused.** It has no direction: under cosine it counts as a valid vector and scores
-  0 against every query, and a query vector of zeros is answered with deals that all tie at 0. Keep zero vectors
-  out of the collection and out of queries.
+* **A stored vector of zeros is not refused.** It has no direction: under cosine a query vector of zeros is
+  refused (D156), but a stored one counts as a valid vector and scores 0 against every query, so it ties with
+  every deal unrelated to the query. Keep zero vectors out of the collection. Under `l2` and `ip` a vector of
+  zeros is an ordinary point, and a query of zeros is answered.
 * **`exact` reads every vector.** Its answer equals brute force up to ties, and its cost grows with the
   collection. The first query of a new version of the collection pays for building the search's snapshot of the
   vectors, proportional to their number; a commit that does not change the collection does not make a new one.

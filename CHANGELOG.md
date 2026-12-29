@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `check_query` reports it as a `not_computed` error.
 - A query without a date that reads a type through a role bound by lineage carries `valid_time_now` for it, not
   `valid_time_unrestricted` (decision D155, amending D111): that hop reads the record in force now, not every period.
+- A `near[]` query that a vector index on its path cannot answer is refused naming the index and the mismatch (its
+  dimension or metric against the query's), not with the advice to add a vector index; a query vector of zeros under
+  the cosine metric is refused with `ProtoValidationError` (decision D156). Stored vectors of zeros are unchanged.
 - A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
   number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
   for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,

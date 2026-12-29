@@ -300,6 +300,16 @@ class Index(Atom, metaclass=ABCMeta):
     def supports(self, term: Term) -> bool:
         """True iff :meth:`plan` can answer ``term`` exactly (same result as a scan)."""
 
+    def unsupported_reason(self, term: Term):
+        """Why this index, which reads ``term``'s path, cannot answer ``term`` (a phrase the planner puts in its
+        refusal when no index answers a term only an index can, such as ``near[]``), or ``None``: nothing to say
+        beyond :meth:`supports` (D156).  Never raises."""
+        return None
+
+    def check_term(self, term: Term) -> None:
+        """Refuse (``ProtoValidationError``) a ``term`` on this index's key whose value no index could answer
+        meaningfully, before it is planned (D156: a vector of zeros under the cosine metric); nothing by default."""
+
     @abstractmethod
     def estimate(self, term: Term) -> Estimate:
         """Planner estimate for answering a supported ``term``; ``ProtoNotSupportedError`` otherwise."""

@@ -672,3 +672,46 @@ def test_closing_a_space_releases_its_derived_vector_structures():
     gc.collect()
     assert element() is None, "an element of a closed space is still reachable"
     assert not any(owner is space.storage for owner in DERIVED.owners())
+
+
+# -- refusals that name their cause (D156) -----------------------------------------------------------------------
+
+def _cosine_collection():
+    elements = [DBObject(n=i, vec=(1.0, float(i), 0.5)) for i in range(5)]
+    return List.from_iterable(elements).add_index(VectorIndex("by_vec", "vec", 3))
+
+
+def test_a_query_of_another_dimension_is_refused_naming_the_index_and_both_dimensions():
+    coll = _cosine_collection()
+    with pytest.raises(ProtoNotSupportedError) as raised:
+        from_collection(coll).where(F.vec.near((1.0, 2.0), k=2)).to_list()
+    message = str(raised.value)
+    assert "'by_vec'" in message and "dimension 3" in message and "has 2 numbers" in message
+    assert "add a vector index" not in message
+
+
+def test_a_query_of_another_metric_is_refused_naming_both_metrics():
+    coll = _cosine_collection()
+    with pytest.raises(ProtoNotSupportedError) as raised:
+        from_collection(coll).where(F.vec.near((1.0, 2.0, 3.0), k=2, metric="l2")).to_list()
+    assert "'by_vec'" in str(raised.value) and "'cosine'" in str(raised.value) and "'l2'" in str(raised.value)
+
+
+def test_without_a_vector_index_on_the_path_the_advice_stays():
+    coll = _cosine_collection()
+    with pytest.raises(ProtoNotSupportedError, match="add a vector index on its path"):
+        from_collection(coll).where(F.other.near((1.0, 2.0, 3.0), k=2)).to_list()
+
+
+@pytest.mark.parametrize("metric", [None, "cosine"])
+def test_a_zero_query_vector_under_cosine_is_refused(metric):
+    coll = _cosine_collection()
+    with pytest.raises(ProtoValidationError, match="no direction"):
+        from_collection(coll).where(F.vec.near((0, 0.0, 0), k=2, metric=metric)).to_list()
+
+
+def test_a_zero_query_vector_is_answered_under_l2_and_ip():
+    elements = [DBObject(n=i, vec=(1.0, float(i), 0.5)) for i in range(5)]
+    for metric in ("l2", "ip"):
+        coll = List.from_iterable(elements).add_index(VectorIndex("by_vec", "vec", 3, metric=metric))
+        assert len(from_collection(coll).where(F.vec.near((0.0, 0.0, 0.0), k=2)).to_list()) == 2
