@@ -335,7 +335,8 @@ leaves too. The earlier report is still right about version 14, the version it n
   data, not a change of who may read.
 * **It does not give an agent what counts every slice.** For a scoped caller the acceptance, the rules and the
   migrations are withheld and named in `withheld`. A listing query's figure reaches an agent as a count only.
-* **A read-only server offers no `impact`**, as it offers no `propose` (chapter 16a).
+* **A read-only server offers no `impact`**, as it offers no `propose` (chapter 16a), and neither does a server in
+  raw mode, which has no catalog to report on.
 
 Decisions D143 to D148 in [the decision log](../../decisions.md) give the full rules.
 

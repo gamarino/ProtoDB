@@ -614,16 +614,17 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                 "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"},
                 max_open=max_open_proposals, dry_run=dry_run, impact=impact)))
 
-        @server.tool(name="impact", description="What accepting an open proposal would do, computed now on the "
-                     "current data (statement: the id propose answered): the verified queries whose figures move, "
-                     "with the figure before and after; the types whose scope changes; the principals whose view "
-                     "widens (yours only, when you have a key); the intents whose agent mode changes; and the rules "
-                     "and migrations it affects, for a caller without a key.  complete is false when the call's "
-                     "budget stopped it: not_run names what it did not run and why, and no figure it did not finish "
-                     "is shown.  Nothing is written; ask again to recompute it.")
-        @recorded_limited
-        def impact(statement: str) -> str:
-            return _dump(follow(lambda: scoped(operations.impact)(db, statement, raw=raw)))
+        if not raw:     # raw mode has no catalog to report on (operations.impact refuses it)
+            @server.tool(name="impact", description="What accepting an open proposal would do, computed now on "
+                         "the current data (statement: the id propose answered): the verified queries whose figures "
+                         "move, with the figure before and after; the types whose scope changes; the principals whose "
+                         "view widens (yours only, when you have a key); the intents whose agent mode changes; and the "
+                         "rules and migrations it affects, for a caller without a key.  complete is false when the "
+                         "call's budget stopped it: not_run names what it did not run and why, and no figure it did "
+                         "not finish is shown.  Nothing is written; ask again to recompute it.")
+            @recorded_limited
+            def impact(statement: str) -> str:
+                return _dump(follow(lambda: scoped(operations.impact)(db, statement, raw=raw)))
 
     @server.tool(name="check_answerable",
                  description=_BASELINE_CHECK_ANSWERABLE_HELP if baseline else _CHECK_ANSWERABLE_HELP)

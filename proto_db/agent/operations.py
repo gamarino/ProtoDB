@@ -1184,6 +1184,8 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
         raise _refuse("argument.invalid", f"dry_run is true or false, not {dry_run!r}")
     if type(impact) is not bool:
         raise _refuse("argument.invalid", f"impact is true or false, not {impact!r}")
+    if impact and raw:
+        raise _refuse("mode.not_available", "Raw mode has no semantic catalog: there is no impact report to attach")
     if dry_run:
         answer = _dry_proposal(db, statement, attribution=attribution, raw=raw, max_open=max_open)
         if impact:

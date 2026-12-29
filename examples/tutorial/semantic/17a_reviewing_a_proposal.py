@@ -216,7 +216,7 @@ _expect("""
 17 1219.10 -> 279.00
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 352 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 353 ----------------------------------------
 space = ObjectSpace(FileStorage(os.path.join(home.name, "demo", "space")),
                     modules_mapping={**build_demo.MAPPING, "erp_actions": "erp_actions"})
 db = space.open_database("erp")

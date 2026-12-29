@@ -82,7 +82,8 @@ def test_propose_refuses_what_is_not_a_proposal(db, statement):
 
 def test_an_agent_cannot_accept(db):
     assert {t.name for t in asyncio.run(build_server(db).list_tools())} == \
-        {"list_entities", "describe", "check_answerable", "query", "propose", "verified_queries", "history"}
+        {"list_entities", "describe", "check_answerable", "query", "propose", "impact", "verified_queries",
+         "history"}
 
 
 def test_a_read_only_server_offers_no_write(db):

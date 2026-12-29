@@ -212,7 +212,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (the report attached to the answer; with `dry_run`, of the proposal as given). Both are classified in the surface
     table, which withholds the three unscoped sections from a scoped caller. A verified query reaches an agent's
     report only when `verified_queries` would offer it, and a listing's figure only as a count. The MCP server offers
-    `impact` where it offers `propose`.
+    `impact` where it offers `propose`, except in raw mode, which has no catalog to report on (`propose` with
+    `impact` there is refused with `mode.not_available`).
   - The records an audit scans (`migrations.family_records`: promotions, installs, the conversion audit, D128's
     recomputation) are now charged to the evaluation budget of the call, when there is one (amends D123). Nothing
     changes without a budget.
