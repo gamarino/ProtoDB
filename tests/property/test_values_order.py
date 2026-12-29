@@ -75,8 +75,10 @@ def _variants(v):
     return out
 
 
-aware = st.one_of(st.datetimes(timezones=st.timezones()),
-                  st.datetimes(timezones=st.timezones()).map(lambda d: d.replace(fold=1)))
+# Two days inside datetime's range at each end, so that the variants (the same instant in UTC and at +05:30) exist:
+# a local midnight of year 1 in a zone east of UTC is before datetime.min in UTC (OverflowError in the generator).
+_AWARE = dict(min_value=datetime(1, 1, 3), max_value=datetime(9999, 12, 29), timezones=st.timezones())
+aware = st.one_of(st.datetimes(**_AWARE), st.datetimes(**_AWARE).map(lambda d: d.replace(fold=1)))
 variant_base = st.one_of(st.integers(-2**52, 2**52), aware,
                          st.lists(st.one_of(st.integers(-2**52, 2**52), aware), max_size=3).map(tuple))
 
