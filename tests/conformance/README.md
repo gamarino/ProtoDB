@@ -29,6 +29,7 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/identified-relationship-record.msgpack`, `validity-entity-record.msgpack` | The atom envelopes of a `proto_db.catalog.Relationship` that carries `identified` (D108) and of a `proto_db.catalog.Entity` that carries `validity` (D109) |
 | `vectors/catalog/lineage-role-record.msgpack` | The atom envelope of a `proto_db.catalog.Role` whose `binding` is `lineage` (D111) |
 | `vectors/catalog/constraint-hint-record.msgpack` | The atom envelope of a `proto_db.catalog.Constraint` that carries `hint` (agent-ready work, format 9) |
+| `vectors/catalog/intent-agent-record.msgpack` | The atom envelope of a `proto_db.catalog.Intent` that carries `agent` (agent-ready work, format 9; D138) |
 | `vectors/catalog/scope-entity-record.msgpack`, `authenticated-attribution-record.msgpack`, `authenticated-statement-record.msgpack` | The atom envelopes of a `proto_db.catalog.Entity` that carries `scope` (D115), of a `proto_db.catalog.Attribution` that carries the authenticated fields and of a `proto_db.catalog.Statement` that carries `authenticated` (D117; agent-ready work, format 9) |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
@@ -325,6 +326,15 @@ A reader passes when, for every entry of `manifest.json`:
     fields each is the record of its earlier version (6, or 8). The scope index (marker cells named
     `~scope#<dimension>#<digest>#<cell name>`) and the `proto` module's records (`proto.Principal`, `proto.Role`,
     `proto.Credential`) are ordinary cells and data records, existing value kinds, and need no vector of their own.
+29. `intent_agent`: what an agent may do with an intent (format spec, "Agent-ready catalog fields (format 9)", "Agent
+    modes of intents"; D138). `intent_agent` is an `Intent` atom (alias 31) that carries `agent` (text: `propose`, or
+    `allowed`; the default `never` is omitted): it uses the format-9 feature `agent_ready` beside `catalog`, so its
+    record is version 9. Decode it to the listed `state` and re-encode it byte for byte; a reader of format 8 refuses
+    its version. The same state without the key `agent` is a `catalog` record of version 6, as before format 9. The
+    records of the `proto` module that intents applied as a principal write (`proto.Role`'s `intents`,
+    `proto.IntentRequest`, `proto.IntentDecision`, `proto.IdempotencyKey`, whose cell names are digests: format spec,
+    "Intent requests and idempotency keys") are ordinary cells and data records, existing value kinds, and need no
+    vector of their own.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

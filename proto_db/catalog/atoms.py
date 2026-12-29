@@ -126,7 +126,7 @@ _AGENT_READY_FEATURE = frozenset({"agent_ready"})
 AGENT_READY_FIELDS = {"proto_db.catalog.Constraint": ("hint",), "proto_db.catalog.Entity": ("scope",),
                       "proto_db.catalog.Relationship": ("scope",),
                       "proto_db.catalog.Attribution": ("principal", "answerable", "credential"),
-                      "proto_db.catalog.Statement": ("authenticated",)}
+                      "proto_db.catalog.Statement": ("authenticated",), "proto_db.catalog.Intent": ("agent",)}
 #: The entity-level fields of the agent-ready work an :class:`Extension`'s ``entity`` map may state: one that states
 #: one uses the feature ``agent_ready`` beside ``catalog`` (``scope``, who may read the type's records, D115).
 AGENT_READY_ENTITY_FIELDS = ("scope",)
@@ -218,8 +218,8 @@ FIELD_DEFAULTS = {"required": False, "indexed": False, "unknown_allowed": False,
                   "participant": False, "identified": False, "sensitivity": "internal", "binding": "identity", "on_delete": "restrict"}
 #: The defaults of a record type that differ from :data:`FIELD_DEFAULTS` for a field of the same name: an
 #: :class:`Enumeration` is operational unless declared ``enforced`` (D84), where a Constraint is enforced unless
-#: declared otherwise.
-_TYPE_DEFAULTS = {"proto_db.catalog.Enumeration": {"enforced": False}}
+#: declared otherwise; an :class:`Intent` is closed to agents unless it declares ``agent`` (D138).
+_TYPE_DEFAULTS = {"proto_db.catalog.Enumeration": {"enforced": False}, "proto_db.catalog.Intent": {"agent": "never"}}
 
 
 def field_default(type_name: str, name: str, absent=None):
@@ -475,14 +475,17 @@ class Role(_Migrated, _CatalogRecord, _Immutable, Atom):
     _required_fields = ("name", "target", "cardinality")
 
 
-class Intent(_CatalogRecord, _Immutable, Atom):
-    """An operation with a meaning."""
+class Intent(_Migrated, _CatalogRecord, _Immutable, Atom):
+    """An operation with a meaning.  ``agent`` (agent-ready work, step 2, W4; D138; omitted at its default,
+    ``never``) says what an agent may do with it: ``propose`` (record a request a person accepts) or ``allowed``
+    (apply it, when its roles open it).  It puts the record in the feature ``agent_ready`` beside ``catalog``
+    (version 9); an intent closed to agents is written as before, byte for byte."""
 
     __type_name__ = "proto_db.catalog.Intent"
     _fields = dict((("name", TEXT), ("inherited_from", TEXT), ("meaning", TEXT), ("parameters", PARAMETERS),
                     ("requires", EXPRESSION),
-                    ("commutes_with", NAMES), ("effects", NAMES), ("languages", NAMES), ("provenance", NAMES),
-                    ("ext", EXT)))
+                    ("commutes_with", NAMES), ("agent", TEXT), ("effects", NAMES), ("languages", NAMES),
+                    ("provenance", NAMES), ("ext", EXT)))
     _required_fields = ("name",)
 
 

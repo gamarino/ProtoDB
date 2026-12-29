@@ -1361,6 +1361,22 @@ def gen_scopes(manifest):
     }
 
 
+#: The oid of the catalog record of an intent that states what an agent may do with it (agent-ready work, W4; D138).
+INTENT_AGENT_OID = bytes.fromhex("5eed000000004000800000000000d138")
+
+
+def gen_intent_agent(manifest):
+    """``vectors/catalog/intent-agent-record.msgpack``: the atom envelope of a ``proto_db.catalog.Intent`` that
+    carries ``agent`` (D138: ``propose``, an agent records a request that a person accepts).  It uses ``agent_ready``
+    beside ``catalog``, so the record is version 9; an intent at the default, ``never``, omits the field and is the
+    record of version 6 it was."""
+    from proto_db.catalog.atoms import Intent
+    record = Intent(name="cancel", meaning="Cancel the order", parameters=(("reason", "str"),), agent="propose",
+                    provenance=("conformance.catalog_sales",))
+    manifest["intent_agent"] = {"intent_agent": _catalog_record_entry(record, INTENT_AGENT_OID,
+                                                                      "catalog/intent-agent-record.msgpack")}
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -2047,6 +2063,7 @@ def main():
     gen_lineage(manifest)
     gen_constraint_hint(manifest)
     gen_scopes(manifest)
+    gen_intent_agent(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

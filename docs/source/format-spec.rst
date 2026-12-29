@@ -169,7 +169,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``b47a58257ebe9e21f46676643e094b2c90c51de980448fac98e07d53726a8078``. ``test_conformance.py`` checks that the committed files
+of that list file is ``0bed8ff8ea0fa896defa0038394be3d22a68f50056a597d69e4cc72a60571e6e``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1787,8 +1787,9 @@ parents (no ``p``).
        version 8 (`Lineage`_).
    * - ``proto_db.catalog.Intent``
      - ``name``; ``inherited_from``; ``meaning``; ``parameters``, a ``@tup`` of ``(name, value_type)`` pairs;
-       ``requires`` (a ref to an Expression); ``commutes_with``; ``effects``; ``languages``;
-       ``provenance``.
+       ``requires`` (a ref to an Expression); ``commutes_with``; ``agent`` (D138: ``propose`` or ``allowed``,
+       omitted at the default ``never``; a record that carries it uses the feature ``agent_ready`` beside
+       ``catalog`` and is version 9, `Agent modes of intents`_); ``effects``; ``languages``; ``provenance``.
    * - ``proto_db.catalog.Constraint``
      - ``name``; ``inherited_from``; ``scope`` (``attribute``, ``entity``, ``relation`` or ``aggregate``);
        ``expression`` (a ref to an Expression); ``enforced``; ``level`` (D77: the level of an operational
@@ -1840,7 +1841,7 @@ every other listed field is **optional**, and absent means its default (below) o
 given, "not declared". The value kinds are those of the format (``str``, ``bool``, ``int``, ``@tup``, ``@map``,
 refs):
 
-- Text fields (``meaning``, ``message``, ``hint``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
+- Text fields (``meaning``, ``message``, ``hint``, ``agent``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
   ``sensitivity``, ``scope``, ``kind``, ``binding``, ``value_type``, ``type_name``, ``name``, ``module``, ``extends``,
   ``version``, ``inverse``, ``inherited_from``, ``target``) are ``str``.
 
@@ -2880,6 +2881,9 @@ of this revision, by record type (``proto_db.catalog.atoms.AGENT_READY_FIELDS`` 
    * - ``proto_db.catalog.Statement`` (alias 36)
      - ``authenticated``
      - `Authenticated attribution`_
+   * - ``proto_db.catalog.Intent`` (alias 31)
+     - ``agent``
+     - `Agent modes of intents`_
 
 .. _Rule hints:
 
@@ -2949,6 +2953,35 @@ The vectors ``catalog/scope-entity-record.msgpack``, ``catalog/authenticated-att
 carries ``scope`` (features ``catalog`` and ``agent_ready``) and of an Attribution and a Statement that carry the
 authenticated fields (features ``semantic_evolution`` and ``agent_ready``): each is version 9, and without those
 fields the same state is the record of version 6 or 8.
+
+.. _Agent modes of intents:
+
+**Agent modes of intents.** An ``Intent`` may carry ``agent`` (D138), a text, one of ``propose`` and ``allowed``,
+omitted at the default ``never`` (a composition that states ``never`` writes no key, so an intent closed to agents is
+the record it was, byte for byte). It says what an agent may do with the intent: ``never``, nothing (people and
+trusted applications apply it); ``propose``, record a request that a person accepts or refuses; ``allowed``, apply it,
+when the agent's roles open it. In the module fold it is a free field (a later module may restate it, the newer value
+wins). It changes no stored record, no check and no conversion: it is read by a session opened with a principal of
+kind ``agent`` and by the agent interface, which refuse an intent by its mode before it runs.
+
+.. _Intent requests and idempotency keys:
+
+*Intent requests and idempotency keys* (implementation-specific in their use, normative in their names, so that two
+writers keep one key). The records of the system module ``proto`` that intents applied as a principal write are
+ordinary data records: ``proto.Role`` lists in ``intents`` the intents it opens (``Type.intent``), a
+``proto.IntentRequest`` records a request of an agent (D140), a ``proto.IntentDecision`` the decision a person made on
+it, and a ``proto.IdempotencyKey`` the first answer of a call made with an idempotency key (D141). Two of them are
+named by a digest, so that two writers of the same fact write the same cell and the second commit conflicts on the
+creation (an ordinary precondition): the decision of the request in the cell *r* is in the cell
+``proto.IntentDecision#`` + the first 32 hexadecimal digits of the SHA-256 of the UTF-8 bytes of *r*; the key *k*
+of the principal in the cell *p* is in the cell ``proto.IdempotencyKey#`` + the first 32 hexadecimal digits of the
+SHA-256 of the UTF-8 bytes of *p*, a zero byte and *k*. A writer of another implementation names them the same way.
+Their ``version`` is the version the commit that wrote them produced (the database root's version plus one, stamped
+when the commit builds its root).
+
+The vector ``catalog/intent-agent-record.msgpack`` (manifest key ``intent_agent``) is the envelope of an Intent that
+carries ``agent``: its features are ``catalog`` and ``agent_ready`` (version 9); without the key ``agent`` the same
+state is a ``catalog`` record of version 6.
 
 
 Framed log files

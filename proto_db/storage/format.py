@@ -61,8 +61,9 @@ SEGMENT_MAGIC = b"PDB2SEG\0"
 #: a reader of version 7 refuses a segment or root that does (``ProtoNotSupportedError``).
 #: 9: the feature ``agent_ready``, records of the catalog that carry a field of the agent-ready work
 #: (:data:`_AGENT_READY_FIELDS`: a ``Constraint``'s ``hint``, an ``Entity``'s or a ``Relationship``'s ``scope``, an
-#: ``Attribution``'s authenticated fields, a ``Statement``'s ``authenticated``).  Data that does not use it keeps its
-#: version, byte for byte; a reader of version 8 refuses a segment or root that does (``ProtoNotSupportedError``).
+#: ``Attribution``'s authenticated fields, a ``Statement``'s ``authenticated``, an ``Intent``'s ``agent``).  Data
+#: that does not use it keeps its version, byte for byte; a reader of version 8 refuses a segment or root that
+#: does (``ProtoNotSupportedError``).
 FORMAT_VERSION = 9
 #: The version written in every segment header and root record: the lowest version sufficient
 #: for what this revision can write.  It differs from :data:`FORMAT_VERSION` (the highest
@@ -93,7 +94,7 @@ WRITE_FORMAT_VERSION = 4
 #: ``agent_ready``: a record of a ``catalog`` type that carries a field of the agent-ready work
 #: (:data:`_AGENT_READY_FIELDS`): the ``hint`` of a ``Constraint`` (how a caller recovers when the rule refuses), the
 #: ``scope`` of an ``Entity`` or a ``Relationship`` (D115), the authenticated fields of an ``Attribution`` and the
-#: ``authenticated`` of a ``Statement`` (D117).  It is used beside ``catalog`` (or ``semantic_evolution``, for the
+#: ``authenticated`` of a ``Statement`` (D117), the ``agent`` of an ``Intent`` (D138).  It is used beside ``catalog`` (or ``semantic_evolution``, for the
 #: types of that feature), and beside ``semantic_evolution`` when the record also carries one of its fields.
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8,
                           "agent_ready": 9}
@@ -182,7 +183,8 @@ _AGENT_READY_FIELDS = {**{tag: ("hint",) for tag in _CONSTRAINT_TAGS},
                                                       28)},
                        **{tag: ("principal", "answerable", "credential") for tag in ("proto_db.catalog.Attribution",
                                                                                      35)},
-                       **{tag: ("authenticated",) for tag in ("proto_db.catalog.Statement", 36)}}
+                       **{tag: ("authenticated",) for tag in ("proto_db.catalog.Statement", 36)},
+                       **{tag: ("agent",) for tag in ("proto_db.catalog.Intent", 31)}}
 #: The entity-level fields of the agent-ready work an ``Extension``'s ``entity`` map may state (the same list as
 #: ``proto_db.catalog.atoms.AGENT_READY_ENTITY_FIELDS``): ``scope`` (D115).
 _AGENT_READY_ENTITY_FIELDS = ("scope",)
@@ -207,7 +209,8 @@ def payload_features(payload: dict) -> frozenset:
     :data:`_EVOLVED_FIELDS`, a generalization field in an Extension's ``entity`` map, a bound as a Role's
     cardinality, a ``lineage`` binding of a Role, D111).  A catalog record whose state has a field of the agent-ready
     work (:data:`_AGENT_READY_FIELDS`: a Constraint's ``hint``, an Entity's or a Relationship's ``scope``, an
-    Attribution's authenticated fields, a Statement's ``authenticated``), or an Extension whose ``entity`` map states
+    Attribution's authenticated fields, a Statement's ``authenticated``, an Intent's ``agent``), or an Extension whose
+    ``entity`` map states
     one (``scope``), uses ``agent_ready`` beside its other features."""
     tag = payload.get("t")
     keyed = type(tag) in (int, str)

@@ -53,7 +53,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_at
 from .expressions import Reader, check_ast, dependencies, evaluate, parse, total_rules
 
 __all__ = ["Field", "Enum", "Computed", "Aggregate", "Relation", "RelationTo", "Role", "Invariant", "intent",
-           "Certified", "Validity", "SENSITIVITIES"]
+           "Certified", "Validity", "SENSITIVITIES", "AGENT_MODES"]
 
 # SENSITIVITIES (``internal`` when not stated) and ON_DELETE (catalogued only: the MVP deletes no entity;
 # ``restrict`` when not stated) are the catalog model's enumerations, so a reader refuses a stored value outside them.
@@ -932,14 +932,21 @@ class Invariant:
 
 # -- intents ---------------------------------------------------------------------------------------------
 
+#: What an agent may do with an intent (agent-ready work, step 2, W4; D138): ``never`` (the default: only a person or a
+#: trusted application applies it), ``propose`` (an agent records a request, ``proto.IntentRequest``, that a person
+#: accepts under their own authority) or ``allowed`` (an agent whose roles open it applies it).
+AGENT_MODES = ("never", "propose", "allowed")
+
+
 class IntentSpec:
     """What :func:`intent` declares about a function: its ``meaning``, ``requires`` (a tree or
-    ``None``), ``commutes_with`` and ``parameters`` (``(name, value_type)`` pairs, ``value_type`` a
-    value kind, an entity type name or ``None`` when not declared)."""
+    ``None``), ``commutes_with``, ``parameters`` (``(name, value_type)`` pairs, ``value_type`` a
+    value kind, an entity type name or ``None`` when not declared) and ``agent`` (one of :data:`AGENT_MODES`, or
+    ``None`` when not stated: ``never``)."""
 
-    __slots__ = ("meaning", "requires", "commutes_with", "parameters", "signature", "name")
+    __slots__ = ("meaning", "requires", "commutes_with", "parameters", "signature", "name", "agent")
 
-    def __init__(self, meaning, requires, commutes_with, parameters, signature):
+    def __init__(self, meaning, requires, commutes_with, parameters, signature, agent=None):
         #: The definition name, recorded when a class body declares the intent.
         self.name = None
         self.meaning = meaning
@@ -947,9 +954,13 @@ class IntentSpec:
         self.commutes_with = commutes_with
         self.parameters = parameters
         self.signature = signature
+        self.agent = agent
 
     def element(self, name: str) -> dict:
-        """The Intent item named ``name``."""
+        """The Intent item named ``name``.  ``agent`` is stated only when declared other than the default, ``never``
+        (D138): a catalog record omits a field at its default, so ``never`` declared and ``never`` left unsaid are one
+        declaration, and an intent closed to agents is catalogued as before.  A later module that restates the intent
+        without a mode keeps the composed one."""
         out = {"name": name, "meaning": self.meaning}
         if self.parameters:
             out["parameters"] = [[p, t] for p, t in self.parameters]
@@ -957,6 +968,8 @@ class IntentSpec:
             out["requires"] = {"ast": self.requires}
         if self.commutes_with:
             out["commutes_with"] = list(self.commutes_with)
+        if self.agent not in (None, "never"):
+            out["agent"] = self.agent
         return out
 
 
@@ -989,13 +1002,21 @@ def _parameter_type(where: str, value):
                           f"class nor an entity type name (declare it with parameters=)")
 
 
-def intent(*, meaning: str, requires=None, commutes_with=(), parameters: Mapping[str, str] | None = None):
+def intent(*, meaning: str, requires=None, commutes_with=(), parameters: Mapping[str, str] | None = None,
+           agent: str | None = None):
     """Declare the decorated method an intent (spec sections 4 and 9): it returns the same function with
     ``__proto_intent__`` set.  Its parameters are those of its signature after the receiver; their types
     come from ``parameters`` or the annotations (undeclared: ``None``, an explicit unknown).  The
     effects go through :func:`proto_db.semantic.intent_context` (R278); returning a new version of the
-    receiver (``self.with_(...)``) updates the target."""
+    receiver (``self.with_(...)``) updates the target.
+
+    ``agent`` (D138) says what an agent may do with it: ``"never"`` (the default when omitted: only a person or a
+    trusted application applies it), ``"propose"`` (an agent records a request a person accepts) or ``"allowed"``
+    (an agent whose roles open the intent applies it).  It is catalogued as the Intent record's ``agent`` (format 9,
+    feature ``agent_ready``), only when it is not ``never``."""
     meaning = _text("intent, meaning", meaning)
+    if agent is not None and (type(agent) is not str or agent not in AGENT_MODES):
+        raise _invalid("intent, agent", f"one of {list(AGENT_MODES)}, not {agent!r}")
     tree = None if requires is None else expression_tree("intent, requires", requires)
     commutes = _names("intent, commutes_with", commutes_with)
     if parameters is not None and not isinstance(parameters, Mapping):
@@ -1025,7 +1046,7 @@ def intent(*, meaning: str, requires=None, commutes_with=(), parameters: Mapping
             pairs.append((parameter.name, found))
         if declared:
             raise _invalid(where, f"parameters= names {sorted(declared)}, which the signature does not have")
-        fn.__proto_intent__ = IntentSpec(meaning, tree, tuple(commutes), tuple(pairs), signature)
+        fn.__proto_intent__ = IntentSpec(meaning, tree, tuple(commutes), tuple(pairs), signature, agent)
         return fn
 
     return decorate

@@ -36747,6 +36747,66 @@
    ]
   }
  },
+ "intent_agent": {
+  "intent_agent": {
+   "file": "catalog/intent-agent-record.msgpack",
+   "tag": 31,
+   "type": "proto_db.catalog.Intent",
+   "oid": "5eed000000004000800000000000d138",
+   "features": [
+    "agent_ready",
+    "catalog"
+   ],
+   "version": 9,
+   "state": [
+    [
+     "name",
+     {
+      "str": "cancel"
+     }
+    ],
+    [
+     "meaning",
+     {
+      "str": "Cancel the order"
+     }
+    ],
+    [
+     "parameters",
+     {
+      "tuple": [
+       {
+        "tuple": [
+         {
+          "str": "reason"
+         },
+         {
+          "str": "str"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "agent",
+     {
+      "str": "propose"
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.catalog_sales"
+       }
+      ]
+     }
+    ]
+   ]
+  }
+ },
  "rules_database": {
   "dir": "rules/space",
   "segments": [
