@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
+  number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
+  for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,
+  was accepted, and a change of the related entity, which is not a change of any member, left its stored total
+  stale, while the same aggregate unmaintained saw the change. Composition now refuses a path through a role bound
+  by identity or by lineage, and an aggregate or a `via` evaluated on the member, directly or through computed
+  attributes, naming the path and the two ways out (keep the value on the member, or `maintained=False`). A
+  version-bound role is still read through: the version it holds never changes. This replaces D111's note that such
+  an aggregate through a lineage role was not refused. No stored data changes; a model that declared one no longer
+  installs. The semantic tutorial's chapter 3 shows the refusal (`examples/tutorial/erp_customer_pipeline.py`).
+
 ### Documentation
 
 - The tutorials are rewritten as an immersion for a reader new to the subject, after the protoBaseST tutorials'

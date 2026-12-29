@@ -337,6 +337,71 @@ def test_a_maintained_aggregate_through_a_via_to_a_python_only_term_is_refused()
     assert "'acme.via.Thing'.via_parts" in message and "'acme.via.Part'.py" in message
 
 
+def _through_role(total, *part_elements):
+    """The Module items of ``acme_through_role`` with ``Bin.total``'s tree replaced by ``total`` and
+    ``part_elements`` added to ``Part``: one variant of a maintained aggregate's reads per test."""
+    import copy
+    registry = Registry.build(("base", "acme_through_role"), mapping=MAPPING)
+    items = {name: copy.deepcopy(module_contributions(registry, name)) for name in registry.key}
+    for extension in items["acme_through_role"]["extensions"]:
+        if extension["extends"] == "acme.through.Bin":
+            next(e for e in extension["elements"] if e["name"] == "total")["expression"] = {"ast": total}
+        if extension["extends"] == "acme.through.Part":
+            extension["elements"].extend(part_elements)
+    return items
+
+
+def test_a_maintained_aggregate_whose_where_reads_through_a_role_is_refused():
+    # D150: a change of the supplier is not a change of the part, so the stored total would go stale.
+    with pytest.raises(ProtoValidationError, match="reads through") as raised:
+        compose(Registry.build(("base", "acme_through_role"), mapping=MAPPING))
+    message = str(raised.value)
+    assert "'acme.through.Bin'" in message and "'total'" in message and "supplier.active" in message
+    assert "maintained=False" in message                      # the way out: unmaintained, computed at each read
+
+
+@pytest.mark.parametrize("total, part_elements, path", [
+    # the term, not the where
+    (["sum", "parts", ["attr", "supplier", "rating"]], [], "supplier.rating"),
+    # through a neutral computed attribute of the member
+    (["sum", "parts", ["attr", "amount"], ["attr", "live"]],
+     [{"kind": "computed", "name": "live", "expression": {"ast": ["attr", "supplier", "active"]}}],
+     "supplier.active"),
+    # an aggregate computed on the member reads other entities
+    (["sum", "parts", ["attr", "siblings"]],
+     [{"kind": "computed", "name": "siblings", "expression": {"ast": ["count", ["via", ["self"], "supplier", "parts"]]}}],
+     "via"),
+], ids=["term", "computed", "inline-aggregate"])
+def test_every_read_beyond_the_member_is_refused(total, part_elements, path):
+    with pytest.raises(ProtoValidationError, match="would leave the stored value stale") as raised:
+        compose_modules(_through_role(total, *part_elements))
+    assert path in str(raised.value)
+
+
+def test_a_maintained_aggregate_may_read_through_a_version_bound_role():
+    # A version never changes, and rebinding the role is a change of the member: nothing goes stale.
+    spec = {"name": "spec", "target": "acme.through.Supplier", "cardinality": "one", "binding": "version"}
+    model = compose_modules(_through_role(["sum", "parts", ["attr", "spec", "rating"]], spec))
+    assert element(model["entities"]["acme.through.Bin"], "total")["kind"] == "computed_stored"
+
+
+def test_the_same_aggregate_unmaintained_is_accepted():
+    # The way out the refusal names: computed at each read, it sees the supplier's change.
+    items = _through_role(["sum", "parts", ["attr", "amount"], ["attr", "supplier", "active"]])
+    for extension in items["acme_through_role"]["extensions"]:
+        for item in extension["elements"]:
+            if item["name"] == "total":
+                item["kind"] = "computed"
+    assert element(compose_modules(items)["entities"]["acme.through.Bin"], "total")["kind"] == "computed"
+
+
+def test_a_maintained_aggregate_may_read_the_member_s_own_role():
+    # The role's handle is part of the member: changing it is a change of the member, which moves the total.
+    model = compose_modules(_through_role(["sum", "parts", ["attr", "amount"],
+                                           ["not", ["is_missing", ["attr", "supplier"]]]]))
+    assert element(model["entities"]["acme.through.Bin"], "total")["kind"] == "computed_stored"
+
+
 # -- declarations accepted at declaration are composed (final review I1) ----------------------------
 
 class _CallableInstance:

@@ -9,7 +9,8 @@ Some modules are, by design, alternatives of one element that a chapter compares
 ``region`` of ``erp_regions`` required (chapter 6), and ``erp_positive`` states structural the rule ``positive_amount``
 that ``erp_positive_warned`` (chapter 4) and ``erp_rules`` (chapter 10) state operational. A structural field differs
 between two alternatives, so they never compose (that is the lesson); every module is installed with every module
-that is not its alternative, in two databases.
+that is not its alternative, in two databases. ``erp_customer_pipeline`` (chapter 3) never installs: it shows a
+refusal (D150).
 """
 from __future__ import annotations
 
@@ -32,6 +33,8 @@ VARIANTS = (("erp_rules", "erp_regions", "erp_positive_warned"), ("erp_regions_r
 #: The alternatives of one element, which never compose: the first installed, the second refused.
 ALTERNATIVES = (("erp_regions", "erp_regions_required"), ("erp_positive_warned", "erp_positive"),
                 ("erp_rules", "erp_positive"))
+#: The modules a chapter installs to show that they are refused.
+REFUSED = ("erp_customer_pipeline",)
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +52,7 @@ def tutorial_on_path():
 def test_every_registry_module_file_is_listed():
     found = {name[:-3] for name in os.listdir(TUTORIAL)
              if name.startswith("erp_") and name.endswith(".py") and name != "erp_app.py"}
-    assert found == set(COMMON) | {name for variant in VARIANTS for name in variant}
+    assert found == set(COMMON) | {name for variant in VARIANTS for name in variant} | set(REFUSED)
 
 
 @pytest.mark.parametrize("variant", (0, 1), ids=("first-alternatives", "second-alternatives"))
@@ -84,5 +87,17 @@ def test_the_alternatives_of_one_element_do_not_compose(pair):
         db.run(lambda tr: tr.install_module(pair[0]))
         with pytest.raises(ProtoValidationError, match="structural field"):
             db.run(lambda tr: tr.install_module(pair[1]))
+    finally:
+        space.close()
+
+
+def test_a_maintained_aggregate_through_a_relation_never_installs():
+    space = ObjectSpace(MemoryStorage())
+    try:
+        db = space.new_database("erp")
+        db.run(lambda tr: tr.install_module("erp_model"))
+        with pytest.raises(ProtoValidationError, match="would leave the stored value stale"):
+            db.run(lambda tr: tr.install_module("erp_customer_pipeline"))
+        assert "erp_customer_pipeline" not in db.new_transaction().installed_modules()
     finally:
         space.close()

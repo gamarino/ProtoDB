@@ -352,8 +352,8 @@ The session operations that change a *relation*; both ends move together in the 
 
 ### maintained aggregate
 An *aggregate* with `maintained=True`: stored on the entity and moved by every change of the relation in the same
-transaction, so reading it is free and writing the relation also writes its owner. Taught in
-[3](03-computed-and-aggregates.md).
+transaction, so reading it is free and writing the relation also writes its owner. Its terms read only the member's
+own attributes. Taught in [3](03-computed-and-aggregates.md).
 
 ### meaning
 The sentence that says what an element is (`__meaning__`, `meaning=`); it composes with accepted *definition*

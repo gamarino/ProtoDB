@@ -128,6 +128,32 @@ has; a non-maintained aggregate (`maintained=False`, the default) is computed by
 read instead. The terms of a maintained aggregate must be neutral all the way down: summing a Python-only
 computed attribute is refused when the model is composed.
 
+They must also be the member's own. The pipeline moves when a deal joins, leaves or changes, and only then.
+`examples/tutorial/erp_customer_pipeline.py` declares a user's pipeline with Globex,
+`Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`: its condition
+reads the company of the deal's contact, a person. If Pat moved to another company, no deal would change, so nothing
+would move the stored total, and it would go on counting Pat's deals as Globex's. A stored figure that is quietly
+wrong is worse than none, so the model refuses it when it is composed:
+
+```python
+from proto_db import ProtoValidationError
+
+try:
+    db.run(lambda tr: tr.install_module("erp_customer_pipeline"))
+except ProtoValidationError as error:
+    print(str(error).split(": ", 1)[1])
+```
+
+Output:
+
+```text
+type 'erp.User', maintained aggregate 'globex_pipeline': it is moved only by changes of its members, and it reads 'contact.company', which reads through the role 'contact' of 'erp.Opportunity' into 'erp.Person'; a change there would leave the stored value stale. Keep what it reads on 'erp.Opportunity' itself, or declare the aggregate maintained=False, computed at each read
+```
+
+The way out is in the message. Declared `maintained=False`, the same aggregate is computed by walking the user's
+deals at each read, so it sees Pat's move. A maintained one may read anything the deal itself holds: its fields, its
+computed attributes over them, and which person its `contact` is, since changing that is a change of the deal.
+
 ## The price: the aggregate's owner is written
 
 A maintained aggregate turns a change of an opportunity into a write of its owner as well. Two transactions
@@ -225,12 +251,10 @@ the rule is applied by the commit, not by the program.
 
 ## What this does not do
 
-- **A maintained aggregate follows its members, not what they point to.** It moves when a member joins, leaves or
-  changes. A `where` or a term that reads through a member's relation to a third entity (a deal's
-  `contact.company`) is accepted, but a change of that entity does not move the stored total, while an
-  unmaintained aggregate, computed at each read, sees it. Keep a maintained aggregate's terms on the member's own
-  fields, as the [semantic model design](../../superpowers/specs/2026-11-15-semantic-model-mvp-design.md) states
-  them. A rule checked at every commit that reads another entity is refused for the same reason (chapter 4).
+- **A maintained aggregate is not moved by what its members point to.** A `where` or a term that reads through a
+  member's relation to a third entity is refused, as shown above (decision D150 in
+  [`decisions.md`](../../decisions.md)), instead of being maintained by following every such relation back. A rule
+  checked at every commit that reads another entity is refused for the same reason (chapter 4).
 - **It is moved only by the semantic session.** The deltas are applied by `create`, `update`, `link` and
   `unlink` of a semantic session. A raw write of an opportunity's cell (`tr.set_mutable`) changes the amount and
   leaves the pipeline where it was, and nothing ever re-sums the relation to notice. The one full computation is

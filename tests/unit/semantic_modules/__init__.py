@@ -23,6 +23,7 @@ MAPPING = {
     "acme_reads": f"{_PACKAGE}.acme_reads",
     "acme_deep_python": f"{_PACKAGE}.acme_deep_python",
     "acme_via_python": f"{_PACKAGE}.acme_via_python",
+    "acme_through_role": f"{_PACKAGE}.acme_through_role",
     "acme_a_sub": f"{_PACKAGE}.acme_a_sub",
     "acme_x_foo": f"{_PACKAGE}.acme_x_foo",
     "acme_ghost": f"{_PACKAGE}.acme_ghost",
