@@ -126,19 +126,19 @@ Output:
 
 ```text
 Limit  rows~3  {'limit': 3, 'offset': 0}
-  Sort  rows~54  {'keys': [{'key': 'amount', 'descending': False}]}
-    Filter  rows~54  {'predicate': {'path': 'stage', 'op': '==', 'value': 'proposal'}}
-      IndexRange  rows~108  {'index': 'by_amount', 'term': {'path': 'amount', 'op': '>=', 'value': 9000}}
+  Filter  rows~54  {'predicate': {'path': 'stage', 'op': '==', 'value': 'proposal'}}
+    IndexRange  rows~108  {'index': 'by_amount', 'term': {'path': 'amount', 'op': '>=', 'value': 9000}}
 ```
 
 Read it from the bottom up. The `IndexRange` on `by_amount` reads the 108 opportunities of 9,000 or more (its
-`term`); the `Filter` keeps the proposals among them (its `predicate`, the residual condition); the `Sort`
-orders by amount; the `Limit` keeps three. The stage index was not used: reading the 108 large amounts and
-checking their stage was estimated cheaper (334 before the sort) than reading the 333 proposals and checking
-their amount (668). Each estimate is the planner's, not a count: `rows~54` on the `Filter` is its guess (half of
-its input), and the query returns what it returns. The `IndexRange` yields its rows in amount order, but the
-planner does not keep track of that, so the `Sort` is there anyway; over 54 rows it costs little ("Ordered
-reads" shows when the planner walks the index in order instead).
+`term`); the `Filter` keeps the proposals among them (its `predicate`, the residual condition); the `Limit` keeps
+the first three. The stage index was not used: reading the 108 large amounts and checking their stage was
+estimated cheaper (334) than reading the 333 proposals and checking their amount (668). Each estimate is the
+planner's, not a count: `rows~54` on the `Filter` is its guess (half of its input), and the query returns what it
+returns. There is no `Sort`, although the query asks for an order: the `IndexRange` yields its rows in amount
+order, a filter keeps the order of what it reads, and the planner knows both, so it sorts nothing (decision D157)
+and the `Limit` stops after the third proposal it is given. An `order_by` on another key, or a descending one,
+still adds a `Sort` ("Ordered reads" shows when the planner walks the index in order instead).
 
 ## The alternatives it compared
 
@@ -209,14 +209,14 @@ Output:
 ordered by amount, first 5   Limit <- IndexOrderedScan              [0, 973, 730, 487, 244]
 ordered by title, first 5    Limit <- Sort <- CollectionScan        [0, 1, 10, 100, 101]
 proposals by amount, first 3 Limit <- Filter <- IndexOrderedScan    [974, 731, 488]
-amount >= 9990 by amount     Sort <- IndexRange                     [243]
+amount >= 9990 by amount     IndexRange                             [243]
 ```
 
 The first plan walks the amount index in order (`IndexOrderedScan`) and stops after five elements; the second
 sorts all thousand by title (in string order: `"opportunity 0"`, `"opportunity 1"`, `"opportunity 10"`)
 before it keeps five. The third walks the amount index too and checks the stage of each element it passes,
 because sorting 333 proposals was estimated dearer than the walk; the stage condition became a residual filter.
-The fourth reads the one large amount through the range and sorts it. Adding an `order_by` or a `take` can
+The fourth reads the one large amount through the range, already in amount order, so it sorts nothing. Adding an `order_by` or a `take` can
 change the access path, and with it what the query declares (chapter 6).
 
 ## Counting

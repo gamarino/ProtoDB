@@ -59,7 +59,7 @@ def read(path: str) -> None:
         plan = sixties.explain()
         nodes = [plan["plan"]] + [child["plan"] for child in plan["children"]]
         print("plan:", " <- ".join(nodes))
-        assert nodes == ["Sort", "IndexRange"], nodes
+        assert nodes == ["IndexRange"], nodes
         titles = [b.title for b in sixties.to_list()]
         print("books from the sixties:", titles)
         tr.abort()

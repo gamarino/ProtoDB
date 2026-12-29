@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `near[]` query that a vector index on its path cannot answer is refused naming the index and the mismatch (its
   dimension or metric against the query's), not with the advice to add a vector index; a query vector of zeros under
   the cosine metric is refused with `ProtoValidationError` (decision D156). Stored vectors of zeros are unchanged.
+- The planner no longer puts a `Sort` above an index read that is already in the order asked for (decision D157):
+  `where(F.amount >= 9000).order_by(F.amount)` is now `IndexRange`, not `Sort <- IndexRange`, and a `take` over it
+  stops early. It applies to an ascending order on the key of the range index that answers any operator but `in`,
+  under any residual filters; the rows, ties included, are those the sort gave.
 - A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
   number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
   for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,
@@ -53,8 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked on writes through the semantic session (chapter 4 shows a raw write getting past them, and how to find and
   repair it); and the limits now state the absence of erasure of personal data, that an entity's `__key__` is not a
   uniqueness rule (with a recipe that holds under concurrency), that installed modules cannot change their
-  declarations, that a lineage role read without a date uses the process's clock, and that a `change_type` leaves a
-  maintained aggregate over the field stale.
+  declarations, and that a lineage role read without a date uses the process's clock. (The limit that a
+  `change_type` leaves a maintained aggregate over the field stale was then removed by its fix, D152.)
 - A third guard, `tests/docs/test_semantic_glossary.py`: the semantic tutorial's glossary is in order, and no chapter
   uses one of its terms before the chapter that teaches it (the complete tutorial's guard, adapted to a
   heading-per-term glossary). The chapters it flagged were reworded, and nine entries now name the earlier chapter

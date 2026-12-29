@@ -386,6 +386,14 @@ serially:
 - the full suite (`tests/unit tests/property tests/conformance tests/docs tests/contracts tests/static
   tests/integration/test_examples.py`): 9653 passed, 6 skipped, 6 xfailed, in 32 minutes.
 
-Left open: the library behaviours listed in the second review's record ("What the review found beyond the text"),
-which the chapters now state but the code does not change; and chapter 15, which changed where the enforced stages
-required it, so the parallel branch's edits to it may need a merge.
+Left open: chapter 15, which changed where the enforced stages required it, so the parallel branch's edits to it
+may need a merge.
+
+The library behaviours listed in the second review's record ("What the review found beyond the text") were then
+fixed in the library, each with a decision, and the chapters that stated them as limits were corrected: `flush`
+durability (D151), a `change_type` and the maintained aggregates over it (D152), opening a path that holds no space
+(D153), conflicting defined concepts (D154), the caveat of a lineage hop read without a date (D155), vector query
+refusals (D156), and the `Sort` above an index read in key order (D157). Left as they are, by the brief: installed
+modules cannot change their declarations (R263), there is no erasure of personal data, and an entity's `__key__`
+is not a uniqueness rule (no decision says it is: the spec and D84 make it the entity's rendering in messages; only
+a relationship's `__key__` is a uniqueness rule).

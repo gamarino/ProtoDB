@@ -650,3 +650,48 @@ def test_property_planned_result_equals_the_scan(items, dup, specs, expr, order)
     if order is not None:
         assert [tuple(KeySpec.path(p).extract(e) for p, _ in order) for e in got] == sorted_keys(coll, expr, order)
     json.dumps(plan.explain())
+
+
+# -- no Sort above a plan already in key order (D157) ------------------------------------------------------------
+
+def _ordered_collection():
+    values = [5, 3, None, 3, "x", 7, 1, 3, [1], 5, 9, 0, 3, 8, MISSING, 2.5, None, 6]
+    elements = [DBObject(n=i) if v is MISSING else DBObject(n=i, v=v) for i, v in enumerate(values)]
+    return List.from_iterable(elements).add_index(RangeIndex("by_v", "v"))
+
+
+def _kinds(plan):
+    described = plan.explain()
+    out = []
+    while True:
+        out.append(described["plan"])
+        if not described.get("children"):
+            return out
+        described = described["children"][0]
+
+
+@pytest.mark.parametrize("where", [Term("v", GE, 3), Term("v", BETWEEN, (1, 7)), Term("v", LT, 6),
+                                   Term("v", EQ, 3), Term("v", NOT_NONE, None), Term("v", IS_NONE, None),
+                                   Term("v", NE, 3), And(Term("v", GE, 2), Term("n", GT, 3))])
+def test_an_index_plan_in_key_order_is_not_sorted_again(where):
+    coll = _ordered_collection()
+    plan = plan_query(coll, where, order_by="v")
+    assert "Sort" not in _kinds(plan) and _kinds(plan)[-1].startswith("Index")
+    # The plan before D157 was this one under a stable Sort: the rows, ties included, are the same.
+    stable = Sort(plan, ["v"])
+    assert [e.n for e in plan.execute()] == [e.n for e in stable.execute()]
+    scan = Sort(Filter(CollectionScanPlan(coll), where), ["v"])
+    assert Counter(e.n for e in plan.execute()) == Counter(e.n for e in scan.execute())
+    for start, stop in ((0, 3), (2, 5), (4, 40)):
+        limited = plan_query(coll, where, order_by="v", limit=stop - start, offset=start)
+        assert [e.n for e in limited.execute()] == [e.n for e in stable.execute()][start:stop]
+
+
+@pytest.mark.parametrize("where, order_by", [(Term("v", IN, [7, 3, 1]), "v"), (Term("v", GE, 3), ("v", True)),
+                                             (Term("v", GE, 3), "n")])
+def test_a_plan_not_in_the_requested_order_is_still_sorted(where, order_by):
+    coll = _ordered_collection()
+    plan = plan_query(coll, where, order_by=order_by)
+    path, descending = (order_by, False) if isinstance(order_by, str) else order_by
+    assert _kinds(plan)[0] == "Sort"
+    assert [e.n for e in plan.execute()] == [e.n for e in Sort(plan.source, [(path, descending)]).execute()]

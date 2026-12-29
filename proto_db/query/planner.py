@@ -295,6 +295,8 @@ class _Planner:
         """``candidate`` ordered by ``keys``: a Sort, or an ordered index scan plus the residual predicate."""
         if not keys:
             return candidate.plan
+        if len(keys) == 1 and _in_key_order(candidate.plan, *keys[0]):
+            return candidate.plan       # already in the order a stable Sort would give: no Sort (D157)
         options = [candidate.wrap(Sort(candidate.plan, keys))]
         if len(keys) == 1 and (expr is None or not _has_near(expr)):
             path, descending = keys[0]
@@ -304,6 +306,23 @@ class _Planner:
                     plan = ordered_index_scan(index, spec, descending)
                     options.append(_Candidate(plan if expr is None else Filter(plan, expr), (name,)))
         return _best(options).plan
+
+
+def _in_key_order(plan: QueryPlan, path, descending: bool) -> bool:
+    """Whether ``plan`` already yields its rows in the order a stable ascending :class:`Sort` by ``path`` gives
+    them (D157): an :class:`IndexPlan` of a :class:`KeyGroupIndex` term whose index orders by that key, the
+    operator anything but ``in`` (whose rows follow the operand order), under any number of :class:`Filter`
+    nodes (a filter keeps the order of its source).  Such a plan yields the key groups ascending, unorderable keys
+    last, each group's members in member order: what ``KeyGroupIndex._sorted_segments`` states the stable sort
+    gives.  Descending is never assumed (a descending sort keeps ties in their input order)."""
+    if descending:
+        return False
+    while isinstance(plan, Filter):
+        plan = plan.source
+    if not isinstance(plan, IndexPlan) or plan.term is None or plan.term.op == IN:
+        return False
+    index = plan.index
+    return isinstance(index, KeyGroupIndex) and index.supports_order(KeySpec.for_term_path(path))
 
 
 def _source(source) -> tuple:

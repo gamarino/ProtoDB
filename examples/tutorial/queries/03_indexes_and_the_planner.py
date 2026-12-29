@@ -103,9 +103,8 @@ def show(query):
 show(from_collection(deals).where((F.stage == "proposal") & (F.amount >= 9000)).order_by(F.amount).take(3))
 _expect("""
 Limit  rows~3  {'limit': 3, 'offset': 0}
-  Sort  rows~54  {'keys': [{'key': 'amount', 'descending': False}]}
-    Filter  rows~54  {'predicate': {'path': 'stage', 'op': '==', 'value': 'proposal'}}
-      IndexRange  rows~108  {'index': 'by_amount', 'term': {'path': 'amount', 'op': '>=', 'value': 9000}}
+  Filter  rows~54  {'predicate': {'path': 'stage', 'op': '==', 'value': 'proposal'}}
+    IndexRange  rows~108  {'index': 'by_amount', 'term': {'path': 'amount', 'op': '>=', 'value': 9000}}
 """)
 
 # -- 03-indexes-and-the-planner.md, line 148 ----------------------------------------
@@ -137,7 +136,7 @@ _expect("""
 ordered by amount, first 5   Limit <- IndexOrderedScan              [0, 973, 730, 487, 244]
 ordered by title, first 5    Limit <- Sort <- CollectionScan        [0, 1, 10, 100, 101]
 proposals by amount, first 3 Limit <- Filter <- IndexOrderedScan    [974, 731, 488]
-amount >= 9990 by amount     Sort <- IndexRange                     [243]
+amount >= 9990 by amount     IndexRange                             [243]
 """)
 
 # -- 03-indexes-and-the-planner.md, line 226 ----------------------------------------
