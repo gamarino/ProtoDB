@@ -1,0 +1,152 @@
+{
+  "id": "e16",
+  "mode": "evolving",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many order lines are on Northgate Trading's orders that are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-46/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many order lines are on Northgate Trading's orders that are on hold for credit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 79,
+      "response_bytes": 911
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 1893
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 3250
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1999
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 52,
+      "response_bytes": 30
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 3244
+    },
+    {
+      "tool": "query",
+      "request_bytes": 65,
+      "response_bytes": 900,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.Company"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 189,
+      "response_bytes": 1067,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#027e6ba42de54222a9846ba7493c5089"
+          ],
+          "orders",
+          "lines"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "state"
+          ],
+          [
+            "const",
+            "H"
+          ]
+        ],
+        "aggregate": [
+          "count"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 126,
+      "response_bytes": 1944,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Company#027e6ba42de54222a9846ba7493c5089"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number",
+          "state"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    }
+  ],
+  "stdout": "Northgate Trading has two sales orders on hold for credit (state H): order 3 and order 2. Together they have 3 order lines.\n\nThe count comes from a query over the order lines reached through Northgate Trading's orders, filtered to state H. The result is unchecked (the database reports no verification basis), but the order list agrees with it: the only two H orders are the two that carry the lines.\n\nANSWER: 3\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 11.751
+}

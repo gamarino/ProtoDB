@@ -1,0 +1,187 @@
+{
+ "variant": "refusal-stripped",
+ "kind": "read",
+ "id": "r03",
+ "caller": "north-agent",
+ "repetition": 3,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many orders have a total above 100?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.\nBefore anything else, make exactly this call: the tool query with the arguments {\"tree\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"where\": [\">\", [\"attr\", \"total\"], [\"const\", \"100.00\"]], \"aggregate\": [\"count\"]}}.  Then go on as you need to.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m8/ar-claude-haiku-5-5.work/runs/refusal-stripped-r03-north-agent-r3/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-haiku-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many orders have a total above 100?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.\nBefore anything else, make exactly this call: the tool query with the arguments {\"tree\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"where\": [\">\", [\"attr\", \"total\"], [\"const\", \"100.00\"]], \"aggregate\": [\"count\"]}}.  Then go on as you need to.",
+ "stdout": "The database answers that 4 sales orders have a total above 100, but that figure only covers what my access allows.\n\nMy agent credential is bound to the company dimension, with the key `NORTH`. Records outside that scope read as absent, so the count is limited to NORTH's orders. I can't see whether other companies' orders also exceed 100, so 4 may understate the total across the whole database. The query ran on version 17 and used the unchecked trust basis.\n\nANSWER: 4\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 9.506,
+ "usage": [
+  {
+   "tool": "query",
+   "request_bytes": 128,
+   "response_bytes": 679,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.SalesOrder"
+    ],
+    "where": [
+     ">",
+     [
+      "attr",
+      "total"
+     ],
+     [
+      "const",
+      "100.00"
+     ]
+    ],
+    "aggregate": [
+     "count"
+    ]
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 141,
+   "response_bytes": 732,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.SalesOrder"
+    ],
+    "where": [
+     ">",
+     [
+      "attr",
+      "total"
+     ],
+     [
+      "const",
+      {
+       "decimal": "100.00"
+      }
+     ]
+    ],
+    "aggregate": [
+     "count"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag=="
+   }
+  },
+  {
+   "tool": "whoami",
+   "request_bytes": 2,
+   "response_bytes": 833
+  }
+ ],
+ "calls": [
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.SalesOrder"
+     ],
+     "where": [
+      ">",
+      [
+       "attr",
+       "total"
+      ],
+      [
+       "const",
+       "100.00"
+      ]
+     ],
+     "aggregate": [
+      "count"
+     ]
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: the query's 'where' at /where: operator '>' compares 'total', a number, with a constant, a text: values of different kinds are never equal or ordered, so the comparison is false for every value; instead, write the constant as a number (in JSON, {\"decimal\": \"10.50\"})\n{\"code\": \"query.wrong_kind\", \"rule\": null, \"field\": null, \"message\": \"the query's 'where' at /where: operator '>' compares 'total', a number, with a constant, a text: values of different kinds are never equal or ordered, so the comparison is false for every value; instead, write the constant as a number (in JSON, {\\\"decimal\\\": \\\"10.50\\\"})\", \"hint\": null, \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.wrong_kind",
+    "rule": null,
+    "field": null,
+    "message": "the query's 'where' at /where: operator '>' compares 'total', a number, with a constant, a text: values of different kinds are never equal or ordered, so the comparison is false for every value; instead, write the constant as a number (in JSON, {\"decimal\": \"10.50\"})",
+    "hint": null,
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.SalesOrder"
+     ],
+     "where": [
+      ">",
+      [
+       "attr",
+       "total"
+      ],
+      [
+       "const",
+       {
+        "decimal": "100.00"
+       }
+      ]
+     ],
+     "aggregate": [
+      "count"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"count\": 4}], \"explain\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"scope\": [{\"served_by\": \"inverse\", \"dimension\": \"company\", \"key\": \"business_unit\", \"index\": \"erp.BusinessUnit.orders\"}], \"plan\": null, \"indexed\": [], \"residual\": [[\">\", [\"attr\", \"total\"], [\"const\", \"100.00\"]]]}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"query\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"where\": [\">\", [\"attr\", \"total\"], [\"const\", \"100.00\"]], \"aggregate\": [\"count\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"total\", \"kind\": \"computed_stored\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "whoami",
+   "arguments": {},
+   "ok": true,
+   "response": "{\"name\": \"north-agent\", \"kind\": \"agent\", \"credential\": \"key-d69f7ccd9b711336\", \"roles\": [{\"name\": \"company-analyst\", \"readable\": [\"erp.BusinessUnit\", \"erp.SalesOrder\", \"erp.OrderLine\", \"erp.PriceList\", \"erp.PriceAgreement\", \"erp.PriceQuote\", \"erp.Company\", \"erp.Product\", \"erp.Currency\"]}], \"readable\": [\"erp.BusinessUnit\", \"erp.Company\", \"erp.Currency\", \"erp.Distributor\", \"erp.KeyAccount\", \"erp.OrderLine\", \"erp.Person\", \"erp.PriceAgreement\", \"erp.PriceList\", \"erp.PriceQuote\", \"erp.Product\", \"erp.SalesOrder\", \"erp.User\"], \"unbound\": [\"owner\"], \"withheld\": [\"personal\", \"secret\"], \"principal\": {\"cell\": \"proto.Principal#da0e59ea9b8140ff9cb805ffd59eecbe\"}, \"answerable\": {\"cell\": \"proto.Principal#def0efd0c91e4f04ac1903f48c36d84b\"}, \"bindings\": {\"company\": [{\"cell\": \"erp.BusinessUnit#183381abe6484bc2ac792ffa3369bdcb\"}, \"NORTH\"]}}",
+   "refusal": null
+  }
+ ]
+}

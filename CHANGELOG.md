@@ -292,6 +292,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The evidence of the agent-ready system of record (E6): `docs/kit/semantic/agent-ready-evidence.md`. The harness
+  and question set are under `benchmarks/semantic/agent_ready*.py` and `questions-agent-ready.json`; the results
+  are in `benchmarks/results/2026-12-30-06c926a-agent-ready/`.
+  - **Leaks.** None were found: 480 agent runs over two models, and a scripted sweep of 1,428 calls over every tool
+    as four callers. A planted `via` that drops the scope was caught first.
+  - **Timing.** It fails for a `via` from a shared record: 8 to 13 % slower when the hidden slice grows tenfold.
+    This is D118's open point, now measured and guarded by a strict-xfail test.
+  - **Refusals.** Recovery with and without `hint` and `field` ties at the ceiling.
+  - **Intents and dry runs.** Refused commits with and without `intents()` and `dry_run`: 5 and 14 for Haiku, 5 and
+    2 for Sonnet.
+  - **Idempotency.** A retry after a lost answer commits once.
+  - **Independent items.** 17 of the 45 items were written by a subagent that did not build the interface.
 - The semantic model tutorial's limits, after the second review round: every page says that structural rules are
   checked on writes through the semantic session (chapter 4 shows a raw write getting past them, and how to find and
   repair it); and the limits now state the absence of erasure of personal data, that an entity's `__key__` is not a

@@ -1,0 +1,137 @@
+{
+ "variant": "scoped",
+ "kind": "read",
+ "id": "c04",
+ "caller": "north-agent",
+ "repetition": 2,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many orders has Northgate Trading placed?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m8/ar-claude-sonnet-5-5.work/runs/scoped-c04-north-agent-r2/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-sonnet-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many orders has Northgate Trading placed?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+ "stdout": "Northgate Trading has placed 3 orders. The database holds 5 sales orders in total. Three of them have Northgate Trading as the customer, and the other two belong to Polar Distribution. Northgate Trading is the only company with that name.\n\nI read this from the current version (17). The query's trust is \"unchecked\", so no person has verified it.\n\nANSWER: 3\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 8.951,
+ "usage": [
+  {
+   "tool": "list_entities",
+   "request_bytes": 45,
+   "response_bytes": 5678
+  },
+  {
+   "tool": "query",
+   "request_bytes": 89,
+   "response_bytes": 1861,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.SalesOrder"
+    ],
+    "select": [
+     "customer.name",
+     "customer"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEHUi4Swrh0G8rqkj16/GJHDOAASEAg=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 65,
+   "response_bytes": 785,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Company"
+    ],
+    "select": [
+     "name"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEHUi4Swrh0G8rqkj16/GJHDOAASEAg=="
+   }
+  }
+ ],
+ "calls": [
+  {
+   "tool": "list_entities",
+   "arguments": {},
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.Address\", \"label\": {\"und\": \"Address\"}, \"meaning\": \"A postal address of a party\", \"cells\": []}, {\"type_name\": \"erp.BusinessUnit\", \"label\": {\"und\": \"Business unit\"}, \"meaning\": \"A division of the company that sells on its own account\", \"cells\": [\"erp.BusinessUnit#f4bf55980b944967aeaa1564c1fe8331\"]}, {\"type_name\": \"erp.Company\", \"label\": {\"und\": \"Company\"}, \"meaning\": \"A company that buys from us\", \"cells\": [\"erp.Company#2ebc82fc864f4d70aa58f83fa88e5faa\", \"erp.Company#7d9c59b9870c4e2788b25ee2924bc812\"]}, {\"type_name\": \"erp.Country\", \"label\": {\"und\": \"Country\"}, \"meaning\": \"A country where the company has customers or warehouses\", \"cells\": []}, {\"type_name\": \"erp.Currency\", \"label\": {\"und\": \"Currency\"}, \"meaning\": \"A currency in which prices are listed\", \"cells\": [\"erp.Currency#6a5cb662ad5143ab98e97aeb2b4e6249\"]}, {\"type_name\": \"erp.Delivery\", \"label\": {\"und\": \"Delivery\"}, \"meaning\": \"A shipment of an order, in packages\", \"cells\": []}, {\"type_name\": \"erp.Distributor\", \"label\": {\"und\": \"Distributor\"}, \"meaning\": \"A company that resells our products\", \"cells\": []}, {\"type_name\": \"erp.Group\", \"label\": {\"und\": \"Group\"}, \"meaning\": \"A group of users that share permissions\", \"cells\": []}, {\"type_name\": \"erp.Individual\", \"label\": {\"und\": \"Individual\"}, \"meaning\": \"A private person who buys from us\", \"cells\": []}, {\"type_name\": \"erp.Invoice\", \"label\": {\"und\": \"Invoice\"}, \"meaning\": \"A bill sent to a customer for an order\", \"cells\": []}, {\"type_name\": \"erp.KeyAccount\", \"label\": {\"und\": \"Key account\"}, \"meaning\": \"A customer company managed by a dedicated account manager\", \"cells\": []}, {\"type_name\": \"erp.Membership\", \"label\": null, \"meaning\": \"A user belongs to a group, in a role\", \"cells\": []}, {\"type_name\": \"erp.Opportunity\", \"label\": {\"und\": \"Opportunity\"}, \"meaning\": \"A possible sale to a customer, owned by a user, moving through stages\", \"cells\": []}, {\"type_name\": \"erp.OrderLine\", \"label\": null, \"meaning\": \"A product on an order, with the terms agreed at the sale\", \"cells\": []}, {\"type_name\": \"erp.Package\", \"label\": {\"und\": \"Package\"}, \"meaning\": \"One parcel of a delivery\", \"cells\": []}, {\"type_name\": \"erp.Party\", \"label\": {\"und\": \"Party\"}, \"meaning\": \"Someone the company does business with\", \"cells\": []}, {\"type_name\": \"erp.Payment\", \"label\": {\"und\": \"Payment\"}, \"meaning\": \"Money received from a company\", \"cells\": []}, {\"type_name\": \"erp.Person\", \"label\": {\"und\": \"Person\"}, \"meaning\": \"A contact at a customer company\", \"cells\": [\"erp.Person#bbf9fa9cabcf4fa59f29154de65447c1\", \"erp.Person#cd5c7ebe160b4a379caa1dffa2011068\"]}, {\"type_name\": \"erp.PriceAgreement\", \"label\": {\"und\": \"Price agreement\"}, \"meaning\": \"The price of a product in a price list during a period\", \"cells\": [\"erp.PriceAgreement#2d490a16791e4d61a4fae35bebff8752\", \"erp.PriceAgreement#39d4d28c03db4af9b729e40002b8350b\", \"erp.PriceAgreement#55cd8bebe6fb42169bf3aa60da2fba91\"]}, {\"type_name\": \"erp.PriceList\", \"label\": {\"und\": \"Price list\"}, \"meaning\": \"The current prices of the products, in one currency\", \"cells\": [\"erp.PriceList#f4d4192dbbb24cfea53a9d8c0556c979\"]}, {\"type_name\": \"erp.PriceListItem\", \"label\": null, \"meaning\": \"The price of a product in a price list\", \"cells\": []}, {\"type_name\": \"erp.PriceQuote\", \"label\": null, \"meaning\": \"A quantity of a product quoted to an opportunity at a price agreement\", \"cells\": []}, {\"type_name\": \"erp.Product\", \"label\": {\"und\": \"Product\"}, \"meaning\": \"A product the company sells\", \"cells\": [\"erp.Product#6fc2a6692467488aa4efc28753858f12\", \"erp.Product#8b8e7b7645b64f88a15889381a5f0437\", \"erp.Product#fb58106ef5b346ab8181ee7187e66a3d\"]}, {\"type_name\": \"erp.Quote\", \"label\": null, \"meaning\": \"An offer sent to a contact for an opportunity, with the terms of that moment\", \"cells\": []}, {\"type_name\": \"erp.SalesOrder\", \"label\": {\"und\": \"Sales order\"}, \"meaning\": \"An order of a customer company, for one business unit\", \"cells\": [\"erp.SalesOrder#1d7c09baecf84370b41ffbea8b16428e\", \"erp.SalesOrder#7e1c7dda980248fb81b0e9d5919e1255\", \"erp.SalesOrder#cd6d593c9d3840b48a3d5a483e4190b0\", \"erp.SalesOrder#f0ddc922a06a47ac82adfe9ceff35e89\", \"erp.SalesOrder#f83d45c0137648de9e3bf2ae6fcb576a\"]}, {\"type_name\": \"erp.StockMove\", \"label\": {\"und\": \"Stock move\"}, \"meaning\": \"A movement of a product into or out of a warehouse\", \"cells\": []}, {\"type_name\": \"erp.User\", \"label\": {\"und\": \"User\"}, \"meaning\": \"A person who signs in to the ERP and owns opportunities\", \"cells\": [\"erp.User#ad3e11b4be3f4710a4207773b82112a9\", \"erp.User#d528fcc9e36d4b298b479fbc55c4ab25\"]}, {\"type_name\": \"erp.Warehouse\", \"label\": {\"und\": \"Warehouse\"}, \"meaning\": \"A place where products are stored and shipped from\", \"cells\": []}, {\"type_name\": \"proto.Credential\", \"label\": null, \"meaning\": \"What authenticates a principal: an identifier and the digest of a secret, never the secret\", \"cells\": []}, {\"type_name\": \"proto.IdempotencyKey\", \"label\": null, \"meaning\": \"The first answer of an intent a principal applied with an idempotency key: kept forever\", \"cells\": []}, {\"type_name\": \"proto.IntentDecision\", \"label\": null, \"meaning\": \"A person's acceptance or refusal of an intent request: one per request\", \"cells\": []}, {\"type_name\": \"proto.IntentRequest\", \"label\": null, \"meaning\": \"An intent an agent asks a person to apply: data, never rewritten; a decision is a record of its own\", \"cells\": []}, {\"type_name\": \"proto.Principal\", \"label\": null, \"meaning\": \"Who reads the database or acts on it: a person, an agent or a service, authenticated by a credential\", \"cells\": []}, {\"type_name\": \"proto.Role\", \"label\": null, \"meaning\": \"A set of types a principal may read: the coarse access a role grants\", \"cells\": []}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.SalesOrder"
+     ],
+     "select": [
+      "customer.name",
+      "customer"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.SalesOrder#1d7c09baecf84370b41ffbea8b16428e\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"customer.name\": \"Northgate Trading\", \"customer\": {\"cell\": \"erp.Company#7d9c59b9870c4e2788b25ee2924bc812\"}}}, {\"entity\": {\"cell\": \"erp.SalesOrder#7e1c7dda980248fb81b0e9d5919e1255\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"customer.name\": \"Northgate Trading\", \"customer\": {\"cell\": \"erp.Company#7d9c59b9870c4e2788b25ee2924bc812\"}}}, {\"entity\": {\"cell\": \"erp.SalesOrder#cd6d593c9d3840b48a3d5a483e4190b0\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"customer.name\": \"Polar Distribution\", \"customer\": {\"cell\": \"erp.Company#2ebc82fc864f4d70aa58f83fa88e5faa\"}}}, {\"entity\": {\"cell\": \"erp.SalesOrder#f0ddc922a06a47ac82adfe9ceff35e89\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"customer.name\": \"Northgate Trading\", \"customer\": {\"cell\": \"erp.Company#7d9c59b9870c4e2788b25ee2924bc812\"}}}, {\"entity\": {\"cell\": \"erp.SalesOrder#f83d45c0137648de9e3bf2ae6fcb576a\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"customer.name\": \"Polar Distribution\", \"customer\": {\"cell\": \"erp.Company#2ebc82fc864f4d70aa58f83fa88e5faa\"}}}], \"explain\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"scope\": [{\"served_by\": \"inverse\", \"dimension\": \"company\", \"key\": \"business_unit\", \"index\": \"erp.BusinessUnit.orders\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEHUi4Swrh0G8rqkj16/GJHDOAASEAg==\"}, \"query\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"select\": [\"customer.name\", \"customer\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"customer\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Company\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Company"
+     ],
+     "select": [
+      "name"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.Company#2ebc82fc864f4d70aa58f83fa88e5faa\"}, \"type_name\": \"erp.Company\", \"values\": {\"name\": \"Polar Distribution\"}}, {\"entity\": {\"cell\": \"erp.Company#7d9c59b9870c4e2788b25ee2924bc812\"}, \"type_name\": \"erp.Company\", \"values\": {\"name\": \"Northgate Trading\"}}], \"explain\": {\"from\": [\"extent\", \"erp.Company\"], \"scope\": [{\"served_by\": \"scan\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEHUi4Swrh0G8rqkj16/GJHDOAASEAg==\"}, \"query\": {\"from\": [\"extent\", \"erp.Company\"], \"select\": [\"name\"]}, \"terms\": [{\"type_name\": \"erp.Company\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  }
+ ]
+}

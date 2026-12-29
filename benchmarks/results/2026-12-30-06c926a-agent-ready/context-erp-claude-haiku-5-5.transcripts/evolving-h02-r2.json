@@ -1,0 +1,241 @@
+{
+  "id": "h02",
+  "mode": "evolving",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-68/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 57,
+      "response_bytes": 287
+    },
+    {
+      "tool": "history",
+      "request_bytes": 27,
+      "response_bytes": 614
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 938
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 3250
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "verified_queries",
+      "request_bytes": 31,
+      "response_bytes": 2
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 78,
+      "response_bytes": 359
+    },
+    {
+      "tool": "query",
+      "request_bytes": 190,
+      "response_bytes": 489,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Wholesale"
+          ]
+        ],
+        "select": [
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "attr",
+            "sales_basis"
+          ],
+          [
+            "attr",
+            "booked_sales"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 105,
+      "response_bytes": 437,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "attr",
+            "sales_basis"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 85,
+      "response_bytes": 957,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 245,
+      "response_bytes": 1577,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#9e8a418f22d749529ec702af5d856e50"
+          ],
+          "orders"
+        ],
+        "where": [
+          "and",
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "X"
+            ]
+          ],
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "H"
+            ]
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 140,
+      "response_bytes": 2399,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#9e8a418f22d749529ec702af5d856e50"
+          ],
+          "orders"
+        ],
+        "select": [
+          "number",
+          "state",
+          "total"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    }
+  ],
+  "stdout": "Under the definition in force just before the current one, Wholesale's booked sales today would be **12676.81**.\n\n- **Current definition** (sales-director, version 7): sum of order totals where the order state is not X (cancelled). Orders on hold (H) are booked.\n- **Previous definition** (CFO, credit policy, version 5): sum of order totals where the state is neither X nor H. The reason given was that an order on hold for credit is not booked until credit releases it.\n- **Wholesale** is an orders-based unit (`sales_basis` = orders), so the definition applies to its orders directly.\n\nWholesale has 8 orders. Excluding the cancelled ones (X) and the one on hold (H) leaves five: three closed (C: 4657.80 and 3490.57) and two active (A: 819.78 and 931.50, plus 2777.16). Those sum to 12676.81, which matches the query result.\n\nThe query tool flagged a mixed-units warning on `total` (`currency:order`). I did not verify the currency of the individual order totals, so the figure is in whatever unit the orders carry.\n\nANSWER: 12676.81\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 15.175
+}

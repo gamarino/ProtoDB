@@ -1,0 +1,205 @@
+{
+  "id": "h02",
+  "mode": "evolving",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-67/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 57,
+      "response_bytes": 287
+    },
+    {
+      "tool": "history",
+      "request_bytes": 27,
+      "response_bytes": 614
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 47,
+      "response_bytes": 1387
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 78,
+      "response_bytes": 359
+    },
+    {
+      "tool": "query",
+      "request_bytes": 85,
+      "response_bytes": 957,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 78,
+      "response_bytes": 2861,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "state",
+          "total"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 245,
+      "response_bytes": 1577,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#9e8a418f22d749529ec702af5d856e50"
+          ],
+          "orders"
+        ],
+        "where": [
+          "and",
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "X"
+            ]
+          ],
+          [
+            "!=",
+            [
+              "attr",
+              "state"
+            ],
+            [
+              "const",
+              "H"
+            ]
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 193,
+      "response_bytes": 1482,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.BusinessUnit#9e8a418f22d749529ec702af5d856e50"
+          ],
+          "orders"
+        ],
+        "where": [
+          "!=",
+          [
+            "attr",
+            "state"
+          ],
+          [
+            "const",
+            "X"
+          ]
+        ],
+        "aggregate": [
+          "sum",
+          [
+            "attr",
+            "total"
+          ]
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    }
+  ],
+  "stdout": "Under the earlier definition, Wholesale's booked sales today would be **12676.81**.\n\n- **Current definition (in force since version 7, sales review):** every order except state X. Wholesale's total under it is 15653.51.\n- **Definition just before it (version 5, CFO, credit policy):** every order except states X and H. An order on credit hold is not booked under this one. Wholesale's total under it is 12676.81.\n\nThe difference, 2976.70, is exactly the one Wholesale order in state H, so the two figures reconcile.\n\nCaveats: the query runs on version 7 and is unchecked. Its diagnostics flag that `erp.SalesOrder.total` is in `currency:order`, a unit the catalog cannot verify, so I have not confirmed the currency. Wholesale is the only unit in the answer, so I took the figure as given.\n\nANSWER: 12676.81\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 14.957
+}

@@ -1,0 +1,171 @@
+{
+  "id": "h04",
+  "mode": "evolving",
+  "repetition": 3,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What did the Wholesale business unit's booked sales amount to right after the credit policy changed their definition, as the database stood then?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-75/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What did the Wholesale business unit's booked sales amount to right after the credit policy changed their definition, as the database stood then?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 88,
+      "response_bytes": 396
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 938
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "query",
+      "request_bytes": 101,
+      "response_bytes": 1157,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 100,
+      "response_bytes": 3629,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "total",
+          "state",
+          "business_unit.name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 2176
+    },
+    {
+      "tool": "query",
+      "request_bytes": 266,
+      "response_bytes": 1027,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Wholesale"
+          ]
+        ],
+        "select": [
+          "name",
+          "booked_sales"
+        ],
+        "as_of": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAVoYQ=="
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 5,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAVoYQ=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 221,
+      "response_bytes": 3565,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "total",
+          "state",
+          "business_unit.name"
+        ],
+        "as_of": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAVoYQ=="
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 5,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAVoYQ=="
+      }
+    }
+  ],
+  "stdout": "The Wholesale business unit's booked sales were **9899.65** right after the credit policy changed the definition.\n\n- **The change:** `erp.BusinessUnit.booked_sales` was redefined at version 5 by the CFO's \"credit policy\" activity. It now excludes orders in state X and in state H (on hold for credit). Version 7 later reverted to excluding only X, with the reason that held orders are booked and reported apart.\n- **The figure:** I read the Wholesale unit as of version 5, using that version's reference. Its booked sales were 9899.65, which is the sum of four Wholesale orders in states A or C: 3490.57, 931.50, 819.78 and 4657.80.\n- **Caveat:** A query with `as_of` set to the bare number 5 silently answered from version 7, so I used the version 5 reference instead. The version 5 order list also lacks one Wholesale order (022af\u2026, 2777.16), which is consistent with it being created after version 5.\n\nANSWER: 9899.65\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 19.955
+}

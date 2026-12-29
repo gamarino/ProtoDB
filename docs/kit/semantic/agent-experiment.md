@@ -167,6 +167,19 @@ when it is made. The 2026-12-02 run under Results is not that gate: it is below 
 
 ## Results
 
+### 2026-12-30: the agent-ready step (E6)
+
+The scoped, refusal, acting and idempotency evidence has its own page:
+`docs/kit/semantic/agent-ready-evidence.md`. It also reruns this page's evolving arm at `06c926a`, 3 repetitions,
+to compare the context the existing questions need.
+
+| Model | Correct | Median context bytes, `7767279` | Median context bytes, `06c926a` |
+|---|---|---|---|
+| Sonnet | 80 of 81 | 18,423 | 11,426 |
+| Haiku | 79 of 81 | 12,630 | 14,146 |
+
+For Haiku the difference is within noise.
+
 ### 2026-12-13: the evolving model against a data dictionary (below the protocol)
 
 **This run is below the protocol of spec section 9 in one respect.** It has the five repetitions and the two

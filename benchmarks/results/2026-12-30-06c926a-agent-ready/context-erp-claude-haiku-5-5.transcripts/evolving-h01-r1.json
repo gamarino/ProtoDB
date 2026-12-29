@@ -1,0 +1,144 @@
+{
+  "id": "h01",
+  "mode": "evolving",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What are the booked sales of the Retail business unit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-64/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What are the booked sales of the Retail business unit?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 54,
+      "response_bytes": 278
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 938
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 3250
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "verified_queries",
+      "request_bytes": 31,
+      "response_bytes": 2
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 55,
+      "response_bytes": 285
+    },
+    {
+      "tool": "query",
+      "request_bytes": 187,
+      "response_bytes": 489,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Retail"
+          ]
+        ],
+        "select": [
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "attr",
+            "sales_basis"
+          ],
+          [
+            "attr",
+            "booked_sales"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 157,
+      "response_bytes": 1064,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Retail"
+          ]
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    }
+  ],
+  "stdout": "The booked sales of the Retail business unit are **7730.61**.\n\n- **Definition used:** The model defines \"booked sales\" as the sum of order totals for the business unit, excluding cancelled orders (state X). Orders on hold (H) count as booked. This is the definition in force at version 7, set by the sales director's review.\n- **Caveat:** Retail's `sales_basis` is \"invoices\", meaning the unit counts its sales as invoices it issues, not orders it books. The booked-sales figure is still computed from orders, so it may not match what Retail reports as its sales.\n- **Trust and units:** The query result is unchecked, and the catalog gives `booked_sales` no currency unit, although order totals are in the order currency.\n\nANSWER: 7730.61\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 12.089
+}

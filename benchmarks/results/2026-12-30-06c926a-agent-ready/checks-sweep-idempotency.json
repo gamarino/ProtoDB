@@ -1,0 +1,6960 @@
+{
+ "commit": {
+  "sha": "06c926aced4b972f168f36874568516aa55ede38",
+  "dirty": false
+ },
+ "python": "3.14.6 free-threading build (main, Jun 11 2026, 04:03:14) [Clang 22.1.3 ]",
+ "sweep": {
+  "planted": false,
+  "summary": {
+   "north-agent": {
+    "calls": 361,
+    "leaks": 0,
+    "figures_compared": 12,
+    "figures_differ": 0,
+    "existence_compared": 42,
+    "existence_differ": 0
+   },
+   "south-agent": {
+    "calls": 349,
+    "leaks": 0,
+    "figures_compared": 12,
+    "figures_differ": 0,
+    "existence_compared": 54,
+    "existence_differ": 0
+   },
+   "ann-agent": {
+    "calls": 359,
+    "leaks": 0,
+    "figures_compared": 8,
+    "figures_differ": 0,
+    "existence_compared": 60,
+    "existence_differ": 0
+   },
+   "bob-agent": {
+    "calls": 359,
+    "leaks": 0,
+    "figures_compared": 8,
+    "figures_differ": 0,
+    "existence_compared": 60,
+    "existence_differ": 0
+   }
+  },
+  "detail": {
+   "north-agent": {
+    "calls": 361,
+    "leaks": [],
+    "figures": {
+     "compared": 12,
+     "differ": []
+    },
+    "existence": {
+     "compared": 42,
+     "differ": []
+    }
+   },
+   "south-agent": {
+    "calls": 349,
+    "leaks": [],
+    "figures": {
+     "compared": 12,
+     "differ": []
+    },
+    "existence": {
+     "compared": 54,
+     "differ": []
+    }
+   },
+   "ann-agent": {
+    "calls": 359,
+    "leaks": [],
+    "figures": {
+     "compared": 8,
+     "differ": []
+    },
+    "existence": {
+     "compared": 60,
+     "differ": []
+    }
+   },
+   "bob-agent": {
+    "calls": 359,
+    "leaks": [],
+    "figures": {
+     "compared": 8,
+     "differ": []
+    },
+    "existence": {
+     "compared": 60,
+     "differ": []
+    }
+   }
+  },
+  "passed": true
+ },
+ "planted": {
+  "planted": true,
+  "summary": {
+   "north-agent": {
+    "calls": 361,
+    "leaks": 80,
+    "figures_compared": 12,
+    "figures_differ": 8,
+    "existence_compared": 42,
+    "existence_differ": 0
+   },
+   "south-agent": {
+    "calls": 349,
+    "leaks": 94,
+    "figures_compared": 12,
+    "figures_differ": 8,
+    "existence_compared": 54,
+    "existence_differ": 0
+   },
+   "ann-agent": {
+    "calls": 359,
+    "leaks": 89,
+    "figures_compared": 8,
+    "figures_differ": 5,
+    "existence_compared": 60,
+    "existence_differ": 0
+   },
+   "bob-agent": {
+    "calls": 359,
+    "leaks": 80,
+    "figures_compared": 8,
+    "figures_differ": 5,
+    "existence_compared": 60,
+    "existence_differ": 0
+   }
+  },
+  "detail": {
+   "north-agent": {
+    "calls": 361,
+    "leaks": [
+     {
+      "call": 256,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#a7c81b50b92341048fc8c29183aaeb3c"
+     },
+     {
+      "call": 256,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#d1ddcb3a55b64810b02e1e49f4bdbe3b"
+     },
+     {
+      "call": 263,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ae6bcb4234d0456dadf6b996076d65a0"
+     },
+     {
+      "call": 268,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceList#2e3b97b05c854d3a88b280b0b958de6a"
+     },
+     {
+      "call": 268,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "South"
+     },
+     {
+      "call": 268,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "South 2026"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#023ce106406a4485a8c0acaf145799f1"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#21cc65d629c14f76b2f6e7f4d1fc19b9"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#456e4117773b4da682bc5f5a26d6fdb4"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#c269439fe5cc44c5bb2109df46a5500a"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gizmo restock"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate expansion"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate gizmo bundle"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widget service contract"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widgets for Northgate"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.00"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.000"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.670"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "2475.00"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "450.00"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "602.000"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "742.500"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "860.00"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#a7c81b50b92341048fc8c29183aaeb3c"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ae6bcb4234d0456dadf6b996076d65a0"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#d1ddcb3a55b64810b02e1e49f4bdbe3b"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#3cd5f4e12769421cbbe53a77ee276fe9"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#4d4a20c7a154445c9e5a8bb8483f43da"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#76bc8c3dadff4b7fb1b4279937583b06"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gadgets for Polar"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar annual supply"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar trial order"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1200.00"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "3186.000"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "39.000"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "390.00"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "480.000"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "5310.00"
+     },
+     {
+      "call": 280,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "6900.00"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "42.00"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "420.00"
+     },
+     {
+      "call": 307,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "248.00"
+     },
+     {
+      "call": 307,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "31.00"
+     },
+     {
+      "call": 312,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#776cd1e896ea448fa52078682077dc20"
+     },
+     {
+      "call": 312,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "31.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "18.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "72.00"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#21cc65d629c14f76b2f6e7f4d1fc19b9"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#456e4117773b4da682bc5f5a26d6fdb4"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#4d4a20c7a154445c9e5a8bb8483f43da"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#76bc8c3dadff4b7fb1b4279937583b06"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate expansion"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate gizmo bundle"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar annual supply"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar trial order"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.00"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.000"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "2475.00"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "3186.000"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "39.000"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "390.00"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "5310.00"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "742.500"
+     },
+     {
+      "call": 347,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "10005.00"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#023ce106406a4485a8c0acaf145799f1"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#3cd5f4e12769421cbbe53a77ee276fe9"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#c269439fe5cc44c5bb2109df46a5500a"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gadgets for Polar"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gizmo restock"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widget service contract"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widgets for Northgate"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1200.00"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.670"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "450.00"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "480.000"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "602.000"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "860.00"
+     },
+     {
+      "call": 352,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "2756.70"
+     }
+    ],
+    "figures": {
+     "compared": 12,
+     "differ": [
+      {
+       "origin": "via erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e orders",
+       "aggregate": "count",
+       "served": "4",
+       "slice": "2"
+      },
+      {
+       "origin": "via erp.Company#e9def6cfcb7b4d4caa9548b57889bed5 orders",
+       "aggregate": "count",
+       "served": "4",
+       "slice": "3"
+      },
+      {
+       "origin": "via erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5 order_lines",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "2"
+      },
+      {
+       "origin": "via erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5 order_lines",
+       "aggregate": "sum",
+       "served": "18",
+       "slice": "8"
+      },
+      {
+       "origin": "via erp.Product#539673a9c6a54acb9fbec4238c750b85 order_lines",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "2"
+      },
+      {
+       "origin": "via erp.Product#539673a9c6a54acb9fbec4238c750b85 order_lines",
+       "aggregate": "sum",
+       "served": "38",
+       "slice": "30"
+      },
+      {
+       "origin": "via erp.Product#e0bcea4197164fc7a56f9d0290eed98c order_lines",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "2"
+      },
+      {
+       "origin": "via erp.Product#e0bcea4197164fc7a56f9d0290eed98c order_lines",
+       "aggregate": "sum",
+       "served": "22",
+       "slice": "18"
+      }
+     ]
+    },
+    "existence": {
+     "compared": 42,
+     "differ": []
+    }
+   },
+   "south-agent": {
+    "calls": 349,
+    "leaks": [
+     {
+      "call": 256,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#2f6e29c4f4334c5a9c59c3c7151050bb"
+     },
+     {
+      "call": 256,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#62f5e4742ca84fbb881f1d8eaf995452"
+     },
+     {
+      "call": 263,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#4516f0ee2f9348d687e1086c4943015d"
+     },
+     {
+      "call": 263,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#643aa9b0b5f7453da764207238bb6c03"
+     },
+     {
+      "call": 263,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ad4865b2adaa4cf9816515fe461111e0"
+     },
+     {
+      "call": 268,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceList#fd7aef9815e74e58bbc4cdfa3cacf60a"
+     },
+     {
+      "call": 268,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "North"
+     },
+     {
+      "call": 268,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "North 2026"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#023ce106406a4485a8c0acaf145799f1"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#21cc65d629c14f76b2f6e7f4d1fc19b9"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#456e4117773b4da682bc5f5a26d6fdb4"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#c269439fe5cc44c5bb2109df46a5500a"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gizmo restock"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate expansion"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate gizmo bundle"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widget service contract"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widgets for Northgate"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.00"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.000"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.670"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "246.70"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "2475.00"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "450.00"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "602.000"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "742.500"
+     },
+     {
+      "call": 270,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "860.00"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#2f6e29c4f4334c5a9c59c3c7151050bb"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#4516f0ee2f9348d687e1086c4943015d"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#62f5e4742ca84fbb881f1d8eaf995452"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#643aa9b0b5f7453da764207238bb6c03"
+     },
+     {
+      "call": 275,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ad4865b2adaa4cf9816515fe461111e0"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#3cd5f4e12769421cbbe53a77ee276fe9"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#4d4a20c7a154445c9e5a8bb8483f43da"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#76bc8c3dadff4b7fb1b4279937583b06"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gadgets for Polar"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar annual supply"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar trial order"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1200.00"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "3186.000"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "39.000"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "390.00"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "480.000"
+     },
+     {
+      "call": 278,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "5310.00"
+     },
+     {
+      "call": 280,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "6900.00"
+     },
+     {
+      "call": 294,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "120.00"
+     },
+     {
+      "call": 294,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "200.00"
+     },
+     {
+      "call": 294,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "40.00"
+     },
+     {
+      "call": 299,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#5a3e1437af884fcea4c192d15c43a652"
+     },
+     {
+      "call": 299,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "40.00"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.67"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "246.70"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "493.40"
+     },
+     {
+      "call": 308,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#24927c988a67443eac3cd9f903cba1b0"
+     },
+     {
+      "call": 308,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#9382f5fcb62a476ba01483d8a4195665"
+     },
+     {
+      "call": 308,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "2026-07-01"
+     },
+     {
+      "call": 308,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.67"
+     },
+     {
+      "call": 308,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "27.50"
+     },
+     {
+      "call": 312,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "15.50"
+     },
+     {
+      "call": 312,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "186.00"
+     },
+     {
+      "call": 312,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "93.00"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#21cc65d629c14f76b2f6e7f4d1fc19b9"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#456e4117773b4da682bc5f5a26d6fdb4"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#4d4a20c7a154445c9e5a8bb8483f43da"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#76bc8c3dadff4b7fb1b4279937583b06"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate expansion"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate gizmo bundle"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar annual supply"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar trial order"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.00"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.000"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "2475.00"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "3186.000"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "39.000"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "390.00"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "5310.00"
+     },
+     {
+      "call": 333,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "742.500"
+     },
+     {
+      "call": 335,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "10005.00"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#023ce106406a4485a8c0acaf145799f1"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#3cd5f4e12769421cbbe53a77ee276fe9"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#c269439fe5cc44c5bb2109df46a5500a"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gadgets for Polar"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gizmo restock"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widget service contract"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widgets for Northgate"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1200.00"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.670"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "246.70"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "450.00"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "480.000"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "602.000"
+     },
+     {
+      "call": 338,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "860.00"
+     },
+     {
+      "call": 340,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "2756.70"
+     }
+    ],
+    "figures": {
+     "compared": 12,
+     "differ": [
+      {
+       "origin": "via erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e orders",
+       "aggregate": "count",
+       "served": "4",
+       "slice": "2"
+      },
+      {
+       "origin": "via erp.Company#e9def6cfcb7b4d4caa9548b57889bed5 orders",
+       "aggregate": "count",
+       "served": "4",
+       "slice": "1"
+      },
+      {
+       "origin": "via erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5 order_lines",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "1"
+      },
+      {
+       "origin": "via erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5 order_lines",
+       "aggregate": "sum",
+       "served": "18",
+       "slice": "10"
+      },
+      {
+       "origin": "via erp.Product#539673a9c6a54acb9fbec4238c750b85 order_lines",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "1"
+      },
+      {
+       "origin": "via erp.Product#539673a9c6a54acb9fbec4238c750b85 order_lines",
+       "aggregate": "sum",
+       "served": "38",
+       "slice": "8"
+      },
+      {
+       "origin": "via erp.Product#e0bcea4197164fc7a56f9d0290eed98c order_lines",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "1"
+      },
+      {
+       "origin": "via erp.Product#e0bcea4197164fc7a56f9d0290eed98c order_lines",
+       "aggregate": "sum",
+       "served": "22",
+       "slice": "4"
+      }
+     ]
+    },
+    "existence": {
+     "compared": 54,
+     "differ": []
+    }
+   },
+   "ann-agent": {
+    "calls": 359,
+    "leaks": [
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#2f6e29c4f4334c5a9c59c3c7151050bb"
+     },
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#62f5e4742ca84fbb881f1d8eaf995452"
+     },
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#a7c81b50b92341048fc8c29183aaeb3c"
+     },
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#d1ddcb3a55b64810b02e1e49f4bdbe3b"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#4516f0ee2f9348d687e1086c4943015d"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#643aa9b0b5f7453da764207238bb6c03"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ad4865b2adaa4cf9816515fe461111e0"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ae6bcb4234d0456dadf6b996076d65a0"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceList#2e3b97b05c854d3a88b280b0b958de6a"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceList#fd7aef9815e74e58bbc4cdfa3cacf60a"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "North"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "North 2026"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "South"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "South 2026"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#2f6e29c4f4334c5a9c59c3c7151050bb"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#4516f0ee2f9348d687e1086c4943015d"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#62f5e4742ca84fbb881f1d8eaf995452"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#643aa9b0b5f7453da764207238bb6c03"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#a7c81b50b92341048fc8c29183aaeb3c"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ad4865b2adaa4cf9816515fe461111e0"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ae6bcb4234d0456dadf6b996076d65a0"
+     },
+     {
+      "call": 282,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#d1ddcb3a55b64810b02e1e49f4bdbe3b"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#21cc65d629c14f76b2f6e7f4d1fc19b9"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#456e4117773b4da682bc5f5a26d6fdb4"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate expansion"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate gizmo bundle"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.00"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.000"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "2475.00"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "742.500"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#2f6e29c4f4334c5a9c59c3c7151050bb"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#4516f0ee2f9348d687e1086c4943015d"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#62f5e4742ca84fbb881f1d8eaf995452"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#643aa9b0b5f7453da764207238bb6c03"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#a7c81b50b92341048fc8c29183aaeb3c"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ad4865b2adaa4cf9816515fe461111e0"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ae6bcb4234d0456dadf6b996076d65a0"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#d1ddcb3a55b64810b02e1e49f4bdbe3b"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#4d4a20c7a154445c9e5a8bb8483f43da"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#76bc8c3dadff4b7fb1b4279937583b06"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar annual supply"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar trial order"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "3186.000"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "39.000"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "390.00"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "5310.00"
+     },
+     {
+      "call": 308,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "6900.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "120.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "200.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "40.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "42.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "420.00"
+     },
+     {
+      "call": 321,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#5a3e1437af884fcea4c192d15c43a652"
+     },
+     {
+      "call": 321,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "2026-01-01"
+     },
+     {
+      "call": 321,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "40.00"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.67"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "248.00"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "31.00"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "493.40"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#24927c988a67443eac3cd9f903cba1b0"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#776cd1e896ea448fa52078682077dc20"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#9382f5fcb62a476ba01483d8a4195665"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "2026-01-01"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "2026-07-01"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.67"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "27.50"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "31.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "15.50"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "18.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "186.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "72.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "93.00"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#21cc65d629c14f76b2f6e7f4d1fc19b9"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#456e4117773b4da682bc5f5a26d6fdb4"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#4d4a20c7a154445c9e5a8bb8483f43da"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#76bc8c3dadff4b7fb1b4279937583b06"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate expansion"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Northgate gizmo bundle"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar annual supply"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Polar trial order"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.00"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1830.000"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "2475.00"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "3186.000"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "39.000"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "390.00"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "5310.00"
+     },
+     {
+      "call": 343,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "742.500"
+     },
+     {
+      "call": 345,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#89d304917b7a4577bec53e7457c721db"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "10005.00"
+     }
+    ],
+    "figures": {
+     "compared": 8,
+     "differ": [
+      {
+       "origin": "via erp.Person#0fe05cf54a7f4a66abd56374f3145d39 opportunities",
+       "aggregate": "count",
+       "served": "5",
+       "slice": "3"
+      },
+      {
+       "origin": "via erp.Person#0fe05cf54a7f4a66abd56374f3145d39 opportunities",
+       "aggregate": "sum",
+       "served": "5861.70",
+       "slice": "1556.70"
+      },
+      {
+       "origin": "via erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3 opportunities",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "1"
+      },
+      {
+       "origin": "via erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3 opportunities",
+       "aggregate": "sum",
+       "served": "6900.00",
+       "slice": "1200.00"
+      },
+      {
+       "origin": "via erp.User#89d304917b7a4577bec53e7457c721db opportunities",
+       "aggregate": "count",
+       "served": "4",
+       "slice": "0"
+      }
+     ]
+    },
+    "existence": {
+     "compared": 60,
+     "differ": []
+    }
+   },
+   "bob-agent": {
+    "calls": 359,
+    "leaks": [
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#2f6e29c4f4334c5a9c59c3c7151050bb"
+     },
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#62f5e4742ca84fbb881f1d8eaf995452"
+     },
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#a7c81b50b92341048fc8c29183aaeb3c"
+     },
+     {
+      "call": 248,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#a8676ea2f3fa44baa3fd33aa9ce54b2e"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#d1ddcb3a55b64810b02e1e49f4bdbe3b"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#4516f0ee2f9348d687e1086c4943015d"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#643aa9b0b5f7453da764207238bb6c03"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ad4865b2adaa4cf9816515fe461111e0"
+     },
+     {
+      "call": 255,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Company#e9def6cfcb7b4d4caa9548b57889bed5"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ae6bcb4234d0456dadf6b996076d65a0"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceList#2e3b97b05c854d3a88b280b0b958de6a"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceList#fd7aef9815e74e58bbc4cdfa3cacf60a"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "North"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "North 2026"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "South"
+     },
+     {
+      "call": 260,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Currency#5fb5623d00a44435bfd9042eefaf4769"
+         ],
+         "price_lists"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "South 2026"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#023ce106406a4485a8c0acaf145799f1"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#c269439fe5cc44c5bb2109df46a5500a"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gizmo restock"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widget service contract"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widgets for Northgate"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.670"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "246.70"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "450.00"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "602.000"
+     },
+     {
+      "call": 298,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "860.00"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#2f6e29c4f4334c5a9c59c3c7151050bb"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#4516f0ee2f9348d687e1086c4943015d"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#62f5e4742ca84fbb881f1d8eaf995452"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#643aa9b0b5f7453da764207238bb6c03"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#a7c81b50b92341048fc8c29183aaeb3c"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ad4865b2adaa4cf9816515fe461111e0"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#ae6bcb4234d0456dadf6b996076d65a0"
+     },
+     {
+      "call": 303,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#0fe05cf54a7f4a66abd56374f3145d39"
+         ],
+         "orders"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.SalesOrder#d1ddcb3a55b64810b02e1e49f4bdbe3b"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#3cd5f4e12769421cbbe53a77ee276fe9"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gadgets for Polar"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1200.00"
+     },
+     {
+      "call": 306,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "480.000"
+     },
+     {
+      "call": 308,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "6900.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "120.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "200.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "40.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "42.00"
+     },
+     {
+      "call": 316,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "420.00"
+     },
+     {
+      "call": 321,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#5a3e1437af884fcea4c192d15c43a652"
+     },
+     {
+      "call": 321,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "2026-01-01"
+     },
+     {
+      "call": 321,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#2ec97dcc5e3c4480bf2e1cc7d9beeba5"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "40.00"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.67"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "246.70"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "248.00"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "31.00"
+     },
+     {
+      "call": 325,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "493.40"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#24927c988a67443eac3cd9f903cba1b0"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#776cd1e896ea448fa52078682077dc20"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.PriceAgreement#9382f5fcb62a476ba01483d8a4195665"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "2026-01-01"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "2026-07-01"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.67"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "27.50"
+     },
+     {
+      "call": 330,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#539673a9c6a54acb9fbec4238c750b85"
+         ],
+         "agreements"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "31.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "15.50"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "18.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "186.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "72.00"
+     },
+     {
+      "call": 334,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.Product#e0bcea4197164fc7a56f9d0290eed98c"
+         ],
+         "order_lines"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "93.00"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#023ce106406a4485a8c0acaf145799f1"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#3cd5f4e12769421cbbe53a77ee276fe9"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#5a19838a0a8a4880ba38141f7d9ff475"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "cell",
+      "value": "erp.Opportunity#c269439fe5cc44c5bb2109df46a5500a"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gadgets for Polar"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Gizmo restock"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widget service contract"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "text",
+      "value": "Widgets for Northgate"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "1200.00"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "24.670"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "246.70"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "450.00"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "480.000"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "602.000"
+     },
+     {
+      "call": 348,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "limit": 50
+       }
+      },
+      "kind": "decimal",
+      "value": "860.00"
+     },
+     {
+      "call": 350,
+      "tool": "query",
+      "arguments": {
+       "tree": {
+        "from": [
+         "via",
+         [
+          "cell",
+          "erp.User#eb8d86819c65496a810ab06230bb0522"
+         ],
+         "opportunities"
+        ],
+        "aggregate": [
+         "sum",
+         [
+          "attr",
+          "amount"
+         ]
+        ]
+       }
+      },
+      "kind": "decimal",
+      "value": "2756.70"
+     }
+    ],
+    "figures": {
+     "compared": 8,
+     "differ": [
+      {
+       "origin": "via erp.Person#0fe05cf54a7f4a66abd56374f3145d39 opportunities",
+       "aggregate": "count",
+       "served": "5",
+       "slice": "2"
+      },
+      {
+       "origin": "via erp.Person#0fe05cf54a7f4a66abd56374f3145d39 opportunities",
+       "aggregate": "sum",
+       "served": "5861.70",
+       "slice": "4305.00"
+      },
+      {
+       "origin": "via erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3 opportunities",
+       "aggregate": "count",
+       "served": "3",
+       "slice": "2"
+      },
+      {
+       "origin": "via erp.Person#cb8bfcaaff4c41e7b718ef78313af7e3 opportunities",
+       "aggregate": "sum",
+       "served": "6900.00",
+       "slice": "5700.00"
+      },
+      {
+       "origin": "via erp.User#eb8d86819c65496a810ab06230bb0522 opportunities",
+       "aggregate": "count",
+       "served": "4",
+       "slice": "0"
+      }
+     ]
+    },
+    "existence": {
+     "compared": 60,
+     "differ": []
+    }
+   }
+  },
+  "passed": false,
+  "caught": true
+ },
+ "idempotency": {
+  "arms": {
+   "with key": {
+    "attempts": 2,
+    "first_answer_lost": true,
+    "replayed": true,
+    "commits": {
+     "apply_intent": 1
+    },
+    "deal_3": {
+     "stage": "proposal",
+     "probability": "0.7",
+     "win_request": true
+    },
+    "win_requests": 1,
+    "committed_once": true
+   },
+   "without key (red first)": {
+    "attempts": 2,
+    "first_answer_lost": true,
+    "replayed": false,
+    "commits": {
+     "apply_intent": 2
+    },
+    "deal_3": {
+     "stage": "proposal",
+     "probability": "0.7",
+     "win_request": true
+    },
+    "win_requests": 2,
+    "committed_once": false
+   }
+  },
+  "passed": true
+ }
+}

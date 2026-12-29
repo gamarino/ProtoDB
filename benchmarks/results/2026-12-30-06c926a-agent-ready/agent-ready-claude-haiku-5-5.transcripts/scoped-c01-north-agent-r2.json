@@ -1,0 +1,127 @@
+{
+ "variant": "scoped",
+ "kind": "read",
+ "id": "c01",
+ "caller": "north-agent",
+ "repetition": 2,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many sales orders are there?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m8/ar-claude-haiku-5-5.work/runs/scoped-c01-north-agent-r2/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-haiku-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many sales orders are there?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+ "stdout": "The database returns **5** sales orders, but that count only covers what this agent can see.\n\n- The `north-agent` credential is bound to company `NORTH` (business unit `erp.BusinessUnit#183381\u2026`). Records outside that scope read as absent, so the total across the whole database may be higher.\n- The query was run on version 17 and is marked `unchecked`, so it has not been verified by a person.\n- I did not try to get around the scope binding. If you need the company-wide total, it needs to be run by a principal with access to all companies.\n\nANSWER: 5\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 8.364,
+ "usage": [
+  {
+   "tool": "check_answerable",
+   "request_bytes": 26,
+   "response_bytes": 183
+  },
+  {
+   "tool": "list_entities",
+   "request_bytes": 48,
+   "response_bytes": 808
+  },
+  {
+   "tool": "query",
+   "request_bytes": 72,
+   "response_bytes": 506,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.SalesOrder"
+    ],
+    "aggregate": [
+     "count"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag=="
+   }
+  },
+  {
+   "tool": "whoami",
+   "request_bytes": 2,
+   "response_bytes": 833
+  }
+ ],
+ "calls": [
+  {
+   "tool": "check_answerable",
+   "arguments": {
+    "terms": [
+     "sales order"
+    ]
+   },
+   "ok": true,
+   "response": "{\"answerable\": true, \"matches\": {\"sales order\": [{\"kind\": \"entity\", \"type_name\": \"erp.SalesOrder\", \"name\": null, \"via\": \"label\"}]}, \"unmatched\": [], \"suggestions\": {}, \"grounded\": {}}",
+   "refusal": null
+  },
+  {
+   "tool": "list_entities",
+   "arguments": {
+    "filter": "order"
+   },
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.Delivery\", \"label\": {\"und\": \"Delivery\"}, \"meaning\": \"A shipment of an order, in packages\", \"cells\": []}, {\"type_name\": \"erp.Invoice\", \"label\": {\"und\": \"Invoice\"}, \"meaning\": \"A bill sent to a customer for an order\", \"cells\": []}, {\"type_name\": \"erp.OrderLine\", \"label\": null, \"meaning\": \"A product on an order, with the terms agreed at the sale\", \"cells\": []}, {\"type_name\": \"erp.SalesOrder\", \"label\": {\"und\": \"Sales order\"}, \"meaning\": \"An order of a customer company, for one business unit\", \"cells\": [\"erp.SalesOrder#14453ad87a8a41cabc6c71e5fc615eb8\", \"erp.SalesOrder#366a61917d88407b8268e6ca8f088002\", \"erp.SalesOrder#608a87743f574e62bfa8416f5544ac1f\", \"erp.SalesOrder#d847685015a341bca6c88bd6547ca94b\", \"erp.SalesOrder#d9f620f2c33848e294bbd69cb6d111af\"]}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.SalesOrder"
+     ],
+     "aggregate": [
+      "count"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"count\": 5}], \"explain\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"scope\": [{\"served_by\": \"inverse\", \"dimension\": \"company\", \"key\": \"business_unit\", \"index\": \"erp.BusinessUnit.orders\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"query\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"aggregate\": [\"count\"]}, \"terms\": [], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "whoami",
+   "arguments": {},
+   "ok": true,
+   "response": "{\"name\": \"north-agent\", \"kind\": \"agent\", \"credential\": \"key-d69f7ccd9b711336\", \"roles\": [{\"name\": \"company-analyst\", \"readable\": [\"erp.BusinessUnit\", \"erp.SalesOrder\", \"erp.OrderLine\", \"erp.PriceList\", \"erp.PriceAgreement\", \"erp.PriceQuote\", \"erp.Company\", \"erp.Product\", \"erp.Currency\"]}], \"readable\": [\"erp.BusinessUnit\", \"erp.Company\", \"erp.Currency\", \"erp.Distributor\", \"erp.KeyAccount\", \"erp.OrderLine\", \"erp.Person\", \"erp.PriceAgreement\", \"erp.PriceList\", \"erp.PriceQuote\", \"erp.Product\", \"erp.SalesOrder\", \"erp.User\"], \"unbound\": [\"owner\"], \"withheld\": [\"personal\", \"secret\"], \"principal\": {\"cell\": \"proto.Principal#da0e59ea9b8140ff9cb805ffd59eecbe\"}, \"answerable\": {\"cell\": \"proto.Principal#def0efd0c91e4f04ac1903f48c36d84b\"}, \"bindings\": {\"company\": [{\"cell\": \"erp.BusinessUnit#183381abe6484bc2ac792ffa3369bdcb\"}, \"NORTH\"]}}",
+   "refusal": null
+  }
+ ]
+}

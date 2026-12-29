@@ -1,0 +1,251 @@
+{
+ "commit": {
+  "sha": "06c926aced4b972f168f36874568516aa55ede38",
+  "dirty": false
+ },
+ "python": "3.14.6 free-threading build (main, Jun 11 2026, 04:03:14) [Clang 22.1.3 ]",
+ "timing": {
+  "hidden": 30,
+  "repetitions": 150,
+  "sizes": {
+   "1x": {
+    "south": 30,
+    "bob": 30,
+    "unrelated": 0
+   },
+   "10x": {
+    "south": 300,
+    "bob": 300,
+    "unrelated": 0
+   },
+   "control": {
+    "south": 30,
+    "bob": 30,
+    "unrelated": 540
+   }
+  },
+  "rows": [
+   {
+    "caller": "north-agent",
+    "tree": "c01 order count (extent)",
+    "median_ms": {
+     "1x": 32.852,
+     "10x": 33.238,
+     "control": 32.766
+    },
+    "ratio_10x_to_1x": 1.012,
+    "ratio_10x_to_control": 1.014,
+    "scope_tests": {
+     "1x": 10,
+     "10x": 10,
+     "control": 10
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "north-agent",
+    "tree": "c02 order total (extent)",
+    "median_ms": {
+     "1x": 33.524,
+     "10x": 33.811,
+     "control": 33.664
+    },
+    "ratio_10x_to_1x": 1.009,
+    "ratio_10x_to_control": 1.004,
+    "scope_tests": {
+     "1x": 22,
+     "10x": 22,
+     "control": 22
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "north-agent",
+    "tree": "c03 booked sales (extent of units)",
+    "median_ms": {
+     "1x": 34.141,
+     "10x": 34.568,
+     "control": 33.806
+    },
+    "ratio_10x_to_1x": 1.012,
+    "ratio_10x_to_control": 1.023,
+    "scope_tests": {
+     "1x": 22,
+     "10x": 22,
+     "control": 22
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "north-agent",
+    "tree": "c04 Northgate's orders (extent, where)",
+    "median_ms": {
+     "1x": 33.175,
+     "10x": 33.517,
+     "control": 33.548
+    },
+    "ratio_10x_to_1x": 1.01,
+    "ratio_10x_to_control": 0.999,
+    "scope_tests": {
+     "1x": 10,
+     "10x": 10,
+     "control": 10
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "north-agent",
+    "tree": "c04 Northgate's orders (via the customer)",
+    "median_ms": {
+     "1x": 33.342,
+     "10x": 37.084,
+     "control": 33.145
+    },
+    "ratio_10x_to_1x": 1.112,
+    "ratio_10x_to_control": 1.119,
+    "scope_tests": {
+     "1x": 56,
+     "10x": 461,
+     "control": 56
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "north-agent",
+    "tree": "c05 gizmo units (via the product)",
+    "median_ms": {
+     "1x": 33.781,
+     "10x": 36.552,
+     "control": 33.985
+    },
+    "ratio_10x_to_1x": 1.082,
+    "ratio_10x_to_control": 1.076,
+    "scope_tests": {
+     "1x": 76,
+     "10x": 616,
+     "control": 76
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "north-agent",
+    "tree": "c06 Polar not cancelled (via the customer)",
+    "median_ms": {
+     "1x": 34.186,
+     "10x": 38.255,
+     "control": 33.958
+    },
+    "ratio_10x_to_1x": 1.119,
+    "ratio_10x_to_control": 1.127,
+    "scope_tests": {
+     "1x": 55,
+     "10x": 460,
+     "control": 55
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "north-agent",
+    "tree": "list_entities SalesOrder",
+    "median_ms": {
+     "1x": 32.439,
+     "10x": 32.73,
+     "control": 32.3
+    },
+    "ratio_10x_to_1x": 1.009,
+    "ratio_10x_to_control": 1.013,
+    "scope_tests": {
+     "1x": 0,
+     "10x": 0,
+     "control": 0
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "ann-agent",
+    "tree": "o01 deal amount (extent)",
+    "median_ms": {
+     "1x": 33.02,
+     "10x": 34.068,
+     "control": 32.891
+    },
+    "ratio_10x_to_1x": 1.032,
+    "ratio_10x_to_control": 1.036,
+    "scope_tests": {
+     "1x": 8,
+     "10x": 8,
+     "control": 8
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "ann-agent",
+    "tree": "o02 open expected (extent)",
+    "median_ms": {
+     "1x": 33.87,
+     "10x": 35.055,
+     "control": 33.984
+    },
+    "ratio_10x_to_1x": 1.035,
+    "ratio_10x_to_control": 1.031,
+    "scope_tests": {
+     "1x": 8,
+     "10x": 8,
+     "control": 8
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "ann-agent",
+    "tree": "o06 Lee Wong's deals (via the contact)",
+    "median_ms": {
+     "1x": 33.337,
+     "10x": 36.643,
+     "control": 33.368
+    },
+    "ratio_10x_to_1x": 1.099,
+    "ratio_10x_to_control": 1.098,
+    "scope_tests": {
+     "1x": 50,
+     "10x": 455,
+     "control": 50
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "ann-agent",
+    "tree": "o03 Bob's pipeline (maintained aggregate)",
+    "median_ms": {
+     "1x": 33.49,
+     "10x": 37.671,
+     "control": 34.932
+    },
+    "ratio_10x_to_1x": 1.125,
+    "ratio_10x_to_control": 1.078,
+    "scope_tests": {
+     "1x": 64,
+     "10x": 604,
+     "control": 64
+    },
+    "same_answer": true
+   },
+   {
+    "caller": "ann-agent",
+    "tree": "list_entities Opportunity",
+    "median_ms": {
+     "1x": 31.915,
+     "10x": 31.46,
+     "control": 32.095
+    },
+    "ratio_10x_to_1x": 0.986,
+    "ratio_10x_to_control": 0.98,
+    "scope_tests": {
+     "1x": 0,
+     "10x": 0,
+     "control": 0
+    },
+    "same_answer": true
+   }
+  ]
+ }
+}

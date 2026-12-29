@@ -398,6 +398,10 @@ Extend the agent experiment with a set that can fail on each claim of this step.
   after, from the usage log.
 - Have at least part of the question set written by someone who did not build the interface, and say which part.
 
+Results (2026-12-30): `docs/kit/semantic/agent-ready-evidence.md`. No leak, and the planted leak was caught. The
+timing claim fails for a `via` from a shared record (D118's open point). Refusal recovery was not shown, because
+the set hits the ceiling. The context claim passed for Sonnet and was too noisy to conclude for Haiku.
+
 ## Maintainer decisions (2026-12-29)
 
 1. **Format plan: approved.** One format version (9) for every field of this brief and of step 2, using the

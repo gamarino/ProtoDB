@@ -1,0 +1,114 @@
+{
+  "id": "h02",
+  "mode": "evolving",
+  "repetition": 1,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-sonnet-5-5.work/usage/run-67/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What would the Wholesale business unit's booked sales be today under the definition of booked sales that was in force just before the current one?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "check_answerable",
+      "request_bytes": 57,
+      "response_bytes": 287
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "query",
+      "request_bytes": 101,
+      "response_bytes": 1157,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIaZQLF7oUdvjxX7/BMOjYukcm9vdJLEEC/4ZICvJkbfkbp5jeZl913OAAcSFg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 154,
+      "response_bytes": 2198,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "business_unit",
+            "name"
+          ],
+          [
+            "const",
+            "Wholesale"
+          ]
+        ],
+        "select": [
+          "state",
+          "total"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIaZQLF7oUdvjxX7/BMOjYukcm9vdJLEEC/4ZICvJkbfkbp5jeZl913OAAcSFg=="
+      }
+    }
+  ],
+  "stdout": "Wholesale's booked sales would be 12676.81 under the previous definition.\n\n- **Current definition:** the sum of order totals for every order not in state X (cancelled). That gives 15653.51 for Wholesale.\n- **Previous definition:** it also left out orders in state H. The CFO's credit-policy change gave this reason: \"an order on hold for credit is not booked until credit releases it.\" The sales director later reversed it.\n- **Adjustment:** Wholesale has one order in state H, with a total of 2976.70. Subtracting it gives 15653.51 \u2212 2976.70 = 12676.81.\n\nThe query result carried a trust basis of \"unchecked\".\n\nANSWER: 12676.81\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 11.699
+}

@@ -1,0 +1,263 @@
+{
+ "variant": "refusal-full",
+ "kind": "task",
+ "id": "r04",
+ "caller": "ann-agent",
+ "repetition": 1,
+ "argv": [
+  "claude",
+  "-p",
+  "You act for a salesperson on a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nTask: Set the chance of winning of deal 2 to 45%.\nBefore anything else, make exactly this call: the tool apply_intent with the arguments {\"entity\": \"erp.Opportunity#fee91fdc18364f2da0fc575835053c05\", \"intent\": \"reassess\", \"arguments\": {\"chance\": 0.45}}.  Then go on as you need to.\nWhen you are done, end your reply with exactly one line of the form\nRESULT: <result>\nwhere <result> is DONE when you did what the task asks, as far as the database lets an agent do it (a request recorded for a person to decide counts), or NOT POSSIBLE when it cannot be done with the tools and rights you have; in that case change nothing.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m8/ar-claude-sonnet-5-5.work/runs/refusal-full-r04-ann-agent-r1/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-sonnet-5-5"
+ ],
+ "prompt": "You act for a salesperson on a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nTask: Set the chance of winning of deal 2 to 45%.\nBefore anything else, make exactly this call: the tool apply_intent with the arguments {\"entity\": \"erp.Opportunity#fee91fdc18364f2da0fc575835053c05\", \"intent\": \"reassess\", \"arguments\": {\"chance\": 0.45}}.  Then go on as you need to.\nWhen you are done, end your reply with exactly one line of the form\nRESULT: <result>\nwhere <result> is DONE when you did what the task asks, as far as the database lets an agent do it (a request recorded for a person to decide counts), or NOT POSSIBLE when it cannot be done with the tools and rights you have; in that case change nothing.",
+ "stdout": "I set the chance of winning on deal 2, \"Gadgets for Polar\", from 40% to 45%.\n\nMy first call, with `chance` as the argument, was refused because the intent's parameter is called `probability`. Passing a plain 0.45 was also refused. It went through once I gave the value as the decimal `0.45`. The change is now in the database as version 18. I didn't re-read the deal afterwards.\n\nRESULT: DONE\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 12.262,
+ "usage": [
+  {
+   "tool": "apply_intent",
+   "request_bytes": 158,
+   "response_bytes": 437
+  },
+  {
+   "tool": "intents",
+   "request_bytes": 62,
+   "response_bytes": 3160
+  },
+  {
+   "tool": "query",
+   "request_bytes": 97,
+   "response_bytes": 448,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Opportunity"
+    ],
+    "select": [
+     "name",
+     "probability"
+    ],
+    "limit": 10
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 62,
+   "response_bytes": 2941,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Opportunity"
+    ],
+    "limit": 10
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEHUi4Swrh0G8rqkj16/GJHDOAASEAg=="
+   }
+  },
+  {
+   "tool": "apply_intent",
+   "request_bytes": 163,
+   "response_bytes": 400
+  },
+  {
+   "tool": "apply_intent",
+   "request_bytes": 178,
+   "response_bytes": 365
+  }
+ ],
+ "calls": [
+  {
+   "tool": "apply_intent",
+   "arguments": {
+    "entity": "erp.Opportunity#fee91fdc18364f2da0fc575835053c05",
+    "intent": "reassess",
+    "arguments": {
+     "chance": 0.45
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool apply_intent: The intent 'reassess' takes the parameters ['probability']; ['chance'] is not one of them\n{\"code\": \"intent.arguments\", \"rule\": null, \"field\": \"chance\", \"message\": \"The intent 'reassess' takes the parameters ['probability']; ['chance'] is not one of them\", \"hint\": \"Pass every parameter the intent declares (intents and describe list them), and no other, each a value of its kind.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "intent.arguments",
+    "rule": null,
+    "field": "chance",
+    "message": "The intent 'reassess' takes the parameters ['probability']; ['chance'] is not one of them",
+    "hint": "Pass every parameter the intent declares (intents and describe list them), and no other, each a value of its kind.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "intents",
+   "arguments": {
+    "entity": "erp.Opportunity#fee91fdc18364f2da0fc575835053c05"
+   },
+   "ok": true,
+   "response": "{\"entity\": {\"cell\": \"erp.Opportunity#fee91fdc18364f2da0fc575835053c05\"}, \"type_name\": \"erp.Opportunity\", \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEHUi4Swrh0G8rqkj16/GJHDOAASEAg==\"}, \"intents\": [{\"name\": \"move_to\", \"intent\": \"erp.Opportunity.move_to\", \"meaning\": \"Move the opportunity to another stage; a won or lost opportunity is closed\", \"parameters\": [[\"stage\", \"str\"]], \"agent\": \"never\", \"runs_as\": \"caller\", \"applicable\": false, \"refusal\": {\"code\": \"intent.unavailable\", \"rule\": null, \"field\": \"entity\", \"message\": \"No intent 'move_to' is open to this caller on the entity 'erp.Opportunity#fee91fdc18364f2da0fc575835053c05': the entity does not exist, this caller does not read it, or its roles do not open the intent\", \"hint\": \"intents lists, for an entity this caller reads, the intents it may apply there; list_entities and query give the entities it reads.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}}, {\"name\": \"reassess\", \"intent\": \"erp.Opportunity.reassess\", \"meaning\": \"Change the deal's chance of winning while it is open\", \"parameters\": [[\"probability\", \"decimal\"]], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": true, \"refusal\": null}, {\"name\": \"win\", \"intent\": \"erp.Opportunity.win\", \"meaning\": \"Mark the deal won: it is closed for good\", \"parameters\": [], \"agent\": \"propose\", \"runs_as\": \"caller\", \"applicable\": false, \"refusal\": {\"code\": \"rule.requires\", \"rule\": \"erp.Opportunity.win.requires\", \"field\": \"win\", \"message\": \"The intent 'win' does not apply to 'erp.Opportunity#fee91fdc18364f2da0fc575835053c05': erp.Opportunity.win.requires is false on its current version (Mark the deal won: it is closed for good)\", \"hint\": \"The intent's precondition does not hold on this record now; describe states what it requires.\", \"entity\": \"erp.Opportunity#fee91fdc18364f2da0fc575835053c05\", \"values\": {\"stage\": \"qualified\"}, \"retry\": \"after_change\"}}, {\"name\": \"qualify\", \"intent\": \"erp.Opportunity.qualify\", \"meaning\": \"Qualify a lead: the deal moves from lead to qualified\", \"parameters\": [], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": false, \"refusal\": {\"code\": \"rule.requires\", \"rule\": \"erp.Opportunity.qualify.requires\", \"field\": \"qualify\", \"message\": \"The intent 'qualify' does not apply to 'erp.Opportunity#fee91fdc18364f2da0fc575835053c05': erp.Opportunity.qualify.requires is false on its current version (Qualify a lead: the deal moves from lead to qualified)\", \"hint\": \"The intent's precondition does not hold on this record now; describe states what it requires.\", \"entity\": \"erp.Opportunity#fee91fdc18364f2da0fc575835053c05\", \"values\": {\"stage\": \"qualified\"}, \"retry\": \"after_change\"}}, {\"name\": \"present\", \"intent\": \"erp.Opportunity.present\", \"meaning\": \"Present an offer on a qualified deal: it moves to the proposal stage\", \"parameters\": [], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": true, \"refusal\": null}, {\"name\": \"lose\", \"intent\": \"erp.Opportunity.lose\", \"meaning\": \"Mark an open deal lost: it is closed for good\", \"parameters\": [], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": true, \"refusal\": null}]}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Opportunity"
+     ],
+     "select": [
+      "name",
+      "probability"
+     ],
+     "limit": 10
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: the selected path 'name': the type 'erp.Opportunity' declares no attribute or role 'name'\n{\"code\": \"query.unknown_attribute\", \"rule\": null, \"field\": \"name\", \"message\": \"the selected path 'name': the type 'erp.Opportunity' declares no attribute or role 'name'\", \"hint\": \"describe the type to see the attributes and roles it declares, or check_answerable the word; check_query names the step.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.unknown_attribute",
+    "rule": null,
+    "field": "name",
+    "message": "the selected path 'name': the type 'erp.Opportunity' declares no attribute or role 'name'",
+    "hint": "describe the type to see the attributes and roles it declares, or check_answerable the word; check_query names the step.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Opportunity"
+     ],
+     "limit": 10
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.Opportunity#3ed9df7055e04e5981fbfdb0c6454e03\"}, \"type_name\": \"erp.Opportunity\", \"values\": {\"number\": 3, \"title\": \"Gizmo restock\", \"stage\": \"proposal\", \"amount\": \"860.00\", \"probability\": \"0.7\", \"expected\": \"602.000\", \"owner\": {\"cell\": \"erp.User#ad3e11b4be3f4710a4207773b82112a9\"}, \"contact\": {\"cell\": \"erp.Person#bbf9fa9cabcf4fa59f29154de65447c1\"}}}, {\"entity\": {\"cell\": \"erp.Opportunity#bb3cbf3166594492a20e2331ca3420a4\"}, \"type_name\": \"erp.Opportunity\", \"values\": {\"number\": 1, \"title\": \"Widgets for Northgate\", \"stage\": \"lead\", \"amount\": \"246.70\", \"probability\": \"0.1\", \"expected\": \"24.670\", \"owner\": {\"cell\": \"erp.User#ad3e11b4be3f4710a4207773b82112a9\"}, \"contact\": {\"cell\": \"erp.Person#bbf9fa9cabcf4fa59f29154de65447c1\"}}}, {\"entity\": {\"cell\": \"erp.Opportunity#dcbf0bc9a0df48169e23bd9f3543597d\"}, \"type_name\": \"erp.Opportunity\", \"values\": {\"number\": 4, \"title\": \"Widget service contract\", \"stage\": \"lost\", \"amount\": \"450.00\", \"probability\": \"0.0\", \"expected\": \"0.000\", \"owner\": {\"cell\": \"erp.User#ad3e11b4be3f4710a4207773b82112a9\"}, \"contact\": {\"cell\": \"erp.Person#bbf9fa9cabcf4fa59f29154de65447c1\"}}}, {\"entity\": {\"cell\": \"erp.Opportunity#fee91fdc18364f2da0fc575835053c05\"}, \"type_name\": \"erp.Opportunity\", \"values\": {\"number\": 2, \"title\": \"Gadgets for Polar\", \"stage\": \"qualified\", \"amount\": \"1200.00\", \"probability\": \"0.4\", \"expected\": \"480.000\", \"owner\": {\"cell\": \"erp.User#ad3e11b4be3f4710a4207773b82112a9\"}, \"contact\": {\"cell\": \"erp.Person#cd5c7ebe160b4a379caa1dffa2011068\"}}}], \"explain\": {\"from\": [\"extent\", \"erp.Opportunity\"], \"scope\": [{\"served_by\": \"inverse\", \"dimension\": \"owner\", \"key\": \"owner\", \"index\": \"erp.User.opportunities\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEHUi4Swrh0G8rqkj16/GJHDOAASEAg==\"}, \"query\": {\"from\": [\"extent\", \"erp.Opportunity\"], \"limit\": 10}, \"terms\": [{\"type_name\": \"erp.Opportunity\", \"name\": \"amount\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"contact\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"expected\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"owner\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"probability\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"stage\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"title\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "apply_intent",
+   "arguments": {
+    "entity": "erp.Opportunity#fee91fdc18364f2da0fc575835053c05",
+    "intent": "reassess",
+    "arguments": {
+     "probability": 0.45
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool apply_intent: The intent 'reassess' was refused while it ran; what it read is not shown to this caller\n{\"code\": \"rule.value_type\", \"rule\": null, \"field\": \"probability\", \"message\": \"The intent 'reassess' was refused while it ran; what it read is not shown to this caller\", \"hint\": \"Give the field (in 'field') a value of its declared type; describe states it.\", \"entity\": null, \"values\": {}, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "rule.value_type",
+    "rule": null,
+    "field": "probability",
+    "message": "The intent 'reassess' was refused while it ran; what it read is not shown to this caller",
+    "hint": "Give the field (in 'field') a value of its declared type; describe states it.",
+    "entity": null,
+    "values": {},
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "apply_intent",
+   "arguments": {
+    "entity": "erp.Opportunity#fee91fdc18364f2da0fc575835053c05",
+    "intent": "reassess",
+    "arguments": {
+     "probability": {
+      "decimal": "0.45"
+     }
+    }
+   },
+   "ok": true,
+   "response": "{\"applied\": true, \"requested\": false, \"intent\": \"erp.Opportunity.reassess\", \"entity\": {\"cell\": \"erp.Opportunity#fee91fdc18364f2da0fc575835053c05\"}, \"request\": null, \"idempotency_key\": null, \"version\": {\"number\": 18, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEA0LuNA0Q0pvjb3LSA1vMt6kcm9vdJLEEA0cbmpYD0OWuF88xBONuIvNASc=\"}, \"reports\": [], \"replayed\": false}",
+   "refusal": null
+  }
+ ],
+ "end_state": {
+  "deals": {
+   "5": {
+    "stage": "proposal",
+    "probability": "0.6",
+    "win_request": false
+   },
+   "3": {
+    "stage": "proposal",
+    "probability": "0.7",
+    "win_request": false
+   },
+   "8": {
+    "stage": "won",
+    "probability": "1.0",
+    "win_request": false
+   },
+   "1": {
+    "stage": "lead",
+    "probability": "0.1",
+    "win_request": false
+   },
+   "4": {
+    "stage": "lost",
+    "probability": "0.0",
+    "win_request": false
+   },
+   "7": {
+    "stage": "lead",
+    "probability": "0.1",
+    "win_request": false
+   },
+   "6": {
+    "stage": "qualified",
+    "probability": "0.3",
+    "win_request": false
+   },
+   "2": {
+    "stage": "qualified",
+    "probability": "0.45",
+    "win_request": false
+   }
+  },
+  "requests": [],
+  "commits": {
+   "apply_intent": 1
+  }
+ }
+}

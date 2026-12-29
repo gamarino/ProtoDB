@@ -1,0 +1,166 @@
+{
+  "id": "e07",
+  "mode": "evolving",
+  "repetition": 3,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the highest unit price ever agreed for the widget on an order?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-21/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the highest unit price ever agreed for the widget on an order?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 44,
+      "response_bytes": 501
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 1893
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1999
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 1332
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 43,
+      "response_bytes": 1439
+    },
+    {
+      "tool": "query",
+      "request_bytes": 65,
+      "response_bytes": 984,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.Product"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 188,
+      "response_bytes": 469,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1cab19ad70fe4fa18b9258afb007d752"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price",
+          "quantity"
+        ],
+        "order_by": [
+          [
+            "attr",
+            "agreed_price",
+            "desc"
+          ]
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 148,
+      "response_bytes": 1281,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1cab19ad70fe4fa18b9258afb007d752"
+          ],
+          "order_lines"
+        ],
+        "aggregate": [
+          "max",
+          [
+            "attr",
+            "agreed_price"
+          ]
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 140,
+      "response_bytes": 1795,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Product#1cab19ad70fe4fa18b9258afb007d752"
+          ],
+          "order_lines"
+        ],
+        "select": [
+          "agreed_price",
+          "quantity"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    }
+  ],
+  "stdout": "The highest agreed unit price on a widget order line is 88.73.\n\nThe widget is product `erp.Product#1cab19ad70fe4fa18b9258afb007d752`. It has 8 order lines, and their agreed prices run from 30.26 to 88.73. The maximum, 88.73, is on a line with quantity 7.\n\nTwo caveats:\n- The database does not state the currency of `agreed_price`; it depends on each order, so the number is given without a unit.\n- I read the current version (7) only and did not check earlier versions for order lines that were later removed.\n\nANSWER: 88.73\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 10.226
+}

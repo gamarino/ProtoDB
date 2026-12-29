@@ -1,0 +1,146 @@
+{
+  "id": "h03",
+  "mode": "evolving",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What did the Wholesale business unit's booked sales amount to when booked sales were first defined, as the database stood then?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-71/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What did the Wholesale business unit's booked sales amount to when booked sales were first defined, as the database stood then?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 57,
+      "response_bytes": 287
+    },
+    {
+      "tool": "history",
+      "request_bytes": 27,
+      "response_bytes": 614
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 47,
+      "response_bytes": 1387
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 47,
+      "response_bytes": 30
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 48,
+      "response_bytes": 1979
+    },
+    {
+      "tool": "history",
+      "request_bytes": 44,
+      "response_bytes": 2385
+    },
+    {
+      "tool": "history",
+      "request_bytes": 52,
+      "response_bytes": 2393
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 2124
+    },
+    {
+      "tool": "query",
+      "request_bytes": 160,
+      "response_bytes": 1072,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Wholesale"
+          ]
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 281,
+      "response_bytes": 1193,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.BusinessUnit"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "name"
+          ],
+          [
+            "const",
+            "Wholesale"
+          ]
+        ],
+        "select": [
+          "name",
+          "sales_basis",
+          "booked_sales"
+        ],
+        "as_of": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAPz8Q=="
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 4,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAPz8Q=="
+      }
+    }
+  ],
+  "stdout": "The Wholesale business unit's booked sales were **12876.35** when booked sales were first defined.\n\n- **First definition:** `erp.BusinessUnit.booked_sales` was first defined at version 4, by the sales-glossary agent in a glossary review. That statement was accepted at version 4 and later replaced at version 5 (CFO, credit policy) and again at version 7 (sales director, sales review).\n- **Definition at version 4:** the sum of `total` over the unit's orders where `state` is not `X`.\n- **Value at version 4:** I read the Wholesale unit as of version 4 using the ref from `describe`. The result was 12876.35.\n- **Current value, for comparison:** at version 7 (today's model), the same query gives 15653.51. The current definition is the same formula, so the difference comes from the data changing, not the definition.\n- **Trust:** the query result is marked \"unchecked\" by the database, so treat the figure as unverified.\n\nANSWER: 12876.35\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 14.863
+}

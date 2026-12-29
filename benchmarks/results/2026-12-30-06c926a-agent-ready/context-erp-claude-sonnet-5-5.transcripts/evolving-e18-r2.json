@@ -1,0 +1,88 @@
+{
+  "id": "e18",
+  "mode": "evolving",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is our gross margin on the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-sonnet-5-5.work/usage/run-53/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is our gross margin on the widget?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 37,
+      "response_bytes": 176
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 43,
+      "response_bytes": 1439
+    },
+    {
+      "tool": "query",
+      "request_bytes": 65,
+      "response_bytes": 984,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.Product"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIaZQLF7oUdvjxX7/BMOjYukcm9vdJLEEC/4ZICvJkbfkbp5jeZl913OAAcSFg=="
+      }
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1999
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 49,
+      "response_bytes": 1233
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1255
+    }
+  ],
+  "stdout": "The database has no cost data for the widget, so I can't compute a gross margin.\n\nProduct holds only a name and SKU. Order lines record the agreed sale price and quantity. Price list items hold the current price. Stock moves record quantities only. Nothing in the catalog records a unit cost, cost of goods sold, or margin, and the catalog has no term for \"gross margin\". Revenue is available, but a margin needs cost as well.\n\nANSWER: NOT ANSWERABLE\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 9.588
+}

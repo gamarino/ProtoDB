@@ -152,3 +152,13 @@ Each lands with its decision record, tutorial page, examples and tests.
 - **Idempotency.** An agent loop that retries after a lost answer commits once.
 - At least part of the task set is written by someone who did not build the interface, and the results say which
   part.
+
+Results (2026-12-30): `docs/kit/semantic/agent-ready-evidence.md`. Real commits refused with and without
+`intents()` and `dry_run`:
+
+| Model | With them | Without them |
+|---|---|---|
+| Haiku | 5 | 14 |
+| Sonnet | 5 | 2 |
+
+A retry after a lost answer committed once: in the scripted loop, and in 6 of 6 agent runs.

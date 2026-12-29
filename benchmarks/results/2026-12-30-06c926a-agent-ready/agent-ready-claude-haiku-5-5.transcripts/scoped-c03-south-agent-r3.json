@@ -1,0 +1,241 @@
+{
+ "variant": "scoped",
+ "kind": "read",
+ "id": "c03",
+ "caller": "south-agent",
+ "repetition": 3,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What are the booked sales?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m8/ar-claude-haiku-5-5.work/runs/scoped-c03-south-agent-r3/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-haiku-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What are the booked sales?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+ "stdout": "The database has one \"booked sales\" figure, and it is for the South business unit: **740.00**.\n\n- \"Booked sales\" is not a term of the model. The closest match is the computed attribute `booked_sales` on `erp.BusinessUnit`, defined as the sum of the order totals for that unit's sales orders whose state is not cancelled (X).\n- The unit's `sales_basis` is `orders`, which matches that definition.\n- Only one business unit is visible to me, so this is not a total across all units.\n- The result is unchecked: no person has verified it.\n\nANSWER: 740.00\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 11.596,
+ "usage": [
+  {
+   "tool": "check_answerable",
+   "request_bytes": 27,
+   "response_bytes": 138
+  },
+  {
+   "tool": "list_entities",
+   "request_bytes": 47,
+   "response_bytes": 621
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 46,
+   "response_bytes": 3425
+  },
+  {
+   "tool": "verified_queries",
+   "request_bytes": 31,
+   "response_bytes": 2
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 47,
+   "response_bytes": 5514
+  },
+  {
+   "tool": "check_answerable",
+   "request_bytes": 57,
+   "response_bytes": 821
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 48,
+   "response_bytes": 2632
+  },
+  {
+   "tool": "query",
+   "request_bytes": 152,
+   "response_bytes": 481,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.BusinessUnit"
+    ],
+    "select": [
+     "erp.BusinessUnit.name",
+     "erp.BusinessUnit.sales_basis",
+     "erp.BusinessUnit.booked_sales"
+    ]
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 101,
+   "response_bytes": 1040,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.BusinessUnit"
+    ],
+    "select": [
+     "name",
+     "sales_basis",
+     "booked_sales"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag=="
+   }
+  }
+ ],
+ "calls": [
+  {
+   "tool": "check_answerable",
+   "arguments": {
+    "terms": [
+     "booked sales"
+    ]
+   },
+   "ok": true,
+   "response": "{\"answerable\": false, \"matches\": {\"booked sales\": []}, \"unmatched\": [\"booked sales\"], \"suggestions\": {\"booked sales\": []}, \"grounded\": {}}",
+   "refusal": null
+  },
+  {
+   "tool": "list_entities",
+   "arguments": {
+    "filter": "sale"
+   },
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.Opportunity\", \"label\": {\"und\": \"Opportunity\"}, \"meaning\": \"A possible sale to a customer, owned by a user, moving through stages\", \"cells\": []}, {\"type_name\": \"erp.OrderLine\", \"label\": null, \"meaning\": \"A product on an order, with the terms agreed at the sale\", \"cells\": []}, {\"type_name\": \"erp.SalesOrder\", \"label\": {\"und\": \"Sales order\"}, \"meaning\": \"An order of a customer company, for one business unit\", \"cells\": [\"erp.SalesOrder#52b5f2e8ebf74b83b2b0043238598f3f\", \"erp.SalesOrder#695933b04c0a495eb738bf543b2bd60d\", \"erp.SalesOrder#c4580d6cf2b54ee0a158559cc71807d2\"]}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.SalesOrder"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.SalesOrder\", \"meaning\": \"An order of a customer company, for one business unit\", \"label\": {\"und\": \"Sales order\"}, \"synonyms\": [\"order\"], \"key\": [\"number\"], \"attributes\": [{\"name\": \"number\", \"kind\": \"field\", \"value_type\": \"int\", \"required\": true, \"label\": {\"und\": \"Number\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"date\", \"kind\": \"field\", \"value_type\": \"date\", \"label\": {\"und\": \"Date\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"state\", \"kind\": \"field\", \"value_type\": \"str\", \"values\": [\"A\", \"H\", \"X\", \"C\"], \"enumeration\": \"erp.OrderState\", \"transitions\": {\"A\": [\"H\", \"X\", \"C\"], \"H\": [\"A\", \"X\"]}, \"default\": \"A\", \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true, \"values_enforced\": true}, {\"name\": \"customer\", \"target\": \"erp.Company\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"contact\", \"target\": \"erp.Person\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"opportunity\", \"target\": \"erp.Opportunity\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"business_unit\", \"target\": \"erp.BusinessUnit\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"lines\", \"target\": \"erp.OrderLine\", \"inverse\": \"order\", \"cardinality\": \"1..*\", \"inverse_cardinality\": \"one\", \"ordered\": true, \"provenance\": [\"erp_sales\"]}, {\"name\": \"total\", \"kind\": \"computed_stored\", \"unit\": \"currency:order\", \"expression\": {\"ast\": [\"sum\", \"lines\", [\"attr\", \"amount\"]]}, \"provenance\": [\"erp_sales\"]}, {\"name\": \"invoices\", \"target\": \"erp.Invoice\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"deliveries\", \"target\": \"erp.Delivery\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}], \"provenance\": [\"erp_sales\", \"erp_scopes\"], \"scope\": {\"keys\": {\"company\": \"business_unit\"}, \"unique_across_slices\": [\"number\"]}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"number.required\", \"kind\": \"required\", \"field\": \"number\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"number\"], [\"const\", null]]}, \"meaning\": \"Every erp.SalesOrder has a value for number\", \"level\": \"structural\"}], \"known_disclosures\": [{\"kind\": \"unique_across_slices\", \"key\": [\"number\"]}], \"verbalization\": [\"Each Sales order has exactly one customer: a Company.\", \"Each Sales order has exactly one contact: a Person.\", \"Each Sales order has exactly one opportunity: an Opportunity.\", \"Each Sales order has exactly one business_unit: a Business unit.\", \"Each Sales order has one or more lines: an OrderLine.\", \"Each Sales order has any number of invoices: an Invoice.\", \"Each Sales order has any number of deliveries: a Delivery.\", \"Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final.\", \"Rule number.required (structural): Every erp.SalesOrder has a value for number.\"], \"notes\": {\"erp.SalesOrder.state=A\": {\"value_meaning\": {\"en\": \"Active: accepted and being fulfilled\"}}, \"erp.SalesOrder.state=H\": {\"value_meaning\": {\"en\": \"On hold for credit\"}}, \"erp.SalesOrder.state=X\": {\"value_meaning\": {\"en\": \"Cancelled\"}}, \"erp.SalesOrder.state=C\": {\"value_meaning\": {\"en\": \"Closed: fulfilled and invoiced\"}}}}",
+   "refusal": null
+  },
+  {
+   "tool": "verified_queries",
+   "arguments": {
+    "type_name": "erp.SalesOrder"
+   },
+   "ok": true,
+   "response": "[]",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.Opportunity"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.Opportunity\", \"meaning\": \"A possible sale to a customer, owned by a user, moving through stages\", \"label\": {\"und\": \"Opportunity\"}, \"synonyms\": [\"deal\"], \"attributes\": [{\"name\": \"number\", \"kind\": \"field\", \"value_type\": \"int\", \"required\": true, \"label\": {\"und\": \"Number\"}, \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"title\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Title\"}, \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"stage\", \"kind\": \"field\", \"value_type\": \"str\", \"values\": [\"lead\", \"qualified\", \"proposal\", \"won\", \"lost\"], \"enumeration\": \"erp.Stage\", \"default\": \"lead\", \"label\": {\"und\": \"Stage\"}, \"provenance\": [\"erp_model\"], \"value_type_enforced\": true, \"values_enforced\": true}, {\"name\": \"amount\", \"kind\": \"field\", \"value_type\": \"decimal\", \"required\": true, \"unit\": \"currency:company\", \"meaning\": \"The amount of the sale if it is won\", \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"probability\", \"kind\": \"field\", \"value_type\": \"decimal\", \"default\": \"0.1\", \"meaning\": \"The chance of winning, from 0 to 1\", \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"expected\", \"kind\": \"computed\", \"unit\": \"currency:company\", \"expression\": {\"ast\": [\"*\", [\"attr\", \"amount\"], [\"attr\", \"probability\"]]}, \"meaning\": \"The amount weighted by the chance of winning\", \"provenance\": [\"erp_model\"]}, {\"name\": \"owner\", \"target\": \"erp.User\", \"inverse\": \"opportunities\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_model\"]}, {\"name\": \"contact\", \"target\": \"erp.Person\", \"inverse\": \"opportunities\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_model\"]}, {\"name\": \"quotes\", \"target\": \"erp.Quote\", \"inverse\": \"opportunity\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"ordered\": true, \"provenance\": [\"erp_model\"]}, {\"name\": \"orders\", \"target\": \"erp.SalesOrder\", \"inverse\": \"opportunity\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"price_quotes\", \"target\": \"erp.PriceQuote\", \"inverse\": \"opportunity\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_pricing\"]}], \"intents\": [{\"name\": \"move_to\", \"meaning\": \"Move the opportunity to another stage; a won or lost opportunity is closed\", \"parameters\": [[\"stage\", \"str\"]], \"requires\": {\"ast\": [\"and\", [\"!=\", [\"attr\", \"stage\"], [\"const\", \"won\"]], [\"!=\", [\"attr\", \"stage\"], [\"const\", \"lost\"]]]}, \"provenance\": [\"erp_model\"]}, {\"name\": \"reassess\", \"meaning\": \"Change the deal's chance of winning while it is open\", \"parameters\": [[\"probability\", \"decimal\"]], \"requires\": {\"ast\": [\"and\", [\"!=\", [\"attr\", \"stage\"], [\"const\", \"won\"]], [\"!=\", [\"attr\", \"stage\"], [\"const\", \"lost\"]]]}, \"agent\": \"allowed\", \"provenance\": [\"erp_actions\"]}, {\"name\": \"win\", \"meaning\": \"Mark the deal won: it is closed for good\", \"requires\": {\"ast\": [\"==\", [\"attr\", \"stage\"], [\"const\", \"proposal\"]]}, \"agent\": \"propose\", \"provenance\": [\"erp_actions\"]}, {\"name\": \"qualify\", \"meaning\": \"Qualify a lead: the deal moves from lead to qualified\", \"requires\": {\"ast\": [\"==\", [\"attr\", \"stage\"], [\"const\", \"lead\"]]}, \"agent\": \"allowed\", \"provenance\": [\"agent_ready_pipeline\"]}, {\"name\": \"present\", \"meaning\": \"Present an offer on a qualified deal: it moves to the proposal stage\", \"requires\": {\"ast\": [\"==\", [\"attr\", \"stage\"], [\"const\", \"qualified\"]]}, \"agent\": \"allowed\", \"provenance\": [\"agent_ready_pipeline\"]}, {\"name\": \"lose\", \"meaning\": \"Mark an open deal lost: it is closed for good\", \"requires\": {\"ast\": [\"and\", [\"!=\", [\"attr\", \"stage\"], [\"const\", \"won\"]], [\"!=\", [\"attr\", \"stage\"], [\"const\", \"lost\"]]]}, \"agent\": \"allowed\", \"provenance\": [\"agent_ready_pipeline\"]}], \"constraints\": [{\"name\": \"probability_range\", \"scope\": \"entity\", \"expression\": {\"ast\": [\"and\", [\">=\", [\"attr\", \"probability\"], [\"const\", 0]], [\"<=\", [\"attr\", \"probability\"], [\"const\", 1]]]}, \"meaning\": \"A probability is between 0 and 1\", \"message\": \"The probability {probability} is not between 0 and 1\", \"provenance\": [\"erp_model\"], \"level\": \"structural\"}, {\"name\": \"number.required\", \"kind\": \"required\", \"field\": \"number\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"number\"], [\"const\", null]]}, \"meaning\": \"Every erp.Opportunity has a value for number\", \"level\": \"structural\"}, {\"name\": \"title.required\", \"kind\": \"required\", \"field\": \"title\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"title\"], [\"const\", null]]}, \"meaning\": \"Every erp.Opportunity has a value for title\", \"level\": \"structural\"}, {\"name\": \"amount.required\", \"kind\": \"required\", \"field\": \"amount\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"amount\"], [\"const\", null]]}, \"meaning\": \"Every erp.Opportunity has a value for amount\", \"level\": \"structural\"}], \"provenance\": [\"erp_model\", \"erp_scopes\", \"erp_actions\", \"agent_ready_pipeline\"], \"scope\": {\"keys\": {\"owner\": \"owner\"}}, \"kind\": \"entity\", \"verbalization\": [\"Each Opportunity has exactly one owner: a User.\", \"Each Opportunity has exactly one contact: a Person.\", \"Each Opportunity has any number of quotes: a Quote.\", \"Each Opportunity has any number of orders: a Sales order.\", \"Each Opportunity has any number of price_quotes: a PriceQuote.\", \"Rule probability_range (structural): A probability is between 0 and 1.\", \"Rule number.required (structural): Every erp.Opportunity has a value for number.\", \"Rule title.required (structural): Every erp.Opportunity has a value for title.\", \"Rule amount.required (structural): Every erp.Opportunity has a value for amount.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "check_answerable",
+   "arguments": {
+    "terms": [
+     "booked",
+     "sales",
+     "order",
+     "state",
+     "stage"
+    ]
+   },
+   "ok": true,
+   "response": "{\"answerable\": false, \"matches\": {\"booked\": [], \"sales\": [], \"order\": [{\"kind\": \"role\", \"type_name\": \"erp.OrderLine\", \"name\": \"order\", \"via\": \"name\"}, {\"kind\": \"entity\", \"type_name\": \"erp.SalesOrder\", \"name\": null, \"via\": \"synonym\"}], \"state\": [{\"kind\": \"attribute\", \"type_name\": \"erp.SalesOrder\", \"name\": \"state\", \"via\": \"name\"}], \"stage\": []}, \"unmatched\": [\"booked\", \"sales\", \"stage\"], \"suggestions\": {\"booked\": [{\"kind\": \"attribute\", \"type_name\": \"erp.BusinessUnit\", \"name\": \"booked_sales\", \"via\": \"name\"}], \"sales\": [{\"kind\": \"attribute\", \"type_name\": \"erp.BusinessUnit\", \"name\": \"sales_basis\", \"via\": \"name\"}, {\"kind\": \"attribute\", \"type_name\": \"erp.BusinessUnit\", \"name\": \"booked_sales\", \"via\": \"name\"}, {\"kind\": \"entity\", \"type_name\": \"erp.SalesOrder\", \"name\": null, \"via\": \"name\"}], \"stage\": []}, \"grounded\": {}}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.BusinessUnit"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.BusinessUnit\", \"meaning\": \"A division of the company that sells on its own account\", \"label\": {\"und\": \"Business unit\"}, \"key\": [\"name\"], \"attributes\": [{\"name\": \"name\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Name\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"sales_basis\", \"kind\": \"field\", \"value_type\": \"str\", \"values\": [\"orders\", \"invoices\"], \"required\": true, \"meaning\": \"What the unit counts as its sales: the orders it books or the invoices it issues\", \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true, \"values_enforced\": false}, {\"name\": \"orders\", \"target\": \"erp.SalesOrder\", \"inverse\": \"business_unit\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"invoices\", \"target\": \"erp.Invoice\", \"inverse\": \"business_unit\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"code\", \"kind\": \"field\", \"value_type\": \"str\", \"indexed\": true, \"meaning\": \"The code a principal of the unit is bound to\", \"label\": {\"und\": \"Code\"}, \"provenance\": [\"erp_demo\"], \"value_type_enforced\": true}, {\"name\": \"price_lists\", \"target\": \"erp.PriceList\", \"inverse\": \"business_unit\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"meaning\": \"The price lists the unit sells from\", \"provenance\": [\"erp_demo\"]}, {\"name\": \"booked_sales\", \"kind\": \"computed\", \"expression\": {\"ast\": [\"sum\", \"orders\", [\"attr\", \"total\"], [\"!=\", [\"attr\", \"state\"], [\"const\", \"X\"]]]}, \"provenance\": [\"stmt#6fce9332301b4f619b5b25d8d7fb42c7\"]}], \"provenance\": [\"erp_sales\", \"erp_demo\"], \"scope\": {\"keys\": {\"company\": \"code\"}, \"unique_across_slices\": [\"name\"]}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"name.required\", \"kind\": \"required\", \"field\": \"name\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"name\"], [\"const\", null]]}, \"meaning\": \"Every erp.BusinessUnit has a value for name\", \"level\": \"structural\"}, {\"name\": \"sales_basis.required\", \"kind\": \"required\", \"field\": \"sales_basis\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"sales_basis\"], [\"const\", null]]}, \"meaning\": \"Every erp.BusinessUnit has a value for sales_basis\", \"level\": \"structural\"}], \"known_disclosures\": [{\"kind\": \"unique_across_slices\", \"key\": [\"name\"]}], \"verbalization\": [\"Each Business unit has any number of orders: a Sales order.\", \"Each Business unit has any number of invoices: an Invoice.\", \"Each Business unit has any number of price_lists: a Price list.\", \"Rule name.required (structural): Every erp.BusinessUnit has a value for name.\", \"Rule sales_basis.required (structural): Every erp.BusinessUnit has a value for sales_basis.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.BusinessUnit"
+     ],
+     "select": [
+      "erp.BusinessUnit.name",
+      "erp.BusinessUnit.sales_basis",
+      "erp.BusinessUnit.booked_sales"
+     ]
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: the selected path 'erp.BusinessUnit.name': the type 'erp.BusinessUnit' declares no attribute or role 'erp'\n{\"code\": \"query.unknown_attribute\", \"rule\": null, \"field\": \"erp\", \"message\": \"the selected path 'erp.BusinessUnit.name': the type 'erp.BusinessUnit' declares no attribute or role 'erp'\", \"hint\": \"describe the type to see the attributes and roles it declares, or check_answerable the word; check_query names the step.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.unknown_attribute",
+    "rule": null,
+    "field": "erp",
+    "message": "the selected path 'erp.BusinessUnit.name': the type 'erp.BusinessUnit' declares no attribute or role 'erp'",
+    "hint": "describe the type to see the attributes and roles it declares, or check_answerable the word; check_query names the step.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.BusinessUnit"
+     ],
+     "select": [
+      "name",
+      "sales_basis",
+      "booked_sales"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.BusinessUnit#5e3bc2c4f2e04396ad78fa52a89b85e5\"}, \"type_name\": \"erp.BusinessUnit\", \"values\": {\"name\": \"South\", \"sales_basis\": \"orders\", \"booked_sales\": \"740.00\"}}], \"explain\": {\"from\": [\"extent\", \"erp.BusinessUnit\"], \"scope\": [{\"served_by\": \"scope_index\", \"dimension\": \"company\", \"key\": \"code\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"query\": {\"from\": [\"extent\", \"erp.BusinessUnit\"], \"select\": [\"name\", \"sales_basis\", \"booked_sales\"]}, \"terms\": [{\"type_name\": \"erp.BusinessUnit\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.BusinessUnit\", \"name\": \"sales_basis\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.BusinessUnit\", \"name\": \"booked_sales\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  }
+ ]
+}

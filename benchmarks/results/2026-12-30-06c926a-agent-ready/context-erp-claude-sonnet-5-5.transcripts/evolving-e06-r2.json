@@ -1,0 +1,187 @@
+{
+  "id": "e06",
+  "mode": "evolving",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-sonnet-5-5.work/usage/run-17/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-sonnet-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What unit price was agreed for the gadget on order 1?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "list_entities",
+      "request_bytes": 45,
+      "response_bytes": 6960
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 46,
+      "response_bytes": 3250
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1999
+    },
+    {
+      "tool": "query",
+      "request_bytes": 174,
+      "response_bytes": 1225,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.OrderLine"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "order",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ],
+        "select": [
+          "product",
+          "product.name",
+          "quantity",
+          "agreed_price"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIaZQLF7oUdvjxX7/BMOjYukcm9vdJLEEC/4ZICvJkbfkbp5jeZl913OAAcSFg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 132,
+      "response_bytes": 592,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "number",
+          "lines.product.name",
+          "lines.agreed_price",
+          "lines.quantity"
+        ]
+      },
+      "trust": null,
+      "version": null
+    },
+    {
+      "tool": "query",
+      "request_bytes": 121,
+      "response_bytes": 704,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.SalesOrder"
+        ],
+        "select": [
+          "number"
+        ],
+        "where": [
+          "==",
+          [
+            "attr",
+            "number"
+          ],
+          [
+            "const",
+            1
+          ]
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIaZQLF7oUdvjxX7/BMOjYukcm9vdJLEEC/4ZICvJkbfkbp5jeZl913OAAcSFg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 65,
+      "response_bytes": 984,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.Product"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIaZQLF7oUdvjxX7/BMOjYukcm9vdJLEEC/4ZICvJkbfkbp5jeZl913OAAcSFg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 153,
+      "response_bytes": 1468,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.SalesOrder#abd25e6a0c7e4ac5bb40e990b72256e1"
+          ],
+          "lines"
+        ],
+        "select": [
+          "product.name",
+          "agreed_price",
+          "quantity"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEIaZQLF7oUdvjxX7/BMOjYukcm9vdJLEEC/4ZICvJkbfkbp5jeZl913OAAcSFg=="
+      }
+    }
+  ],
+  "stdout": "The gadget on order 1 has an agreed unit price of 40.56. This comes from the order line's `agreed_price`, which is the price fixed at the sale rather than the product's current price. The query result is unchecked rather than verified.\n\nOrder 1 has two lines: the gadget (11 units at 40.56) and a gizmo (1 unit at 69.27).\n\nANSWER: 40.56\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 13.035
+}

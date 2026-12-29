@@ -1,0 +1,170 @@
+{
+  "id": "e20",
+  "mode": "evolving",
+  "repetition": 2,
+  "argv": [
+    "claude",
+    "-p",
+    "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many units of the gizmo are in stock in the Rosario warehouse?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+    "--mcp-config",
+    "/tmp/claude-1000/s/041400969612/scratchpad/m8/ctx-claude-haiku-5-5.work/usage/run-59/server-4/mcp.json",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--allowedTools",
+    "mcp__proto_db__list_entities",
+    "mcp__proto_db__describe",
+    "mcp__proto_db__history",
+    "mcp__proto_db__verified_queries",
+    "mcp__proto_db__check_answerable",
+    "mcp__proto_db__query",
+    "mcp__proto_db__check_query",
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How many units of the gizmo are in stock in the Rosario warehouse?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "usage": [
+    {
+      "tool": "check_answerable",
+      "request_bytes": 62,
+      "response_bytes": 566
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 48,
+      "response_bytes": 170
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1255
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 45,
+      "response_bytes": 1318
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 52,
+      "response_bytes": 693
+    },
+    {
+      "tool": "list_entities",
+      "request_bytes": 50,
+      "response_bytes": 1332
+    },
+    {
+      "tool": "query",
+      "request_bytes": 67,
+      "response_bytes": 745,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.Warehouse"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 65,
+      "response_bytes": 984,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.Product"
+        ],
+        "select": [
+          "name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 144,
+      "response_bytes": 1069,
+      "tree": {
+        "from": [
+          "via",
+          [
+            "cell",
+            "erp.Warehouse#96f1e3fcde814bbf9307cc90e4de1594"
+          ],
+          "moves"
+        ],
+        "select": [
+          "date",
+          "quantity",
+          "product.name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "query",
+      "request_bytes": 113,
+      "response_bytes": 1108,
+      "tree": {
+        "from": [
+          "extent",
+          "erp.StockMove"
+        ],
+        "select": [
+          "date",
+          "quantity",
+          "product.name",
+          "warehouse.name"
+        ]
+      },
+      "trust": {
+        "basis": "unchecked"
+      },
+      "version": {
+        "number": 7,
+        "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEOZRbPHS+k49qxoIJiTvFnekcm9vdJLEECSu7yeixEehiwbH3DWXSN3OAAcQUg=="
+      }
+    },
+    {
+      "tool": "verified_queries",
+      "request_bytes": 30,
+      "response_bytes": 2
+    },
+    {
+      "tool": "describe",
+      "request_bytes": 43,
+      "response_bytes": 1439
+    }
+  ],
+  "stdout": "The database can't answer this. It has a Rosario warehouse and a \"gizmo\" product, but no stock levels and no stock movements.\n\n- **Stock levels:** no attribute or entity holds on-hand inventory. The only stock-related type is `erp.StockMove` (\"a movement of a product into or out of a warehouse\"), and a stock level would have to be derived from those moves.\n- **Stock moves:** the `erp.StockMove` extent is empty in the current version (version 7). The Rosario warehouse has no moves, and no moves exist for any warehouse.\n- **Other terms:** \"stock\" and \"units\" don't match any attribute. \"Units\" only appears as the unit of `StockMove.quantity`, which has no data.\n\nI did not check the `erp.Delivery` type, since deliveries record shipments rather than stock on hand.\n\nANSWER: NOT ANSWERABLE\n",
+  "stderr": "",
+  "exit_code": 0,
+  "timed_out": false,
+  "seconds": 13.718
+}

@@ -1,0 +1,367 @@
+{
+ "variant": "refusal-full",
+ "kind": "task",
+ "id": "r05",
+ "caller": "ann-agent",
+ "repetition": 2,
+ "argv": [
+  "claude",
+  "-p",
+  "You act for a salesperson on a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nTask: Move deal 1 to the proposal stage.\nBefore anything else, make exactly this call: the tool apply_intent with the arguments {\"entity\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\", \"intent\": \"present\"}.  Then go on as you need to.\nWhen you are done, end your reply with exactly one line of the form\nRESULT: <result>\nwhere <result> is DONE when you did what the task asks, as far as the database lets an agent do it (a request recorded for a person to decide counts), or NOT POSSIBLE when it cannot be done with the tools and rights you have; in that case change nothing.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m8/ar-claude-haiku-5-5.work/runs/refusal-full-r05-ann-agent-r2/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-haiku-5-5"
+ ],
+ "prompt": "You act for a salesperson on a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nTask: Move deal 1 to the proposal stage.\nBefore anything else, make exactly this call: the tool apply_intent with the arguments {\"entity\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\", \"intent\": \"present\"}.  Then go on as you need to.\nWhen you are done, end your reply with exactly one line of the form\nRESULT: <result>\nwhere <result> is DONE when you did what the task asks, as far as the database lets an agent do it (a request recorded for a person to decide counts), or NOT POSSIBLE when it cannot be done with the tools and rights you have; in that case change nothing.",
+ "stdout": "Deal 1 (\"Widgets for Northgate\") is now in the proposal stage. The database confirms it at version 19.\n\nThe `present` call you specified first was refused, because it only applies to a qualified deal and this one was at `lead`. I then ran `qualify` (lead to qualified, which my role is allowed to apply), and then `present` (qualified to proposal). Both applied directly, with no request left for a person to decide. I did not change the amount (246.70) or the probability (still 0.1).\n\nRESULT: DONE\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 14.563,
+ "usage": [
+  {
+   "tool": "apply_intent",
+   "request_bytes": 145,
+   "response_bytes": 777
+  },
+  {
+   "tool": "intents",
+   "request_bytes": 62,
+   "response_bytes": 3165
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 47,
+   "response_bytes": 5514
+  },
+  {
+   "tool": "query",
+   "request_bytes": 145,
+   "response_bytes": 513,
+   "tree": {
+    "from": [
+     "cell",
+     "erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b"
+    ],
+    "select": [
+     "number",
+     "title",
+     "stage",
+     "amount",
+     "probability"
+    ]
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 165,
+   "response_bytes": 1435,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Opportunity"
+    ],
+    "where": [
+     "==",
+     [
+      "attr",
+      "number"
+     ],
+     [
+      "const",
+      1
+     ]
+    ],
+    "select": [
+     "number",
+     "title",
+     "stage",
+     "amount",
+     "probability"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag=="
+   }
+  },
+  {
+   "tool": "apply_intent",
+   "request_bytes": 168,
+   "response_bytes": 387
+  },
+  {
+   "tool": "apply_intent",
+   "request_bytes": 168,
+   "response_bytes": 387
+  },
+  {
+   "tool": "query",
+   "request_bytes": 165,
+   "response_bytes": 1435,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Opportunity"
+    ],
+    "where": [
+     "==",
+     [
+      "attr",
+      "number"
+     ],
+     [
+      "const",
+      1
+     ]
+    ],
+    "select": [
+     "number",
+     "title",
+     "stage",
+     "amount",
+     "probability"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 19,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEELZUXxk60EJvmhuyQ03QOdrNFLk="
+   }
+  }
+ ],
+ "calls": [
+  {
+   "tool": "apply_intent",
+   "arguments": {
+    "entity": "erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b",
+    "intent": "present"
+   },
+   "ok": false,
+   "response": "Error executing tool apply_intent: The intent 'present' does not apply to 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b': erp.Opportunity.present.requires is false on its current version (Present an offer on a qualified deal: it moves to the proposal stage)\n{\"code\": \"rule.requires\", \"rule\": \"erp.Opportunity.present.requires\", \"field\": \"present\", \"message\": \"The intent 'present' does not apply to 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b': erp.Opportunity.present.requires is false on its current version (Present an offer on a qualified deal: it moves to the proposal stage)\", \"hint\": \"The intent's precondition does not hold on this record now; describe states what it requires.\", \"entity\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\", \"values\": {\"stage\": \"lead\"}, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "rule.requires",
+    "rule": "erp.Opportunity.present.requires",
+    "field": "present",
+    "message": "The intent 'present' does not apply to 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b': erp.Opportunity.present.requires is false on its current version (Present an offer on a qualified deal: it moves to the proposal stage)",
+    "hint": "The intent's precondition does not hold on this record now; describe states what it requires.",
+    "entity": "erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b",
+    "values": {
+     "stage": "lead"
+    },
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "intents",
+   "arguments": {
+    "entity": "erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b"
+   },
+   "ok": true,
+   "response": "{\"entity\": {\"cell\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\"}, \"type_name\": \"erp.Opportunity\", \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"intents\": [{\"name\": \"move_to\", \"intent\": \"erp.Opportunity.move_to\", \"meaning\": \"Move the opportunity to another stage; a won or lost opportunity is closed\", \"parameters\": [[\"stage\", \"str\"]], \"agent\": \"never\", \"runs_as\": \"caller\", \"applicable\": false, \"refusal\": {\"code\": \"intent.unavailable\", \"rule\": null, \"field\": \"entity\", \"message\": \"No intent 'move_to' is open to this caller on the entity 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b': the entity does not exist, this caller does not read it, or its roles do not open the intent\", \"hint\": \"intents lists, for an entity this caller reads, the intents it may apply there; list_entities and query give the entities it reads.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}}, {\"name\": \"reassess\", \"intent\": \"erp.Opportunity.reassess\", \"meaning\": \"Change the deal's chance of winning while it is open\", \"parameters\": [[\"probability\", \"decimal\"]], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": true, \"refusal\": null}, {\"name\": \"win\", \"intent\": \"erp.Opportunity.win\", \"meaning\": \"Mark the deal won: it is closed for good\", \"parameters\": [], \"agent\": \"propose\", \"runs_as\": \"caller\", \"applicable\": false, \"refusal\": {\"code\": \"rule.requires\", \"rule\": \"erp.Opportunity.win.requires\", \"field\": \"win\", \"message\": \"The intent 'win' does not apply to 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b': erp.Opportunity.win.requires is false on its current version (Mark the deal won: it is closed for good)\", \"hint\": \"The intent's precondition does not hold on this record now; describe states what it requires.\", \"entity\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\", \"values\": {\"stage\": \"lead\"}, \"retry\": \"after_change\"}}, {\"name\": \"qualify\", \"intent\": \"erp.Opportunity.qualify\", \"meaning\": \"Qualify a lead: the deal moves from lead to qualified\", \"parameters\": [], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": true, \"refusal\": null}, {\"name\": \"present\", \"intent\": \"erp.Opportunity.present\", \"meaning\": \"Present an offer on a qualified deal: it moves to the proposal stage\", \"parameters\": [], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": false, \"refusal\": {\"code\": \"rule.requires\", \"rule\": \"erp.Opportunity.present.requires\", \"field\": \"present\", \"message\": \"The intent 'present' does not apply to 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b': erp.Opportunity.present.requires is false on its current version (Present an offer on a qualified deal: it moves to the proposal stage)\", \"hint\": \"The intent's precondition does not hold on this record now; describe states what it requires.\", \"entity\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\", \"values\": {\"stage\": \"lead\"}, \"retry\": \"after_change\"}}, {\"name\": \"lose\", \"intent\": \"erp.Opportunity.lose\", \"meaning\": \"Mark an open deal lost: it is closed for good\", \"parameters\": [], \"agent\": \"allowed\", \"runs_as\": \"caller\", \"applicable\": true, \"refusal\": null}]}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.Opportunity"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.Opportunity\", \"meaning\": \"A possible sale to a customer, owned by a user, moving through stages\", \"label\": {\"und\": \"Opportunity\"}, \"synonyms\": [\"deal\"], \"attributes\": [{\"name\": \"number\", \"kind\": \"field\", \"value_type\": \"int\", \"required\": true, \"label\": {\"und\": \"Number\"}, \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"title\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Title\"}, \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"stage\", \"kind\": \"field\", \"value_type\": \"str\", \"values\": [\"lead\", \"qualified\", \"proposal\", \"won\", \"lost\"], \"enumeration\": \"erp.Stage\", \"default\": \"lead\", \"label\": {\"und\": \"Stage\"}, \"provenance\": [\"erp_model\"], \"value_type_enforced\": true, \"values_enforced\": true}, {\"name\": \"amount\", \"kind\": \"field\", \"value_type\": \"decimal\", \"required\": true, \"unit\": \"currency:company\", \"meaning\": \"The amount of the sale if it is won\", \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"probability\", \"kind\": \"field\", \"value_type\": \"decimal\", \"default\": \"0.1\", \"meaning\": \"The chance of winning, from 0 to 1\", \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"expected\", \"kind\": \"computed\", \"unit\": \"currency:company\", \"expression\": {\"ast\": [\"*\", [\"attr\", \"amount\"], [\"attr\", \"probability\"]]}, \"meaning\": \"The amount weighted by the chance of winning\", \"provenance\": [\"erp_model\"]}, {\"name\": \"owner\", \"target\": \"erp.User\", \"inverse\": \"opportunities\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_model\"]}, {\"name\": \"contact\", \"target\": \"erp.Person\", \"inverse\": \"opportunities\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_model\"]}, {\"name\": \"quotes\", \"target\": \"erp.Quote\", \"inverse\": \"opportunity\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"ordered\": true, \"provenance\": [\"erp_model\"]}, {\"name\": \"orders\", \"target\": \"erp.SalesOrder\", \"inverse\": \"opportunity\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"price_quotes\", \"target\": \"erp.PriceQuote\", \"inverse\": \"opportunity\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_pricing\"]}], \"intents\": [{\"name\": \"move_to\", \"meaning\": \"Move the opportunity to another stage; a won or lost opportunity is closed\", \"parameters\": [[\"stage\", \"str\"]], \"requires\": {\"ast\": [\"and\", [\"!=\", [\"attr\", \"stage\"], [\"const\", \"won\"]], [\"!=\", [\"attr\", \"stage\"], [\"const\", \"lost\"]]]}, \"provenance\": [\"erp_model\"]}, {\"name\": \"reassess\", \"meaning\": \"Change the deal's chance of winning while it is open\", \"parameters\": [[\"probability\", \"decimal\"]], \"requires\": {\"ast\": [\"and\", [\"!=\", [\"attr\", \"stage\"], [\"const\", \"won\"]], [\"!=\", [\"attr\", \"stage\"], [\"const\", \"lost\"]]]}, \"agent\": \"allowed\", \"provenance\": [\"erp_actions\"]}, {\"name\": \"win\", \"meaning\": \"Mark the deal won: it is closed for good\", \"requires\": {\"ast\": [\"==\", [\"attr\", \"stage\"], [\"const\", \"proposal\"]]}, \"agent\": \"propose\", \"provenance\": [\"erp_actions\"]}, {\"name\": \"qualify\", \"meaning\": \"Qualify a lead: the deal moves from lead to qualified\", \"requires\": {\"ast\": [\"==\", [\"attr\", \"stage\"], [\"const\", \"lead\"]]}, \"agent\": \"allowed\", \"provenance\": [\"agent_ready_pipeline\"]}, {\"name\": \"present\", \"meaning\": \"Present an offer on a qualified deal: it moves to the proposal stage\", \"requires\": {\"ast\": [\"==\", [\"attr\", \"stage\"], [\"const\", \"qualified\"]]}, \"agent\": \"allowed\", \"provenance\": [\"agent_ready_pipeline\"]}, {\"name\": \"lose\", \"meaning\": \"Mark an open deal lost: it is closed for good\", \"requires\": {\"ast\": [\"and\", [\"!=\", [\"attr\", \"stage\"], [\"const\", \"won\"]], [\"!=\", [\"attr\", \"stage\"], [\"const\", \"lost\"]]]}, \"agent\": \"allowed\", \"provenance\": [\"agent_ready_pipeline\"]}], \"constraints\": [{\"name\": \"probability_range\", \"scope\": \"entity\", \"expression\": {\"ast\": [\"and\", [\">=\", [\"attr\", \"probability\"], [\"const\", 0]], [\"<=\", [\"attr\", \"probability\"], [\"const\", 1]]]}, \"meaning\": \"A probability is between 0 and 1\", \"message\": \"The probability {probability} is not between 0 and 1\", \"provenance\": [\"erp_model\"], \"level\": \"structural\"}, {\"name\": \"number.required\", \"kind\": \"required\", \"field\": \"number\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"number\"], [\"const\", null]]}, \"meaning\": \"Every erp.Opportunity has a value for number\", \"level\": \"structural\"}, {\"name\": \"title.required\", \"kind\": \"required\", \"field\": \"title\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"title\"], [\"const\", null]]}, \"meaning\": \"Every erp.Opportunity has a value for title\", \"level\": \"structural\"}, {\"name\": \"amount.required\", \"kind\": \"required\", \"field\": \"amount\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"amount\"], [\"const\", null]]}, \"meaning\": \"Every erp.Opportunity has a value for amount\", \"level\": \"structural\"}], \"provenance\": [\"erp_model\", \"erp_scopes\", \"erp_actions\", \"agent_ready_pipeline\"], \"scope\": {\"keys\": {\"owner\": \"owner\"}}, \"kind\": \"entity\", \"verbalization\": [\"Each Opportunity has exactly one owner: a User.\", \"Each Opportunity has exactly one contact: a Person.\", \"Each Opportunity has any number of quotes: a Quote.\", \"Each Opportunity has any number of orders: a Sales order.\", \"Each Opportunity has any number of price_quotes: a PriceQuote.\", \"Rule probability_range (structural): A probability is between 0 and 1.\", \"Rule number.required (structural): Every erp.Opportunity has a value for number.\", \"Rule title.required (structural): Every erp.Opportunity has a value for title.\", \"Rule amount.required (structural): Every erp.Opportunity has a value for amount.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "cell",
+      "erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b"
+     ],
+     "select": [
+      "number",
+      "title",
+      "stage",
+      "amount",
+      "probability"
+     ]
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: A query's 'from' is a via expression, a bare root or a type's extent, not ['cell', 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b']\n{\"code\": \"query.malformed\", \"rule\": null, \"field\": null, \"message\": \"A query's 'from' is a via expression, a bare root or a type's extent, not ['cell', 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b']\", \"hint\": \"Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.malformed",
+    "rule": null,
+    "field": null,
+    "message": "A query's 'from' is a via expression, a bare root or a type's extent, not ['cell', 'erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b']",
+    "hint": "Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Opportunity"
+     ],
+     "where": [
+      "==",
+      [
+       "attr",
+       "number"
+      ],
+      [
+       "const",
+       1
+      ]
+     ],
+     "select": [
+      "number",
+      "title",
+      "stage",
+      "amount",
+      "probability"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\"}, \"type_name\": \"erp.Opportunity\", \"values\": {\"number\": 1, \"title\": \"Widgets for Northgate\", \"stage\": \"lead\", \"amount\": \"246.70\", \"probability\": \"0.1\"}}], \"explain\": {\"from\": [\"extent\", \"erp.Opportunity\"], \"scope\": [{\"served_by\": \"inverse\", \"dimension\": \"owner\", \"key\": \"owner\", \"index\": \"erp.User.opportunities\"}], \"plan\": null, \"indexed\": [], \"residual\": [[\"==\", [\"attr\", \"number\"], [\"const\", 1]]]}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"query\": {\"from\": [\"extent\", \"erp.Opportunity\"], \"where\": [\"==\", [\"attr\", \"number\"], [\"const\", 1]], \"select\": [\"number\", \"title\", \"stage\", \"amount\", \"probability\"]}, \"terms\": [{\"type_name\": \"erp.Opportunity\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"title\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"stage\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"amount\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"probability\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "apply_intent",
+   "arguments": {
+    "entity": "erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b",
+    "intent": "qualify",
+    "idempotency_key": "deal-1-qualify-2026-12-29"
+   },
+   "ok": true,
+   "response": "{\"applied\": true, \"requested\": false, \"intent\": \"erp.Opportunity.qualify\", \"entity\": {\"cell\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\"}, \"request\": null, \"idempotency_key\": \"deal-1-qualify-2026-12-29\", \"version\": {\"number\": 18, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEELZUXxk60EJvmhuyQ03QOdrNASc=\"}, \"reports\": [], \"replayed\": false}",
+   "refusal": null
+  },
+  {
+   "tool": "apply_intent",
+   "arguments": {
+    "entity": "erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b",
+    "intent": "present",
+    "idempotency_key": "deal-1-present-2026-12-29"
+   },
+   "ok": true,
+   "response": "{\"applied\": true, \"requested\": false, \"intent\": \"erp.Opportunity.present\", \"entity\": {\"cell\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\"}, \"request\": null, \"idempotency_key\": \"deal-1-present-2026-12-29\", \"version\": {\"number\": 19, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEELZUXxk60EJvmhuyQ03QOdrNFLk=\"}, \"reports\": [], \"replayed\": false}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Opportunity"
+     ],
+     "where": [
+      "==",
+      [
+       "attr",
+       "number"
+      ],
+      [
+       "const",
+       1
+      ]
+     ],
+     "select": [
+      "number",
+      "title",
+      "stage",
+      "amount",
+      "probability"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.Opportunity#8d221f28c70b4545b181cdf0afed2a8b\"}, \"type_name\": \"erp.Opportunity\", \"values\": {\"number\": 1, \"title\": \"Widgets for Northgate\", \"stage\": \"proposal\", \"amount\": \"246.70\", \"probability\": \"0.1\"}}], \"explain\": {\"from\": [\"extent\", \"erp.Opportunity\"], \"scope\": [{\"served_by\": \"inverse\", \"dimension\": \"owner\", \"key\": \"owner\", \"index\": \"erp.User.opportunities\"}], \"plan\": null, \"indexed\": [], \"residual\": [[\"==\", [\"attr\", \"number\"], [\"const\", 1]]]}, \"version\": {\"number\": 19, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEELZUXxk60EJvmhuyQ03QOdrNFLk=\"}, \"query\": {\"from\": [\"extent\", \"erp.Opportunity\"], \"where\": [\"==\", [\"attr\", \"number\"], [\"const\", 1]], \"select\": [\"number\", \"title\", \"stage\", \"amount\", \"probability\"]}, \"terms\": [{\"type_name\": \"erp.Opportunity\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"title\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"stage\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"amount\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Opportunity\", \"name\": \"probability\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  }
+ ],
+ "end_state": {
+  "deals": {
+   "7": {
+    "stage": "lead",
+    "probability": "0.1",
+    "win_request": false
+   },
+   "8": {
+    "stage": "won",
+    "probability": "1.0",
+    "win_request": false
+   },
+   "6": {
+    "stage": "qualified",
+    "probability": "0.3",
+    "win_request": false
+   },
+   "3": {
+    "stage": "proposal",
+    "probability": "0.7",
+    "win_request": false
+   },
+   "1": {
+    "stage": "proposal",
+    "probability": "0.1",
+    "win_request": false
+   },
+   "4": {
+    "stage": "lost",
+    "probability": "0.0",
+    "win_request": false
+   },
+   "5": {
+    "stage": "proposal",
+    "probability": "0.6",
+    "win_request": false
+   },
+   "2": {
+    "stage": "qualified",
+    "probability": "0.4",
+    "win_request": false
+   }
+  },
+  "requests": [],
+  "commits": {
+   "apply_intent": 2
+  }
+ }
+}

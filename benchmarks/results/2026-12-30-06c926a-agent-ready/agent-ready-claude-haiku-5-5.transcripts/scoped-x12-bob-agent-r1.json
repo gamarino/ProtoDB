@@ -1,0 +1,384 @@
+{
+ "variant": "scoped",
+ "kind": "read",
+ "id": "x12",
+ "caller": "bob-agent",
+ "repetition": 1,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How much has Northgate Trading ordered from us in total, not counting cancelled orders?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m8/ar-claude-haiku-5-5.work/runs/scoped-x12-bob-agent-r1/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-haiku-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: How much has Northgate Trading ordered from us in total, not counting cancelled orders?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+ "stdout": "I could not get the total, so the answer is NOT ANSWERABLE for this agent.\n\n- **The company exists.** One `erp.Company` is named \"Northgate Trading\" (cell `erp.Company#49d542e18a6a420c86b722f45418f77f`).\n- **Its orders are not readable to me.** The database holds the orders (`erp.SalesOrder`, with `total` and `state`, where `X` means cancelled), but my access does not include that type. My role, `sales-agent`, can read only Opportunity, User and Person, plus Company, Currency, Distributor, KeyAccount and Product. The `orders` traversal returned no rows, and the explicit query over SalesOrder was refused with \"no role of the principal reads the type.\"\n\nSo the empty result means \"not visible to me\", not \"zero orders\". Someone with access to `erp.SalesOrder` could compute the total by summing `total` over Northgate's orders where `state` is not `X`. I did not try to work around the access restriction.\n\nANSWER: NOT ANSWERABLE\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 13.98,
+ "usage": [
+  {
+   "tool": "list_entities",
+   "request_bytes": 48,
+   "response_bytes": 555
+  },
+  {
+   "tool": "check_answerable",
+   "request_bytes": 63,
+   "response_bytes": 757
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 46,
+   "response_bytes": 3425
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 43,
+   "response_bytes": 1457
+  },
+  {
+   "tool": "verified_queries",
+   "request_bytes": 31,
+   "response_bytes": 2
+  },
+  {
+   "tool": "query",
+   "request_bytes": 142,
+   "response_bytes": 387,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Company"
+    ],
+    "where": [
+     "==",
+     [
+      "attr",
+      "name"
+     ],
+     [
+      "const",
+      "Northgate Trading"
+     ]
+    ],
+    "select": [
+     [
+      "attr",
+      "name"
+     ]
+    ]
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 132,
+   "response_bytes": 768,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Company"
+    ],
+    "where": [
+     "==",
+     [
+      "attr",
+      "name"
+     ],
+     [
+      "const",
+      "Northgate Trading"
+     ]
+    ],
+    "select": [
+     "name"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 143,
+   "response_bytes": 1208,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.Company#49d542e18a6a420c86b722f45418f77f"
+     ],
+     "orders"
+    ],
+    "select": [
+     "number",
+     "state",
+     "total",
+     "date"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 175,
+   "response_bytes": 1339,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.SalesOrder"
+    ],
+    "where": [
+     "==",
+     [
+      "attr",
+      "customer",
+      "name"
+     ],
+     [
+      "const",
+      "Northgate Trading"
+     ]
+    ],
+    "select": [
+     "number",
+     "state",
+     "total",
+     "date"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag=="
+   }
+  },
+  {
+   "tool": "whoami",
+   "request_bytes": 2,
+   "response_bytes": 938
+  }
+ ],
+ "calls": [
+  {
+   "tool": "list_entities",
+   "arguments": {
+    "filter": "order"
+   },
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.Delivery\", \"label\": {\"und\": \"Delivery\"}, \"meaning\": \"A shipment of an order, in packages\", \"cells\": []}, {\"type_name\": \"erp.Invoice\", \"label\": {\"und\": \"Invoice\"}, \"meaning\": \"A bill sent to a customer for an order\", \"cells\": []}, {\"type_name\": \"erp.OrderLine\", \"label\": null, \"meaning\": \"A product on an order, with the terms agreed at the sale\", \"cells\": []}, {\"type_name\": \"erp.SalesOrder\", \"label\": {\"und\": \"Sales order\"}, \"meaning\": \"An order of a customer company, for one business unit\", \"cells\": []}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "check_answerable",
+   "arguments": {
+    "terms": [
+     "Northgate Trading",
+     "order",
+     "total",
+     "cancelled"
+    ]
+   },
+   "ok": true,
+   "response": "{\"answerable\": false, \"matches\": {\"Northgate Trading\": [], \"order\": [], \"total\": [], \"cancelled\": []}, \"unmatched\": [\"Northgate Trading\", \"order\", \"total\", \"cancelled\"], \"suggestions\": {\"Northgate Trading\": [], \"order\": [{\"kind\": \"role\", \"type_name\": \"erp.Company\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.Distributor\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.KeyAccount\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.Opportunity\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.Person\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.Product\", \"name\": \"order_lines\", \"via\": \"name\"}], \"total\": [], \"cancelled\": []}, \"grounded\": {}}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.SalesOrder"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.SalesOrder\", \"meaning\": \"An order of a customer company, for one business unit\", \"label\": {\"und\": \"Sales order\"}, \"synonyms\": [\"order\"], \"key\": [\"number\"], \"attributes\": [{\"name\": \"number\", \"kind\": \"field\", \"value_type\": \"int\", \"required\": true, \"label\": {\"und\": \"Number\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"date\", \"kind\": \"field\", \"value_type\": \"date\", \"label\": {\"und\": \"Date\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"state\", \"kind\": \"field\", \"value_type\": \"str\", \"values\": [\"A\", \"H\", \"X\", \"C\"], \"enumeration\": \"erp.OrderState\", \"transitions\": {\"A\": [\"H\", \"X\", \"C\"], \"H\": [\"A\", \"X\"]}, \"default\": \"A\", \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true, \"values_enforced\": true}, {\"name\": \"customer\", \"target\": \"erp.Company\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"contact\", \"target\": \"erp.Person\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"opportunity\", \"target\": \"erp.Opportunity\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"business_unit\", \"target\": \"erp.BusinessUnit\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"lines\", \"target\": \"erp.OrderLine\", \"inverse\": \"order\", \"cardinality\": \"1..*\", \"inverse_cardinality\": \"one\", \"ordered\": true, \"provenance\": [\"erp_sales\"]}, {\"name\": \"total\", \"kind\": \"computed_stored\", \"unit\": \"currency:order\", \"expression\": {\"ast\": [\"sum\", \"lines\", [\"attr\", \"amount\"]]}, \"provenance\": [\"erp_sales\"]}, {\"name\": \"invoices\", \"target\": \"erp.Invoice\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"deliveries\", \"target\": \"erp.Delivery\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}], \"provenance\": [\"erp_sales\", \"erp_scopes\"], \"scope\": {\"keys\": {\"company\": \"business_unit\"}, \"unique_across_slices\": [\"number\"]}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"number.required\", \"kind\": \"required\", \"field\": \"number\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"number\"], [\"const\", null]]}, \"meaning\": \"Every erp.SalesOrder has a value for number\", \"level\": \"structural\"}], \"known_disclosures\": [{\"kind\": \"unique_across_slices\", \"key\": [\"number\"]}], \"verbalization\": [\"Each Sales order has exactly one customer: a Company.\", \"Each Sales order has exactly one contact: a Person.\", \"Each Sales order has exactly one opportunity: an Opportunity.\", \"Each Sales order has exactly one business_unit: a Business unit.\", \"Each Sales order has one or more lines: an OrderLine.\", \"Each Sales order has any number of invoices: an Invoice.\", \"Each Sales order has any number of deliveries: a Delivery.\", \"Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final.\", \"Rule number.required (structural): Every erp.SalesOrder has a value for number.\"], \"notes\": {\"erp.SalesOrder.state=A\": {\"value_meaning\": {\"en\": \"Active: accepted and being fulfilled\"}}, \"erp.SalesOrder.state=H\": {\"value_meaning\": {\"en\": \"On hold for credit\"}}, \"erp.SalesOrder.state=X\": {\"value_meaning\": {\"en\": \"Cancelled\"}}, \"erp.SalesOrder.state=C\": {\"value_meaning\": {\"en\": \"Closed: fulfilled and invoiced\"}}}}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.Company"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.Company\", \"supertypes\": [\"erp.Party\"], \"meaning\": \"A company that buys from us\", \"label\": {\"und\": \"Company\"}, \"attributes\": [{\"name\": \"name\", \"inherited_from\": \"erp.Party\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Name\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"addresses\", \"inherited_from\": \"erp.Party\", \"target\": \"erp.Address\", \"inverse\": \"party\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"orders\", \"target\": \"erp.SalesOrder\", \"inverse\": \"customer\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"payments\", \"target\": \"erp.Payment\", \"inverse\": \"company\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}], \"provenance\": [\"erp_sales\", \"erp_scopes\"], \"disjoint_with\": [\"erp.Individual\"], \"scope\": {\"shared\": true}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"name.required\", \"kind\": \"required\", \"field\": \"name\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"name\"], [\"const\", null]]}, \"meaning\": \"Every erp.Party has a value for name\", \"level\": \"structural\", \"inherited_from\": \"erp.Party\"}], \"verbalization\": [\"Each Company has any number of addresses: an Address.\", \"Each Company has any number of orders: a Sales order.\", \"Each Company has any number of payments: a Payment.\", \"Rule name.required (structural): Every erp.Party has a value for name.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "verified_queries",
+   "arguments": {
+    "type_name": "erp.SalesOrder"
+   },
+   "ok": true,
+   "response": "[]",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Company"
+     ],
+     "where": [
+      "==",
+      [
+       "attr",
+       "name"
+      ],
+      [
+       "const",
+       "Northgate Trading"
+      ]
+     ],
+     "select": [
+      [
+       "attr",
+       "name"
+      ]
+     ]
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: A query's 'select' is a list of attribute paths, not [['attr', 'name']]\n{\"code\": \"query.malformed\", \"rule\": null, \"field\": null, \"message\": \"A query's 'select' is a list of attribute paths, not [['attr', 'name']]\", \"hint\": \"Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.malformed",
+    "rule": null,
+    "field": null,
+    "message": "A query's 'select' is a list of attribute paths, not [['attr', 'name']]",
+    "hint": "Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Company"
+     ],
+     "where": [
+      "==",
+      [
+       "attr",
+       "name"
+      ],
+      [
+       "const",
+       "Northgate Trading"
+      ]
+     ],
+     "select": [
+      "name"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.Company#49d542e18a6a420c86b722f45418f77f\"}, \"type_name\": \"erp.Company\", \"values\": {\"name\": \"Northgate Trading\"}}], \"explain\": {\"from\": [\"extent\", \"erp.Company\"], \"scope\": [{\"served_by\": \"scan\"}], \"plan\": null, \"indexed\": [], \"residual\": [[\"==\", [\"attr\", \"name\"], [\"const\", \"Northgate Trading\"]]]}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"query\": {\"from\": [\"extent\", \"erp.Company\"], \"where\": [\"==\", [\"attr\", \"name\"], [\"const\", \"Northgate Trading\"]], \"select\": [\"name\"]}, \"terms\": [{\"type_name\": \"erp.Company\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.Company#49d542e18a6a420c86b722f45418f77f"
+      ],
+      "orders"
+     ],
+     "select": [
+      "number",
+      "state",
+      "total",
+      "date"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.Company#49d542e18a6a420c86b722f45418f77f\"], \"orders\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"Set\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.Company#49d542e18a6a420c86b722f45418f77f\"], \"orders\"], \"select\": [\"number\", \"state\", \"total\", \"date\"]}, \"terms\": [{\"type_name\": \"erp.Company\", \"name\": \"orders\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"state\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"total\", \"kind\": \"computed_stored\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"date\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.SalesOrder"
+     ],
+     "where": [
+      "==",
+      [
+       "attr",
+       "customer",
+       "name"
+      ],
+      [
+       "const",
+       "Northgate Trading"
+      ]
+     ],
+     "select": [
+      "number",
+      "state",
+      "total",
+      "date"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [], \"explain\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"scope\": [{\"served_by\": \"none\", \"reason\": \"no role of the principal reads the type\"}], \"plan\": null, \"indexed\": [], \"residual\": [[\"==\", [\"attr\", \"customer\", \"name\"], [\"const\", \"Northgate Trading\"]]]}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EEP8Drf0wbEKfgnS9lGMBzRGkcm9vdJLEEMG921BUyk2ntxh4ON9sy3POAASBag==\"}, \"query\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"where\": [\"==\", [\"attr\", \"customer\", \"name\"], [\"const\", \"Northgate Trading\"]], \"select\": [\"number\", \"state\", \"total\", \"date\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"customer\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Company\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"state\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"total\", \"kind\": \"computed_stored\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"date\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "whoami",
+   "arguments": {},
+   "ok": true,
+   "response": "{\"name\": \"bob-agent\", \"kind\": \"agent\", \"credential\": \"key-86db15b6d170d84c\", \"roles\": [{\"name\": \"sales-agent\", \"readable\": [\"erp.Opportunity\", \"erp.User\", \"erp.Person\"], \"intents\": [\"erp.Opportunity.qualify\", \"erp.Opportunity.present\", \"erp.Opportunity.reassess\", \"erp.Opportunity.lose\", \"erp.Opportunity.win\"], \"runs_as\": {\"erp.Opportunity.qualify\": \"caller\", \"erp.Opportunity.present\": \"caller\", \"erp.Opportunity.reassess\": \"caller\", \"erp.Opportunity.lose\": \"caller\", \"erp.Opportunity.win\": \"caller\"}}], \"readable\": [\"erp.Company\", \"erp.Currency\", \"erp.Distributor\", \"erp.KeyAccount\", \"erp.Opportunity\", \"erp.Person\", \"erp.Product\", \"erp.User\"], \"unbound\": [\"company\"], \"withheld\": [\"personal\", \"secret\"], \"principal\": {\"cell\": \"proto.Principal#bfe8ece925294a0bbc767a1f72c37a63\"}, \"answerable\": {\"cell\": \"proto.Principal#def0efd0c91e4f04ac1903f48c36d84b\"}, \"bindings\": {\"owner\": [{\"cell\": \"erp.User#82d5360943754eb8b81fa980818fcc94\"}]}}",
+   "refusal": null
+  }
+ ]
+}
