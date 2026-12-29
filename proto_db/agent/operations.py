@@ -1148,7 +1148,7 @@ OPEN_PROPOSALS_LIMIT = 100
 
 @_boundary("propose")
 def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
-            max_open: int = OPEN_PROPOSALS_LIMIT) -> dict:
+            max_open: int = OPEN_PROPOSALS_LIMIT, dry_run: bool = False) -> dict:
     """Write ``statement`` (``kind``, ``subject``, ``value`` and optionally ``qualifiers``, ``evidence`` and
     ``reason``; typed values as :func:`from_json` reads them) as a statement ``proposed`` under ``attribution``,
     and answer ``{"id"}``.  The only write of the agent interface: a status, a ``supersedes`` or any other field
@@ -1161,7 +1161,24 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
     more is refused, saying that a person makes room by accepting or withdrawing one.  The count reads the
     statements of the version the proposal commits on, and a proposal's commit conflicts with any concurrent
     statement write (it holds the statements root), so two proposals of one attribution never both pass the
-    count.  A program writing through :class:`~proto_db.semantic.session.SemanticSession` is not capped."""
+    count.  A program writing through :class:`~proto_db.semantic.session.SemanticSession` is not capped.
+
+    With ``dry_run`` (W3, D137) nothing is written: the answer is ``{"dry_run": true, "version": {"number", "ref"},
+    "refusal"}``, the version read and the refusal the real call would meet on it (``None``: the proposal would be
+    stored), served inside the caller's scope as :func:`refusal` serves one.  Every check of the real call is made, the
+    open proposals are counted as for it, and the proposal's commit is evaluated by
+    :meth:`~proto_db.transactions.Database.dry_run` (:func:`_dry_proposal`)."""
+    if type(dry_run) is not bool:
+        raise _refuse("argument.invalid", f"dry_run is true or false, not {dry_run!r}")
+    if dry_run:
+        return _dry_proposal(db, statement, attribution=attribution, raw=raw, max_open=max_open)
+    _check_proposal(statement, raw=raw, max_open=max_open)
+    return {"id": db.run(lambda tr: _proposed(tr, statement, attribution, max_open), attribution=attribution,
+                         principal=_caller())}
+
+
+def _check_proposal(statement, *, raw: bool, max_open: int) -> None:
+    """The checks of a proposal's call that read nothing: the mode, the limit and the statement's fields."""
     if raw:
         raise _refuse("mode.not_available", "Raw mode has no semantic catalog: there is nothing to propose a "
                                             "statement about")
@@ -1182,13 +1199,38 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
             f"A proposal takes only the fields {sorted(_PROPOSAL_FIELDS)}; {', '.join(map(repr, unexpected))} "
             f"{'is' if len(unexpected) == 1 else 'are'} not one of them (a proposal's status and attribution are "
             f"never the proposer's to state)", field=str(unexpected[0]))
-    fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
 
-    def write(tr):
-        session = semantic(tr)     # unscoped: a proposal writes a statement; the caller is the commit's principal
-        _check_open_proposals(session, attribution, max_open)
-        return session.propose(statement["kind"], statement["subject"], statement["value"], **fields)
-    return {"id": db.run(write, attribution=attribution, principal=_caller())}
+
+def _proposed(tr, statement: Mapping, attribution: Mapping, max_open: int) -> str:
+    """The proposal's write in ``tr``: the count of the attribution's open proposals, then the statement; its id."""
+    fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
+    session = semantic(tr)     # unscoped: a proposal writes a statement; the caller is the commit's principal
+    _check_open_proposals(session, attribution, max_open)
+    return session.propose(statement["kind"], statement["subject"], statement["value"], **fields)
+
+
+def _dry_proposal(db, statement: Mapping, *, attribution: Mapping, raw: bool, max_open: int) -> dict:
+    """The dry run of a proposal (see :func:`propose`; W3, D137).  A failure that is not a refusal (the storage, a
+    corruption) is the call's, reported content-free as always; a conflict the dry run answers is served as the
+    boundary reports one, content-free.  A proposal writes a statement and no entity, so its
+    commit has no report and logs no warning: the answer carries neither."""
+    caller = _caller()
+    try:
+        _check_proposal(statement, raw=raw, max_open=max_open)
+        answer = db.dry_run(lambda tr: _proposed(tr, statement, attribution, max_open), attribution=attribution,
+                            principal=caller)
+    except Exception as failure:     # noqa: BLE001 -- a refusal is the answer's; anything else is the call's
+        if not is_evaluation_failure(failure):
+            raise
+        error, answer = failure, None
+    else:
+        error = answer.error
+    if error is not None and is_evaluation_failure(error) and coded(error) is None:
+        refused(error, _DEFAULTS["propose"])
+    version = _version(_snapshot(db)) if answer is None else {
+        "number": answer.version, "ref": base64.b64encode(answer.ref).decode("ascii")}
+    return {"dry_run": True, "version": version,
+            "refusal": None if error is None else refusal(error, db=db, principal=caller)}
 
 
 def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:

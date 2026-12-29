@@ -596,12 +596,14 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "name (such as acme.service.Visit), value {\"supertypes\"?: [type name, ...], \"elements\": "
                      "[fields, computed attributes by expression, roles, rules], \"entity\"?: {\"meaning\", "
                      "\"label\", ...}}.  Answers {\"id\"}.  The proposal changes nothing anyone reads until "
-                     "accepted.")
+                     "accepted.  With dry_run true nothing is written: the answer is {\"dry_run\": true, \"version\", "
+                     "\"refusal\"}, the refusal the proposal would meet on the version read (null: it would be "
+                     "stored), so you can correct a proposal before making it.")
         @recorded_limited
-        def propose(statement: dict) -> str:
+        def propose(statement: dict, dry_run: bool = False) -> str:
             return _dump(follow(lambda: scoped(operations.propose)(db, operations.from_json(statement), raw=raw, attribution={
                 "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"},
-                max_open=max_open_proposals)))
+                max_open=max_open_proposals, dry_run=dry_run)))
 
     @server.tool(name="check_answerable",
                  description=_BASELINE_CHECK_ANSWERABLE_HELP if baseline else _CHECK_ANSWERABLE_HELP)

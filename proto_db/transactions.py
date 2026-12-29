@@ -161,6 +161,16 @@ Commit protocol (D34 as amended by D73; spec section 8, R64, R65)
        lock is best-effort and a failure there is logged.  On the failure path a lock-release error is
        logged too, so it never masks the original error.
 
+    Before step 2 the commit evaluates what only the commit checks, outside every lock and
+    while the transaction is active (``Transaction._evaluate_commit``): the scope index, the
+    semantic checks and the commit report, the principal.
+
+Dry run (W3, D134 to D137)
+    :meth:`Database.dry_run` runs that evaluation, then steps 2 and 3 on the snapshot, in
+    memory, without saving anything (``_prepare_commit(persist=False)``): the saves of steps 2, 3
+    and 5 are the only appends before publication, so it appends nothing, publishes nothing
+    and never takes the root lock.  Its transaction is never committed.
+
 Thread safety
     :class:`ObjectSpace` and :class:`Database` are shared freely between threads; any
     number of transactions may run concurrently.  A :class:`Transaction` is meant for
@@ -3051,6 +3061,76 @@ class Database:
             _RUN.kept_group = outer_kept
 
 
+    def dry_run(self, fn: Callable[["Transaction"], Any], *, attribution: Optional[Mapping[str, str]] = None,
+                principal=None) -> "DryRun":
+        """Run ``fn(tr)`` in a fresh transaction and evaluate everything its commit would, without publishing and
+        without writing (W3, D134 to D137); return a :class:`~proto_db.dryrun.DryRun`: ``fn``'s result, the commit
+        report and the audit reports the commit would store, the warnings it logs, the refusal (``error``, and
+        ``refusal`` in the shape of D113) and the version of the snapshot it ran on.
+
+        The evaluation is the commit's own (:meth:`Transaction._evaluate_commit`, then the build on the snapshot,
+        in memory: :meth:`Transaction._dry_commit`): what ``fn``'s semantic operations check as they run, the scope
+        index the commit keeps, the audit of what it makes stricter (a promotion, an install, the conversion of a
+        migration it accepts, D106), the maintained aggregates, the cardinality and keys of what it wrote, the
+        warned and audited rules, the principal it is made as, and the merge of the module list, the catalog and
+        the statements.  On the same snapshot, without a concurrent commit, the real commit (``run`` with the same
+        ``fn``, ``attribution`` and ``principal``) is refused, or reports, exactly as the dry run says.  After a
+        concurrent commit it may merge or conflict instead (P2, P4): the answer is as of ``version``.
+
+        Nothing is published and no byte is appended to the storage (the commit's saves are the only steps left
+        out); nothing is consumed (no counter, no key; the statements and reports the commit would record are
+        recorded by no one); the root is never taken, so a dry run never delays a real commit.  ``fn`` gets a
+        transaction whose ``dry_run`` is true and whose :meth:`~Transaction.commit` is refused
+        (``ProtoUserError``); if it aborts the transaction itself, the answer says it commits nothing.  Work ``fn``
+        does in other transactions (another ``run``) is its own, and is not dry.
+
+        A refusal (``ProtoValidationError``, among them a declared rule's ``ProtoConstraintError`` and a scope
+        refusal; ``ProtoUserError``; ``ProtoNotSupportedError``; a ``ProtoConflictError`` ``fn`` raises) is the
+        answer's.  Any other exception propagates, as it does from :meth:`run`: a failure of the storage, a corruption
+        or a closed space means the dry run could not evaluate, not that the commit would be refused.  Nothing is
+        retried."""
+        from .dryrun import DryRun, captured_warnings
+        from .catalog.atoms import audit_reports, commit_report_root, commit_reports
+        self._space._check_open()
+        tr = None
+        result = objects = error = None
+        with captured_warnings() as warnings:
+            try:
+                tr = Transaction(self, attribution=attribution, principal=principal, dry=True)
+                token = set_reader(tr)
+                try:
+                    result = fn(tr)
+                finally:
+                    reset_reader(token)
+                if tr.is_active:
+                    objects = tr._dry_commit()
+            except _DRY_RUN_REFUSALS as e:
+                if isinstance(e, ProtoClosedError):
+                    raise
+                error, result, objects = e, None, None
+            finally:
+                if tr is not None and tr.is_active:
+                    tr.abort()
+            if tr is None:
+                probe = self.new_transaction()
+                version, ref = probe._db_root.version, probe.snapshot_ref
+                probe.abort()
+            else:
+                version, ref = tr._db_root.version, tr.snapshot_ref
+            reports, audits = [], {}
+            if objects is not None:
+                reports = commit_reports(commit_report_root(objects))
+                if tr._audit_reports:
+                    audits = {rule: report for rule, report in audit_reports(reports_value(objects.get_at(
+                        REPORTS_ROOT, None))).items() if rule in tr._audit_reports}
+        return DryRun(result=result, version=version, ref=ref, reports=reports, audits=audits,
+                      warnings=tuple(warnings), error=error, publishes=objects is not None)
+
+
+#: What :meth:`Database.dry_run` answers as the commit's refusal (D134); ``ProtoClosedError`` excepted.
+_DRY_RUN_REFUSALS = (ProtoValidationError, ProtoUserError, ProtoNotSupportedError, ProtoConflictError)
+
+
 # -- Transaction ------------------------------------------------------------------------------
 
 class Transaction:
@@ -3095,8 +3175,10 @@ class Transaction:
 
     """
 
-    def __init__(self, database: Database, *, attribution: Optional[Mapping[str, str]] = None, principal=None):
-        """Start a transaction on ``database``'s current snapshot (use :meth:`Database.new_transaction`)."""
+    def __init__(self, database: Database, *, attribution: Optional[Mapping[str, str]] = None, principal=None,
+                 dry: bool = False):
+        """Start a transaction on ``database``'s current snapshot (use :meth:`Database.new_transaction`; ``dry``:
+        the transaction of :meth:`Database.dry_run`)."""
         # Checked and copied first: the commit builds the Attribution record from it, under the root lock.
         self._attribution = _checked_attribution(attribution)
         # W5 (D117): who the commit is made as.  Given here, it is resolved on first use (it reads the principal's
@@ -3206,6 +3288,7 @@ class Transaction:
         # for the transaction's life, so only its own installs change it (review Important 3).
         self._registry_memo: Optional[tuple] = None
         self._prebuild_error: Optional[ProtoDBError] = None     # a registry the commit could not build
+        self._dry = dry      # a dry run's transaction (D134): never committed, its evaluation writes nothing
     @property
     def _linearizations(self) -> BoundedCache:
         """The linearizations of parents tuples for objects whose context is this transaction:
@@ -4453,13 +4536,11 @@ class Transaction:
         thread, and is refused (``ProtoUserError``, the transaction stays active) inside one of
         this thread.
         """
+        if self._dry:
+            raise ProtoUserError("A dry run's transaction is never committed: Database.dry_run evaluates its commit "
+                                 "when the function returns")
         with self._lock:
-            if (self._raw_cells or self._semantic_pending) and not self._semantic_depth and self._state == _ACTIVE:
-                self._keep_scope_index()
-            if self._semantic_touched or self._statements_change:
-                self._check_semantic_commit()
-            if self._principal_given is not None:
-                _ = self.principal      # resolved while the transaction reads (W5, D117): its record is a precondition
+            self._evaluate_commit()
             self._end("commit")
             committed = False
             try:
@@ -4467,6 +4548,59 @@ class Transaction:
                 committed = True
             finally:
                 self._state = _COMMITTED if committed else _ABORTED
+
+    def _evaluate_commit(self) -> None:
+        """Under the lock, while the transaction is active and outside the root lock: what the commit evaluates before
+        it ends the active state, the same for a commit and a dry run (D134).  The scope index it keeps (D119), the
+        semantic checks and the commit report (the audit of what it makes stricter, cardinality, keys, the warned and
+        audited rules; :meth:`_check_semantic_commit`) and the principal it is made as (W5, D117)."""
+        if (self._raw_cells or self._semantic_pending) and not self._semantic_depth and self._state == _ACTIVE:
+            self._keep_scope_index()
+        if self._semantic_touched or self._statements_change:
+            self._check_semantic_commit()
+        if self._principal_given is not None:
+            _ = self.principal      # resolved while the transaction reads (W5, D117): its record is a precondition
+
+    @property
+    def dry_run(self) -> bool:
+        """Whether this is the transaction of a dry run (:meth:`Database.dry_run`): it is never committed, and its
+        evaluation writes nothing.  A write that records state of its own at commit (an idempotency key, W4) reads
+        it here: a dry run reads what is recorded and records nothing (D136)."""
+        return self._dry
+
+    def _dry_commit(self) -> Optional[Dictionary]:
+        """The commit's evaluation without its effect (D134): :meth:`_evaluate_commit`, then the build of
+        :meth:`_commit` on the snapshot, in memory, as the pre-pass builds on the root it read: the preparation
+        without its saves (:meth:`_prepare_commit` with ``persist=False``) and the candidate maps
+        (:meth:`_applied_maps`).  No atom is saved, no lock but the transaction's is taken, nothing is published.
+        Returns the candidate root map (``None``: nothing to publish, R23); a refusal propagates.  The transaction
+        ends aborted either way."""
+        with self._lock:
+            try:
+                self._evaluate_commit()
+                self._end("commit")
+                if not self._writes and not self._mwrites and not self._audit_reports and not self._notes_pending \
+                        and not self._registry_pending():
+                    return None
+                self._prepare_commit(persist=False)
+                plan = self._write_plan(self._db_root.objects, True)
+                for _ in range(_IMPORT_ROUNDS):
+                    self._import_needed = None
+                    reader = set_reader(self)
+                    try:
+                        with _registry.no_builds():
+                            applied = self._applied_maps(self._db_root, plan)
+                    finally:
+                        reset_reader(reader)
+                    if applied is not None:
+                        return applied[0]
+                    with _released(self._lock):
+                        self._import_for_commit(self._import_needed)
+                raise ProtoConflictError(
+                    f"Modules were installed concurrently through {_IMPORT_ROUNDS} attempts of this dry run; retry it")
+            finally:
+                self._state = _ABORTED
+                self._catch_ups = {}
 
     def _commit(self) -> None:
         """The commit protocol of spec section 8: close (R23: nothing to publish ends here; module
@@ -4522,21 +4656,24 @@ class Transaction:
                     self._database.name, self._recorded,
                     self._recorded[-1] if published or unknown else None)
 
-    def _prepare_commit(self) -> None:
+    def _prepare_commit(self, *, persist: bool = True) -> None:
         """The preparation phase (spec section 8 phase 2), without the space root: the index keys
         of the intentions (:meth:`_prepare_writes`), every written atom persisted, and the
-        registries resolution may need built (outside every lock)."""
+        registries resolution may need built (outside every lock).  A dry run (D134) passes
+        ``persist=False``: the same preparation, with no atom saved."""
         # A linked collection persisted other than as its own root's linked write depends on its
         # whole source root (final review C1): recorded first, so the preparation of the linked
         # writes, the pre-pass and delta validation all see the unit.
         self._persisting_links = True
         try:
             self._record_linked_values()
-            self._save_written(containers=True)
+            if persist:
+                self._save_written(containers=True)
         finally:
             self._persisting_links = False
         self._prepare_writes()
-        self._save_written()            # versions the preparation rebuilt; the rest are saved
+        if persist:
+            self._save_written()        # versions the preparation rebuilt; the rest are saved
         # In cluster mode the round's replication makes every record of the round durable with
         # one local sync (D50); no flush per transaction.
         with _released(self._lock):

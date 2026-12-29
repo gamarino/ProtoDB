@@ -54,6 +54,11 @@ _DESCRIBE = {**_CATALOG_FIELDS,
              # Raw mode only: counts of the stored records of a type.
              "cells": REFUSED, "records": REFUSED}
 
+#: The fields of a refusal (D113).  Its code, rule, field, hint and retry are fixed or declared text (model); what it
+#: says about records (the message of an evaluation failure, the entity, the values) is served inside the slice.
+REFUSAL: dict = {"code": MODEL, "rule": MODEL, "field": MODEL, "hint": MODEL, "retry": MODEL, "message": SCOPED,
+                 "entity": SCOPED, "values": SCOPED}
+
 #: Every argument and every answer field of every agent tool (see the module docstring).  ``raw`` is refused for a
 #: scoped caller in every tool: raw mode reads the stored structure, and scopes are declarations of the catalog.
 TOOLS: dict = {
@@ -76,8 +81,10 @@ TOOLS: dict = {
         "answer": {"[]": MODEL},
     },
     "propose": {
-        "arguments": {"statement": MODEL, "attribution": MODEL, "raw": REFUSED, "max_open": MODEL},
-        "answer": {"id": MODEL},
+        "arguments": {"statement": MODEL, "attribution": MODEL, "raw": REFUSED, "max_open": MODEL, "dry_run": MODEL},
+        # A dry run (D137) answers the version it read and the refusal the real call would meet, a refusal's fields
+        # classified as every refusal's are.
+        "answer": {"id": MODEL, "dry_run": MODEL, "version": MODEL, "refusal": REFUSAL},
     },
     "check_answerable": {
         "arguments": {"terms": MODEL, "raw": REFUSED, "baseline": MODEL},
@@ -102,11 +109,6 @@ TOOLS: dict = {
                    "roles": SCOPED, "readable": SCOPED, "bindings": SCOPED, "unbound": SCOPED, "withheld": MODEL},
     },
 }
-
-#: The fields of a refusal (D113).  Its code, rule, field, hint and retry are fixed or declared text (model); what it
-#: says about records (the message of an evaluation failure, the entity, the values) is served inside the slice.
-REFUSAL: dict = {"code": MODEL, "rule": MODEL, "field": MODEL, "hint": MODEL, "retry": MODEL, "message": SCOPED,
-                 "entity": SCOPED, "values": SCOPED}
 
 
 class Unscoped:
