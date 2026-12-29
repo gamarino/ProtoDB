@@ -377,3 +377,15 @@ Four items section 8 left, done on this branch after `07665f9`:
    follow file-name order, so `01a` comes after `01`; the text of a link to a chapter is not prose). The chapters it
    flagged were fixed: a glossary chapter corrected where an earlier chapter really teaches the term, a forward use
    reworded in plain words, or an ordinary English word escaped.
+
+Verification of the follow-up, at `46fdc79`, with the free-threaded CPython 3.14.6 of the maintainer's venv, run
+serially:
+
+- the documentation tests (`tests/docs`, `tests/unit/test_semantic_tutorial_modules.py`,
+  `tests/integration/test_examples.py`, `tests/static`): 244 passed, 2 skipped (both need a full git checkout);
+- the full suite (`tests/unit tests/property tests/conformance tests/docs tests/contracts tests/static
+  tests/integration/test_examples.py`): 9653 passed, 6 skipped, 6 xfailed, in 32 minutes.
+
+Left open: the library behaviours listed in the second review's record ("What the review found beyond the text"),
+which the chapters now state but the code does not change; and chapter 15, which changed where the enforced stages
+required it, so the parallel branch's edits to it may need a merge.
