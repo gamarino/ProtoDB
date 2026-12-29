@@ -200,6 +200,12 @@ Two accepted statements in force with the same subject, kind and *specificity* a
 reports both and applies neither. Not to be confused with a *write conflict*. Taught in
 [9](09-statements-and-attribution.md).
 
+### confused deputy
+A program with more rights than its caller that the caller uses to reach what the caller may not: an *intent* that
+read every record, applied by an agent of one slice, could copy a figure of another slice into a record the agent
+reads. An intent runs as its caller by default (*runs_as*) so that it cannot be one. Taught in
+[17](17-an-agent-that-acts.md).
+
 ### consumer
 Anything that reads the model to do its work: a program's query, a report, a form, an *agent*, an audit. A
 consumer that reads instead of copying follows every change of the model. Taught in [0](00-why-a-model.md) and
@@ -378,9 +384,9 @@ place, read as of any version, carries notes and may be the target of another re
 ### impact report, impact_report
 What a proposed change of the model would move, on the current data: the verified queries that answer differently,
 with their figures before and after, the rules that gain offenders, the types whose scope changes, the *principals*
-whose visible slice widens, the intents whose agent mode changes, what a migration converts or fails on, and what
-the commit would say. `impact_report(db, change)` computes it by one *dry run of a write*, names the version it read
-and stores nothing; it runs within a budget, lists in `not_run` what it did not compute, and never shows a partial
+whose visible slice widens, the intents whose agent mode changes or that come to run as their definer (*runs_as*),
+what a migration converts or fails on, and what the commit would say. `impact_report(db, change)` computes it by one
+*dry run of a write*, names the version it read and stores nothing; it runs within a budget, lists in `not_run` what it did not compute, and never shows a partial
 figure. An agent asks for it with `propose(impact=True)` or the `impact` tool and reads its part only. Taught in
 [17a](17a-reviewing-a-proposal.md).
 
@@ -392,7 +398,7 @@ install that would make stored data violate the model is refused by its *audit*.
 ### intent
 A method of the model with a meaning and a precondition (`requires`), invoked by name; the model's statement of
 how an entity should change. Taught in [4](04-validation-and-intents.md); applied by a *principal* whose roles open
-it, with its *agent mode*, in [17](17-an-agent-that-acts.md).
+it, with its *agent mode* and *runs_as*, in [17](17-an-agent-that-acts.md).
 
 ### intent request
 The record (`proto.IntentRequest`) of an agent asking a person to apply an *intent* declared `propose`: the target, the
@@ -601,6 +607,13 @@ A *statement* that exempts one entity from an operational rule, with a reason. A
 Taught in [10](10-rules-and-reports.md).
 
 ## S
+
+### runs_as
+Whose rights an *intent*'s code reads with when a *principal* applies it, declared with `@intent(..., runs_as=...)`:
+`"caller"` (the default: its `get`, navigation and the aggregates it reads see only the principal's slice) or
+`"definer"` (it reads every record, as the module that declares it would; an explicit escalation, listed by
+`describe`, `intents` and `whoami`). In both, what it writes is checked against every record. Taught in
+[17](17-an-agent-that-acts.md).
 
 ### scope declaration, scoped session
 A type's declaration (`__scope__ = Scope(...)`) of which stored value puts a record in a slice: a key per

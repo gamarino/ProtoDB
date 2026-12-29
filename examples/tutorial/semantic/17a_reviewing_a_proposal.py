@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 17a-reviewing-a-proposal.md, line 69 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 70 ----------------------------------------
 import importlib.util
 import os
 import tempfile
@@ -90,7 +90,7 @@ _expect("""
 14
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 116 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 117 ----------------------------------------
 cfo = {"agent": "cfo", "activity": "credit policy"}
 
 def redefine(tr):
@@ -114,13 +114,13 @@ refused: None | would commit: True
 newest version still 14
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 148 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 149 ----------------------------------------
 print([report[section] for section in ("rules", "scopes", "principals", "intents", "migrations")])
 _expect("""
 [[], [], [], [], []]
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 163 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 164 ----------------------------------------
 from proto_db.agent import operations
 from proto_db.agent.mcp_server import find_principal
 
@@ -140,7 +140,7 @@ How many orders are on hold? None {'rows': [{'count': 1}]}
 withheld from the agent: ['acceptance', 'rules', 'migrations']
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 190 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 191 ----------------------------------------
 proposal = answer["id"]
 full = impact_report(db, proposal)
 [entry] = full["verified_queries"]
@@ -149,14 +149,14 @@ _expect("""
 True {'rows': [{'count': 2}]} None
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 208 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 209 ----------------------------------------
 db.run(lambda tr: semantic(tr).accept(proposal), attribution=dana)
 print(len(semantic(db.snapshot_at(db.history()[0])).verified_queries("erp.SalesOrder")))
 _expect("""
 2
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 224 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 225 ----------------------------------------
 def open_deals(tr):
     tr.install_module("erp_actions")
     s = semantic(tr)
@@ -178,7 +178,7 @@ public-reader [('erp.Opportunity', 'readable')] []
 south-analyst [('erp.Opportunity', 'readable')] []
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 257 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 258 ----------------------------------------
 starved = impact_report(db, open_deals, attribution=access, records=1)
 print(len(starved["intents"]), len(starved["principals"]), "| complete:", starved["complete"])
 print(sorted({(entry["section"], entry["reason"]) for entry in starved["not_run"]}))
@@ -187,7 +187,7 @@ _expect("""
 [('verified_queries', 'budget')]
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 277 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 278 ----------------------------------------
 short = impact_report(db, redefine, attribution=cfo, records=3)
 shown = [entry["question"] for entry in short["verified_queries"]]
 print("shown:", shown, "| unchanged:", len(short["unchanged"]))
@@ -199,7 +199,7 @@ shown: [] | unchanged: 0
 complete: False
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 299 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 300 ----------------------------------------
 def hold(tr):
     s = semantic(tr)
     [order] = s.query({"from": ["extent", "erp.SalesOrder"], "where": ["==", ["attr", "number"], ["const", 101]]},
@@ -216,7 +216,7 @@ _expect("""
 17 1219.10 -> 279.00
 """)
 
-# -- 17a-reviewing-a-proposal.md, line 353 ----------------------------------------
+# -- 17a-reviewing-a-proposal.md, line 354 ----------------------------------------
 space = ObjectSpace(FileStorage(os.path.join(home.name, "demo", "space")),
                     modules_mapping={**build_demo.MAPPING, "erp_actions": "erp_actions"})
 db = space.open_database("erp")

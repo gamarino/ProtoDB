@@ -158,8 +158,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     it reads, the type must declare the intent, a role must open it, a principal of kind `agent` may apply only an
     `allowed` intent, the arguments may name only records it reads, and the `requires` must hold as it reads the
     target. A missing target, one out of scope and an intent no role opens are one refusal, `intent.unavailable`.
-    The intent then runs with every record in view, so its aggregates and every rule its commit checks read all the
-    data; a refusal raised while it runs is told by its code and hint, never by the values it read. Every other write
+    The intent's writes, its aggregates and every rule its commit checks read all the data (what its code reads is
+    the caller's, unless it declares `runs_as="definer"`: D149, below); a refusal raised while it runs is told by its
+    code and hint, never by the values it read. Every other write
     of a scoped session stays refused (`scope.read_only`).
   - The agent interface gains `intents(entity)` (each intent of the type, its mode, whether the caller may apply it
     now and the refusal it would meet), `apply_intent(entity, intent, arguments, dry_run=False, idempotency_key=None)`
@@ -185,6 +186,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the median of 2,000 calls, the best of five rounds), run four times each, interleaved with the code before the
     change, in microseconds per call: before 414.8, 422.9, 422.1, 426.3; after 393.4, 418.6, 402.2, 412.8. The path
     gained one test of the session's principal; every difference is within the run-to-run noise.
+- An intent declares whose rights its body runs with (decision D149, amending D139; agent-ready system of record, step
+  2, M7b; tutorial chapter 17).
+  - `@intent(..., runs_as=...)`: `"caller"` (the default) or `"definer"`; anything else is refused at declaration.
+    Catalogued as the Intent record's `runs_as` (format 9, feature `agent_ready`, conformance vector step 30), omitted
+    at `caller`, so a catalog whose intents state nothing is written byte for byte as before; a free field of the
+    module fold.
+  - Changed: the body of an intent a principal applies now reads in that principal's slice unless the intent declares
+    `runs_as="definer"`. `intent_context().get` reads a record out of the slice as absent, the versions it gives
+    navigate and evaluate in the slice, and a maintained aggregate read on the receiver is computed in the slice, so the
+    body can neither read a hidden record nor copy what one holds into a record the caller reads. Its writes, the
+    propagation of maintained aggregates and every check of the operation and of the commit still read every record,
+    so a rule over records the caller does not read may refuse it, with the same content-free refusal as before. The
+    receiver's stored references stay cell handles. An unscoped session runs every intent as before. A body that read
+    across slices on purpose must now say `runs_as="definer"`; no intent of the tutorial, the demo or the test modules
+    did.
+  - `operations.intents` gives every intent's `runs_as`, `whoami` gives every opened intent's per role, `describe`
+    lists it where it is `definer`, and the impact report lists an intent that comes to run as its definer in its
+    `intents` section with `widens` (beside `runs_as_before` and `runs_as_after`), in the part charged nothing, so it is
+    listed whatever the budget. Classified in the surface table.
+  - The cost of `invoke` by an unscoped caller is unchanged (the demo's `Order.confirm`, in memory, one aborted
+    transaction per call, the median of 2,000 calls, the best of five rounds, four runs interleaved with the code
+    before the change, in microseconds per call): before 544.2, 513.4, 466.7, 481.5; after 524.4, 481.7, 507.0,
+    446.7. A scoped caller's (`bump` applied by a person, 1,000 calls, three runs): before 3768.1, 3307.5, 4134.5;
+    after 3724.2, 3293.6, 3627.1. Every difference is within the run-to-run noise.
 - An impact report on every proposal (decisions D143 to D148; agent-ready system of record, step 2, W10; tutorial page
   17a).
   - `proto_db.semantic.impact.impact_report(db, change, *, attribution=None, records=None, seconds=None,

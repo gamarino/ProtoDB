@@ -389,8 +389,9 @@ reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.r
 - **Agents act through intents.** An intent declares whether an agent may apply it (`allowed`), only ask a person
   for it (`propose`) or neither (`never`, the default); a role lists the intents it opens, and the scope says on
   which records. An agent asks `intents` what applies, `apply_intent` checks everything before the intent runs and
-  refuses a record of another slice exactly as a missing one, and an idempotency key makes a retry commit once
-  ([chapter 17](docs/tutorial/semantic-model/17-an-agent-that-acts.md)).
+  refuses a record of another slice exactly as a missing one, and an idempotency key makes a retry commit once. An
+  intent's code reads with its caller's eyes unless it declares `runs_as="definer"`, so it cannot read for an agent
+  what the agent may not ([chapter 17](docs/tutorial/semantic-model/17-an-agent-that-acts.md)).
 
 > **The enforcement boundary.** Scopes hold in a session opened with a principal (`semantic(tr, principal=...)`)
 > and in the agent interface that opens one (an MCP server started with a credential's key). Code that opens the

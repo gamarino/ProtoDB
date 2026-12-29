@@ -19,8 +19,9 @@ to misread.
 
 The second part gives the agent its one write: the intents its roles open, each declaring whether an agent may apply
 it, only ask a person for it, or neither. You will see Ann's assistant change a deal's chance of winning, ask Ann to
-mark a deal won, retry a call without applying it twice, and learn nothing about the deals it does not read. The
-page is self-contained: it builds its database from scratch.
+mark a deal won, retry a call without applying it twice, and learn nothing about the deals it does not read. A later
+section asks whose eyes an intent reads with when the assistant applies it, and why the answer is the assistant's
+unless the intent says otherwise. The page is self-contained: it builds its database from scratch.
 
 ## The problem
 
@@ -397,7 +398,8 @@ caller reads, and the intent's `requires` holds on the target. A target that doe
 slice and an intent no role opens get one refusal, `intent.unavailable`, so an answer never says that a record of
 another slice exists.
 
-Once authorized, the intent runs as the module wrote it, with every record in view: its effects, the maintained
+Once authorized, the intent runs. What its code reads, it reads as the caller: the assistant's intents see Ann's
+deals only (a later section of this page says why, and how an intent asks for more). What it writes, the maintained
 aggregates it moves and every rule the commit checks read all the data, whoever applies it. What reaches the caller
 stays in its slice. The commit is made as the caller's principal, as in chapter 16.
 
@@ -593,9 +595,9 @@ intent.unavailable No intent 'reassess' is open to this caller on the entity '<d
 ```
 
 The intent never ran, and nothing in the answer tells one case from the other. An argument that names a record of
-another slice reads as absent in the same way. When a rule refuses a write while the intent runs, with every record in
-view, the caller is told the rule's code and hint, never the values the rule read, which may come from records it
-does not read:
+another slice reads as absent in the same way. When a rule refuses a write while the intent runs (a rule reads every
+record, whoever applies the intent), the caller is told the rule's code and hint, never the values the rule read,
+which may come from records it does not read:
 
 ```python
 try:
@@ -610,6 +612,134 @@ Output:
 ```text
 rule.invariant | The intent 'reassess' was refused while it ran; what it read is not shown to this caller
 ```
+
+## The third problem: an intent that reads for the agent
+
+The assistant cannot read Bob's deal. An intent can, if it is written to: its code is Python, and it reads whatever
+it asks for. Bob's deal is with Pat Doe too, the same contact as Ann's deals, and Bob rates it a 0.9 chance. A module
+adds an intent that looks like a harmless convenience:
+
+```python
+db.run(lambda tr: tr.install_module("erp_rights"))
+
+def bobs_side(tr):
+    s = semantic(tr)
+    s.update(erp["bobs_deal"], probability=Decimal("0.9"))
+    s.update(erp["sales"], intents=[*s.get(erp["sales"]).intents, "erp.Opportunity.match_contact",
+                                    "erp.Opportunity.check_contested"])
+
+db.run(bobs_side, attribution={"agent": "loader"})
+```
+
+Bob's deal now stands at 0.9, and the role `sales` opens the two intents `erp_rights` adds (a role's intents are
+data, so opening one more is an update of the role). `match_contact` (in `erp_rights.py`) raises a deal's chance of winning to the best chance among the open deals of the
+same contact:
+
+```text
+deal = intent_context().get(self)
+chances = [other.probability for other in deal.contact.opportunities if other.stage not in ("won", "lost")]
+return self.with_(probability=max(chances, default=deal.probability))
+```
+
+If the intent read every deal, Ann's assistant could apply it to deal 1 and then read deal 1's chance: 0.9, Bob's
+figure, copied into a deal the assistant reads. The assistant never read Bob's deal, and it learnt what Bob thinks of
+it all the same. The intent did the reading for it, with an authority the assistant does not have. This has a name
+in security, the [confused deputy](glossary.md#confused-deputy): a program with more rights than its caller is used
+by the caller to reach what the caller may not.
+
+**The idea, in plain words.** An intent applied by a principal reads with that principal's eyes. Its `get`, its
+navigation and the aggregates it reads see only the caller's slice, so it cannot read what the caller may not, and
+cannot copy it into what the caller may. What it writes is still checked against every record: a rule over the whole
+of the data still holds. An intent that must read more says so in its declaration, where whoever installs it and
+whoever reviews it sees it.
+
+**Its name.** [`runs_as`](glossary.md#runs_as): `"caller"` (the default) or `"definer"`.
+
+## A simple example: the intent sees Ann's deals only
+
+The assistant applies `match_contact` to deal 1. For comparison, a dry run first applies it as a trusted application
+does, through an unscoped session, which reads every deal:
+
+```python
+first = erp["deals"][0]
+print(db.dry_run(lambda tr: semantic(tr).invoke(first, "match_contact").probability).result)
+operations.apply_intent(db, first.name, "match_contact", principal=erp["assistant"],
+                        attribution={"agent": "ann-assistant"})
+tr = db.new_transaction()
+print(semantic(tr).get(first).probability)
+tr.abort()
+```
+
+Output:
+
+```text
+0.9
+0.3
+```
+
+Unscoped, the intent finds Bob's 0.9. Applied by the assistant, it found the best of Ann's open deals, deal 2's 0.3
+(deal 3 is won, so it does not count): `deal.contact.opportunities` held only the deals the assistant reads, as the
+same navigation does in the assistant's own session. Nothing of Bob's deal reached deal 1. A `get` of Bob's deal by
+its cell, inside the intent, would have found nothing, as a `get` of a missing record does, and been refused like the
+argument of the edge example above: told as a refusal while the intent ran, with nothing of what it read.
+
+`intents` says how each intent runs, before the assistant applies it:
+
+```python
+for entry in operations.intents(db, first.name, principal=erp["assistant"])["intents"]:
+    print(entry["name"], entry["agent"], entry["runs_as"])
+```
+
+Output:
+
+```text
+move_to never caller
+reassess allowed caller
+win propose caller
+match_contact allowed caller
+check_contested allowed definer
+```
+
+## A realistic example: an intent that must read every deal, declared so
+
+Some questions cannot be answered from one slice. Ann wants to know whether another salesperson is also chasing Pat
+for an open deal, so that the two of them talk before they both send a quote. No slice of Ann's holds the answer: it
+is in Bob's deals. `check_contested` reads every open deal of the contact and writes one bit on Ann's deal,
+`contested`. It is declared so:
+
+```text
+@intent(meaning="Flag the deal when another salesperson has an open deal with the same contact",
+        agent="allowed", requires="stage != 'won' and stage != 'lost'", runs_as="definer")
+def check_contested(self):
+```
+
+```python
+operations.apply_intent(db, first.name, "check_contested", principal=erp["assistant"],
+                        attribution={"agent": "ann-assistant"})
+tr = db.new_transaction()
+print(semantic(tr, principal=erp["assistant"]).get(first).contested)
+tr.abort()
+print(operations.whoami(db, principal=erp["assistant"])["roles"][0]["runs_as"]["erp.Opportunity.check_contested"])
+```
+
+Output:
+
+```text
+True
+definer
+```
+
+The assistant now knows that someone else has an open deal with Pat, and nothing else: not whose, not its amount,
+not its chance. That one bit is a disclosure the module makes on purpose, and `runs_as="definer"` is how it says so.
+The declaration is in the catalog (`describe` lists it on the intent), in `intents` and in `whoami`, so the person who
+installs the module, and the person who gives a role the intent, can see that this intent reads beyond its caller's
+slice, and read its code with that in mind. A `"caller"` intent needs no such review: whatever its code does, it reads
+no more than the caller could.
+
+Two things stay the same in both modes. The checks of what an intent writes read every record: a rule over a
+customer's deals in two slices still refuses a write that breaks it, and the caller is told the rule, never what it
+read. And a trusted application with no principal reads everything, as before: the modes differ only when a
+principal applies the intent.
 
 ## What this does not do
 
@@ -632,9 +762,15 @@ And of the intents an agent applies:
   principal stay refused (`scope.read_only`). An agent changes data only through an intent its roles open.
 * **It does not check the arguments in `intents`.** `intents` judges the target; an argument that names a record the
   caller does not read is refused by `apply_intent` alone.
-* **It does not run the intent in the caller's slice.** The intent runs with every record in view, so that no rule is
+* **It does not check an intent's writes in the caller's slice.** The intent's code reads in the caller's slice
+  (unless it is declared `runs_as="definer"`), and what it writes is checked against every record, so that no rule is
   checked over part of the data. The role is the grant: a module that opens an intent to agents answers for what its
   code writes.
+* **It does not hide a record's stored references from the intent.** An intent that reads `self.contact` gets the
+  stored handle, whichever slice the contact is in; a handle names a record and reads nothing of it, and reading the
+  record through it (`get`, navigation) is in the caller's slice.
+* **It does not take back `runs_as="definer"` in a later module.** `"caller"` is the absence of a declaration, as
+  `agent="never"` is.
 * **It does not show what a rule read while the intent ran.** Such a refusal carries the rule's code and hint, not
   its values, even when they come from the caller's own slice. The `requires`, checked before the intent runs and in
   the caller's slice, keeps its values.
@@ -644,7 +780,7 @@ And of the intents an agent applies:
   module can open an intent or change its mode, and cannot close it again.
 * **It does not expire keys.** An idempotency key is kept forever, so a late retry still finds its answer.
 
-Decisions D134 to D142 in [the decision log](../../decisions.md) give the full rules.
+Decisions D134 to D142 and D149 in [the decision log](../../decisions.md) give the full rules.
 
 ## Exercises
 
@@ -658,6 +794,8 @@ Decisions D134 to D142 in [the decision log](../../decisions.md) give the full r
 5. Bob gets an assistant of his own, with the role `sales`, bound to Bob's deals. It uses the key
    `ann-assistant/0042` on Bob's deal. Is it refused as a reused key?
 6. What does `intents` say about deal 3 now that it is won?
+7. Bob loses his deal. The assistant applies `check_contested` to deal 1 again. What does deal 1's `contested` say,
+   and why could `check_contested` not answer it if it ran as its caller?
 
 ### Solutions
 
@@ -696,6 +834,12 @@ print(answer["applied"], answer["replayed"])
 
 listed = operations.intents(db, deal.name, principal=erp["assistant"])["intents"]
 print([(entry["name"], entry["refusal"]["code"]) for entry in listed])
+
+db.run(lambda tr: semantic(tr).update(erp["bobs_deal"], stage="lost"), attribution={"agent": "loader"})
+operations.apply_intent(db, first.name, "check_contested", principal=erp["assistant"])
+tr = db.new_transaction()
+print(semantic(tr, principal=erp["assistant"]).get(first).contested)
+tr.abort()
 ```
 
 Output:
@@ -706,7 +850,8 @@ proposal.limit later
 rule.required number
 intent.reserved_to_people never
 True False
-[('move_to', 'intent.reserved_to_people'), ('reassess', 'rule.requires'), ('win', 'rule.requires')]
+[('move_to', 'intent.reserved_to_people'), ('reassess', 'rule.requires'), ('win', 'rule.requires'), ('match_contact', 'rule.requires'), ('check_contested', 'rule.requires')]
+False
 ```
 
 1. It is refused with `migration.conversion_failed`, the audit of the conversion that the acceptance's commit runs
@@ -717,7 +862,10 @@ True False
 4. `intent.reserved_to_people`, retry `never`: `move_to` declares no mode, so no agent applies it, through any call.
    The assistant tells Ann instead.
 5. No: a key is the principal's. Bob's assistant's key `ann-assistant/0042` is another key, so the call applies.
-6. None applies: `reassess` and `win` fail their `requires` (a won deal is closed), and `move_to` is for people.
+6. None applies: `reassess`, `win`, `match_contact` and `check_contested` fail their `requires` (a won deal is closed),
+   and `move_to` is for people.
+7. `False`: the only other deal with Pat is closed. Running as its caller, the intent would read Ann's deals only,
+   so it would answer `False` whatever Bob's deal said: the question is about deals the assistant does not read.
 
 ## What to take away
 
@@ -735,8 +883,11 @@ True False
   intents it opens; the scope says on which records.
 * `intents` says, before the agent tries, which intents apply and why the others do not; `apply_intent` applies one,
   or records a request a person accepts or refuses, under their own authority, with its `requires` checked again.
-* A missing record, a record of another slice and an intent no role opens are one refusal. The intent itself runs
-  with every record in view, so every rule holds whoever applies it.
+* A missing record, a record of another slice and an intent no role opens are one refusal. What the intent writes is
+  checked against every record, so every rule holds whoever applies it.
+* An intent reads with its caller's eyes (`runs_as="caller"`, the default), so it cannot be the confused deputy that
+  reads for an agent what the agent may not. One that must read more declares `runs_as="definer"`, where a reviewer
+  sees it.
 * An idempotency key makes a retry safe: one commit, and the first answer for every retry, on any node.
 
 Next: back to the [index](README.md), or to the [glossary](glossary.md).

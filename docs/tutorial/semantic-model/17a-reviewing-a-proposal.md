@@ -47,7 +47,8 @@ dry run, unscoped, on the current version, and lists:
 * **rules** that gain offenders, and how many;
 * **scopes**: types that become shared or lose a scope key;
 * **principals** whose visible slice widens: a type they may now read, or read more of;
-* **intents** whose agent mode changes, and whether agents may now do more with them;
+* **intents** whose agent mode changes, and whether agents may now do more with them (`opens`), or that come to run
+  with their definer's rights, reading every record (`runs_as`, chapter 17: `widens`);
 * **migrations**: the stored records each converts, and those it fails on, counted by the audit of chapter 11;
 * **acceptance**: what the commit would say, from the dry run.
 

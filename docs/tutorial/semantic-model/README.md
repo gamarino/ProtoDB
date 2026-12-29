@@ -148,7 +148,9 @@ stated, and models that change without a rewrite.
     principal) and stops before anything is saved; the answer as of the version it read; the agent's `propose` with
     `dry_run=True`; why an abort is not a dry run. Then the agent's one write: the intents its roles open, each with
     its agent mode (`never`, `propose`, `allowed`), `intents` and `apply_intent`, a request a person accepts or
-    refuses, an idempotency key that makes a retry safe, and refusals that say nothing of another slice.
+    refuses, an idempotency key that makes a retry safe, and refusals that say nothing of another slice; whose
+    rights an intent's code reads with (`runs_as`: the caller's by default, the confused deputy it avoids, and an
+    intent declared `definer` on purpose).
     * 17a. [Reviewing a proposal](17a-reviewing-a-proposal.md): the impact report of a proposed change, computed on
       the current data by one dry run: the verified queries whose figures move (before and after), the rules that
       gain offenders, the scopes, principals and intents it widens or opens, what a migration converts or fails on;

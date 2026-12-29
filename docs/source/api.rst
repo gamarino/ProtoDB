@@ -354,14 +354,16 @@ storage, or an unscoped session, is trusted and sees everything.
 proto_db.semantic.intents
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Intents applied as a principal (W4, D138 to D141): what a role opens and the checks made before an intent runs, the
-requests a person accepts or refuses, and the idempotency keys. A session opened with a principal applies an intent
+Intents applied as a principal (W4, D138 to D141, D149): what a role opens and the checks made before an intent runs,
+whose rights its body runs with (``@intent(..., runs_as="caller" | "definer")``, :func:`~proto_db.semantic.intents.runs_as`:
+by default the body reads in the caller's slice, while its writes and every check of the commit read every record),
+the requests a person accepts or refuses, and the idempotency keys. A session opened with a principal applies an intent
 with ``invoke``; the agent tools are :func:`proto_db.agent.operations.intents`,
 :func:`proto_db.agent.operations.apply_intent` and :func:`proto_db.agent.operations.intent_requests`. Tutorial:
 semantic model chapter 17.
 
 .. automodule:: proto_db.semantic.intents
-   :members: check_grant, check_arguments, unavailable, invoke_as, act, applicability, requests, request_of,
+   :members: mode, runs_as, check_grant, check_arguments, unavailable, invoke_as, act, applicability, requests, request_of,
              accept_request, refuse_request, record_request, key_cell, decision_cell, call_digest, read_key,
              check_key, record_key
 
