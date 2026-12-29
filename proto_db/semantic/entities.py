@@ -178,6 +178,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_at
     values_equal
 from . import compose as _compose
 from . import constraints as _constraints
+from . import scopes as _scopes
 from . import rules as _rules
 from . import kinds as _kinds
 from .classes import IntentContext
@@ -483,6 +484,8 @@ class Schema:
         self._ends: dict = {}
         self._keyed: dict = {}
         self._computed_kinds: dict = {}
+        #: Whether a type of the catalog declares an attribute scope key, whose records the scope index files (D116).
+        self.scope_indexed = any(_scopes.attribute_keys(entity) for entity in model["entities"].values())
 
     def entity(self, type_name: str) -> dict:
         found = self.model["entities"].get(type_name) if isinstance(type_name, str) else None
@@ -1178,12 +1181,14 @@ class Operations:
     """The operations of one semantic session (see the module docstring); built per call by the session.
     With ``schema=None`` it is the query engine over stored structure alone (:func:`query_stored`)."""
 
-    __slots__ = ("session", "source", "schema", "reader")
+    __slots__ = ("session", "source", "schema", "reader", "scope")
 
     def __init__(self, session, source, schema: Schema | None, reader: Reader | None = None):
         self.session = session
         self.source = source
         self.schema = schema
+        #: The scope rule of the session's principal (D116), or None: an unscoped session reads everything.
+        self.scope = None if session is None or schema is None else session._scope_view(schema.model)
         if reader is None:
             reader = _SessionReader(source) if schema is None else \
                 _ConceptReader(source, schema, self._convert, self.valid_at)
@@ -1210,11 +1215,19 @@ class Operations:
         moved = None if self.schema is None or not self.schema.migrated else \
             resolution.reading_migrated(self.schema.python_read)
         try:
-            yield
+            if self.scope is None:
+                yield
+            else:
+                with _scopes.reading_scope(self.scope):
+                    yield
         finally:
             if moved is not None:
                 resolution.reset_migrated(moved)
             resolution.reset_reader(token)
+
+    def _hidden(self, record) -> bool:
+        """Whether the session's scope hides ``record`` (D116): never for an unscoped session."""
+        return self.scope is not None and not self.scope.visible(record)
 
     # -- cells ------------------------------------------------------------------------------------------
 
@@ -1234,7 +1247,8 @@ class Operations:
         """``(record, type name)`` of the entity ``handle`` in the source's view (through a
         transaction, the read records the cell's precondition)."""
         record = self.source.get_mutable(handle.name)
-        if record is None:
+        if record is None or self._hidden(record):
+            # A record out of the session's scope reads as absent: the same answer as a missing one (D116).
             raise _invalid(f"{where}: the cell {handle.name!r} does not exist")
         type_name = getattr(type(record), "__type_name__", None)
         if not self.schema.has(type_name) or not is_atom(record):
@@ -1252,19 +1266,29 @@ class Operations:
             return None
         if isinstance(raw, MutableObject):
             record = self.source.get_mutable(raw.name)
-            return None if record is None else Version(self.session, self._convert(record, raw), raw)
+            return None if record is None or self._hidden(record) else \
+                Version(self.session, self._convert(record, raw), raw)
         if isinstance(raw, dict) and isinstance(raw.get("entity"), MutableObject):
+            if self._hidden(raw["version"]):
+                return None
             return Version(self.session, self._convert(raw["version"], raw["entity"], notes=False), raw["entity"],
                            bound=True)
         if is_atom(raw):
-            return Version(self.session, self._convert(raw), None, stored=raw)
+            return None if self._hidden(raw) else Version(self.session, self._convert(raw), None, stored=raw)
         raise _operand_error(f"A role holds records, identity handles or version-bound references, not "
                              f"{describe_operand(raw)}", raw)
 
     def _write(self, handle: MutableObject, old, new) -> None:
         """Write ``new`` in ``handle``'s cell and move the aggregates ``old`` contributed to."""
         self.session._store().set_mutable(handle.name, new)
+        self._index_scope(handle.name, old, new)
         self._propagate(old, new)
+
+    def _index_scope(self, name: str, old, new) -> None:
+        """Move the scope index's markers of the record in the cell ``name`` from ``old`` to ``new`` (D116): only in a
+        catalog that declares an attribute scope key, so a database without one writes what it wrote before (S5)."""
+        if self.schema is not None and self.schema.scope_indexed:
+            _scopes.write_markers(self.session._store(), self.schema.model, name, old, new)
 
     def _same_fields(self, type_name: str, one, other) -> bool:
         """Whether the records ``one`` and ``other`` of ``type_name`` hold equal fields (roles, ends and
@@ -1321,6 +1345,10 @@ class Operations:
                 found = evaluate_concept(element, record, name, _ConceptReader(self.source, self.schema,
                                                                                self._convert, self.valid_at))
             return None if found is MISSING else _kinds.in_kind(found, self.schema.computed_kind(type_name, name))
+        if self.scope is not None and element is not None and element.get("kind") == "computed_stored":
+            with self.reading():            # the stored figure counts every slice: computed in the scope (D116)
+                found = evaluate(["attr", name], record, reader=self.reader)
+            return None if found is MISSING else self._computed_in_kind(type_name, [name], found)
         with self.reading():
             found = record[name]
         return found if element is None or found is None else self._computed_in_kind(type_name, [name], found)
@@ -1341,11 +1369,15 @@ class Operations:
         if single_end(element):
             if element.get("binding") == "lineage" and isinstance(value, MutableObject):
                 found = resolve_lineage(self.reader, self.schema, value, self.valid_at)
-                return None if found is None else Version(self.session, found[1], found[0])
+                return None if found is None or self._hidden(found[1]) else Version(self.session, found[1], found[0])
             return self.version_of(value)
         info = self.schema.end_index(type_name, role)
-        return Members(self.session, None if _unset(value) else value, info.ordered, info.entries,
-                       self._holding(element["target"]))
+        holds = self._holding(element["target"])
+        if self.scope is not None:          # a member out of scope is absent: counted in no length (D116)
+            scope, period = self.scope, holds
+            holds = (lambda record: scope.visible(record)) if period is None else \
+                (lambda record: scope.visible(record) and period(record))
+        return Members(self.session, None if _unset(value) else value, info.ordered, info.entries, holds)
 
     def _holding(self, member_type: str):
         """The test :class:`Members` keeps a member by when the session reads at a date (D111): whether the member's
@@ -1608,6 +1640,7 @@ class Operations:
         with self.reading():
             record = cls(**self.schema.keys(type_name, fields), **self._initial_aggregates(type_name, where))
         handle = tr.new_mutable(self.session._new_cell(type_name), record)
+        self._index_scope(handle.name, None, record)
         for element, (target, _, _) in links:
             self._apply_link(handle, element, target)
         return handle
@@ -1776,6 +1809,8 @@ class Operations:
                 # identified atom is a cell: the operation checks it as it checks an entity it writes (D108).
                 _constraints.check_atom(self.schema.model, type_name, atom, holders[0].name, self.reader)
         member = self.session._store().new_mutable(self.session._new_cell(type_name), atom) if identified else atom
+        if identified:
+            self._index_scope(member.name, None, atom)
         for handle, inverse in owners:
             record, target_type = self.record(handle, where)
             self._write(handle, record, self._with_member(record, target_type, inverse, member, atom, True, fresh=True))
@@ -1995,6 +2030,7 @@ class Operations:
         for owner, owner_record, owner_type, end in ends:
             self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, handle, record, False))
         self.session._store().remove_mutable(handle.name)
+        self._index_scope(handle.name, record, None)
 
     def _atom_ends(self, type_name: str, entity: Mapping, targets: Mapping, where: str) -> list:
         """``(owner handle, owner record, owner type, end name)`` of each end that holds the atoms of ``type_name``:
@@ -2021,6 +2057,7 @@ class Operations:
         if record is stored:
             return False
         self.session._store().set_mutable(handle.name, record)
+        self._index_scope(handle.name, stored, record)
         return True
 
     @_atomic
@@ -2066,6 +2103,7 @@ class Operations:
         if parents:
             object.__setattr__(new, "_parents", parents)
         self.session._store().set_mutable(handle.name, new)
+        self._index_scope(handle.name, record, new)
 
     def _check_inbound(self, handle: MutableObject, current: str, type_name: str, where: str) -> None:
         """Refuse a reclassification of ``handle`` from ``current`` to ``type_name`` (not a subtype of ``current``)
@@ -2214,8 +2252,28 @@ class Operations:
                 _tag(error, f"the selected path {name!r}")
                 raise
             if value is not MISSING:
-                row[name] = value
+                row[name] = value if self.scope is None else self._in_scope_value(value)
         return row
+
+    def _in_scope_value(self, value):
+        """A selected ``value`` as a scoped session shows it (D116): a handle, a version-bound reference or a record out
+        of scope reads as absent (``None``), and a collection as the tuple of its members in scope (its count is theirs),
+        so no selected path names, or counts, what the caller may not read."""
+        if isinstance(value, MutableObject):
+            record = self.source.get_mutable(value.name)
+            return value if record is not None and self.scope.visible(record) else None
+        if isinstance(value, dict) and isinstance(value.get("entity"), MutableObject):
+            return value if self.scope.holds(value.get("version")) else None
+        if isinstance(value, (List, Set)):
+            kept = []
+            for element in value.elements():
+                member = self._in_scope_value(unwrap_entry(element))
+                if member is not None:
+                    kept.append(member)
+            return _scopes.ScopedMembers(kept, "list" if isinstance(value, List) else "set")
+        if is_atom(value) and not self.scope.holds(value):
+            return None
+        return value
 
     def _path(self, name: str, member):
         value = evaluate(["attr", *name.split(".")], member, reader=self.reader)
@@ -2267,6 +2325,8 @@ class Operations:
         groups: dict = {}
         for _, member in members:
             values = [self._evaluated(_GROUP, term, member) for term in group_by]
+            if self.scope is not None:      # a group value out of scope (a hidden customer) groups as absent (D116)
+                values = [value if value is MISSING else self._in_scope_value(value) for value in values]
             values = [MISSING if value is None else value for value in values]       # nil and absent group together
             for value in values:
                 _tagged(_GROUP, _checked_order, "group_by", value)
@@ -2452,8 +2512,15 @@ class Operations:
         terms = [] if self.schema is None else self._terms(used, types, reads)
         answer = {"rows": rows, "explain": explain, "version": version, "query": copy.deepcopy(dict(tree)),
                   "terms": terms}
-        caveats = [] if self.schema is None or self.session is None else \
-            _rules.query_caveats(self.schema.model, types, tree, self.session.reports, self.session.write_reports)
+        if self.schema is None or self.session is None:
+            caveats = []
+        elif self.scope is None:
+            caveats = _rules.query_caveats(self.schema.model, types, tree, self.session.reports,
+                                           self.session.write_reports)
+        else:
+            # A report counts and samples every slice: a scoped read names the rule, never its report (D116).
+            caveats = [{**caveat, "report_withheld": "scope"} for caveat in
+                       _rules.query_caveats(self.schema.model, types, tree, dict, dict)]
         if periods is not None and periods.instant is None:
             # A read of records with a period at no date reads every period: said once per type (D109).
             caveats += [{"kind": "valid_time_unrestricted", "type_name": type_name}
@@ -2541,6 +2608,8 @@ class Operations:
         stored value (the handle) beside the record it designates."""
         if origin[0] == "cell":
             found = self.reader.cell(origin[1])
+            if found is not None and not _scopes.in_scope(found, "via"):
+                found = None                # an origin out of scope reads as absent (D116)
             current = [] if found is None else [(MutableObject(origin[1]), found)]
             if found is not None:
                 reached(None, origin[1], found)
@@ -2556,7 +2625,7 @@ class Operations:
             current = out
         return current
 
-    def _extent(self, type_name: str) -> list:
+    def _extent(self, type_name: str, how: dict | None = None) -> list:
         """The members ``(handle, record)`` of the extent of ``type_name``: every current entity of the type or of
         a subtype, in cell name order.  Its cells are found by the type family's cell prefixes
         (:func:`~proto_db.semantic.migrations._family`, the family the audits read: a record lives in a cell named
@@ -2566,17 +2635,26 @@ class Operations:
         every cell of the family (``CELL``, so a concurrent change conflicts)."""
         from .migrations import _family, family_cells
         prefixes, kinds = _family(self.schema.model, type_name)
-        names = self.source.mutable_names
-        names = names() if callable(names) else names
+        served = None
+        if self.scope is not None:
+            # A scoped extent is served from an index (the inverse of a role key, the scope index of an attribute
+            # key), so its cost does not grow with the slices the caller cannot see (D116).
+            served, found = self.scope.served(type_name, kinds, prefixes)
+            if how is not None:
+                how.update(found)
+        if served is None:
+            names = self.source.mutable_names
+            names = names() if callable(names) else names
+            served = family_cells(names, prefixes)
         out = []
-        for name in family_cells(names, prefixes):
+        for name in served:
             record = self.reader.cell(name)
             if record is None or getattr(type(record), "__type_name__", None) not in kinds:
                 continue
             reached(None, name, record)
-            if in_period(record):           # at a query's date, a record outside its period is not read (D109)
-                out.append((MutableObject(name), record))
-        return out
+            if in_period(record) and _scopes.in_scope(record, "extent"):
+                out.append((MutableObject(name), record))     # at a query's date, a record outside its period is not
+        return out                                            # read (D109); out of scope, neither (D116)
 
     def _reached(self, raws, holder=None, step=None, out=None, seen=None) -> list:
         """Append to ``out`` each ``(stored value, member)`` of ``raws`` not yet ``seen``, followed (through a role
@@ -2591,11 +2669,16 @@ class Operations:
             else:
                 followed = seen[key] = self.reader.follow(raw) if holder is None else \
                     self.reader.follow_role(holder, step, raw)
-                if followed is not MISSING and in_period(followed):
+                if followed is not MISSING and in_period(followed) and self._scope_via(followed):
                     out.append((raw, followed))
             if holder is not None and followed is not MISSING:
                 reached(holder, step, followed)
         return out
+
+    def _scope_via(self, member) -> bool:
+        """The scope conjunct of a ``via`` step (D116): whether the member it reached is in the session's scope (always,
+        unscoped).  One method, so that a test build can drop it from this step alone and see the leak tests fail."""
+        return _scopes.in_scope(member, "via")
 
     def _static_types(self, origin) -> tuple:
         """The roles a ``via`` from a cell crosses, ``[(owner type, role)]``, and its members' type, as the
@@ -2639,9 +2722,14 @@ class Operations:
                                 member_type or info.member_type, used)
             pairs = _tagged(_FROM, self._traverse, origin[1], origin[2:])
         elif origin[0] == "extent":
-            pairs = _tagged(_FROM, self._extent, origin[1])
+            how: dict = {}
+            pairs = _tagged(_FROM, self._extent, origin[1], how)
+            if how:
+                source["scope"] = [how]     # how the scoped extent was served (D116)
         else:
             pairs = _tagged(_FROM, self._traverse, origin, ())
+        if self.scope is not None and "scope" not in source:
+            source["scope"] = [{"served_by": "residual", "step": "via"}]
         kept = _tagged(_WHERE, self._satisfying, [(raw, m) for raw, m in pairs if is_atom(m)], conjuncts)
         return kept, {**source, "plan": None, "indexed": [], "residual": copy.deepcopy(conjuncts)}, member_type, used
 
@@ -2666,6 +2754,8 @@ class Operations:
         every member of the collection is reported, before the plan runs."""
         planned, candidates, indexed, residual = [], [], [], []
         allowed = None
+        if self.scope is not None:          # the scope conjunct of the end's members: a test of each (D116)
+            source = {**source, "scope": [{"served_by": "residual", "step": "via"}]}
         if info is None:
             # No catalog says what the collection holds, and no stored metadata does: its elements do.  It
             # plans only when every element is a record (a handle or an entry would be read by the planner

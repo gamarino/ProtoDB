@@ -145,10 +145,11 @@ def test_the_constraint_record_declares_the_hint_field():
 def test_the_agent_ready_fields_agree_with_the_format():
     """The write side (``atoms.AGENT_READY_FIELDS``) and the read side (``format._AGENT_READY_FIELDS``, by alias and
     name) list the same fields for the same types, and every one is a field of its record type."""
-    types = {cls.__type_name__: cls for cls in atoms.CATALOG_RECORD_TYPES}
+    types = {cls.__type_name__: cls for cls in (*atoms.CATALOG_RECORD_TYPES, atoms.Attribution, atoms.Statement)}
     expected = {}
     for type_name, fields in atoms.AGENT_READY_FIELDS.items():
-        expected[type_name] = expected[fmt.CATALOG_TYPES[type_name]] = fields
+        alias = {**fmt.CATALOG_TYPES, **fmt.SEMANTIC_EVOLUTION_TYPES}[type_name]
+        expected[type_name] = expected[alias] = fields
         assert all(name in types[type_name]._fields for name in fields)
     assert fmt._AGENT_READY_FIELDS == expected
     assert fmt.FEATURE_VERSIONS["agent_ready"] == 9 == fmt.FORMAT_VERSION

@@ -1757,7 +1757,7 @@ def _decoded_items(root) -> list:
             value = state[name]
             if name == "evidence":
                 value = list(value)
-            elif name in ("qualifiers", "attribution"):
+            elif name in ("qualifiers", "attribution", "authenticated"):
                 value = dict(value)
             elif name == "value" and isinstance(value, Atom):
                 value = record_item(value, f"{STATEMENTS_ROOT}[{key!r}].value")
@@ -1793,6 +1793,8 @@ def statement_record(item: Mapping, context) -> Statement:
         value = item[name]
         if name == "attribution":
             value = dict(value)         # an empty map is written: the commit declared none (D95)
+        elif name == "authenticated":
+            value = dict(value)         # only for a commit made through a principal (W5, D117)
         elif name == "evidence":
             value = tuple(value)
             if not value:

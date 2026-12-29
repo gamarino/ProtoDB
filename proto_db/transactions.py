@@ -195,9 +195,9 @@ from _weakref import _remove_dead_weakref
 from collections.abc import Mapping
 from typing import Any, Callable, Iterator, Optional
 
-from .catalog.atoms import (COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMANTIC_CATALOG_ROOT,
-                            WRITE_REPORTS_ROOT, Attribution, ValidationReport, attribution_problem, entity_notes,
-                            notes_value, reports_value, write_reports_value)
+from .catalog.atoms import (AUTHENTICATED_FIELDS, COMMIT_REPORT_ROOT, INTENT_LOG_ROOT, NOTES_ROOT, REPORTS_ROOT,
+                            SEMANTIC_CATALOG_ROOT, WRITE_REPORTS_ROOT, Attribution, ValidationReport,
+                            attribution_problem, entity_notes, notes_value, reports_value, write_reports_value)
 from .collections import diff as _diff
 from .collections.base import IntentionConflict, _Immutable
 from .collections.linking import (NOT_A_UNIT, Link, engine_reads, fine_grained, link_of, linked_copy, lookup_key,
@@ -603,8 +603,20 @@ def _checked_attribution(attribution) -> Optional[dict]:
         return None
     problem = attribution_problem(attribution)
     if problem is not None:
-        raise ProtoValidationError(f"Invalid attribution: {problem}")
+        error = ProtoValidationError(f"Invalid attribution: {problem}")
+        if isinstance(attribution, Mapping) and any(name in attribution for name in AUTHENTICATED_FIELDS):
+            from .refusals import refused
+            refused(error, "attribution.authenticated_field")     # W5, D117: the engine sets them, never a caller
+        raise error
     return dict(attribution)
+
+
+def _authenticated_of(root: DatabaseRoot) -> Optional[dict]:
+    """The authenticated attribution of the version ``root`` (W5, D117): ``{"principal", "answerable",
+    "credential"}`` (cell names and an identifier, each ``None`` when absent), or ``None`` when its commit was made
+    through no principal."""
+    record = root.attribution
+    return record.authenticated() if isinstance(record, Attribution) else None
 
 
 class HistoryEntry:
@@ -648,6 +660,15 @@ class HistoryEntry:
         ``on_behalf_of``, ``activity`` and ``source`` it holds, or ``None`` (unknown: committed
         without one, or before attribution existed).  Declared by the writer, not authenticated."""
         return _attribution_of(self._root)
+
+    @property
+    def authenticated(self) -> Optional[dict]:
+        """Who made this version, as the engine authenticated it (W5, D117): ``{"principal", "answerable",
+        "credential"}`` (the cell of the ``proto.Principal`` the commit was made as, the cell of the principal who
+        answered for it as of the commit, the identifier of the credential that authenticated it; ``None`` when
+        absent), or ``None`` when the commit was made through no principal.  Beside :attr:`attribution`, which the
+        writer declares: the two may disagree, and both are kept."""
+        return _authenticated_of(self._root)
 
     def get_mutable(self, name: str):
         """Value of the mutable cell ``name`` in this version (``None`` if absent).  A value read
@@ -796,6 +817,11 @@ class Snapshot:
     def attribution(self) -> Optional[dict]:
         """Who made this version, as :attr:`HistoryEntry.attribution` gives it (``None``: unknown)."""
         return _attribution_of(self._root)
+
+    @property
+    def authenticated(self) -> Optional[dict]:
+        """Who made this version, as :attr:`HistoryEntry.authenticated` gives it (``None``: no principal)."""
+        return _authenticated_of(self._root)
 
     @property
     def ref(self) -> bytes:
@@ -2813,16 +2839,24 @@ class Database:
             raise ProtoValidationError(f"Database {self._name!r} does not exist")
         return root
 
-    def new_transaction(self, *, attribution: Optional[Mapping[str, str]] = None) -> "Transaction":
+    def new_transaction(self, *, attribution: Optional[Mapping[str, str]] = None,
+                        principal=None) -> "Transaction":
         """Start a transaction on the current snapshot.
 
         ``attribution`` (D75) declares who makes the commit: a mapping with ``agent`` (who does it)
         and optionally ``on_behalf_of``, ``activity`` and ``source``, each a non-empty ``str``
         (``ProtoValidationError`` otherwise, here).  The version the commit produces carries it
         (:attr:`HistoryEntry.attribution`); it is declared, not authenticated.  Without it the
-        version's attribution is unknown and its root is written as it was before D75."""
+        version's attribution is unknown and its root is written as it was before D75.
+
+        ``principal`` (W5, D117; a ``proto.Principal`` handle, or what
+        :func:`~proto_db.semantic.scopes.authenticate` returned) is who the commit is made as: the version
+        records it, the principal who answers for it as of now and the credential, as
+        :attr:`HistoryEntry.authenticated`, beside the declared attribution.  The application that opens the
+        transaction vouches for it (it is trusted code: :mod:`proto_db.semantic.scopes`, "The enforcement
+        boundary").  A handle that names no principal is refused when the transaction first reads it."""
         self._space._check_open()
-        return Transaction(self, attribution=attribution)
+        return Transaction(self, attribution=attribution, principal=principal)
 
     def history(self) -> list:
         """The committed versions of this database, newest first, as :class:`HistoryEntry` objects.
@@ -2934,7 +2968,8 @@ class Database:
         return check_resumed(pager, fields)
 
     def run(self, fn: Callable[["Transaction"], Any], retries: int = 10,
-            backoff: tuple = (0.001, 0.2), *, attribution: Optional[Mapping[str, str]] = None) -> Any:
+            backoff: tuple = (0.001, 0.2), *, attribution: Optional[Mapping[str, str]] = None,
+            principal=None) -> Any:
         """Run ``fn(tr)`` in a fresh transaction, commit it and return ``fn``'s result.
 
         On ``ProtoConflictError`` (from the commit, from a merge, or raised by ``fn``)
@@ -2949,8 +2984,8 @@ class Database:
         retried, because the commit may have been applied.  If ``fn`` ends the transaction itself
         (commit or abort), ``run`` returns its result without committing.
 
-        ``attribution`` is given to every attempt's transaction (:meth:`new_transaction`); it is
-        checked before the first one.
+        ``attribution`` and ``principal`` are given to every attempt's transaction
+        (:meth:`new_transaction`); the attribution is checked before the first one.
         """
         attribution = _checked_attribution(attribution)
         if isinstance(retries, bool) or not isinstance(retries, int) or retries < 0:
@@ -2969,7 +3004,7 @@ class Database:
         _RUN.kept_group = None
         try:
             for attempt in range(retries + 1):
-                tr = self.new_transaction(attribution=attribution)
+                tr = self.new_transaction(attribution=attribution, principal=principal)
                 _RUN.retry_left = attempt < retries
                 held = False
                 try:
@@ -3044,10 +3079,14 @@ class Transaction:
 
     """
 
-    def __init__(self, database: Database, *, attribution: Optional[Mapping[str, str]] = None):
+    def __init__(self, database: Database, *, attribution: Optional[Mapping[str, str]] = None, principal=None):
         """Start a transaction on ``database``'s current snapshot (use :meth:`Database.new_transaction`)."""
         # Checked and copied first: the commit builds the Attribution record from it, under the root lock.
         self._attribution = _checked_attribution(attribution)
+        # W5 (D117): who the commit is made as.  Given here, it is resolved on first use (it reads the principal's
+        # cell through this transaction); a scoped session binds it (bind_principal).
+        self._principal = None
+        self._principal_given = principal
         self._database = database
         self.storage = database.space.storage
         atoms = database.space._atoms
@@ -3206,6 +3245,42 @@ class Transaction:
     def attribution(self) -> Optional[dict]:
         """A copy of the attribution this transaction's commit declares (D75), or ``None``."""
         return None if self._attribution is None else dict(self._attribution)
+
+    @property
+    def principal(self):
+        """The principal this transaction's commit is made as (W5, D117): a resolved
+        :class:`~proto_db.semantic.scopes.Principal`, or ``None``."""
+        if self._principal is None and self._principal_given is not None:
+            from .semantic.scopes import resolve_principal
+            self._principal = resolve_principal(self, self._principal_given)
+        return self._principal
+
+    def bind_principal(self, principal) -> None:
+        """Make the commit of this transaction be made as ``principal`` (a resolved
+        :class:`~proto_db.semantic.scopes.Principal`): a scoped session over it does.  A transaction commits as one
+        principal: another one is refused (``scope.principal_mismatch``)."""
+        current = self.principal
+        if current is None:
+            self._principal = principal
+            return
+        if current.handle.name != principal.handle.name:
+            from .refusals import refused
+            raise refused(ProtoValidationError("This transaction commits as another principal; a transaction "
+                                               "commits as one"), "scope.principal_mismatch")
+        if current.credential is None and principal.credential is not None:
+            self._principal = principal     # the same principal, now with the credential that authenticated it
+
+    def _authenticated(self) -> Optional[dict]:
+        """The authenticated fields of this transaction's commit (``None``: no principal; W5, D117)."""
+        principal = self.principal
+        if principal is None:
+            return None
+        out = {"principal": principal.handle.name}
+        if principal.answerable is not None:
+            out["answerable"] = principal.answerable.name
+        if principal.credential is not None:
+            out["credential"] = principal.credential
+        return out
 
     @property
     def committed_version(self) -> Optional[int]:
@@ -4165,6 +4240,9 @@ class Transaction:
             root = stored_statements if stored_statements is not None else Dictionary(context=self)
             for position, pending in enumerate(self._statements_pending):
                 item = dict(pending, transaction=version, sequence=position, attribution=self._attribution or {})
+                authenticated = self._authenticated()
+                if authenticated is not None:
+                    item["authenticated"] = authenticated    # W5, D117: who the statement's commit was made as
                 root = root.set_at(item["id"], _statements.statement_record(item, self))
                 items.append(item)
             objects = objects.set_at(STATEMENTS_ROOT, root)
@@ -4302,6 +4380,8 @@ class Transaction:
         with self._lock:
             if self._semantic_touched or self._statements_change:
                 self._check_semantic_commit()
+            if self._principal_given is not None:
+                _ = self.principal      # resolved while the transaction reads (W5, D117): its record is a precondition
             self._end("commit")
             committed = False
             try:
@@ -4680,7 +4760,9 @@ class Transaction:
             self._recorded.append(self._committed_modules)
         # Engine code only under the lock (P-C): the record is built from the mapping checked when the
         # transaction started; a commit without attribution builds none, and its root has master's fields.
-        attribution = None if self._attribution is None else Attribution(context=self, **self._attribution)
+        authenticated = self._authenticated()
+        attribution = None if self._attribution is None and authenticated is None else \
+            Attribution(context=self, **(self._attribution or {}), **(authenticated or {}))
         new_root = DatabaseRoot(objects=objects, mutables=mutables, previous=db_root,
                                 version=self._committed_version,
                                 committed_at=max(_utc_now(), db_root.committed_at), origin=db_root.origin,

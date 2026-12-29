@@ -127,6 +127,7 @@ def _every_answer(db) -> dict:
         "check_query": [operations.check_query(db, extent), operations.check_query(db, raw, raw=True)],
         "propose": [operations.propose(db, {"kind": "example", "subject": ORDER, "value": {"en": "order 7"}},
                                        attribution={"agent": "mcp-agent"})],
+        "whoami": [operations.whoami(db)],      # unscoped; a scoped answer is in test_semantic_scopes.py
     }
     return out
 

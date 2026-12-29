@@ -169,7 +169,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``6c9569d2c240bc506bca3f4d53a54fcc93896a554e5bead8a7270f3fd345ce45``. ``test_conformance.py`` checks that the committed files
+of that list file is ``b47a58257ebe9e21f46676643e094b2c90c51de980448fac98e07d53726a8078``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -2336,10 +2336,11 @@ alias 39 is listed). The types of this revision:
        name); ``on_behalf_of``, the agent responsible when ``agent`` acts for someone else;
        ``activity``, what produced the commit (an intent name, a load name, a migration id);
        ``source``, where the data came from (a source system and its reference); and ``ext``, as in
-       the catalog's records. Required: ``agent``. The four fields are non-empty ``str``; a stored
-       Attribution without ``agent``, or with an empty or non-``str`` field, is malformed
-       (``ProtoCorruptionError``). Declared by the writer and **not authenticated**: a reader
-       **MUST NOT** treat it as proof of who wrote.
+       the catalog's records. Required: ``agent``, unless the record carries the authenticated fields
+       of `Authenticated attribution`_ (format 9), which hold ``principal``. The four fields are non-empty
+       ``str``; a stored Attribution without ``agent`` and without ``principal``, or with an empty or
+       non-``str`` field, is malformed (``ProtoCorruptionError``). Declared by the writer and **not
+       authenticated**: a reader **MUST NOT** treat it as proof of who wrote.
    * - 36
      - ``proto_db.catalog.Statement``
      - An attributed statement about an element of the model (D74; `Statements`_): ``id``
@@ -2846,8 +2847,9 @@ Agent-ready catalog fields (format 9)
 **Written by the development branch; no release yet.** The agent-ready work (an agent acting on the system of
 record through the semantic model) adds optional fields to records of the catalog's types. It adds no record type
 and no alias: a catalog record that carries one of these fields uses the format-9 feature ``agent_ready`` beside
-``catalog`` (and beside ``semantic_evolution`` when it also carries one of that feature's fields), decided from its
-bytes (one of the field names below as a key of its state). So it is version 9, lands in a segment of version 9 or
+``catalog`` (or beside ``semantic_evolution``, for the records of that feature's types, and beside both when a
+catalog record also carries one of that feature's fields), decided from its bytes (one of the field names below as
+a key of its state; for an ``Extension``, ``scope`` as a key of its ``entity`` map). So it is version 9, lands in a segment of version 9 or
 later, and makes every later root of the space version 9 (`Format stability`_); a reader that knows format 8 refuses
 the segment or root with ``ProtoNotSupportedError`` instead of reading the record without the field. A record that
 carries none of them is written exactly as before, byte for byte, with its earlier features and version. The fields
@@ -2864,6 +2866,16 @@ of this revision, by record type (``proto_db.catalog.atoms.AGENT_READY_FIELDS`` 
    * - ``proto_db.catalog.Constraint`` (alias 32)
      - ``hint``
      - `Rule hints`_
+   * - ``proto_db.catalog.Entity`` (alias 27), ``proto_db.catalog.Relationship`` (alias 28); ``scope`` in the
+       ``entity`` map of a ``proto_db.catalog.Extension`` (alias 26)
+     - ``scope``
+     - `Scopes`_
+   * - ``proto_db.catalog.Attribution`` (alias 35)
+     - ``principal``, ``answerable``, ``credential``
+     - `Authenticated attribution`_
+   * - ``proto_db.catalog.Statement`` (alias 36)
+     - ``authenticated``
+     - `Authenticated attribution`_
 
 .. _Rule hints:
 
@@ -2878,6 +2890,57 @@ generic hint. ``describe`` lists it on the rule.
 The vector ``catalog/constraint-hint-record.msgpack`` (manifest key ``constraint_hint``) is the envelope of a
 Constraint that carries ``hint``: its features are ``catalog`` and ``agent_ready`` (version 9); without the key ``hint``
 the same state is a ``catalog`` record of version 6.
+
+.. _Scopes:
+
+**Scopes.** An ``Entity`` or a ``Relationship`` may carry ``scope`` (D115), a map, omitted when the type declares
+none, in exactly one of three forms:
+
+- ``{"keys": {dimension: element name}}``: the type is sliced by each dimension (this revision knows ``company`` and
+  ``owner``) by the named element of its own: a *role key* (a ``one`` or ``0..1`` role with an inverse, bound by
+  identity or by version) or an *attribute key* (a stored field declared ``indexed``). It may add ``"absent":
+  "shared"`` (a record whose key value is absent or nil is visible to every reader of the type; without it such a
+  record is hidden from a caller bound on that dimension) and ``"unique_across_slices": [names]`` (the type's
+  ``key`` names no scope key, so a uniqueness refusal may say that a record exists in another slice; it equals the
+  key, and ``describe`` states it as a known disclosure);
+- ``{"through": role name}``: a record is visible when the record its required ``one`` role designates is;
+- ``{"shared": true}``: every reader of the type sees every record.
+
+The field is structural: inherited by subtypes, and a module that restates it differently is refused at
+composition; a data module cannot state it. It changes no stored record, no check and no conversion: it is read by
+a session opened with a principal, which keeps a record only when its type is readable by one of the principal's
+roles and, for every dimension the principal is bound on that the type declares, the record's own key value is in
+the principal's binding (a cell handle by its name, any other value by its canonical value). Records of the
+system module ``proto`` (``proto.Principal``, ``proto.Role``, ``proto.Credential``: ordinary data records) are
+never readable through such a session.
+
+*The scope index* (implementation-specific in its use, normative in its names, so that two writers keep one index).
+For every record of a type that declares attribute keys, a semantic write keeps, per attribute key whose value is
+present and not nil, one mutable cell named ``~scope#`` + dimension + ``#`` + the first 32 hexadecimal digits of the
+SHA-256 of the MessagePack bytes of the value's wire form (`Canonical values`_) + ``#`` + the record's cell name,
+holding the record's handle. A creation writes them, a change of the key moves them, a removal removes them. A
+database whose catalog declares no attribute key writes none. A record whose marker is missing (stored before the
+key was declared, or written outside the semantic layer) is missing from a scoped extent, never shown out of its
+slice; ``proto_db.semantic.scopes.rebuild_scope_index`` writes the missing markers.
+
+.. _Authenticated attribution:
+
+**Authenticated attribution.** An ``Attribution`` may carry ``principal``, ``answerable`` and ``credential`` (D117),
+each a non-empty ``str``, written by the engine for a commit made through a principal and never by a caller (an
+attribution a caller gives with one of them is refused): ``principal`` the cell name of the ``proto.Principal`` the
+commit was made as, ``answerable`` the cell name of the principal who answered for it as of the commit (omitted when
+none did), ``credential`` the identifier of the credential that authenticated it (omitted when the application named
+the principal by its handle). They sit beside the declared fields, which keep their meaning; ``agent`` is then
+optional, and a reader keeps a declared ``agent`` that differs from the principal's name (the two are distinct facts;
+the agent interface's history flags the difference). A ``Statement`` may carry ``authenticated``, a map with
+``principal`` and optionally ``answerable`` and ``credential``, a copy of the authenticated fields of its commit, as
+``attribution`` copies the declared ones. A commit made through no principal writes neither, byte for byte as before.
+
+The vectors ``catalog/scope-entity-record.msgpack``, ``catalog/authenticated-attribution-record.msgpack`` and
+``catalog/authenticated-statement-record.msgpack`` (manifest key ``scopes``) are the envelopes of an Entity that
+carries ``scope`` (features ``catalog`` and ``agent_ready``) and of an Attribution and a Statement that carry the
+authenticated fields (features ``semantic_evolution`` and ``agent_ready``): each is version 9, and without those
+fields the same state is the record of version 6 or 8.
 
 
 Framed log files

@@ -814,6 +814,36 @@ def test_constraint_hint_record_vector():
     assert fmt.payload_features(plain) == {"catalog"} and fmt.atom_version(plain, {"catalog"}) == 6
 
 
+@pytest.mark.parametrize("name, tag, base, field", [
+    ("scope_entity", 27, "catalog", "scope"),
+    ("authenticated_attribution", 35, "semantic_evolution", "principal"),
+    ("authenticated_statement", 36, "semantic_evolution", "authenticated"),
+])
+def test_scope_and_authentication_record_vectors(name, tag, base, field):
+    """README step 28 (agent-ready work, D115, D117): an Entity (alias 27) that carries ``scope``, an Attribution
+    (alias 35) that carries the authenticated fields and a Statement (alias 36) that carries ``authenticated`` each use
+    ``agent_ready`` beside their own feature (version 9; a reader of format 8 refuses them), decode to the listed
+    state and re-encode byte for byte; without the field each is the record of its earlier version."""
+    entry = MANIFEST["scopes"][name]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == tag and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == sorted(["agent_ready", base])
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 9
+    with pytest.raises(ProtoValidationError):
+        fmt.atom_version(payload, {base})
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+    dropped = ("principal", "answerable", "credential") if field == "principal" else (field,)
+    plain = {**payload, "s": {k: v for k, v in payload["s"].items() if k not in dropped}}
+    assert fmt.payload_features(plain) == {base}
+    assert fmt.atom_version(plain, {base}) == (6 if base == "catalog" else 8)
+
+
 def test_rules_database_segments():
     """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
     37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""

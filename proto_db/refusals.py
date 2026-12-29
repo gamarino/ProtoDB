@@ -16,8 +16,8 @@ Every refusal that can reach an agent carries, beside its prose message and its 
 "values", "retry"}``.  A declared rule's refusal (``ProtoConstraintError``) fills ``rule`` with the rule's name and
 ``entity`` and ``values`` with what it read; any other refusal fills them only where its raise gave them.
 
-The prefixes ``scope.``, ``budget.`` and ``intent.`` are kept for the scope rule, the evaluation budget and the
-intents agents apply (the later steps of the agent-ready work); no code here uses them yet.
+The prefixes ``budget.`` and ``intent.`` are kept for the evaluation budget and the intents agents apply (the later
+steps of the agent-ready work); no code here uses them yet.  ``scope.`` is the scope rule's (W1a, D116).
 """
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ __all__ = ["Refusal", "REFUSALS", "RETRIES", "RESERVED_PREFIXES", "REFUSAL_ATTRI
 
 #: What a caller may do after a refusal.
 RETRIES = ("never", "after_change", "later")
-#: The code prefixes kept for the later steps (the scope rule, the evaluation budget, intents applied by agents).
-RESERVED_PREFIXES = ("scope.", "budget.", "intent.")
+#: The code prefixes kept for the later steps (the evaluation budget, intents applied by agents).
+RESERVED_PREFIXES = ("budget.", "intent.")
 #: The attribute of an exception that holds what :func:`refused` marked on it.
 REFUSAL_ATTRIBUTE = "proto_refusal"
 
@@ -169,6 +169,26 @@ REFUSALS: dict = {
     "internal.error": Refusal(
         "The server failed for a reason it does not tell agents: tell its operator (their log has the detail).",
         _NEVER),
+    # -- who may see what, and who answers for it (W1a, W5; D115 to D117) -------------------------------------------
+    "scope.read_only": Refusal(
+        "A session opened with a principal reads only: propose the change through the agent interface, or ask a "
+        "person to make it.", _NEVER),
+    "scope.raw_refused": Refusal(
+        "Raw reads see every slice of the data: a scoped caller reads through the model (query, get, navigate).",
+        _NEVER),
+    "scope.unscoped_only": Refusal(
+        "This read reports on every slice of the data and is not served to a scoped caller: ask a person who reads "
+        "unscoped.", _NEVER),
+    "scope.unauthenticated": Refusal(
+        "Present a valid key (identifier and secret) that has not expired; ask the operator for a new one if needed.",
+        _CHANGE),
+    "scope.unknown_principal": Refusal(
+        "Give a principal by its handle (a proto.Principal cell) or by what authenticate returned.", _CHANGE),
+    "scope.principal_mismatch": Refusal(
+        "A transaction commits as one principal: open another transaction for the other principal.", _CHANGE),
+    "attribution.authenticated_field": Refusal(
+        "Leave out principal, answerable and credential: the engine sets them from the principal of the session.",
+        _CHANGE),
     # -- the fallback of a library refusal that names no finer rule -------------------------------------------------
     "validation.refused": Refusal(
         "A check of the database refused the call; the message says which and how to correct it.", _CHANGE),

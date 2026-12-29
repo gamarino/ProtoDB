@@ -36511,6 +36511,242 @@
    ]
   }
  },
+ "scopes": {
+  "scope_entity": {
+   "file": "catalog/scope-entity-record.msgpack",
+   "tag": 27,
+   "type": "proto_db.catalog.Entity",
+   "oid": "5eed000000004000800000000000d115",
+   "features": [
+    "agent_ready",
+    "catalog"
+   ],
+   "version": 9,
+   "state": [
+    [
+     "type_name",
+     {
+      "str": "conformance.sales.Order"
+     }
+    ],
+    [
+     "key",
+     {
+      "tuple": [
+       {
+        "str": "company"
+       },
+       {
+        "str": "number"
+       }
+      ]
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.catalog_sales"
+       }
+      ]
+     }
+    ],
+    [
+     "scope",
+     {
+      "map": [
+       [
+        {
+         "str": "keys"
+        },
+        {
+         "map": [
+          [
+           {
+            "str": "company"
+           },
+           {
+            "str": "company"
+           }
+          ],
+          [
+           {
+            "str": "owner"
+           },
+           {
+            "str": "owner"
+           }
+          ]
+         ]
+        }
+       ],
+       [
+        {
+         "str": "unique_across_slices"
+        },
+        {
+         "list": [
+          {
+           "str": "company"
+          },
+          {
+           "str": "number"
+          }
+         ]
+        }
+       ]
+      ]
+     }
+    ]
+   ]
+  },
+  "authenticated_attribution": {
+   "file": "catalog/authenticated-attribution-record.msgpack",
+   "tag": 35,
+   "type": "proto_db.catalog.Attribution",
+   "oid": "5eed000000004000800000000000d117",
+   "features": [
+    "agent_ready",
+    "semantic_evolution"
+   ],
+   "version": 9,
+   "state": [
+    [
+     "agent",
+     {
+      "str": "north-agent"
+     }
+    ],
+    [
+     "activity",
+     {
+      "str": "propose"
+     }
+    ],
+    [
+     "principal",
+     {
+      "str": "proto.Principal#0000000000000000000000000000d117"
+     }
+    ],
+    [
+     "answerable",
+     {
+      "str": "proto.Principal#0000000000000000000000000001d117"
+     }
+    ],
+    [
+     "credential",
+     {
+      "str": "key-00000000d117"
+     }
+    ]
+   ]
+  },
+  "authenticated_statement": {
+   "file": "catalog/authenticated-statement-record.msgpack",
+   "tag": 36,
+   "type": "proto_db.catalog.Statement",
+   "oid": "5eed000000004000800000000001d117",
+   "features": [
+    "agent_ready",
+    "semantic_evolution"
+   ],
+   "version": 9,
+   "state": [
+    [
+     "id",
+     {
+      "str": "stmt#0000000000000000000000000000d117"
+     }
+    ],
+    [
+     "kind",
+     {
+      "str": "example"
+     }
+    ],
+    [
+     "subject",
+     {
+      "str": "conformance.sales.Order"
+     }
+    ],
+    [
+     "value",
+     {
+      "map": [
+       [
+        {
+         "str": "en"
+        },
+        {
+         "str": "order 7"
+        }
+       ]
+      ]
+     }
+    ],
+    [
+     "status",
+     {
+      "str": "proposed"
+     }
+    ],
+    [
+     "transaction",
+     {
+      "int": "3"
+     }
+    ],
+    [
+     "sequence",
+     {
+      "int": "0"
+     }
+    ],
+    [
+     "attribution",
+     {
+      "map": [
+       [
+        {
+         "str": "agent"
+        },
+        {
+         "str": "north-agent"
+        }
+       ]
+      ]
+     }
+    ],
+    [
+     "authenticated",
+     {
+      "map": [
+       [
+        {
+         "str": "principal"
+        },
+        {
+         "str": "proto.Principal#0000000000000000000000000000d117"
+        }
+       ],
+       [
+        {
+         "str": "credential"
+        },
+        {
+         "str": "key-00000000d117"
+        }
+       ]
+      ]
+     }
+    ]
+   ]
+  }
+ },
  "rules_database": {
   "dir": "rules/space",
   "segments": [

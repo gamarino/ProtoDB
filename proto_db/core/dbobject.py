@@ -65,7 +65,7 @@ __all__ = ["DBObject", "MutableObject"]
 #: the record period of a type, its valid time (``proto_db.semantic.Validity``, D109; deferred by D72 until then).
 SEMANTIC_DUNDERS = frozenset({"__meaning__", "__label__", "__help__", "__synonyms__", "__key__",
                               "__certification__", "__constraints__", "__abstract__", "__disjoint_with__",
-                              "__complete__", "__identified__", "__validity__"})
+                              "__complete__", "__identified__", "__validity__", "__scope__"})
 
 #: The checked declaration of each semantic class being created, from its check (before its type name is
 #: registered) to its application (after): keyed by the class, within the one ``class`` statement.

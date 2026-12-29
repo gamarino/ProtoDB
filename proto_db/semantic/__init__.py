@@ -20,11 +20,11 @@
 The names below are the user-facing API, in the brief's spellings.
 """
 from .classes import Extension, IntentContext, Relationship, intent_context
-from .descriptors import Aggregate, Certified, Computed, Enum, Field, Invariant, Relation, RelationTo, Role, Validity, \
-    intent
+from .descriptors import Aggregate, Certified, Computed, Enum, Field, Invariant, Relation, RelationTo, Role, Scope, \
+    Validity, intent
 from .entities import Members, Version
 from .session import SemanticSession, semantic
 
 __all__ = ["semantic", "SemanticSession", "Version", "Members", "Field", "Enum", "Computed", "Aggregate", "Relation",
            "RelationTo", "Role", "Relationship", "Extension", "Invariant", "intent", "intent_context", "IntentContext", "Certified",
-           "Validity"]
+           "Validity", "Scope"]

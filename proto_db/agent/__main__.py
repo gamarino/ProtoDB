@@ -13,7 +13,13 @@ reports.
 The only write is ``propose``; the server attributes every proposal to ``--agent-name`` acting ``--on-behalf-of``
 someone (defaults ``mcp-agent`` and ``operator``), which the agent cannot change: it never accepts.
 ``--max-open-proposals N`` bounds the open proposals that attribution may hold (default 100,
-``proto_db.agent.operations.OPEN_PROPOSALS_LIMIT``): one more is refused until a person accepts or withdraws one."""
+``proto_db.agent.operations.OPEN_PROPOSALS_LIMIT``): one more is refused until a person accepts or withdraws one.
+
+The key of a credential (``identifier:secret``) in the environment variable ``PROTODB_AGENT_KEY`` makes the server
+read as that credential's principal (D116): only what its roles and bindings let it read, with ``whoami``; a
+proposal then records the principal as its authenticated author.  The key is read from the environment, never from
+the command line, which other users of the machine can list.  Without it the server reads unscoped: whoever reaches
+it sees everything."""
 import argparse
 import os
 import sys
@@ -72,7 +78,7 @@ def main(argv=None) -> int:
     mcp_server.serve(args.path, args.database, mapping=parse_mapping(args.mapping), raw=args.raw, checked=args.checked,
                      log=args.log, usage_log=args.usage_log, agent_name=args.agent_name,
                      on_behalf_of=args.on_behalf_of, baseline=args.baseline, log_trees=args.log_trees,
-                     max_open_proposals=limit, read_only=args.read_only)
+                     max_open_proposals=limit, read_only=args.read_only, key=os.environ.get("PROTODB_AGENT_KEY") or None)
     return 0
 
 

@@ -27,8 +27,9 @@ from proto_db.agent import operations
 from proto_db.errors import (ProtoConflictError, ProtoConstraintError, ProtoCorruptionError, ProtoNotAuthorizedError,
                              ProtoNotSupportedError, ProtoValidationError)
 from proto_db.refusals import REFUSALS, RETRIES, refusal
-from proto_db.semantic import semantic
+from proto_db.semantic import scopes, semantic
 from proto_db.storage.memory import MemoryStorage
+from proto_db.values import MutableObject
 from proto_db.transactions import ObjectSpace
 from tests.unit.semantic_modules import MAPPING
 from tests.unit.test_agent_operations import CUSTOMER, ORDER, _load
@@ -273,6 +274,11 @@ SCENARIOS = {
             ProtoNotSupportedError("The stored catalog uses a feature this revision does not read"))),
         operations.query(db, {"from": ["root", "x"]}, raw=True)),
     "internal.error": lambda db, mp: (_failing(mp, RuntimeError("Ann")), operations.describe(db, ORDER)),
+    "scope.raw_refused": lambda db, mp: operations.query(db, {"from": ["root", "x"]}, raw=True,
+                                                         principal=MutableObject("proto.Principal#" + "0" * 32)),
+    "scope.unknown_principal": lambda db, mp: operations.describe(
+        db, ORDER, principal=MutableObject("proto.Principal#" + "0" * 32)),
+    "scope.unauthenticated": lambda db, mp: scopes.authenticate(db, "key-0", "not the secret"),
     "evaluation.failed": lambda db, mp: (
         mp.setattr("proto_db.semantic.session.SemanticSession.describe",
                    lambda self, *a, **k: (_ for _ in ()).throw(TypeError("Ann is 42"))),
@@ -285,7 +291,13 @@ SCENARIOS = {
 NOT_AN_AGENT_CALL = {code for code in REFUSALS if code.startswith(("rule.", "migration."))} | {
     "tool.unknown", "server.modules_unavailable", refusals.FALLBACK}
 #: The agent codes shown by a test beside the fixture they need.
-SHOWN_ELSEWHERE = {"query.undeclared_value": "test_semantic_diagnostics.py (an enforced enumeration)"}
+SHOWN_ELSEWHERE = {"query.undeclared_value": "test_semantic_diagnostics.py (an enforced enumeration)",
+                   # Refusals of the library's scoped session and of a transaction's principal (D116, D117): no agent
+                   # call writes through a scoped session or sets an attribution's authenticated fields.
+                   "scope.read_only": "test_semantic_scopes.py (a write through a scoped session)",
+                   "scope.unscoped_only": "test_semantic_scopes.py (the reports of a scoped session)",
+                   "scope.principal_mismatch": "test_semantic_scopes.py (two principals on one transaction)",
+                   "attribution.authenticated_field": "test_semantic_scopes.py (a caller setting principal)"}
 
 
 def test_every_code_is_reached_by_an_agent_call_or_said_why_not():

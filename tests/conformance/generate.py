@@ -1325,6 +1325,42 @@ def gen_constraint_hint(manifest):
                                                                             "catalog/constraint-hint-record.msgpack")}
 
 
+#: The oids of the records of the scope and authentication vectors (agent-ready work, W1a and W5; D115, D117).
+SCOPE_ENTITY_OID = bytes.fromhex("5eed000000004000800000000000d115")
+AUTHENTICATED_ATTRIBUTION_OID = bytes.fromhex("5eed000000004000800000000000d117")
+AUTHENTICATED_STATEMENT_OID = bytes.fromhex("5eed000000004000800000000001d117")
+
+
+def gen_scopes(manifest):
+    """``vectors/catalog/scope-entity-record.msgpack``: the atom envelope of a ``proto_db.catalog.Entity`` that carries
+    ``scope`` (D115: the type is sliced by the role key ``company`` and the attribute key ``owner``, and its key is
+    declared unique across slices).  ``vectors/catalog/authenticated-attribution-record.msgpack``: an
+    ``Attribution`` that carries the authenticated fields ``principal``, ``answerable`` and ``credential`` beside the
+    declared ``agent`` (D117).  ``vectors/catalog/authenticated-statement-record.msgpack``: a ``Statement`` that
+    carries ``authenticated``.  Each uses ``agent_ready``, so each record is version 9."""
+    from proto_db.catalog.atoms import Attribution, Entity, Statement
+    entity = Entity(type_name="conformance.sales.Order", key=("company", "number"),
+                    scope={"keys": {"company": "company", "owner": "owner"},
+                           "unique_across_slices": ["company", "number"]},
+                    provenance=("conformance.catalog_sales",))
+    attribution = Attribution(agent="north-agent", activity="propose",
+                              principal="proto.Principal#0000000000000000000000000000d117",
+                              answerable="proto.Principal#0000000000000000000000000001d117",
+                              credential="key-00000000d117")
+    statement = Statement(id="stmt#" + "0" * 28 + "d117", kind="example", subject="conformance.sales.Order",
+                          value={"en": "order 7"}, status="proposed", transaction=3, sequence=0,
+                          attribution={"agent": "north-agent"},
+                          authenticated={"principal": "proto.Principal#0000000000000000000000000000d117",
+                                         "credential": "key-00000000d117"})
+    manifest["scopes"] = {
+        "scope_entity": _catalog_record_entry(entity, SCOPE_ENTITY_OID, "catalog/scope-entity-record.msgpack"),
+        "authenticated_attribution": _catalog_record_entry(attribution, AUTHENTICATED_ATTRIBUTION_OID,
+                                                           "catalog/authenticated-attribution-record.msgpack"),
+        "authenticated_statement": _catalog_record_entry(statement, AUTHENTICATED_STATEMENT_OID,
+                                                         "catalog/authenticated-statement-record.msgpack"),
+    }
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -2010,6 +2046,7 @@ def main():
     gen_identity_validity(manifest)
     gen_lineage(manifest)
     gen_constraint_hint(manifest)
+    gen_scopes(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

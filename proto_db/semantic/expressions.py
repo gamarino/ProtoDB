@@ -58,6 +58,7 @@ from ..refusals import refused
 from ..indexing.keyspec import _step as _stored_step
 from ..query.expressions import And, Expression, Not, Or
 from ..query.terms import MIRRORED, Term, compare
+from .scopes import in_scope, scope_active
 from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_atom, is_orderable, order_key, \
     values_equal
 
@@ -288,9 +289,30 @@ def reading_instant(default=None):
 def _recomputed(record, name: str) -> bool:
     """Whether the query being run computes the maintained aggregate ``name`` of ``record`` at its date instead of
     reading its stored value (:class:`Periods`)."""
+    if scope_active() is not None and _maintained(record, name):
+        return True                         # a scoped read computes every maintained aggregate in its scope (D116)
     state = _PERIODS.get()
     return state is not None and state.instant is not None and \
         (getattr(type(record), "__type_name__", None), name) in state.recomputed
+
+
+def _target_in_scope(value) -> bool:
+    """Whether a stored role value ``value`` (a handle or a version-bound reference; any other value is not a
+    reference) designates a record in the scope of the read in progress."""
+    view = scope_active()
+    if isinstance(value, MutableObject):
+        return view.visible_cell(value.name)
+    if isinstance(value, dict) and value.keys() == {"entity", "version"} and isinstance(value["entity"], MutableObject):
+        return view.holds(value["version"])
+    return True
+
+
+def _maintained(record, name: str) -> bool:
+    """Whether ``name`` is a maintained aggregate of ``record``'s type in the catalog of the scoped read in progress."""
+    view = scope_active()
+    entity = view.model["entities"].get(getattr(type(record), "__type_name__", None)) if view is not None else None
+    return entity is not None and any(e["name"] == name and e.get("kind") == "computed_stored"
+                                      for e in entity.get("attributes", ()))
 
 
 #: Whether the agent-query rules hold in this context (:func:`agent_rules`; :func:`total_rules` suspends them).
@@ -560,9 +582,13 @@ def _read_path(element, steps, reader: Reader):
         reached(holder, step, value)
         if not in_period(value):
             return MISSING                  # a target that does not hold at the query's date (D109)
+        if not in_scope(value, "path"):
+            return MISSING                  # a target out of the caller's scope reads as absent (D116)
     found = _stored_step(value, steps[-1])
     if found is not MISSING and _recomputed(value, steps[-1]):
         found = MISSING                     # a maintained aggregate over periods: computed at the date (D109)
+    elif found is not MISSING and scope_active() is not None and not _target_in_scope(found):
+        return MISSING                      # a reference into another slice reads as absent (D116)
     return reader.default(value, steps[-1]) if found is MISSING and is_atom(value) else found
 
 
@@ -691,7 +717,7 @@ def _reach(raws, found: list, seen: dict, reader: Reader, holder=None, step=None
             followed = seen[key]
         else:
             followed = seen[key] = reader.follow(raw) if holder is None else reader.follow_role(holder, step, raw)
-            if followed is not MISSING and in_period(followed):
+            if followed is not MISSING and in_period(followed) and in_scope(followed, "aggregate"):
                 found.append(followed)
         if holder is not None and followed is not MISSING:
             reached(holder, step, followed)
@@ -707,6 +733,8 @@ def _members_of(node, element, reader: Reader) -> tuple:
         current = [element]
     elif kind == "cell":
         found = reader.cell(origin[1])
+        if found is not None and not in_scope(found, "aggregate"):
+            found = None                    # an origin out of the caller's scope reads as absent (D116)
         current = [] if found is None else [found]
         if found is not None:
             reached(None, origin[1], found)

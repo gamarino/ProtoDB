@@ -83,6 +83,15 @@ Lineage (D111)
     or an identified relationship) and a period: otherwise nothing of the target ever succeeds anything
     (:func:`_check_lineage`).
 
+Scopes (D115; agent-ready work, W1)
+    ``scope`` (``__scope__ = Scope(...)`` on the class) is an entity-level field: the type's scope keys by dimension
+    (``{"keys": {"company": "company"}}``), the parent whose scope governs (``{"through": role}``) or ``{"shared":
+    true}``, with ``absent`` and ``unique_across_slices`` when declared.  It is structural, inherited and never
+    redefined: a type has a scope when a type of its linearization states one, and every type of the linearization
+    that states one states the same.  An attribute key is a stored field declared ``indexed``; a role key a ``one``
+    end with an inverse, not bound by lineage; a ``through`` role is required (``one``) and the chain of parents ends;
+    a type's ``key`` names a scope key unless the scope declares it ``unique_across_slices`` (:func:`_check_scopes`).
+
 Declared value types (Task 22e)
     A Module item that carries ``value_types_enforced`` (the install of this revision writes it when the item states a
     stored field, :func:`mark_enforcing`) enforces the value type of every stored field whose ``provenance`` names it,
@@ -152,7 +161,7 @@ _FREE_ENTITY = frozenset({"meaning", "label", "help", "synonyms", "certification
 _DUNDER_FIELDS = (("__meaning__", "meaning"), ("__label__", "label"), ("__help__", "help"),
                   ("__synonyms__", "synonyms"), ("__key__", "key"), ("__certification__", "certification"),
                   ("__abstract__", "abstract"), ("__disjoint_with__", "disjoint_with"), ("__complete__", "complete"),
-                  ("__identified__", "identified"), ("__validity__", "validity"))
+                  ("__identified__", "identified"), ("__validity__", "validity"), ("__scope__", "scope"))
 #: The entity-level fields stated only when true or non-empty: their default is "absent" (D84).
 _GENERALIZATION = ("abstract", "disjoint_with", "complete")
 #: The entity-level fields a module states only when true or non-empty: the generalization, and a relationship's
@@ -692,6 +701,7 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         raise _invalid(f"type {type_name!r}, field 'identified': it gives the atoms of a relationship a cell of their "
                        f"own, and {type_name!r} is an entity type, whose entities have one already")
     period = _composed_period(type_name, owns, lins, kind, identified)
+    scope = _composed_scope(type_name, owns, lins)
     for node in reversed(lin):
         node_own = owns[node]
         node_kind = node_own.entity.get("kind", "entity")
@@ -736,6 +746,8 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
         entity["identified"] = True         # every node of the linearization agrees (D108)
     if period is not None:
         entity["validity"] = dict(period)   # every node of the linearization that states it agrees (D109)
+    if scope is not None:
+        entity["scope"] = copy.deepcopy(scope)  # every node of the linearization that states it agrees (D115)
     for field in ("abstract", "complete"):
         if own.entity.get(field):
             entity[field] = True            # the type's own: a subtype of an abstract type is concrete
@@ -762,6 +774,81 @@ def _compose_type(type_name: str, owns: Mapping, lins: Mapping, rank: Mapping) -
     if period is not None:
         _check_period_fields(type_name, period, attributes)
     return entity
+
+
+def _composed_scope(type_name: str, owns: Mapping, lins: Mapping):
+    """The ``scope`` (D115) of ``type_name``: the one every type of its linearization that states one states, or
+    ``None``; inherited, never redefined (see "Scopes")."""
+    stated = [(node, owns[node].entity["scope"]) for node in lins[type_name] if owns[node].entity.get("scope")]
+    if not stated:
+        return None
+    first_node, first = stated[0]
+    for node, scope in stated[1:]:
+        if scope != first:
+            raise _invalid(f"type {type_name!r}, field 'scope': {first_node!r} declares {dict(first)!r} and its "
+                           f"supertype {node!r} {dict(scope)!r}; a scope is inherited and never redefined (a query "
+                           f"typed by the supertype reads the subtype's records)")
+    return first
+
+
+def _check_scopes(entities: Mapping) -> None:
+    """Every scope (D115; see "Scopes") names keys a caller's binding can be served from: an attribute key is a
+    stored field declared ``indexed=True``; a role key is a ``one`` end with an inverse, bound by identity or by
+    version (the inverse serves it); a ``through`` role is a required ``one`` role (cardinality ``one``) and the chain
+    of parents ends; a type's ``key`` names a scope key, or the scope declares it ``unique_across_slices``."""
+    for type_name, entity in entities.items():
+        scope = entity.get("scope")
+        if scope is None:
+            continue
+        where = f"type {type_name!r}, scope"
+        names = []
+        for dimension, name in (scope.get("keys") or {}).items():
+            element = _declared(entity, name)
+            here = f"{where}, {dimension}={name!r}"
+            if element is None:
+                raise _invalid(f"{here}: {type_name!r} declares no attribute or role {name!r}")
+            if _element_type(element) == "role":
+                if element.get("cardinality") not in ("one", "0..1"):
+                    raise _invalid(f"{here}: a role key holds one target, so it is a one end ('one' or '0..1'), not "
+                                   f"{element.get('cardinality')!r}")
+                if not element.get("inverse"):
+                    raise _invalid(f"{here}: a role key is served by the role's inverse from the bound target, and the "
+                                   f"role names no inverse; declare one (inverse=...)")
+                if element.get("binding") == "lineage":
+                    raise _invalid(f"{here}: a role bound by lineage designates another member of its target's lineage "
+                                   f"at each date, so its key value is not one record; bind it by identity")
+            elif element.get("kind") != "field" or not element.get("indexed"):
+                raise _invalid(f"{here}: an attribute key is a stored field declared indexed=True (every scoped read "
+                               f"is served from its index), and {name!r} is "
+                               f"{'not indexed' if element.get('kind') == 'field' else 'computed'}")
+            names.append(name)
+        through = scope.get("through")
+        if through is not None:
+            element = _declared(entity, through)
+            here = f"{where}, through={through!r}"
+            if element is None or _element_type(element) != "role":
+                raise _invalid(f"{here}: {type_name!r} declares no role {through!r}")
+            if element.get("cardinality") != "one":
+                raise _invalid(f"{here}: the parent whose scope governs is required, so the role's cardinality is "
+                               f"'one', not {element.get('cardinality')!r}")
+            seen, parent = {type_name}, element["target"]
+            while parent in entities and (entities[parent].get("scope") or {}).get("through") is not None:
+                if parent in seen:
+                    raise _invalid(f"{here}: the parents whose scope governs form a cycle through {parent!r}")
+                seen.add(parent)
+                parent_role = _declared(entities[parent], entities[parent]["scope"]["through"])
+                parent = None if parent_role is None else parent_role.get("target")
+            names.append(through)
+        key = entity.get("key")
+        unique = scope.get("unique_across_slices")
+        if unique and list(unique) != list(key or ()):
+            raise _invalid(f"{where}, unique_across_slices: it names the type's key {list(key or ())!r}, not "
+                           f"{list(unique)!r}")
+        if key and names and not set(names) & set(key) and not unique:
+            raise _invalid(f"{where}: the key {list(key)!r} names no scope key ({names}), so a uniqueness refusal "
+                           f"would say that a record exists in another slice; add a scope key to the key, or declare "
+                           f"Scope(..., unique_across_slices={list(key)!r}), which describe states as a known "
+                           f"disclosure")
 
 
 #: The keys of a ``validity`` (D109) and the kinds of its bounds.
@@ -1066,6 +1153,7 @@ def compose_modules(modules: Mapping) -> dict:
     _check_lineage(entities)
     _check_aggregates(entities)
     _check_relationship_keys(entities)
+    _check_scopes(entities)
     _compose_disjointness(entities, owns, lins)
     enumerations = _compose_enumerations(modules, order, entities)
     model = {"module_set": list(names), "modules": {name: copy.deepcopy(dict(modules[name])) for name in names},

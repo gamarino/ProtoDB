@@ -214,7 +214,7 @@ CATALOG_ROOT = "__catalog"
 #: The registry module ``base``, and the registry name it extends (rulings R204, R205).
 BASE = "base"
 #: The import path of a module name a runtime's ``mapping`` does not map (otherwise the name itself).
-_DEFAULT_PATHS = types.MappingProxyType({BASE: "proto_db.modules.base"})
+_DEFAULT_PATHS = types.MappingProxyType({BASE: "proto_db.modules.base", "proto": "proto_db.modules.proto"})
 _REGISTRY_FEATURE = frozenset({"registry"})
 
 #: The kinds of a definition.

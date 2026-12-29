@@ -80,7 +80,7 @@ from ..core.dbobject import SEMANTIC_DUNDERS, DBObject
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import values_equal
 from ..purity import check_not_holding_root
-from .descriptors import PERIOD_KINDS, Field, Invariant, Role, Validity, _names, _text, language_map
+from .descriptors import PERIOD_KINDS, Field, Invariant, Role, Scope, Validity, _names, _text, language_map
 
 __all__ = ["Extension", "Relationship", "IntentContext", "IntentInvoker", "intent_context",
            "prepare_semantic_class", "apply_semantic_class", "bind_intent", "data_class", "data_classes",
@@ -117,6 +117,11 @@ def _check_semantic(where: str, semantic: Mapping) -> dict:
             if type(value) is not bool:
                 raise ProtoValidationError(f"{here}: a bool, not {value!r}")
             out[name] = value
+        elif name == "__scope__":
+            if not isinstance(value, Scope):
+                raise ProtoValidationError(f"{here}: a Scope(company=..., owner=...), Scope(through=...) or "
+                                           f"Scope(shared=True), not {value!r}")
+            out[name] = value.item()
         elif name == "__validity__":
             if not isinstance(value, Validity):
                 raise ProtoValidationError(f"{here}: a Validity(start=..., end=..., kind=...), not {value!r}")

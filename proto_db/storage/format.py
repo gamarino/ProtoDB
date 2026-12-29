@@ -60,8 +60,9 @@ SEGMENT_MAGIC = b"PDB2SEG\0"
 #: ``@novalue`` (D83).  Data that does not use it keeps its version, byte for byte;
 #: a reader of version 7 refuses a segment or root that does (``ProtoNotSupportedError``).
 #: 9: the feature ``agent_ready``, records of the catalog that carry a field of the agent-ready work
-#: (:data:`_AGENT_READY_FIELDS`: a ``Constraint``'s ``hint``).  Data that does not use it keeps its version, byte
-#: for byte; a reader of version 8 refuses a segment or root that does (``ProtoNotSupportedError``).
+#: (:data:`_AGENT_READY_FIELDS`: a ``Constraint``'s ``hint``, an ``Entity``'s or a ``Relationship``'s ``scope``, an
+#: ``Attribution``'s authenticated fields, a ``Statement``'s ``authenticated``).  Data that does not use it keeps its
+#: version, byte for byte; a reader of version 8 refuses a segment or root that does (``ProtoNotSupportedError``).
 FORMAT_VERSION = 9
 #: The version written in every segment header and root record: the lowest version sufficient
 #: for what this revision can write.  It differs from :data:`FORMAT_VERSION` (the highest
@@ -90,8 +91,10 @@ WRITE_FORMAT_VERSION = 4
 #: ``lineage``), or a record of any
 #: type one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
 #: ``agent_ready``: a record of a ``catalog`` type that carries a field of the agent-ready work
-#: (:data:`_AGENT_READY_FIELDS`): the ``hint`` of a ``Constraint`` (how a caller recovers when the rule refuses).
-#: It is used beside ``catalog``, and beside ``semantic_evolution`` when the record also carries one of its fields.
+#: (:data:`_AGENT_READY_FIELDS`): the ``hint`` of a ``Constraint`` (how a caller recovers when the rule refuses), the
+#: ``scope`` of an ``Entity`` or a ``Relationship`` (D115), the authenticated fields of an ``Attribution`` and the
+#: ``authenticated`` of a ``Statement`` (D117).  It is used beside ``catalog`` (or ``semantic_evolution``, for the
+#: types of that feature), and beside ``semantic_evolution`` when the record also carries one of its fields.
 FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8,
                           "agent_ready": 9}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
@@ -174,7 +177,15 @@ _ABSENCE_TAGS = ("@unknown", "@novalue")
 #: it also uses that), so a reader of format 8 refuses it instead of reading the record without the field.  The same
 #: map as ``proto_db.catalog.atoms.AGENT_READY_FIELDS`` (a test keeps them in step); a later field of that work joins
 #: its type's tuple in both.  ``hint`` of a Constraint: how a caller recovers when the rule refuses.
-_AGENT_READY_FIELDS = {tag: ("hint",) for tag in _CONSTRAINT_TAGS}
+_AGENT_READY_FIELDS = {**{tag: ("hint",) for tag in _CONSTRAINT_TAGS},
+                       **{tag: ("scope",) for tag in ("proto_db.catalog.Entity", 27, "proto_db.catalog.Relationship",
+                                                      28)},
+                       **{tag: ("principal", "answerable", "credential") for tag in ("proto_db.catalog.Attribution",
+                                                                                     35)},
+                       **{tag: ("authenticated",) for tag in ("proto_db.catalog.Statement", 36)}}
+#: The entity-level fields of the agent-ready work an ``Extension``'s ``entity`` map may state (the same list as
+#: ``proto_db.catalog.atoms.AGENT_READY_ENTITY_FIELDS``): ``scope`` (D115).
+_AGENT_READY_ENTITY_FIELDS = ("scope",)
 
 
 def write_version(features=()) -> int:
@@ -195,7 +206,9 @@ def payload_features(payload: dict) -> frozenset:
     ``semantic_evolution`` (D83); so does a catalog record that carries an ER or UML addition (D84: the fields of
     :data:`_EVOLVED_FIELDS`, a generalization field in an Extension's ``entity`` map, a bound as a Role's
     cardinality, a ``lineage`` binding of a Role, D111).  A catalog record whose state has a field of the agent-ready
-    work (:data:`_AGENT_READY_FIELDS`: a Constraint's ``hint``) uses ``agent_ready`` beside its other features."""
+    work (:data:`_AGENT_READY_FIELDS`: a Constraint's ``hint``, an Entity's or a Relationship's ``scope``, an
+    Attribution's authenticated fields, a Statement's ``authenticated``), or an Extension whose ``entity`` map states
+    one (``scope``), uses ``agent_ready`` beside its other features."""
     tag = payload.get("t")
     keyed = type(tag) in (int, str)
     used = _TAG_FEATURES.get(tag, _NONE) if keyed else _NONE
@@ -216,6 +229,9 @@ def payload_features(payload: dict) -> frozenset:
             used = used | _SEMANTIC_EVOLUTION
         ready = _AGENT_READY_FIELDS.get(tag) if keyed else None
         if ready is not None and any(name in state for name in ready):
+            used = used | _AGENT_READY
+        elif keyed and tag in _EXTENSION_TAGS and any(name in _map_keys(state.get("entity"))
+                                                     for name in _AGENT_READY_ENTITY_FIELDS):
             used = used | _AGENT_READY
     return used | _PARENTS if "p" in payload else used
 

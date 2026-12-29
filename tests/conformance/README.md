@@ -29,6 +29,7 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/identified-relationship-record.msgpack`, `validity-entity-record.msgpack` | The atom envelopes of a `proto_db.catalog.Relationship` that carries `identified` (D108) and of a `proto_db.catalog.Entity` that carries `validity` (D109) |
 | `vectors/catalog/lineage-role-record.msgpack` | The atom envelope of a `proto_db.catalog.Role` whose `binding` is `lineage` (D111) |
 | `vectors/catalog/constraint-hint-record.msgpack` | The atom envelope of a `proto_db.catalog.Constraint` that carries `hint` (agent-ready work, format 9) |
+| `vectors/catalog/scope-entity-record.msgpack`, `authenticated-attribution-record.msgpack`, `authenticated-statement-record.msgpack` | The atom envelopes of a `proto_db.catalog.Entity` that carries `scope` (D115), of a `proto_db.catalog.Attribution` that carries the authenticated fields and of a `proto_db.catalog.Statement` that carries `authenticated` (D117; agent-ready work, format 9) |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
 | `vectors/catalog/promote-note-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the `promote_note` statements of `promote_note_model.json` (D82): a promotion leaves its field as it is, its statement joining the field's provenance |
@@ -312,6 +313,18 @@ A reader passes when, for every entry of `manifest.json`:
     `invalid/root-version-10.bin` and `invalid/segment-version-10.bin` (version 9 became readable, so the first
     unread version is 10; each still holds a root record or a segment header of that version), and
     `manifest.json`'s `versions` lists format 9 and readable formats 2 to 9.
+28. `scopes`: who may see what, and who answers for it (format spec, "Agent-ready catalog fields (format 9)", "Scopes"
+    and "Authenticated attribution"; D115, D117). `scope_entity` is an `Entity` atom (alias 27) that carries `scope`
+    (`{"keys": {dimension: element name}, "unique_across_slices": [names]}`; or `{"through": role}`, or
+    `{"shared": true}`, and optionally `"absent": "shared"`); `authenticated_attribution` an `Attribution` atom (alias
+    35) that carries `principal`, `answerable` and `credential` (text: two cell names and a credential identifier)
+    beside the declared `agent` and `activity`; `authenticated_statement` a `Statement` atom (alias 36) that carries
+    `authenticated` (a map with `principal` and optionally `answerable` and `credential`). Each uses the format-9
+    feature `agent_ready` beside its own (`catalog`, or `semantic_evolution`), so each record is version 9. Decode
+    each to the listed `state` and re-encode it byte for byte; a reader of format 8 refuses its version. Without those
+    fields each is the record of its earlier version (6, or 8). The scope index (marker cells named
+    `~scope#<dimension>#<digest>#<cell name>`) and the `proto` module's records (`proto.Principal`, `proto.Role`,
+    `proto.Credential`) are ordinary cells and data records, existing value kinds, and need no vector of their own.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

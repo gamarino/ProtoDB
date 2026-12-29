@@ -18,9 +18,13 @@ the registered tools and their answers fails on anything unclassified.
 A table entry is a class (it covers the field's whole value) or a map that descends one level: a map's keys are the
 fields of an object, the key ``"[]"`` the items of a list.  An answer that is a list is classified by its ``"[]"``.
 
-Scopes do not exist yet.  The only policy is :class:`Unscoped`, which serves every class unchanged: a database that
-declares no scope behaves as before, byte for byte.  The scope rule will be another policy, plugged in here, that
-decides per class what a bound caller is served (W1).
+Two policies decide what a caller is served.  :class:`Unscoped` (a caller without a principal) serves every class
+unchanged: a database that declares no scope behaves as before, byte for byte.  :class:`Scoped` (a caller with a
+principal, D116) serves a ``model`` field unchanged, never serves a ``refused`` one (raw mode is refused before
+anything runs), and serves a ``scoped`` field as the scope rule made it: the operations read through a session scoped
+by the principal, so the rows, the listing's cells and the counts are already inside the slice; what no scoped read
+produces is withheld here, fail closed (the audit and write reports of ``describe``, which sample every slice, and its
+``rule_exception`` notes, which name exempted entities).
 """
 from __future__ import annotations
 
@@ -29,7 +33,8 @@ from collections.abc import Mapping
 from ..catalog.atoms import Entity, Relationship
 from ..errors import ProtoUnexpectedError
 
-__all__ = ["SCOPED", "MODEL", "REFUSED", "CLASSES", "TOOLS", "REFUSAL", "Unscoped", "POLICY", "served",
+__all__ = ["SCOPED", "MODEL", "REFUSED", "CLASSES", "TOOLS", "REFUSAL", "Unscoped", "Scoped", "POLICY",
+           "SCOPED_POLICY", "served",
            "served_refusal", "arguments",
            "unclassified_fields", "unclassified_arguments", "unclassified_tools"]
 
@@ -42,6 +47,8 @@ _CATALOG_FIELDS = {name: MODEL for name in (*Entity._fields, *Relationship._fiel
 _DESCRIBE = {**_CATALOG_FIELDS,
              "kind": MODEL, "migrations": MODEL, "key_level": MODEL, "conflicts": MODEL, "verbalization": MODEL,
              "verified_queries": MODEL, "version": MODEL,
+             # What a scoped caller may learn of other slices through the type's rules (D115): fixed by the model.
+             "known_disclosures": MODEL,
              # A report samples the entities that break a rule; a note may name an exempted entity (rule_exception).
              "reports": SCOPED, "write_reports": SCOPED, "notes": SCOPED,
              # Raw mode only: counts of the stored records of a type.
@@ -86,6 +93,12 @@ TOOLS: dict = {
         "arguments": {"tree": SCOPED, "raw": REFUSED},
         "answer": {"ok": MODEL, "diagnostics": MODEL, "version": MODEL},
     },
+    # Who the caller reads as (D116): its own principal, roles and bindings, served to itself.
+    "whoami": {
+        "arguments": {},
+        "answer": {"principal": SCOPED, "name": SCOPED, "kind": SCOPED, "answerable": SCOPED, "credential": SCOPED,
+                   "roles": SCOPED, "readable": SCOPED, "bindings": SCOPED, "unbound": SCOPED, "withheld": MODEL},
+    },
 }
 
 #: The fields of a refusal (D113).  Its code, rule, field, hint and retry are fixed or declared text (model); what it
@@ -103,8 +116,37 @@ class Unscoped:
         return value
 
 
-#: The policy every operation consults (an unscoped caller until scopes exist).
+#: A field a policy withholds: left out of the answer, as a field the table does not classify is never served.
+_OMITTED = object()
+
+
+class Scoped(Unscoped):
+    """The policy of a caller with a principal (D116; see the module docstring): ``refused`` never served, the
+    ``scoped`` fields no scoped read produces withheld (fail closed), everything else as the scoped operation
+    answered it."""
+
+    #: The ``scoped`` fields of a tool's answer withheld from a scoped caller, by tool.
+    WITHHELD = {"describe": frozenset({"reports", "write_reports"})}
+    #: The note kinds of ``describe`` withheld from a scoped caller: they name entities of any slice.
+    WITHHELD_NOTES = frozenset({"rule_exception"})
+
+    def serve(self, tool: str, path: str, cls: str, value):
+        if cls == REFUSED:
+            return _OMITTED
+        if cls == SCOPED and path in self.WITHHELD.get(tool, ()):
+            return _OMITTED
+        if tool == "describe" and path == "notes" and isinstance(value, Mapping):
+            kept = {subject: {kind: note for kind, note in kinds.items() if kind not in self.WITHHELD_NOTES}
+                    for subject, kinds in value.items()}
+            kept = {subject: kinds for subject, kinds in kept.items() if kinds}
+            return kept if kept else _OMITTED
+        return value
+
+
+#: The policy every operation consults for an unscoped caller.
 POLICY = Unscoped()
+#: The policy of a caller with a principal (D116).
+SCOPED_POLICY = Scoped()
 
 
 def _walk(spec, value, path: str, out: list, serve):
@@ -121,7 +163,9 @@ def _walk(spec, value, path: str, out: list, serve):
             if key not in spec:
                 out.append(where)
                 continue
-            kept[key] = _walk(spec[key], item, where, out, serve)
+            shown = _walk(spec[key], item, where, out, serve)
+            if shown is not _OMITTED:
+                kept[key] = shown
         return kept
     return serve(path, MODEL, value) if value is None else _unexpected(path, out, value)
 
@@ -170,7 +214,8 @@ def arguments(tool: str, given: Mapping, policy: Unscoped | None = None) -> dict
     missing = unclassified_arguments(tool, given)
     if missing:
         raise ProtoUnexpectedError(f"{tool} takes arguments the agent surface does not classify: {missing}")
-    return {name: policy.serve(tool, name, spec[name], value) for name, value in given.items()}
+    served = {name: policy.serve(tool, name, spec[name], value) for name, value in given.items()}
+    return {name: value for name, value in served.items() if value is not _OMITTED}
 
 
 def unclassified_arguments(tool: str, names) -> list:

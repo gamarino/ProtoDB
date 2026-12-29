@@ -76,12 +76,12 @@ from ..errors import ProtoCorruptionError, ProtoValidationError
 
 __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Module", "Extension", "Entity",
            "Relationship", "Attribute", "Role", "Intent", "Constraint", "Expression", "IntentRecord",
-           "Attribution", "ATTRIBUTION_FIELDS", "attribution_problem", "Statement", "STATEMENTS_ROOT",
+           "Attribution", "ATTRIBUTION_FIELDS", "AUTHENTICATED_FIELDS", "attribution_problem", "Statement", "STATEMENTS_ROOT",
            "Migration", "MIGRATION_OPS", "MIGRATION_STATES", "migration_problem", "MIGRATED_FIELDS", "RECORD_TYPES",
            "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value",
            "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports",
            "WRITE_REPORTS_ROOT", "write_reports_root", "write_reports_value", "write_reports", "LEVELLED_CONSTRAINT_FIELDS", "UNKNOWN_ATTRIBUTE_FIELDS", "MAPS",
-           "AGENT_READY_FIELDS", "agent_ready_fields",
+           "AGENT_READY_FIELDS", "AGENT_READY_ENTITY_FIELDS", "agent_ready_fields",
            "validation_report_problem", "commit_report_root", "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES", "NOTES_ROOT", "notes_root", "notes_value", "entity_notes", "Enumeration",
@@ -123,7 +123,13 @@ _AGENT_READY_FEATURE = frozenset({"agent_ready"})
 #: them in step).  A later field of that work joins its type's tuple here and there; a type that gains its first one
 #: must take its features from :func:`_catalog_features` (as the :class:`_Migrated` mixin and :class:`Attribute`
 #: do).  ``hint`` of a Constraint: one sentence telling a caller how to recover when the rule refuses.
-AGENT_READY_FIELDS = {"proto_db.catalog.Constraint": ("hint",)}
+AGENT_READY_FIELDS = {"proto_db.catalog.Constraint": ("hint",), "proto_db.catalog.Entity": ("scope",),
+                      "proto_db.catalog.Relationship": ("scope",),
+                      "proto_db.catalog.Attribution": ("principal", "answerable", "credential"),
+                      "proto_db.catalog.Statement": ("authenticated",)}
+#: The entity-level fields of the agent-ready work an :class:`Extension`'s ``entity`` map may state: one that states
+#: one uses the feature ``agent_ready`` beside ``catalog`` (``scope``, who may read the type's records, D115).
+AGENT_READY_ENTITY_FIELDS = ("scope",)
 #: The fields of a Constraint that put its record in the feature ``semantic_evolution`` (D77).
 LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violating")
 #: The fields of an Attribute that put its record in the feature ``semantic_evolution`` (D83).
@@ -325,6 +331,9 @@ def _catalog_features(type_name: str, state: Mapping) -> frozenset:
     features = _LEVELLED_FEATURES if _evolved(type_name, state) else _CATALOG_FEATURE
     if any(name in state for name in agent_ready_fields(type_name)):
         features = features | _AGENT_READY_FEATURE
+    elif type_name == "proto_db.catalog.Extension" and isinstance(state.get("entity"), Mapping) \
+            and any(name in state["entity"] for name in AGENT_READY_ENTITY_FIELDS):
+        features = features | _AGENT_READY_FEATURE
     return features
 
 
@@ -400,10 +409,13 @@ class Entity(_Migrated, _CatalogRecord, _Immutable, Atom):
     subtypes) are the generalization of spec section 11 (D84; omitted when false or empty).  ``validity`` (D109;
     omitted when the type has no period) is its record period, ``{"start", "end", "kind"}``: the names of its two
     stored fields and their kind (``date`` or ``datetime``); a migrated field, so it puts the record in
-    ``semantic_evolution``, and a record without it is written as before."""
+    ``semantic_evolution``, and a record without it is written as before.  ``scope`` (D115; omitted when the type
+    declares none) says who may read its records: ``{"keys": {dimension: name}}``, ``{"through": role}`` or
+    ``{"shared": true}``, with ``absent`` and ``unique_across_slices`` when declared; a field of the agent-ready work,
+    so it puts the record in ``agent_ready`` (format 9), and a record without it is written as before."""
 
     __type_name__ = "proto_db.catalog.Entity"
-    _fields = dict(_ENTITY_FIELDS + _ENTITY_TAIL[:-1] + (("validity", MAP),) + _ENTITY_TAIL[-1:])
+    _fields = dict(_ENTITY_FIELDS + _ENTITY_TAIL[:-1] + (("validity", MAP), ("scope", MAP)) + _ENTITY_TAIL[-1:])
     _required_fields = ("type_name",)
 
 
@@ -415,11 +427,12 @@ class Relationship(_Migrated, _CatalogRecord, _Immutable, Atom):
     ``identified`` (D108; omitted when false) says that each atom lives in a cell of its own and the ends hold its
     handle; it is a migrated field, so it puts the record in ``semantic_evolution`` too, and a record without it is
     written as before.  ``validity`` (D109; omitted when absent) is the record period of an identified relationship,
-    as an Entity's."""
+    as an Entity's, and ``scope`` (D115) who may read its atoms, as an Entity's."""
 
     __type_name__ = "proto_db.catalog.Relationship"
     _fields = dict(_ENTITY_FIELDS + (("roles", ELEMENTS),) + _ENTITY_TAIL[:-1] + (("identified", BOOL),
-                                                                                 ("validity", MAP)) + _ENTITY_TAIL[-1:])
+                                                                                 ("validity", MAP), ("scope", MAP))
+                   + _ENTITY_TAIL[-1:])
     _required_fields = ("type_name", "roles")
 
 
@@ -523,6 +536,9 @@ class IntentRecord(_CatalogRecord, _Immutable, Atom):
 
 #: The fields of an attribution, after the W3C PROV vocabulary, in the order they are written.
 ATTRIBUTION_FIELDS = ("agent", "on_behalf_of", "activity", "source")
+#: The authenticated fields of an :class:`Attribution` (W5, D117): set by the engine from the principal of the
+#: session or transaction that made the commit, never by the caller.
+AUTHENTICATED_FIELDS = ("principal", "answerable", "credential")
 
 
 class Attribution(_CatalogRecord, _Immutable, Atom):
@@ -530,22 +546,59 @@ class Attribution(_CatalogRecord, _Immutable, Atom):
     service or an AI agent), ``on_behalf_of`` (the agent responsible, when ``agent`` acts for someone else),
     ``activity`` (what produced the commit: an intent, a load, a migration) and ``source`` (where the data
     came from: a source system and its reference), each a ``str``.  The value of the optional
-    ``DatabaseRoot.attribution`` (decision D75); a commit made without one carries none."""
+    ``DatabaseRoot.attribution`` (decision D75); a commit made without one carries none.
+
+    Beside them, the **authenticated** fields of a commit made through a principal (W5, D117), each a ``str`` the
+    engine sets and no caller can: ``principal`` (the cell of the ``proto.Principal`` the commit was made as),
+    ``answerable`` (the cell of the principal of the person who answered for it as of the commit, when it had one) and
+    ``credential`` (the identifier of the credential that authenticated it, when one did).  A record that carries them
+    is format 9 (feature ``agent_ready``); it holds the declared fields only when the writer declared some."""
 
     __type_name__ = "proto_db.catalog.Attribution"
     _format_features = frozenset({"semantic_evolution"})
-    _fields = dict(tuple((name, TEXT) for name in ATTRIBUTION_FIELDS) + (("ext", EXT),))
-    _required_fields = ("agent",)
+    _fields = dict(tuple((name, TEXT) for name in ATTRIBUTION_FIELDS + AUTHENTICATED_FIELDS) + (("ext", EXT),))
+    _required_fields = ()
 
-    def as_dict(self) -> dict:
+    def __init__(self, *, context: PersistenceContext | None = None, **fields):
+        if "agent" not in fields and "principal" not in fields:
+            raise ProtoValidationError("Invalid attribution: an attribution names its agent, or the engine its "
+                                       "authenticated principal")
+        super().__init__(context=context, **fields)
+
+    def _record_features(self, state: dict | None = None) -> frozenset:
+        state = self._state() if state is None else state
+        if any(name in state for name in AUTHENTICATED_FIELDS):
+            return frozenset({"semantic_evolution", "agent_ready"})
+        return type(self)._format_features
+
+    def as_dict(self) -> dict | None:
         """The fields of :data:`ATTRIBUTION_FIELDS` this record holds, by name (``ext`` is kept, never
-        returned).  A stored record without ``agent``, or with a field that is not a non-empty ``str``, is
+        returned), or ``None`` when it holds only authenticated fields (the writer declared none).  A stored record
+        without ``agent`` and without ``principal``, or with a field that is not a non-empty ``str``, is
         ``ProtoCorruptionError``."""
         state = self._state()
         out = {name: state[name] for name in ATTRIBUTION_FIELDS if name in state}
+        if not out and self.authenticated() is not None:
+            return None
         problem = attribution_problem(out)
         if problem is not None:
             raise ProtoCorruptionError(f"{self.__type_name__} at {self.atom_pointer}: {problem}")
+        return out
+
+    def authenticated(self) -> dict | None:
+        """The authenticated fields this record holds (:data:`AUTHENTICATED_FIELDS`), each ``None`` when absent, or
+        ``None`` when it holds no ``principal`` (the commit was made through no principal)."""
+        state = self._state()
+        if "principal" not in state:
+            if any(name in state for name in AUTHENTICATED_FIELDS):
+                raise ProtoCorruptionError(f"{self.__type_name__} at {self.atom_pointer}: authenticated fields "
+                                           f"without a principal")
+            return None
+        out = {name: state.get(name) for name in AUTHENTICATED_FIELDS}
+        bad = [name for name, value in out.items() if value is not None and (type(value) is not str or not value)]
+        if bad:
+            raise ProtoCorruptionError(f"{self.__type_name__} at {self.atom_pointer}: the authenticated fields {bad} "
+                                       f"are not non-empty text")
         return out
 
 
@@ -554,6 +607,10 @@ def attribution_problem(fields) -> str | None:
     mapping from names of :data:`ATTRIBUTION_FIELDS`, ``agent`` among them, to non-empty ``str``."""
     if not isinstance(fields, Mapping):
         return f"an attribution is a mapping of {list(ATTRIBUTION_FIELDS)}, not a {type(fields).__name__}"
+    unauthenticated = [name for name in AUTHENTICATED_FIELDS if name in fields]
+    if unauthenticated:
+        return (f"the fields {unauthenticated} are authenticated: the engine sets them from the principal of the "
+                f"session, and a caller never declares them")
     unknown = sorted(repr(name) for name in fields if name not in ATTRIBUTION_FIELDS)
     if unknown:
         return f"an attribution has no fields {', '.join(unknown)}; its fields are {list(ATTRIBUTION_FIELDS)}"
@@ -585,14 +642,25 @@ class Statement(_CatalogRecord, _Immutable, Atom):
     D95).  A record written before ``attribution`` existed has none: its author is the attribution of the
     commit that wrote the version ``transaction``.  A statement is written once; a change is a new statement
     that supersedes it.  Its fields are checked when it is built (``ProtoValidationError``) and when it is read
-    (:func:`statement_problem`, ``ProtoCorruptionError``)."""
+    (:func:`statement_problem`, ``ProtoCorruptionError``).
+
+    ``authenticated`` (W5, D117; omitted for a commit made through no principal) is a copy of that commit's
+    authenticated attribution, ``{"principal", "answerable", "credential"}`` (cell names and the credential's
+    identifier; each only when present), written by the engine;
+    it puts the record in ``agent_ready`` (format 9)."""
 
     __type_name__ = "proto_db.catalog.Statement"
     _format_features = frozenset({"semantic_evolution"})
     _fields = dict((("id", TEXT), ("kind", TEXT), ("subject", TEXT), ("value", VALUE_OR_RECORD),
                     ("qualifiers", MAP), ("status", TEXT), ("supersedes", TEXT), ("reason", TEXT),
                     ("evidence", NAMES), ("transaction", INT), ("sequence", INT), ("attribution", MAP),
-                    ("ext", EXT)))
+                    ("authenticated", MAP), ("ext", EXT)))
+
+    def _record_features(self, state: dict | None = None) -> frozenset:
+        state = self._state() if state is None else state
+        if "authenticated" in state:
+            return frozenset({"semantic_evolution", "agent_ready"})
+        return type(self)._format_features
     _required_fields = ("id", "kind", "subject", "status", "transaction", "sequence")
 
     def __init__(self, *, context: PersistenceContext | None = None, **fields):
@@ -641,6 +709,11 @@ def statement_problem(fields) -> str | None:
                                     or (attribution and attribution_problem(attribution) is not None)):
         problem = "not a map" if not isinstance(attribution, Mapping) else attribution_problem(attribution)
         return f"attribution is malformed: {problem}"
+    authenticated = fields.get("authenticated")
+    if authenticated is not None and (not isinstance(authenticated, Mapping) or "principal" not in authenticated
+                                      or any(name not in AUTHENTICATED_FIELDS or type(value) is not str or not value
+                                             for name, value in authenticated.items())):
+        return f"authenticated is malformed: a map of {list(AUTHENTICATED_FIELDS)} to non-empty text, principal among them"
     return None
 
 

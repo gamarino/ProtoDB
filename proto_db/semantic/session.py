@@ -55,7 +55,9 @@ from ..catalog.atoms import (COMMIT_REPORT_ROOT, NOTES_ROOT, REPORTS_ROOT, SEMAN
                              write_reports_value)
 from ..errors import ProtoUserError, ProtoValidationError
 from ..values import canonical
+from ..refusals import refused
 from . import compose as _compose
+from . import scopes as _scopes
 from . import migrations as _migrations
 from . import notes as _notes
 from . import rules as _rules
@@ -84,6 +86,11 @@ DEFINING_KINDS = frozenset({"definition", "defined_concept", "migration", "data_
 TOOK_EFFECT = frozenset({"accepted", "replaced", "retracted"})
 
 
+def _scopes_dimensions() -> tuple:
+    from .descriptors import SCOPE_DIMENSIONS
+    return SCOPE_DIMENSIONS
+
+
 def _statement_keys(item: Mapping, model: Mapping, since_model: Mapping, by_id: Mapping) -> set:
     """The ``(type, element name)`` the statement record ``item`` is about, in either catalog: its subject
     (``Type.name``; no defining kind takes a ``Type.name=value`` subject) resolved in ``model`` and in ``since_model``;
@@ -109,12 +116,19 @@ def _statement_keys(item: Mapping, model: Mapping, since_model: Mapping, by_id: 
     return found
 
 
-def semantic(source, *, valid_at=None) -> "SemanticSession":
+def semantic(source, *, valid_at=None, principal=None) -> "SemanticSession":
     """The semantic session of ``source``, a ``Transaction`` or a ``Snapshot``; anything else is
     ``ProtoUserError``.  ``valid_at`` (a ``date`` or a ``datetime``; D111) is the session's valid-time date: the
     instant a role bound by lineage is read at, the instant at which navigation of a ``many`` end keeps the members
     whose period holds, and the ``valid_at`` of a query that gives none.  Without it a lineage role reads now, and
-    navigation and queries read every period (D109)."""
+    navigation and queries read every period (D109).
+
+    ``principal`` (D116: a ``proto.Principal`` handle, or what :func:`~proto_db.semantic.scopes.authenticate` gave)
+    opens a **scoped** session: it reads only what the principal's roles and bindings let it read
+    (:mod:`proto_db.semantic.scopes`, "The one rule"), and every write through it is refused (``scope.read_only``).
+    Over a transaction, the principal is also the transaction's (W5): its commit records the authenticated principal,
+    the person who answers for it and the credential (:meth:`~proto_db.transactions.Transaction.bind_principal`).
+    Without a principal the session is unscoped, as before: trusted code sees everything."""
     from ..transactions import Snapshot, Transaction
     if not isinstance(source, (Transaction, Snapshot)):
         raise ProtoUserError(f"A semantic session reads a read snapshot (a Transaction or a Snapshot), not a "
@@ -122,19 +136,27 @@ def semantic(source, *, valid_at=None) -> "SemanticSession":
     if valid_at is not None and not isinstance(valid_at, datetime.date):
         raise ProtoValidationError(f"A session's 'valid_at' is the instant it reads the world at: a date or a "
                                    f"datetime, of the kind of the periods it reads, not {type(valid_at).__name__}")
-    return SemanticSession(source, valid_at)
+    resolved = None
+    if principal is not None:
+        resolved = _scopes.resolve_principal(source, principal)
+        if isinstance(source, Transaction):
+            source.bind_principal(resolved)
+    return SemanticSession(source, valid_at, resolved)
 
 
 class SemanticSession:
     """The semantic catalog of one database version (see the module docstring).  Open it with
     :func:`semantic`.  Its answers are neutral data (dicts, lists, strings and canonical values)."""
 
-    __slots__ = ("_source", "_model", "_schema", "_migrated", "_conversions", "_valid_at")
+    __slots__ = ("_source", "_model", "_schema", "_migrated", "_conversions", "_valid_at", "_principal", "_scoped")
 
-    def __init__(self, source, valid_at=None):
-        """Bind the session to ``source`` (use :func:`semantic`), reading the world at ``valid_at`` (D111)."""
+    def __init__(self, source, valid_at=None, principal=None):
+        """Bind the session to ``source`` (use :func:`semantic`), reading the world at ``valid_at`` (D111), as
+        ``principal`` (a resolved :class:`~proto_db.semantic.scopes.Principal`, or ``None``: unscoped; D116)."""
         self._source = source
         self._valid_at = valid_at
+        self._principal = principal
+        self._scoped = None          # (model, ScopeView) of the principal over the verified catalog
         self._model = None          # (stamp, verified model): see _stamp
         self._schema = None         # (verified model, its Schema)
         self._migrated = None       # (verified model, [(type, migration item)] in composition order, per-type memo)
@@ -147,8 +169,54 @@ class SemanticSession:
         """The session's valid-time date (D111; :func:`semantic`), or ``None``."""
         return self._valid_at
 
+    @property
+    def principal(self):
+        """The principal of a scoped session (a :class:`~proto_db.semantic.scopes.Principal`; D116), or ``None``."""
+        return self._principal
+
+    def _scope_view(self, model):
+        """The scope rule of the session's principal over the catalog ``model`` (``None`` for an unscoped session)."""
+        if self._principal is None:
+            return None
+        memo = self._scoped
+        if memo is None or memo[0] is not model:
+            memo = self._scoped = (model, _scopes.ScopeView(self._principal, model, self._source))
+        return memo[1]
+
+    def _unscoped_only(self, what: str) -> None:
+        """Refuse, in a scoped session, a read that answers about every slice of the data (D116)."""
+        if self._principal is not None:
+            raise refused(ProtoValidationError(f"{what} reads every slice of the data, and this session reads as a "
+                                               f"principal bound to some of them: it is not served in a scoped "
+                                               f"session in this release"), "scope.unscoped_only")
+
+    def whoami(self) -> dict:
+        """Who a scoped session reads as (D116): ``{"principal": handle, "name", "kind", "answerable": handle or None,
+        "credential": identifier or None, "roles": [{"name", "readable": [type names]}], "readable": [every type its
+        roles open, subtypes included, that the catalog declares a scope for], "bindings": {dimension: [values]},
+        "unbound": [the dimensions it is unrestricted on], "withheld": [the sensitivities never served to agents]}``.
+        The one read of the system module a scoped session makes.  An unscoped session is ``ProtoUserError``."""
+        principal = self._principal
+        if principal is None:
+            raise ProtoUserError("whoami answers who a scoped session reads as; this session has no principal")
+        model = self._verified()
+        view = self._scope_view(model)
+        opened = sorted(name for name in model["entities"] if view.readable(name))
+        return {"principal": principal.handle, "name": principal.name, "kind": principal.kind,
+                "answerable": principal.answerable, "credential": principal.credential,
+                "roles": [{"name": name, "readable": list(listed)} for name, listed in principal.roles],
+                "readable": opened, "bindings": {d: list(v) for d, v in principal.bindings.items()},
+                "unbound": [d for d in _scopes_dimensions() if d not in principal.bindings],
+                "withheld": list(_scopes.WITHHELD_SENSITIVITIES)}
+
     def _transaction(self):
-        """The transaction a write operation writes in; a session over a snapshot is read-only."""
+        """The transaction a write operation writes in; a session over a snapshot is read-only, and so is a scoped
+        session (D116: every write through it is refused with ``scope.read_only``)."""
+        if self._principal is not None:
+            raise refused(ProtoValidationError("A session opened with a principal reads only: in this release a "
+                                               "scoped session writes nothing (an agent proposes through the agent "
+                                               "interface; a trusted application writes through an unscoped session "
+                                               "of a transaction opened with the principal)"), "scope.read_only")
         from ..transactions import Snapshot
         if isinstance(self._source, Snapshot):
             raise ProtoUserError(f"A semantic session over {self._source!r} is read-only; write in a transaction "
@@ -430,6 +498,7 @@ class SemanticSession:
         counted, and the notes of a cell that no longer exists are not.  A transaction's session reads the version it
         started from, without entering a read set (a report, as :meth:`reports`)."""
         from ..transactions import Snapshot
+        self._unscoped_only("The usage of the notes")
         model = self._verified()
         source = self._source
         if isinstance(source, Snapshot):
@@ -486,7 +555,14 @@ class SemanticSession:
             # Task 21, D84: an enforced key refuses at commit; one a catalog stored before keys were enforced is
             # described until a promotion audits it.
             described["key_level"] = "structural" if described.get("key_enforced") else "not_enforced"
-        for key, reports in (("reports", self.reports()), ("write_reports", self.write_reports())):
+        scope = described.get("scope")
+        if scope is not None and scope.get("unique_across_slices"):
+            # A key unique across slices: a uniqueness refusal may say that a record exists in another slice (D115).
+            described["known_disclosures"] = [{"kind": "unique_across_slices",
+                                               "key": list(scope["unique_across_slices"])}]
+        reported = () if self._principal is not None else \
+            (("reports", self.reports()), ("write_reports", self.write_reports()))     # every slice: unscoped only
+        for key, reports in reported:
             shown = {constraint["name"]: reports[_rules.rule_name(type_name, constraint)]
                      for constraint in described.get("constraints", ())
                      if _rules.rule_name(type_name, constraint) in reports}
@@ -575,6 +651,7 @@ class SemanticSession:
         transaction's session reads the version it started from (its own commit's report is the next version's),
         without entering a read set."""
         from ..transactions import Snapshot
+        self._unscoped_only("The commit report")
         source = self._source
         if isinstance(source, Snapshot):
             return commit_reports(commit_report_value(source.get_root_object(COMMIT_REPORT_ROOT)))
@@ -588,6 +665,7 @@ class SemanticSession:
         "audit", "version", "checked", "conforming", "exempted", "violators"}}``, ``version`` being the version the
         audit read (a report is about one version and never becomes stale).  A transaction's session reads the version
         it started from, without entering a read set (its own pending audit is the next version's)."""
+        self._unscoped_only("The audit reports of the rules")
         return audit_reports(reports_value(self._version_root(REPORTS_ROOT)))
 
     def write_reports(self) -> dict:
@@ -599,6 +677,7 @@ class SemanticSession:
         unreported.  An audit of the rule removes its entry; a rule absent from it has had no violation found by a
         write since its latest audit (or ever, when it has none).  A transaction's session reads the version it started
         from, without entering a read set."""
+        self._unscoped_only("The reports of the writes")
         return write_reports(write_reports_value(self._version_root(WRITE_REPORTS_ROOT)))
 
     def _version_root(self, name: str):

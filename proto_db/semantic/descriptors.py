@@ -523,6 +523,95 @@ class Validity:
         return f"Validity(start={self.start!r}, end={self.end!r}, kind={self.kind!r})"
 
 
+#: The dimensions a scope key is declared under (agent-ready work, W1; D115): the names the whole model shares, so a
+#: principal's binding on a dimension applies to every type that declares a key under it.
+SCOPE_DIMENSIONS = ("company", "owner")
+#: What a record whose scope key is absent (or nil) reads as for a caller bound on its dimension: hidden, unless the
+#: type declares ``absent="shared"``.
+SCOPE_ABSENT = ("shared",)
+
+
+def _identifier(where: str, name) -> str:
+    name = _exact_str(name)
+    if type(name) is not str or not name.isidentifier() or name.startswith("_"):
+        raise _invalid(where, f"the name of an attribute or a role (an identifier not starting with '_'), not {name!r}")
+    return name
+
+
+class Scope:
+    """Who may read the records of a type (agent-ready work, W1; D115): ``__scope__ = Scope(company="company",
+    owner="salesperson")`` names the type's scope keys, one per dimension of :data:`SCOPE_DIMENSIONS`: a stored field
+    declared ``indexed=True``, or a ``one`` role with an inverse (the role's inverse serves it).  A caller bound on a
+    dimension reads a record only when the record's key value is one its binding holds.
+
+    ``Scope(through="order")`` declares a type whose records belong to a parent (an order line): a required ``one``
+    role, whose target's scope governs.  ``Scope(shared=True)`` declares a type every caller whose roles list it may
+    read whole (currencies, products).  A type that declares none of these is not readable by a scoped caller (deny by
+    default, for scoped callers only).
+
+    ``absent="shared"`` makes a record whose key is absent readable by every bound caller (by default it is hidden).
+    ``unique_across_slices=key`` declares that the type's ``key``, which names no scope key, is unique across slices:
+    a uniqueness refusal can then say that a record exists in another slice, and ``describe`` lists the key as a known
+    disclosure; without it, composition refuses such a key.
+
+    It is a semantic declaration, not an attribute: the catalog states it as the type's ``scope``, ``{"keys":
+    {dimension: name}}``, ``{"through": role}`` or ``{"shared": true}``, with ``absent`` and ``unique_across_slices``
+    when declared (format 9, feature ``agent_ready``)."""
+
+    __slots__ = ("keys", "through", "shared", "absent", "unique_across_slices")
+
+    def __init__(self, *, through: str | None = None, shared: bool = False, absent: str | None = None,
+                 unique_across_slices=(), **keys):
+        for dimension in keys:
+            if dimension not in SCOPE_DIMENSIONS:
+                raise _invalid("Scope", f"a scope key is declared under one of the dimensions {list(SCOPE_DIMENSIONS)}, "
+                                        f"not {dimension!r}")
+        self.keys = {dimension: _identifier(f"Scope, {dimension}", name) for dimension, name in keys.items()}
+        self.through = None if through is None else _identifier("Scope, through", through)
+        if type(shared) is not bool:
+            raise _invalid("Scope, shared", f"a bool, not {shared!r}")
+        self.shared = shared
+        if sum((bool(self.keys), self.through is not None, shared)) != 1:
+            raise _invalid("Scope", "a scope declares its keys (Scope(company=..., owner=...)), the parent whose scope "
+                                    "governs (Scope(through=role)) or that the type is shared (Scope(shared=True)), "
+                                    "exactly one of them")
+        absent = _exact_str(absent)
+        if absent is not None and (absent not in SCOPE_ABSENT or not self.keys):
+            raise _invalid("Scope, absent", f"'shared' on a scope with keys (a record without a key value is then "
+                                            f"read by every bound caller), not {absent!r}")
+        self.absent = absent
+        unique = () if unique_across_slices in ((), None) else unique_across_slices
+        if isinstance(unique, str):
+            unique = (unique,)
+        unique = tuple(_names("Scope, unique_across_slices", list(unique))) if unique else ()
+        if unique and shared:
+            raise _invalid("Scope, unique_across_slices", "a shared type has no slices")
+        self.unique_across_slices = unique
+
+    def item(self) -> dict:
+        """The catalog's ``scope`` of the type (see the class docstring)."""
+        if self.keys:
+            out = {"keys": dict(sorted(self.keys.items()))}
+        elif self.through is not None:
+            out = {"through": self.through}
+        else:
+            out = {"shared": True}
+        if self.absent is not None:
+            out["absent"] = self.absent
+        if self.unique_across_slices:
+            out["unique_across_slices"] = list(self.unique_across_slices)
+        return out
+
+    def __eq__(self, other):
+        return isinstance(other, Scope) and self.item() == other.item()
+
+    def __hash__(self):
+        return hash(repr(self.item()))
+
+    def __repr__(self) -> str:
+        return f"Scope({self.item()!r})"
+
+
 class Computed(_Descriptor):
     """A computed attribute: ``Computed(expression, *, unit=None, **semantic)``.  A text or a tree is
     neutral (stored as the tree, R277); a callable is Python only (R276: catalogued with

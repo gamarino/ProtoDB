@@ -35,6 +35,7 @@ from collections.abc import Mapping
 
 from ..errors import ProtoDBError, ProtoNotSupportedError, ProtoUserError
 from ..refusals import REFUSAL_ATTRIBUTE, refused
+from ..semantic.scopes import authenticate
 from . import operations
 
 __all__ = ["serve", "build_server"]
@@ -220,16 +221,23 @@ def _following(db, call):
     return call()
 
 
-def _refusal_text(error: BaseException) -> str:
-    """The refusal shape of a tool's ``error`` as JSON text (D113): :func:`~proto_db.agent.operations.refusal`.  An
-    evaluation failure no raise coded never passed an operation's boundary (the MCP SDK's validation of the tool's
-    arguments), so its code is ``argument.invalid``."""
+def _refusal_text(error: BaseException, db=None, caller=None) -> str:
+    """The refusal shape of a tool's ``error`` as JSON text (D113): :func:`~proto_db.agent.operations.refusal`, inside
+    the scope of the caller's principal when ``caller`` (a function that gives it) gives one (D116).  An evaluation
+    failure no raise coded never passed an operation's boundary (the MCP SDK's validation of the tool's arguments), so
+    its code is ``argument.invalid``."""
     if getattr(error, REFUSAL_ATTRIBUTE, None) is None and operations.is_evaluation_failure(error):
         error = refused(ProtoUserError(str(error)), "argument.invalid")
-    return _dump(operations.refusal(error))
+    principal = None
+    if caller is not None:
+        try:
+            principal = caller()
+        except ProtoDBError:            # the key no longer authenticates: nothing about any record is shown
+            return _dump({**operations.refusal(error), "entity": None, "values": None})
+    return _dump(operations.refusal(error, db=db, principal=principal))
 
 
-def _refusing(base, structured: bool):
+def _refusing(base, structured: bool, text=_refusal_text):
     """The ``FastMCP`` subclass :func:`build_server` builds (D113): over the protocol, a tool error answers, as before,
     an error result whose first text block is the SDK's text (``Error executing tool <name>: <message>``, or ``Unknown
     tool: <name>``), and, when ``structured``, a second text block with the refusal's shape as JSON
@@ -253,12 +261,12 @@ def _refusing(base, structured: bool):
                     cause = error.__cause__
                     if cause is None:       # the SDK's own refusal: the only one it raises without a cause
                         cause = refused(ProtoUserError(str(error)), "tool.unknown")
-                    content.append(TextContent(type="text", text=_refusal_text(cause)))
+                    content.append(TextContent(type="text", text=text(cause)))
                 return CallToolResult(content=content, isError=True)
     return RefusingServer
 
 
-def _usage_recorder(usage_log: str | None, log_trees: bool = False, structured: bool = False):
+def _usage_recorder(usage_log: str | None, log_trees: bool = False, structured: bool = False, text=_refusal_text):
     """A decorator for the tool functions: with ``usage_log`` each call appends one JSON line
     ``{"tool", "request_bytes", "response_bytes"}`` to that file (the UTF-8 bytes of the JSON arguments and of the
     answer, or of the error message when the tool fails, with the refusal's shape when ``structured``, as the agent
@@ -279,7 +287,7 @@ def _usage_recorder(usage_log: str | None, log_trees: bool = False, structured: 
                 answer = function(**arguments)
                 return answer
             except Exception as error:
-                answer = str(error) + (_refusal_text(error) if structured else "")
+                answer = str(error) + (text(error) if structured else "")
                 raise
             finally:
                 line = {"tool": function.__name__, "request_bytes": len(_dump(arguments).encode("utf-8")),
@@ -307,7 +315,7 @@ def _stated(answer: str) -> dict:
 def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
                  agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
                  log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT,
-                 read_only: bool = False):
+                 read_only: bool = False, key: str | None = None):
     """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``,
     ``history`` (the statements about an element over time, Task 22i; ``describe`` then also takes ``as_of``) and
     ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
@@ -322,20 +330,49 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     :func:`_usage_recorder`); ``None``: not measured.  ``max_open_proposals`` bounds the open proposals the server's
     attribution may hold (:func:`~proto_db.agent.operations.propose`, D104); a positive int, checked here.  With
     ``read_only`` the server offers no ``propose``: nothing an agent does through it writes to the database (the
-    agent experiment's ``evolving`` arm, whose runs all read one database, D107)."""
+    agent experiment's ``evolving`` arm, whose runs all read one database, D107).
+
+    ``key`` (D116; ``identifier:secret``, a credential :func:`~proto_db.semantic.scopes.issue_credential` gave) makes
+    every call a scoped one: each call authenticates the key (so an expired or removed credential stops at once,
+    ``scope.unauthenticated``) and reads as its principal, which also adds ``whoami``.  A proposal's commit then
+    records that principal as its authenticated author, beside the declared attribution.  Without a key the server
+    reads unscoped, as before: whoever reaches it sees everything (the enforcement boundary)."""
     from mcp.server.fastmcp import FastMCP
 
     if type(max_open_proposals) is not int or max_open_proposals < 1:
         raise refused(ValueError(f"max_open_proposals is a positive int, not {max_open_proposals!r}"),
                       "argument.invalid")
 
-    recorded = _usage_recorder(usage_log, log_trees, structured=not baseline)
+    caller = None
+    if key is not None:
+        if raw or baseline:
+            raise refused(ValueError("A server with a key reads in its principal's scope, through the model: it "
+                                     "serves neither raw mode nor the experiment's baseline"), "scope.raw_refused")
+        identifier, separator, secret = key.partition(":")
+        if not separator or not identifier or not secret:
+            raise refused(ValueError("A key is 'identifier:secret', as issue_credential gave them"),
+                          "argument.invalid")
+
+        def caller():
+            return authenticate(db, identifier, secret)
+    text = functools.partial(_refusal_text, db=db, caller=caller)
+    recorded = _usage_recorder(usage_log, log_trees, structured=not baseline, text=text)
+
+    def scoped(operation):
+        """``operation`` called as the key's principal, when the server has a key."""
+        if caller is None:
+            return operation
+
+        @functools.wraps(operation)
+        def call(*args, **kwargs):
+            return operation(*args, principal=caller(), **kwargs)
+        return call
     # Raw mode reads the stored structure without the modules' code, so it has no registry to follow.
     follow = (lambda call: call()) if raw else functools.partial(_following, db)
 
     # The same name, instructions and tool descriptions in every mode: the agent experiment's control arm is
     # told nothing about its arm (Task 12A ruling).
-    server = _refusing(FastMCP, structured=not baseline)(
+    server = _refusing(FastMCP, structured=not baseline, text=text)(
         "proto_db", instructions=_BASELINE_INSTRUCTIONS if baseline else
         _READ_ONLY_INSTRUCTIONS if read_only else _INSTRUCTIONS, log_level="WARNING")
 
@@ -346,23 +383,23 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                  "next page (it reads the same version).")
     @recorded
     def list_entities(filter: str | None = None, limit: int = operations.LIST_LIMIT, after: str | None = None) -> str:
-        return _dump(follow(lambda: operations.list_entities(db, filter, limit=limit, after=after, raw=raw)))
+        return _dump(follow(lambda: scoped(operations.list_entities)(db, filter, limit=limit, after=after, raw=raw)))
 
     if baseline:
         @server.tool(name="describe", description=_BASELINE_DESCRIBE_HELP)
         @recorded
         def describe(type_name: str) -> str:
-            return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, baseline=True)))
+            return _dump(follow(lambda: scoped(operations.describe)(db, type_name, raw=raw, baseline=True)))
     else:
         @server.tool(name="describe", description=_DESCRIBE_HELP)
         @recorded
         def describe(type_name: str, as_of: str | int | None = None) -> str:
-            return _dump(follow(lambda: operations.describe(db, type_name, raw=raw, as_of=as_of)))
+            return _dump(follow(lambda: scoped(operations.describe)(db, type_name, raw=raw, as_of=as_of)))
 
         @server.tool(name="history", description=_HISTORY_HELP)
         @recorded
         def history(subject: str) -> str:
-            return _dump(follow(lambda: operations.history(db, subject, raw=raw)))
+            return _dump(follow(lambda: scoped(operations.history)(db, subject, raw=raw)))
 
     if not baseline:
         @server.tool(name="verified_queries", description="The questions a person verified about the entity type_name, "
@@ -372,7 +409,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "a value of its kind, spelled as in a query's constants).")
         @recorded
         def verified_queries(type_name: str) -> str:
-            return _dump(follow(lambda: operations.verified_queries(db, type_name, raw=raw)))
+            return _dump(follow(lambda: scoped(operations.verified_queries)(db, type_name, raw=raw)))
 
     if not baseline and not read_only:
         @server.tool(name="propose", description="Propose a statement for a person to accept; you cannot accept "
@@ -387,7 +424,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "accepted.")
         @recorded
         def propose(statement: dict) -> str:
-            return _dump(follow(lambda: operations.propose(db, operations.from_json(statement), raw=raw, attribution={
+            return _dump(follow(lambda: scoped(operations.propose)(db, operations.from_json(statement), raw=raw, attribution={
                 "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"},
                 max_open=max_open_proposals)))
 
@@ -395,19 +432,28 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                  description=_BASELINE_CHECK_ANSWERABLE_HELP if baseline else _CHECK_ANSWERABLE_HELP)
     @recorded
     def check_answerable(terms: list[str]) -> str:
-        return _dump(follow(lambda: operations.check_answerable(db, terms, raw=raw, baseline=baseline)))
+        return _dump(follow(lambda: scoped(operations.check_answerable)(db, terms, raw=raw, baseline=baseline)))
 
     @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
     @recorded
     def query(tree: dict) -> str:
-        return _dump(follow(lambda: operations.query(db, operations.from_json(tree), raw=raw, checked=checked,
+        return _dump(follow(lambda: scoped(operations.query)(db, operations.from_json(tree), raw=raw, checked=checked,
                                                      baseline=baseline)))
+
+    if caller is not None:
+        @server.tool(name="whoami", description="Who you read as: your principal, the person who answers for you, "
+                     "your roles and the entity types they let you read, the key values you are bound to per "
+                     "dimension (company, owner; a dimension you are not bound on is unrestricted), and the "
+                     "sensitivities never served to agents.  Records outside your scope read as absent.")
+        @recorded
+        def whoami() -> str:
+            return _dump(follow(lambda: scoped(operations.whoami)(db)))
 
     if checked:
         @server.tool(name="check_query", description=_BASELINE_CHECK_QUERY_HELP if baseline else _CHECK_QUERY_HELP)
         @recorded
         def check_query(tree: dict) -> str:
-            return _dump(follow(lambda: operations.check_query(db, operations.from_json(tree), raw=raw)))
+            return _dump(follow(lambda: scoped(operations.check_query)(db, operations.from_json(tree), raw=raw)))
 
     return server
 
@@ -439,14 +485,15 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
           checked: bool = False, log: str | None = None, usage_log: str | None = None,
           agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
           log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT,
-          read_only: bool = False) -> None:
+          read_only: bool = False, key: str | None = None) -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
     the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
     ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured), with each
     query's tree, trust and version when ``log_trees``;
     ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`); ``baseline`` serves the 2026-11-18 interface only;
-    ``max_open_proposals`` the open proposals that attribution may hold (D104); ``read_only`` offers no ``propose``."""
+    ``max_open_proposals`` the open proposals that attribution may hold (D104); ``read_only`` offers no ``propose``;
+    ``key`` the credential key every call reads as (D116; :func:`build_server`)."""
     from ..storage.file import FileStorage
     from ..transactions import ObjectSpace
 
@@ -455,7 +502,8 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
         try:
             server = build_server(space.open_database(database), raw=raw, checked=checked,
                                   usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of, baseline=baseline,
-                                  log_trees=log_trees, max_open_proposals=max_open_proposals, read_only=read_only)
+                                  log_trees=log_trees, max_open_proposals=max_open_proposals, read_only=read_only,
+                                  key=key)
             server.run("stdio")
         finally:
             space.close()

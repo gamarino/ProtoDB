@@ -150,6 +150,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import contextvars
 import datetime
 import functools
 import inspect
@@ -168,6 +169,7 @@ from .. import refusals as _refusals
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..refusals import FALLBACK, REFUSAL_ATTRIBUTE, coded, kind_code, refused
 from ..semantic import semantic
+from ..semantic import scopes as _scopes
 from . import surface as _surface
 from ..semantic import compose as _compose
 from ..semantic.diagnostics import diagnose, refuse_before_reading
@@ -181,7 +183,7 @@ from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
 __all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
-           "history", "to_json", "from_json", "snapshot_of", "version_of", "refusal"]
+           "history", "whoami", "to_json", "from_json", "snapshot_of", "version_of", "refusal"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -192,20 +194,58 @@ _LOG = logging.getLogger("proto_db.agent")
 _LOG.addHandler(logging.NullHandler())      # a library's logger: the application decides where it goes
 
 
+#: The caller of the operation running in this context (D116): a resolved principal, or ``None`` (unscoped).
+_CALLER: contextvars.ContextVar = contextvars.ContextVar("proto_db_agent_caller", default=None)
+
+
+def _caller():
+    """The principal of the call in progress (a :class:`~proto_db.semantic.scopes.Principal`), or ``None``."""
+    return _CALLER.get()
+
+
+def _semantic(source):
+    """The semantic session an operation reads ``source`` through: scoped by the caller's principal, when the call
+    has one (D116), so every read below it is in the caller's scope."""
+    return semantic(source, principal=_CALLER.get())
+
+
+def _resolved(db, principal):
+    """``principal`` (a handle, or what :func:`~proto_db.semantic.scopes.authenticate` returned) resolved against
+    the current version of ``db`` and its catalog: today's bindings and declarations govern every read of the call,
+    ``as_of`` included (D116)."""
+    snapshot = _snapshot(db)
+    model = semantic(snapshot)._verified()
+    return _scopes.resolve_principal(snapshot, principal, model=model)
+
+
 def _boundary(operation: str):
     """The agent boundary of an operation: a failure that is not an evaluation failure (a corruption, a storage
     or I/O error, a closed space) keeps its type, but its message names only ``operation`` and the kind; it is
-    raised from None, and the original is logged at ERROR (see "Sensitivity")."""
+    raised from None, and the original is logged at ERROR (see "Sensitivity").
+
+    Every operation also takes ``principal`` (D116; a ``proto.Principal`` handle or what
+    :func:`~proto_db.semantic.scopes.authenticate` returned; ``None``: an unscoped caller, as before).  It is not a
+    tool argument: the server that authenticated the caller passes it.  With one, raw mode is refused
+    (``scope.raw_refused``), every read is in the principal's scope and the answer is served by the scoped policy
+    (:class:`~proto_db.agent.surface.Scoped`)."""
     def wrap(function):
         signature = inspect.signature(function)
 
         @functools.wraps(function)
-        def run(*args, **kwargs):
+        def run(*args, principal=None, **kwargs):
+            token = None
             try:
                 given = signature.bind(*args, **kwargs).arguments
-                given.pop("db", None)
-                _surface.arguments(operation, given)
-                return _surface.served(operation, function(*args, **kwargs))
+                db = given.pop("db", None)
+                policy = None
+                if principal is not None:
+                    if given.get("raw"):
+                        raise _refuse("scope.raw_refused", "Raw mode reads the stored structure, every slice of it; "
+                                                           "a caller with a principal reads through the model")
+                    token = _CALLER.set(_resolved(db, principal))
+                    policy = _surface.SCOPED_POLICY
+                _surface.arguments(operation, given, policy)
+                return _surface.served(operation, function(*args, **kwargs), policy)
             except Exception as error:      # noqa: BLE001 -- every kind is re-raised, with its type
                 if is_evaluation_failure(error):
                     if coded(error) is None:     # a refusal of the engine no stage coded: the operation's code
@@ -214,6 +254,9 @@ def _boundary(operation: str):
                 _LOG.error("The agent operation %s failed with %s; the agent was told the kind only", operation,
                            type(error).__name__, exc_info=error)
                 withheld = _content_free(error, operation)
+            finally:
+                if token is not None:
+                    _CALLER.reset(token)
             raise withheld from None
         return run
     return wrap
@@ -247,17 +290,26 @@ def _check_shape(tree) -> None:
         check_shape(tree)
 
 
-def refusal(error: BaseException) -> dict:
+def refusal(error: BaseException, *, db=None, principal=None) -> dict:
     """The refusal ``error`` as an agent receives it (D113): ``{"code", "rule", "field", "message", "hint", "entity",
     "values", "retry"}`` (:func:`proto_db.refusals.refusal`), JSON-ready and served through the surface table
     (:data:`~proto_db.agent.surface.REFUSAL`).  A failure that is not an evaluation failure is content-free, as the
     boundary reports it: its message names only its kind, and its entity and values are ``None``, also when it never
-    passed a boundary.  A value of ``entity`` or ``values`` is written as a row's value is (:func:`_flat`)."""
+    passed a boundary.  A value of ``entity`` or ``values`` is written as a row's value is (:func:`_flat`).
+
+    With ``principal`` (and ``db``, whose current version it is read in; D116) the refusal is served inside the
+    principal's scope: an ``entity`` out of it is ``None``, and so are its ``values`` and its message (the message of a
+    declared rule names the values it read); a value that designates a record out of it is ``None``."""
     marked = getattr(error, REFUSAL_ATTRIBUTE, None) or {}
     withheld = bool(marked.get("withheld")) or not is_evaluation_failure(error)
     if withheld and not marked.get("withheld"):
         error = _content_free(error, "the call")
     shape = _refusals.refusal(error, withheld=withheld)
+    if principal is not None and (shape["entity"] is not None or shape["values"] is not None):
+        if db is None:
+            raise _refuse("argument.invalid", "A refusal served to a principal is read in the scope of a database: "
+                                              "give db", kind=ProtoUserError)
+        shape = _scoped_refusal(shape, db, principal)
     for key in ("entity", "values"):
         try:
             shape[key] = None if shape[key] is None else _flat(shape[key])
@@ -265,6 +317,34 @@ def refusal(error: BaseException) -> dict:
             _LOG.info("A refusal's %s is not shown to agents (%s)", key, type(failure).__name__)
             shape[key] = None
     return _surface.served_refusal(shape)
+
+
+def _scoped_refusal(shape: dict, db, principal) -> dict:
+    """``shape`` (a refusal) as the principal ``principal`` may read it in the current version of ``db`` (see
+    :func:`refusal`)."""
+    snapshot = _snapshot(db)
+    session = semantic(snapshot, principal=_resolved(db, principal))
+    view = session._scope_view(session._verified())
+    entity = shape.get("entity")
+    name = entity.name if isinstance(entity, MutableObject) else entity if isinstance(entity, str) else None
+    if entity is not None and (name is None or not view.visible_cell(name)):
+        # A record out of the slice: neither its cell, nor what the rule read of it, nor the message built from
+        # those values is shown (the same answer as a refusal that names no record).
+        return {**shape, "entity": None, "values": None,
+                "message": "A rule refused the call over a record this caller does not read"}
+
+    def shown(value):
+        if isinstance(value, MutableObject):
+            return value if view.visible_cell(value.name) else None
+        if _bound(value):
+            return value if view.holds(value["version"]) else None
+        if _is_record(value):
+            return value if view.holds(value) else None
+        return value
+    values = shape.get("values")
+    if isinstance(values, Mapping):
+        shape = {**shape, "values": {key: shown(value) for key, value in values.items()}}
+    return shape
 
 
 def _content_free(error: Exception, operation: str, code: str | None = None) -> Exception:
@@ -386,6 +466,8 @@ def _flat(value):
         return {"entity": {"cell": value["entity"].name}, "version": {"record": _stored_type(value["version"])}}
     if isinstance(value, (List, Set)):
         return {"collection": "list" if isinstance(value, List) else "set", "count": value.count}
+    if isinstance(value, _scopes.ScopedMembers):      # a scoped read's collection: its members in scope (D116)
+        return {"collection": value.kind, "count": len(value)}
     if _is_record(value):
         return {"record": _stored_type(value)}
     if isinstance(value, (list, tuple)):
@@ -812,13 +894,18 @@ def list_entities(db, filter: str | None = None, *, limit: int = LIST_LIMIT, aft
         return scrubbed("list_entities", listing, log=_LOG)
     if start is not None and start[0] != "cell":
         raise _refuse("argument.cursor_invalid", "after is the 'next' token a list_entities answer gave")
-    session = semantic(snapshot)
+    session = _semantic(snapshot)
     _verified_catalog(session, "list_entities")
     listed = session.list_entities(filter)
     types = {entity["type_name"] for entity in listed}
 
+    view = session._scope_view(session._verified())
+
+    def keep(kind: str, name: str) -> bool:
+        return _cell_type(name) in types and (view is None or view.visible_cell(name))
+
     def cells() -> dict:
-        page, token = _page(snapshot, ("cell",), start, lambda kind, name: _cell_type(name) in types, limit)
+        page, token = _page(snapshot, ("cell",), start, keep, limit)
         by_type: dict = {}
         for name in page["cell"]:
             by_type.setdefault(_cell_type(name), []).append(name)
@@ -859,7 +946,7 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
     snapshot = _numbered(db, as_of) if type(as_of) is int else _snapshot(db, as_of)
     where = "" if as_of is None else " of the version read (the one 'as_of' names)"
     if not raw:
-        session = semantic(snapshot)
+        session = _semantic(snapshot)
         model = _verified_catalog(session, "describe")
         if type_name not in model["entities"]:
             raise _refuse("model.unknown_type", f"The semantic catalog{where} describes no type {type_name!r}; "
@@ -1011,7 +1098,7 @@ def verified_queries(db, type_name: str, *, raw: bool = False) -> list:
         raise _refuse("argument.invalid", f"A type name is a str, not {type(type_name).__name__}")
     if raw:
         return []
-    session = semantic(_snapshot(db))
+    session = _semantic(_snapshot(db))
     model = _verified_catalog(session, "verified_queries")
     return scrubbed("verified_queries", lambda: _readable(session.verified_queries(type_name),
                                                            _Strictest(_Withholding(model))), log=_LOG)
@@ -1065,10 +1152,10 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
     fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
 
     def write(tr):
-        session = semantic(tr)
+        session = semantic(tr)     # unscoped: a proposal writes a statement; the caller is the commit's principal
         _check_open_proposals(session, attribution, max_open)
         return session.propose(statement["kind"], statement["subject"], statement["value"], **fields)
-    return {"id": db.run(write, attribution=attribution)}
+    return {"id": db.run(write, attribution=attribution, principal=_caller())}
 
 
 def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
@@ -1149,7 +1236,7 @@ def history(db, subject: str, *, raw: bool = False) -> dict:
                                                f"values are in the history of the attribute, "
                                                f"{subject.partition('=')[0]!r}", field=subject.partition("=")[0])
     snapshot = _snapshot(db)
-    session = semantic(snapshot)
+    session = _semantic(snapshot)
     model = _verified_catalog(session, "history")
     statements = session.statements()
     chosen = _about(model["entities"], statements, subject)     # the agent's own argument, explained plainly
@@ -1169,8 +1256,36 @@ def history(db, subject: str, *, raw: bool = False) -> dict:
         current = {item["id"] for item in in_force(statements)}
         return {"subject": subject, "version": _version(snapshot),
                 "statements": [_history_entry(item, by_id, closers, current, attributions[item["id"]],
-                                              _redaction(policy, item, concepts)) for item in chosen]}
+                                              _redaction(policy, item, concepts),
+                                              _authenticated_entry(snapshot, item, attributions[item["id"]]))
+                               for item in chosen]}
     return scrubbed("history", read, log=_LOG)
+
+
+@_boundary("whoami")
+def whoami(db) -> dict:
+    """Who the caller reads as (D116): ``{"principal": {"cell"}, "name", "kind", "answerable": {"cell"} | None,
+    "credential", "roles": [{"name", "readable"}], "readable": [type names], "bindings": {dimension: [values]},
+    "unbound": [dimensions], "withheld": [sensitivities]}``: its roles and the types they open (a type whose records
+    it may read, subtypes included, that today's catalog declares a scope for), the key values it is bound to per
+    dimension (a cell as ``{"cell"}``), the dimensions it is unrestricted on, and the sensitivities no agent is
+    served.  An unscoped caller (no principal) is answered ``"principal": None`` and ``"readable": None`` (every
+    type), with no roles, no bindings and every dimension unbound."""
+    caller = _caller()
+    if caller is None:
+        from ..semantic.descriptors import SCOPE_DIMENSIONS
+        return {"principal": None, "name": None, "kind": None, "answerable": None, "credential": None, "roles": [],
+                "readable": None, "bindings": {}, "unbound": list(SCOPE_DIMENSIONS),
+                "withheld": sorted(WITHHELD)}
+    session = _semantic(_snapshot(db))
+    _verified_catalog(session, "whoami")
+    found = session.whoami()
+    return {**{key: to_json(value) for key, value in found.items() if key not in ("principal", "answerable",
+                                                                               "bindings")},
+            "principal": {"cell": found["principal"].name},
+            "answerable": None if found["answerable"] is None else {"cell": found["answerable"].name},
+            "bindings": {dimension: [_flat(value) for value in values]
+                         for dimension, values in found["bindings"].items()}}
 
 
 def _about(entities: Mapping, statements: list, subject: str) -> list:
@@ -1211,13 +1326,33 @@ def _attributions(db, snapshot, items: list) -> dict:
     return attributions(db, snapshot, items)
 
 
+def _authenticated_entry(snapshot, item: Mapping, attribution):
+    """The authenticated attribution of the statement ``item`` as :func:`history` shows it (W5, D117), or ``None`` (its
+    commit was made through no principal): ``{"principal": {"cell"}, "name", "answerable": {"cell"} | None,
+    "credential", "agent_mismatch"}``, ``name`` the principal's name in the version read and ``agent_mismatch``
+    whether the agent the commit declared differs from it (kept, never refused: the declared and the authenticated
+    are two facts)."""
+    found = item.get("authenticated")
+    if not found:
+        return None
+    record = snapshot.get_mutable(found["principal"])
+    name = getattr(record, "name", None) if record is not None else None
+    declared = (attribution or {}).get("agent")
+    return {"principal": {"cell": found["principal"]}, "name": name,
+            "answerable": {"cell": found["answerable"]} if found.get("answerable") else None,
+            "credential": found.get("credential"),
+            "agent_mismatch": declared is not None and declared != name}
+
+
 def _history_entry(item: Mapping, by_id: Mapping, closers: Mapping, current: set, attribution,
-                   redaction) -> dict:
+                   redaction, authenticated=None) -> dict:
     """The entry of the statement ``item`` in a :func:`history` answer (see there)."""
     entry = {"id": item["id"], "kind": item["kind"], "subject": item["subject"], "status": act(item, by_id),
              "supersedes": item["supersedes"], "superseded_by": list(closers.get(item["id"], ())),
              "in_force": item["id"] in current, "version": {"number": item["transaction"]},
              "attribution": attribution}
+    if authenticated is not None:
+        entry["authenticated"] = authenticated      # who the commit was made as (W5, D117), beside the declared
     if redaction is not None:
         entry["subject"] = item["subject"].partition("=")[0]
         entry["redacted"] = redaction
@@ -1459,7 +1594,7 @@ def check_answerable(db, terms: list, *, raw: bool = False, baseline: bool = Fal
     snapshot = _snapshot(db)
     if raw:
         return scrubbed("check_answerable", _answerable, snapshot, None, None, terms, log=_LOG)
-    session = semantic(snapshot)
+    session = _semantic(snapshot)
     model = _verified_catalog(session, "check_answerable")
     return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session.statement_view(), terms,
                                                             grounding=not baseline), log=_LOG)
@@ -1553,7 +1688,7 @@ def _reserved_root(tree: Mapping):
     return next((name for (kind, name), _ in _origins(tree) if kind == "root" and name.startswith("__")), None)
 
 
-def _check_origins(snapshot, tree: Mapping, version: str) -> None:
+def _check_origins(snapshot, tree: Mapping, version: str, view=None) -> None:
     """Refuse the first ``root`` or ``cell`` origin of ``tree`` that the version read does not list (spec section
     11, R283): R265 gives an absent origin no members, so a misspelled name would answer 0 rows.  Checked on the
     tree, before anything is evaluated, so the refusal depends neither on the data nor on the plan.  A listed name
@@ -1561,6 +1696,8 @@ def _check_origins(snapshot, tree: Mapping, version: str) -> None:
     never a scan of its names.  The names came from the agent; no stored value is named."""
     for (kind, name), part in _origins(tree):
         present = snapshot.has_root_object(name) if kind == "root" else snapshot.has_mutable(name)
+        if present and view is not None and (kind == "root" or not view.visible_cell(name)):
+            present = False     # out of the caller's scope: the same refusal as an absent origin (D116)
         if not present:
             raise _refuse("query.unknown_origin", f"{part}: the {kind} {name!r} does not exist in {version}; an agent "
                                                   f"query refuses an absent origin instead of answering it as empty")
@@ -1681,7 +1818,7 @@ def _screened(db, tree: Mapping, operation: str, raw: bool, snapshot=None):
     run = dict(tree)
     if "as_of" in tree:
         run["as_of"] = _version(snapshot)["ref"]
-    session = None if raw else semantic(snapshot)
+    session = None if raw else _semantic(snapshot)
     read = _Withholding(_stored_model(snapshot) if raw else _verified_catalog(session, operation), raw=raw)
     current = None if "as_of" not in tree else _Withholding(_stored_model(_snapshot(db)), raw=raw)
     policy = _Strictest(read, current)
@@ -1690,7 +1827,7 @@ def _screened(db, tree: Mapping, operation: str, raw: bool, snapshot=None):
         raise _refuse("model.unknown_type", f"The semantic catalog describes no type {of_type!r}")
     types = policy.screen(tree)
     _check_origins(snapshot, tree, "the version read (the one 'as_of' names)" if "as_of" in tree else
-                   "the version read")
+                   "the version read", None if session is None else session._scope_view(session._verified()))
     return snapshot, run, session, policy, types
 
 
@@ -1710,7 +1847,7 @@ def _referenced(db, tree: Mapping, raw: bool) -> tuple:
                                          "'parameters'?: {name: value}, 'as_of'?: ref, 'since'?: version, 'valid_at'?: "
                                          "instant}; it takes nothing else")
     snapshot = _snapshot(db, tree.get("as_of"))
-    session = semantic(snapshot)
+    session = _semantic(snapshot)
     _verified_catalog(session, "query")
     found = session.verified_query(tree["verified"]) if isinstance(tree["verified"], str) else None
     if found is None:
@@ -1736,7 +1873,7 @@ def _with_instant(db, tree, raw: bool):
     if not raw:
         probe = {key: value for key, value in tree.items() if key != "valid_at"}
         _check_shape(probe)
-        session = semantic(_snapshot(db, tree.get("as_of")))
+        session = _semantic(_snapshot(db, tree.get("as_of")))
         model = _verified_catalog(session, "query")
         kinds = {model["entities"][type_name]["validity"]["kind"]
                  for type_name in session._operations().period_types(probe)}
