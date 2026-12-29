@@ -637,6 +637,9 @@ def test_combine_reports_the_models_and_the_protocol(world, tmp_path):
         assert json.load(f)["models"] == ["model-a", "model-b"]
 
 
+# Five planted runs of every question in every mode, for five models: measured at 291 s and 463 s alone on one
+# machine, against the suite's default of 300 s per test.
+@pytest.mark.timeout(900)
 def test_a_partial_run_never_meets_the_protocol(world, erp_world, tmp_path):
     """Spec section 9: five runs of every question in every mode by two models, on one schema."""
     full = {m: _run(world, tmp_path / m, "echo", repetitions=5, model=m) for m in ("model-a", "model-b")}
