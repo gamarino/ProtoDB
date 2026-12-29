@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 09-vector-search.md, line 15 ----------------------------------------
+# -- 09-vector-search.md, line 67 ----------------------------------------
 import math
 import random
 
@@ -83,7 +83,7 @@ _expect("""
 600 ['by_meaning'] VectorIndex
 """)
 
-# -- 09-vector-search.md, line 59 ----------------------------------------
+# -- 09-vector-search.md, line 119 ----------------------------------------
 def plan_of(query):
     names, node = [], query.explain()
     while node:
@@ -104,7 +104,7 @@ VectorSearch <- VectorExact | [42, 378, 384, 573, 348] | same as brute force: Tr
 topics: {'licences'}
 """)
 
-# -- 09-vector-search.md, line 93 ----------------------------------------
+# -- 09-vector-search.md, line 154 ----------------------------------------
 won_like_42 = from_collection(deals).where(F.vec.near(target, k=3) & (F.stage == "won"))
 got = [d.number for d in won_like_42.to_list()]
 expected = [n for n in sorted(range(600), key=lambda n: -cosine(target, deals.get_at(n).vec))
@@ -113,11 +113,116 @@ print(got, [deals.get_at(n).stage for n in got], got == expected)
 close = from_collection(deals).where(F.vec.near(target, threshold=0.9)).to_list()
 print(len(close), "with cosine similarity >= 0.9:",
       {d.number for d in close} == {n for n in range(600) if cosine(target, deals.get_at(n).vec) >= 0.9})
-tr.abort()
-space.close()
 _expect("""
 [87, 327, 183] ['won', 'won', 'won'] True
 2 with cosine similarity >= 0.9: True
+""")
+
+# -- 09-vector-search.md, line 184 ----------------------------------------
+from proto_db import ProtoNotSupportedError
+
+def add_deal(collection, number, **attributes):
+    return collection.set_at(number, tr.new_object(number=number, topic="services", stage="lead", **attributes))
+
+edge = add_deal(deals, 600, vec=(1.0, 2.0))                   # two numbers where the index wants eight
+edge = add_deal(edge, 601)                                    # no embedding at all
+edge = add_deal(edge, 602, vec=(float("nan"),) * DIM)         # eight numbers, but not finite ones
+info = edge.get_index("by_meaning").explain()
+print(len(edge), "deals |", info["vectors"], "valid vectors |", info["invalid"], "invalid")
+print("ever returned:", {d.number for d in from_collection(edge).where(F.vec.near(target, k=603)).to_list()}
+      & {600, 601, 602})
+try:
+    from_collection(edge).where(F.vec.near((1.0, 2.0), k=3)).to_list()
+except ProtoNotSupportedError as error:
+    print(type(error).__name__ + ":", str(error).split(";")[1].strip())
+_expect("""
+603 deals | 600 valid vectors | 3 invalid
+ever returned: set()
+ProtoNotSupportedError: add a vector index on its path
+""")
+
+# -- 09-vector-search.md, line 236 ----------------------------------------
+def recall(nprobe, queries=range(0, 600, 20), k=10):
+    ivf = deals.remove_index("by_meaning").add_index(
+        VectorIndex("by_meaning", "vec", DIM, metric="cosine", backend="ivf_flat", nlist=16, nprobe=nprobe))
+    found = 0
+    for n in queries:
+        exact = {d.number for d in from_collection(deals).where(F.vec.near(deals.get_at(n).vec, k=k)).to_list()}
+        approximate = {d.number for d in from_collection(ivf).where(F.vec.near(deals.get_at(n).vec, k=k)).to_list()}
+        found += len(exact & approximate)
+    return found, k * len(queries)
+
+for nprobe in (1, 16):
+    found, wanted = recall(nprobe)
+    print(f"nprobe={nprobe:2}: {found} of {wanted} true neighbours found ({found / wanted:.0%})")
+_expect("""
+nprobe= 1: 180 of 300 true neighbours found (60%)
+nprobe=16: 300 of 300 true neighbours found (100%)
+""")
+
+# -- 09-vector-search.md, line 270 ----------------------------------------
+step = like_42.explain()["children"][0]
+print(step["plan"], "| backend:", step["backend"], "| metric:", step["metric"], "| rows expected:",
+      step["estimate"]["rows"])
+print("given to the index with near:", won_like_42.explain()["children"][0]["where"])
+index = deals.get_index("by_meaning").explain()
+print({key: index[key] for key in ("backend", "dim", "metric", "params", "vectors", "invalid")})
+_expect("""
+VectorExact | backend: exact | metric: cosine | rows expected: 5.0
+given to the index with near: {'path': 'stage', 'op': '==', 'value': 'won'}
+{'backend': 'exact', 'dim': 8, 'metric': 'cosine', 'params': {'numpy': True}, 'vectors': 600, 'invalid': 0}
+""")
+
+# -- 09-vector-search.md, line 300 ----------------------------------------
+side_store = {d.number: d.vec for d in deals.values()}              # the second copy, taken once
+
+def side_nearest(vector, k):
+    return sorted(side_store, key=lambda n: -cosine(vector, side_store[n]))[:k]
+
+tr.abort()
+with db.new_transaction() as tr:
+    current = tr.get_root_object("opportunities")
+    current = current.remove_at(378)                                 # Cy deletes a duplicate
+    current = current.set_at(384, current.get_at(384).with_(topic="hardware", vec=embedding("hardware")))
+    tr.set_root_object("opportunities", current)
+
+tr = db.new_transaction()
+deals = tr.get_root_object("opportunities")
+from_side = side_nearest(target, 5)
+print("second store:", from_side, "| still a deal:", [deals.get_at(n) is not None for n in from_side])
+print("vector index:", [d.number for d in from_collection(deals).where(F.vec.near(target, k=5)).to_list()])
+_expect("""
+second store: [42, 378, 384, 573, 348] | still a deal: [True, False, True, True, True]
+vector index: [42, 573, 348, 87, 450]
+""")
+
+# -- 09-vector-search.md, line 344 ----------------------------------------
+seven = deals.get_at(7).vec
+query = from_collection(deals).where(F.vec.near(seven, k=4, threshold=0.8) & (F.stage == "proposal"))
+got = [d.number for d in query.to_list()]
+expected = sorted((d.number for d in deals.values() if d.stage == "proposal" and cosine(seven, d.vec) >= 0.8),
+                  key=lambda n: -cosine(seven, deals.get_at(n).vec))[:4]
+print(got, got == expected, "| plan:", plan_of(query))
+_expect("""
+[466, 478, 166, 82] True | plan: VectorSearch <- VectorExact
+""")
+
+# -- 09-vector-search.md, line 367 ----------------------------------------
+for nprobe in (2, 4, 8):
+    found, wanted = recall(nprobe)
+    print(f"nprobe={nprobe}: {found} of {wanted}")
+_expect("""
+nprobe=2: 266 of 300
+nprobe=4: 300 of 300
+nprobe=8: 300 of 300
+""")
+
+# -- 09-vector-search.md, line 389 ----------------------------------------
+tr.abort()
+space.close()
+print("closed")
+_expect("""
+closed
 """)
 
 print("09_vector_search: OK")

@@ -139,7 +139,8 @@ of the exception hierarchy) that is removed in 2.1.
 
 ## Tutorials
 
-There are two tutorials, both on the same small ERP (users, groups, persons, opportunities and quotes). Every code
+There are three tutorials, all on the same small ERP (users, groups, persons, opportunities and quotes): the
+database tutorial, the queries tutorial that goes deep on querying, and the semantic model tutorial. Every code
 block runs in the test suite, and every output shown is the one it printed.
 
 - **[The database tutorial](#the-database-tutorial)**: how to store, query and operate data with `proto_db`, from a
@@ -150,8 +151,14 @@ block runs in the test suite, and every output shown is the one it printed.
 
 ### The database tutorial
 
-[Index](docs/tutorial/README.md). Eleven chapters, each also a self-checking script in `examples/tutorial/`:
+[Index](docs/tutorial/README.md). Written for someone new to the subject: each chapter starts from a problem in the
+running ERP, says the idea in plain words before naming it, works a simple, a realistic and an edge example, asks
+the database, shows the copy that drifts, and ends with exercises (whose solutions run) and with what it does not
+do. Each chapter is also a self-checking script in `examples/tutorial/`. The [glossary](docs/tutorial/glossary.md)
+gives every term the chapter that teaches it; [coming from SQL](docs/tutorial/coming-from-sql.md) and
+[coming from ZODB](docs/tutorial/coming-from-zodb.md) map other systems' concepts to `proto_db`'s.
 
+0. [The ideas, before the code](docs/tutorial/00-the-ideas.md): the eight ideas the tutorial makes run.
 1. [Install and first database](docs/tutorial/01-first-database.md): memory and file storage, and the life of a
    transaction.
 2. [Objects and immutable collections](docs/tutorial/02-values-and-collections.md): records and the collections,
@@ -164,12 +171,13 @@ block runs in the test suite, and every output shown is the one it printed.
    fails, what a transaction records, the conflict units, and `Database.run` retries.
 6. [Time](docs/tutorial/06-time.md): as-of reads, an audit without an audit table, stable pages while others
    write.
-7. [Durability and operations](docs/tutorial/07-durability-and-operations.md): durability modes, a process killed
-   mid-commit, `verify`, backup, and the format 7 upgrade.
+7. [Durability and operations](docs/tutorial/07-durability-and-operations.md): how a commit is published,
+   durability modes, a process killed mid-commit, `verify`, backup, and the storage format.
 8. [Extensible models](docs/tutorial/08-extensible-models.md): parents, registry modules, `_super`, an explicit
    reload, and as-of reads with the modules of their time.
 9. [Vector search](docs/tutorial/09-vector-search.md): nearest neighbours, alone and with ordinary conditions.
-10. [Cluster](docs/tutorial/10-cluster.md): the coordinator, local reads that may lag, linearizable reads.
+10. [Cluster](docs/tutorial/10-cluster.md): why machines agree instead of locking the storage, the coordinator,
+    local reads that may lag, linearizable reads.
 11. [Where to go next](docs/tutorial/11-where-next.md): the topic tutorials, the reference and the design guide.
 
 Going deeper on querying: [the queries tutorial](docs/tutorial/queries/README.md), covering

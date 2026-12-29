@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 03-modelling.md, line 22 ----------------------------------------
+# -- 03-modelling.md, line 65 ----------------------------------------
 from proto_db import MemoryStorage, MutableObject, ObjectSpace
 
 space = ObjectSpace(MemoryStorage())
@@ -94,7 +94,7 @@ owner now: Ann Lee-Smith
 history: [('lead', 12000, 'import'), ('qualified', 12000, 'ann'), ('proposal', 11500, 'bob')]
 """)
 
-# -- 03-modelling.md, line 85 ----------------------------------------
+# -- 03-modelling.md, line 129 ----------------------------------------
 import erp_app
 
 shop = space.new_database("shop")
@@ -108,7 +108,29 @@ _expect("""
 ['ann', 'bob'] Bob Ruiz
 """)
 
-# -- 03-modelling.md, line 152 ----------------------------------------
+# -- 03-modelling.md, line 151 ----------------------------------------
+with shop.new_transaction() as tr:
+    tr.set_mutable("user:bob", tr.get_mutable("user:bob").with_(name="Robert Ruiz"))
+
+tr = shop.new_transaction()
+deals = tr.get_root_object("opportunities")
+bobs = [deal for deal in deals.values() if deal.owner == erp_app.user("bob")]
+print(len(bobs), "opportunities of Bob; their owner's name:", {deal.owner.get(tr).name for deal in bobs})
+tr.abort()
+_expect("""
+333 opportunities of Bob; their owner's name: {'Robert Ruiz'}
+""")
+
+# -- 03-modelling.md, line 177 ----------------------------------------
+tr = db.new_transaction()
+first = tr.get_root_object("opportunities").get_at(1).previous.previous
+print(first.stage, first.changed_by, "| owner read through the old version:", first.owner.get(tr).name)
+tr.abort()
+_expect("""
+lead import | owner read through the old version: Ann Lee-Smith
+""")
+
+# -- 03-modelling.md, line 265 ----------------------------------------
 from decimal import Decimal
 
 from proto_db.semantic import semantic
@@ -144,7 +166,144 @@ owner of each: [(1, 'ann'), (2, 'ann'), (3, 'ann')]
 A possible sale to a customer, owned by a user, moving through stages
 """)
 
-# -- 03-modelling.md, line 196 ----------------------------------------
+# -- 03-modelling.md, line 317 ----------------------------------------
+from proto_db import ProtoValidationError
+
+tr = model.new_transaction()
+pat = next(iter(semantic(tr).get(ann).opportunities)).contact.entity   # the handle of Pat's cell
+tr.abort()
+
+def attempt(**fields):
+    def work(tr):
+        semantic(tr).create("erp.Opportunity", number=9, title="deal 9", owner=ann, contact=pat, **fields)
+    try:
+        model.run(work)
+        return "accepted"
+    except ProtoValidationError as error:
+        return f"refused: {error}"
+
+print("probability 1.5:", attempt(amount=Decimal("100"), probability=Decimal("1.5")))
+print("no amount:      ", attempt())
+print("stage 'lsot':   ", attempt(amount=Decimal("100"), stage="lsot"))
+_expect("""
+probability 1.5: refused: The probability 1.5 is not between 0 and 1
+no amount:       refused: create('erp.Opportunity'): 'erp.Opportunity' has the required fields ['amount'] with no value; required fields are given at creation
+stage 'lsot':    accepted
+""")
+
+# -- 03-modelling.md, line 356 ----------------------------------------
+tr = model.new_transaction()
+s = semantic(tr)
+described = s.describe("erp.Opportunity")
+print(described["kind"], "|", described["meaning"])
+for attribute in described["attributes"]:
+    if attribute.get("kind") == "computed":
+        print(f"  {attribute['name']:12} computed: {attribute['expression']['ast']}")
+    elif "target" in attribute:
+        print(f"  {attribute['name']:12} relation to {attribute['target']}, {attribute['cardinality']}, "
+              f"read back as {attribute['inverse']!r}")
+    else:
+        print(f"  {attribute['name']:12} {attribute['value_type']}"
+              + (f", values {attribute['values']}, enforced: {attribute['values_enforced']}"
+                 if "values" in attribute else ""))
+print("rules:", [(rule["name"], rule["level"]) for rule in described["constraints"]])
+catalog = s.catalog()
+print("modules:", catalog["module_set"], "| types:", sorted(catalog["entities"]))
+print("Ann's pipeline counts the misspelt deal:", s.get(ann).pipeline)
+tr.abort()
+_expect("""
+entity | A possible sale to a customer, owned by a user, moving through stages
+  number       int
+  title        str
+  stage        str, values ['lead', 'qualified', 'proposal', 'won', 'lost'], enforced: False
+  amount       decimal
+  probability  decimal
+  expected     computed: ['*', ['attr', 'amount'], ['attr', 'probability']]
+  owner        relation to erp.User, one, read back as 'opportunities'
+  contact      relation to erp.Person, one, read back as 'opportunities'
+  quotes       relation to erp.Quote, many, read back as 'opportunity'
+rules: [('probability_range', 'structural'), ('number.required', 'structural'), ('title.required', 'structural'), ('amount.required', 'structural')]
+modules: ['base', 'erp_model'] | types: ['erp.Group', 'erp.Membership', 'erp.Opportunity', 'erp.Person', 'erp.Quote', 'erp.User']
+Ann's pipeline counts the misspelt deal: 15100
+""")
+
+# -- 03-modelling.md, line 415 ----------------------------------------
+copies = space.new_database("copies")
+erp_app.seed(copies)
+
+with copies.new_transaction() as tr:                     # the shortcut: each deal gets a copy of its owner's name
+    deals = tr.get_root_object("opportunities")
+    for number, deal in list(deals.items()):
+        deals = deals.set_at(number, deal.with_(owner_name=deal.owner.get(tr).name))
+    tr.set_root_object("opportunities", deals)
+
+with copies.new_transaction() as tr:                     # the correction, written where it belongs
+    tr.set_mutable("user:bob", tr.get_mutable("user:bob").with_(name="Robert Ruiz"))
+
+tr = copies.new_transaction()
+bobs = [deal for deal in tr.get_root_object("opportunities").values() if deal.owner == erp_app.user("bob")]
+print("the copies say:", sorted({deal.owner_name for deal in bobs}), "in", len(bobs), "deals")
+print("the cell says: ", sorted({deal.owner.get(tr).name for deal in bobs}))
+tr.abort()
+_expect("""
+the copies say: ['Bob Ruiz'] in 333 deals
+the cell says:  ['Robert Ruiz']
+""")
+
+# -- 03-modelling.md, line 460 ----------------------------------------
+erp_app.advance(shop, 4, "proposal", "ann")
+erp_app.advance(shop, 4, "won", "cy")
+
+def chain(deal):
+    """The versions of one opportunity, oldest first."""
+    versions = []
+    while deal is not None:
+        versions.append((deal.stage, deal.changed_by))
+        deal = deal.previous
+    return list(reversed(versions))
+
+tr = shop.new_transaction()
+print(chain(tr.get_root_object("opportunities").get_at(4)))
+tr.abort()
+_expect("""
+[('qualified', 'import'), ('proposal', 'ann'), ('won', 'cy')]
+""")
+
+# -- 03-modelling.md, line 492 ----------------------------------------
+def hand_over(tr):
+    s = semantic(tr)
+    bob = s.create("erp.User", login="bob", name="Bob Ruiz")
+    deal = next(o for o in s.get(ann).opportunities if o.number == 1).entity
+    s.unlink(deal, "owner", ann)
+    s.link(deal, "owner", bob)
+    return bob
+
+bob = model.run(hand_over)
+tr = model.new_transaction()
+s = semantic(tr)
+for handle in (ann, bob):
+    user = s.get(handle)
+    print(user.login, sorted(o.number for o in user.opportunities), "pipeline", user.pipeline)
+tr.abort()
+_expect("""
+ann [2, 3, 9] pipeline 3100
+bob [1] pipeline 12000
+""")
+
+# -- 03-modelling.md, line 525 ----------------------------------------
+tr = model.new_transaction()
+s = semantic(tr)
+for type_name in sorted(s.catalog()["entities"]):
+    print(f"{type_name:16} {s.describe(type_name)['meaning']}")
+tr.abort()
 space.close()
+_expect("""
+erp.Group        A group of users that share permissions
+erp.Membership   A user belongs to a group, in a role
+erp.Opportunity  A possible sale to a customer, owned by a user, moving through stages
+erp.Person       A contact at a customer company
+erp.Quote        An offer sent to a contact for an opportunity, with the terms of that moment
+erp.User         A person who signs in to the ERP and owns opportunities
+""")
 
 print("03_modelling: OK")

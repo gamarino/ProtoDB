@@ -1,17 +1,32 @@
 # 11. Where to go next
 
+[Tutorial](README.md) · [Glossary](glossary.md) · previous: [10. Cluster](10-cluster.md)
+
 You have built the ERP's model, queried it, written it from several threads, read it as of last week, crashed
 and restored it, extended it with modules, searched it by meaning and run it on a cluster. This chapter has no
-code: it is the map of what to read next.
+code: it is the map of what to read next, and of where to check what you have learnt.
+
+## Check what you have learnt
+
+* [Chapter 0](00-the-ideas.md) states the eight ideas of the tutorial in plain words. Read it again: each idea
+  should now name, for you, the code that makes it run.
+* The [glossary](glossary.md) lists every term with the chapter that teaches it. A term you cannot define in your
+  own words is a chapter to reread.
+* Each chapter's exercises have worked solutions that run; change a solution and run the chapter's script in
+  `examples/tutorial/` to see what breaks.
+* If you came from another system, [Coming from SQL](coming-from-sql.md) and [Coming from ZODB](coming-from-zodb.md)
+  map its concepts to what you have just read, with what each does better.
 
 ## The two in-depth tutorials
 
 * [The queries tutorial](queries/README.md): building queries, filters, projections, ordering, joins,
   aggregates, how the planner chooses an index and how to read `explain()`, pagination, range, vector and
   custom indexes, what a query declares under concurrency, and the performance pitfalls, measured.
-* [The semantic model tutorial](semantic-model/README.md): declaring a model, fields, relations and roles,
-  computed attributes and aggregates, validation, intents, modules and composition, parents and C3, schema
-  evolution, and as-of reads with the modules of their time.
+* [The semantic model tutorial](semantic-model/README.md): the model of the business as the source of truth.
+  Declaring a model, entities and relations, computed attributes and aggregates, validation and intents, modules,
+  schema evolution and history; then evolving it: queries as trees, statements and attribution, rules and reports,
+  migrations, data modules, richer models and valid time; then one definition followed by every consumer, and AI
+  agents over the model. It has [its own glossary](semantic-model/glossary.md).
 
 ## The topic tutorials
 
