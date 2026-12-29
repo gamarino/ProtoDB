@@ -218,6 +218,7 @@ The capstone and the agents:
     [a model over a legacy system of record](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md).
 15. [An agent over the model](docs/tutorial/semantic-model/15-agent-over-the-model.md), with
     [evaluating an agent](docs/tutorial/semantic-model/15a-evaluating-an-agent.md).
+16. [Who may see what, and who answers for it](docs/tutorial/semantic-model/16-who-may-see-what.md).
 
 ## Design principles
 
@@ -337,6 +338,16 @@ reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.r
 - **Agents that propose and check their queries.** An agent writes only proposals, under its own attribution, and
   a person accepts them; it asks the model to diagnose a query before trusting its rows
   ([chapter 15](docs/tutorial/semantic-model/15-agent-over-the-model.md)).
+- **Who may see what, and who answers for it.** A type declares which stored value puts a record in a slice (its
+  owner, its company); a principal (a person, an agent or a service, ordinary data in the system module `proto`) is
+  bound to the slices it may read, and a session opened with it reads only those, at every step and from an index.
+  A commit made through a principal records who it was and who answers for it, beside what the writer declared
+  ([chapter 16](docs/tutorial/semantic-model/16-who-may-see-what.md)).
+
+> **The enforcement boundary.** Scopes hold in a session opened with a principal (`semantic(tr, principal=...)`)
+> and in the agent interface that opens one (an MCP server started with a credential's key). Code that opens the
+> storage, or an unscoped session, is trusted and sees everything; nothing is refused at commit. An MCP server
+> started without a key reads unscoped: whoever reaches it sees the whole database.
 
 The agent interface is an MCP server (`python -m proto_db.agent`) whose answers state a trust basis the server
 computes, not one the agent claims; `python -m proto_db.agent.evaluate` scores an agent's recorded answers against

@@ -33,6 +33,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   space that does. The conformance vectors of the first unknown version are now `root-version-10.bin` and
   `segment-version-10.bin`.
 
+- Who may see what, and who answers for it (decisions D115 to D117; agent-ready system of record, step 2, W1a and
+  W5; tutorial chapter 16).
+  - A type declares its scope, `__scope__ = Scope(...)`: a key per dimension (`company`, `owner`; a role with an
+    inverse, or a `Field(indexed=True)`), `through=` a parent role, or `shared=True`. A record with no value for a
+    key is hidden unless the scope declares `absent="shared"`. A key of the type that names no scope key is refused
+    at composition unless the scope declares it `unique_across_slices`; `describe` lists it under
+    `known_disclosures`. A scope is inherited by subtypes and may be added by an `Extension`.
+  - The system module `proto` (installed like any module, a dependency of a module that uses scopes) declares
+    `proto.Principal` (a person, an agent or a service, with roles, bindings per dimension and who answers for
+    it), `proto.Role` (the types it may read) and `proto.Credential` (an identifier, an expiry and the SHA-256 of a
+    secret). `proto_db.semantic.scopes` creates them, issues and authenticates credentials, and rebuilds the scope
+    index.
+  - `semantic(tr, principal=...)` opens a session that reads through one rule at every step: a record is visible
+    when a role of the principal reads its type and, for every dimension the principal is bound on that the type
+    keys, its value is among the bindings. A record out of scope reads as absent in `get`, `navigate`, paths,
+    aggregates (a maintained aggregate is computed in scope, never served stored), groups and origins. A scoped
+    extent is served from an index (a role key's inverse, or the scope index's marker cells for a field key), so
+    its cost follows the slice; `explain` states how (`scope`). Every write of a scoped session is refused
+    (`scope.read_only`), as are reports and notes usage, which count every slice (`scope.unscoped_only`).
+  - The agent interface takes a principal: `python -m proto_db.agent` reads a credential's key from
+    `PROTODB_AGENT_KEY` and authenticates it on every call; every operation takes `principal=`. Raw mode is refused
+    to a principal (`scope.raw_refused`); a new tool, `whoami`, tells the caller its principal; answers are served
+    under a scoped policy of the agent surface; a refusal over a record out of scope names neither the record nor
+    its values; an origin out of scope is refused as unknown.
+  - A commit made through a principal (`db.run(..., principal=...)`, the agent's proposals) records the
+    authenticated `principal`, `answerable` and `credential` in its attribution beside the declared fields; a
+    statement item records them as `authenticated`; `history` shows them, with `agent_mismatch` when the declared
+    agent differs. A caller that sets them is refused (`attribution.authenticated_field`).
+  - Format: version 9, feature `agent_ready`, used only by the records that carry a scope or an authenticated field
+    (conformance vector step 28); a database with no scope and no principal is written byte for byte as before.
+    Cluster `PROTOCOL_VERSION` is 18.
+  - The enforcement boundary: scopes hold in a session opened with a principal and in the agent interface that opens
+    one. Code that opens the storage, or an unscoped session, is trusted and sees everything; nothing is refused at
+    commit.
+
 ## [2.0.0rc6] - 2026-12-13
 
 ### Fixed

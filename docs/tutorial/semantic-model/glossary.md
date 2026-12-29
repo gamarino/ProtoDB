@@ -87,6 +87,13 @@ one version. An install or a *promotion* that makes the model stricter runs an a
 The *rule level* of an *operational rule* that is checked on each write, like `warned`, and also over every stored
 entity when an *audit* runs. Taught in [10](10-rules-and-reports.md).
 
+### authenticated attribution
+The fields of a commit's *attribution* that the database fills and no caller may set: `principal` (the *principal*
+the commit was made through), `answerable` (who answers for it at that moment) and `credential` (the identifier of
+the key it authenticated with). They sit beside the declared fields; a mismatch with the declared `agent` is kept
+and shown in `history`, never refused. A caller that sets one is refused with `attribution.authenticated_field`.
+Taught in [16](16-who-may-see-what.md).
+
 ## B
 
 ### backfill
@@ -178,6 +185,11 @@ consumer that reads instead of copying follows every change of the model. Taught
 The expression a *migration* uses to turn an old stored value into the new shape, applied on read; a pure function
 of stored data. Taught in [11](11-migrations.md).
 
+### credential
+A `proto.Credential`: an identifier, an expiry and the SHA-256 digest of a secret, issued for one *principal*
+(`scopes.issue_credential`). The key an MCP server is started with is `identifier:secret`; the secret is never
+stored. Taught in [16](16-who-may-see-what.md).
+
 ### copy that drifts
 A definition or rule kept outside the model (in code, a report, a prompt, a wiki) that stays in use after the
 model changes. Each chapter has a box on one. Taught in [0](00-why-a-model.md) and [14](14-one-truth-many-consumers.md).
@@ -239,6 +251,10 @@ The six principles of the evolving model (in `docs/design-principles.md`): E1 on
 meaning is an attributed *statement*); E2 the commit trusts structure only; E3 names are *perennial*; E4 model
 changes are safe under any schedule; E5 absent stays the evolution signal (`None`); E6 evidence before mechanism.
 Taught across [9](09-statements-and-attribution.md) to [12](12-data-modules-and-notes.md).
+
+### enforcement boundary
+Where *scopes* hold: in a *semantic session* opened with a *principal* and in the *agent interface* that opens
+one. Code that opens the storage, or an unscoped session, is trusted and sees everything. Taught in [16](16-who-may-see-what.md).
 
 ### entity
 A thing the business tracks (a user, an opportunity), stored in a *cell* and read as a *version*. Taught in
@@ -337,6 +353,11 @@ operational with `enforced=False` and a *rule level*. Taught in [4](04-validatio
 relationships one entity of its first role holds, enforced at commit. Taught in [1](01-declaring-a-model.md) and
 [13](13-richer-models.md).
 
+### known disclosure
+What a *scope* cannot hide and therefore declares: a key unique across slices (`unique_across_slices`), whose
+refusal of a duplicate says the value exists in another slice. `describe` lists them under `known_disclosures`.
+Taught in [16](16-who-may-see-what.md).
+
 ## L
 
 ### layer
@@ -419,6 +440,12 @@ A name in the model is never removed and never reused (principle E3). Taught in 
 What a transaction read, recorded so that its commit conflicts when a concurrent commit changed it; the reason a
 *maintained aggregate*, an install audit or a promotion is safe under concurrency. Taught in
 [3](03-computed-and-aggregates.md) and the [concurrency chapter](../05-concurrency.md) of the complete tutorial.
+
+### principal
+A person, an agent or a service that a session reads for: a `proto.Principal` of the system module `proto`, with
+its roles (`proto.Role`, each listing the types it may read; not a relationship's *Role*) and its bindings (per scope
+dimension, `company` or `owner`, the values it may read; not a role's *binding*). `semantic(tr, principal=...)`
+opens a read-only session that reads through its *scope*. Taught in [16](16-who-may-see-what.md).
 
 ### promote, promotion
 Making a model stricter over stored data (a field required, an operational rule structural, a bound narrower)
@@ -504,6 +531,18 @@ A *statement* that exempts one entity from an operational rule, with a reason. A
 Taught in [10](10-rules-and-reports.md).
 
 ## S
+
+### scope
+A type's declaration (`__scope__ = Scope(...)`) of which stored value puts a record in a slice: a key per
+dimension (`Scope(owner="owner")`), a parent (`Scope(through="order")`) or `shared`. A record is visible to a
+*principal* when one of its roles reads the type and, for every dimension the principal is bound on that the type
+keys, the record's value is among its bindings; anything else reads as absent. A type with no scope is closed to
+principals. Taught in [16](16-who-may-see-what.md).
+
+### scope index
+The marker cells (`~scope#<dimension>#<digest>#<cell>`) that serve a scoped *extent* by a field key, written with
+every semantic write. A role key needs none: its inverse is the index. `scopes.rebuild_scope_index` writes the
+entries of records stored before the key was declared. Taught in [16](16-who-may-see-what.md).
 
 ### semantic session
 `semantic(tr)` or `semantic(snapshot)`: the object through which a program creates, reads, changes and asks
@@ -624,6 +663,10 @@ the database* is what one commit produced, model included. Taught in [2](02-enti
 The *rule level* of an operational rule that is checked on each write of an entity it concerns; a violation is
 recorded in the *commit report* and the commit proceeds. Taught in [0](00-why-a-model.md) and
 [10](10-rules-and-reports.md).
+
+### whoami
+The agent tool that tells a caller its own *principal*: its name, kind, roles, the types they open, the dimensions it
+is bound and not bound on, and the sensitivities withheld from it. Taught in [16](16-who-may-see-what.md).
 
 ### withdraw
 Closing a *proposed* statement without accepting it: a new statement with the status `superseded`. It changes

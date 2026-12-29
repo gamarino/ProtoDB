@@ -78,6 +78,14 @@ proto_db.modules.base
 .. automodule:: proto_db.modules.base
    :members:
 
+proto_db.modules.proto
+----------------------
+
+The system module ``proto`` (D116): principals, their roles and their credentials, as ordinary entity types.
+
+.. automodule:: proto_db.modules.proto
+   :members:
+
 proto_db.collections.base
 -------------------------
 
@@ -317,6 +325,20 @@ proto_db.semantic.verbalize
 
 .. automodule:: proto_db.semantic.verbalize
    :members: verbalize, TEMPLATES
+
+proto_db.semantic.scopes
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Who may see what (D115 to D117): the scope rule, the principal a session reads for, credentials, and the scope
+index. A type declares its scope with :class:`~proto_db.semantic.descriptors.Scope`; a session reads for a principal
+with ``semantic(tr, principal=...)``; the agent tool ``whoami`` is :func:`proto_db.agent.operations.whoami`. The
+rule holds in a session opened with a principal and in the agent interface that opens one; code that opens the
+storage, or an unscoped session, is trusted and sees everything.
+
+.. automodule:: proto_db.semantic.scopes
+   :members: Principal, Authenticated, ScopeView, ScopedMembers, resolve_principal, create_role, create_principal,
+             issue_credential, authenticate, rebuild_scope_index, reading_scope, in_scope, scope_active, markers,
+             marker_name
 
 proto_db.agent
 --------------

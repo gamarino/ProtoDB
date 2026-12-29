@@ -118,6 +118,11 @@ stated, and models that change without a rewrite.
     * 15a. [Evaluating an agent](15a-evaluating-an-agent.md): does the agent answer settled questions the way the
       owners do? An evaluation set tied to verified queries, a recorded run, exact scoring at one version, the
       agent's own trees run again, and a report that checks itself; what such a figure does not claim.
+16. [Who may see what, and who answers for it](16-who-may-see-what.md): a type's scope (a key such as the owner or
+    the business unit, a parent, or shared), principals, roles and bindings as data in the system module `proto`, a
+    session opened with a principal that reads only its slices at every step and from an index, the agent interface
+    behind a credential's key (`whoami`, raw mode refused, refusals served inside the slice), and the authenticated
+    principal of a commit beside its declared attribution; what the rule does not do.
 
 ## Reading paths
 
