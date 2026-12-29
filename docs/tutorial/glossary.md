@@ -9,8 +9,9 @@ equivalence: where the likeness stops, the chapter says so. A chapter links a te
 
 The table is in alphabetical order; to read the terms in the order the tutorial teaches them, follow the
 `Taught in` column. `tests/docs/test_tutorial_glossary.py` fails when a chapter uses a term before the chapter that
-teaches it, so a reader who follows the chapters in order never meets a word before its explanation. A term with
-variants lists them after a slash.
+teaches it, so a reader who follows the chapters in order never meets one of these terms before its
+explanation. The guard checks only the terms of this table; a name in code (a class, a method, an argument) is
+explained in the chapter where it is first used. A term with variants lists them after a slash.
 
 | Term | Plain definition | Taught in | Nearest SQL or ORM idea |
 | --- | --- | --- | --- |
@@ -26,7 +27,7 @@ variants lists them after a slash.
 | commit | To end a transaction by publishing its changes as a new version, after checking that what it relied on still holds. | 1 | `COMMIT` |
 | computed attribute | An attribute of the semantic model whose value is an expression over the entity's other attributes, worked out when it is read. | 3 | a generated column |
 | conflict | The refusal of a commit because another commit changed something the transaction relied on; the work is redone on a new base. | 1 | a serialization failure |
-| conflict unit | The part of the state one operation depends on (a root, a key, an element, a cell, an index group, a key range, a whole collection). Two transactions conflict only when they touch the same unit and one changes it. | 5 | lock granularity: row, page or table |
+| conflict unit | The part of the state one operation depends on (a root, a key, an element, a cell, an index group, a key range, a whole collection). A commit is refused when an earlier commit, made after its base, changed a unit it depends on; additions to a set or a counted set and appends to a list take no unit, and never conflict. | 5 | lock granularity: row, page or table |
 | coordinator | The part of a cluster that agrees, among its voting nodes, on one order of commits. | 10 | the consensus layer of a replicated database |
 | counted set | A collection that counts how many times each element was added; concurrent additions never conflict. | 2 | a `GROUP BY ... COUNT(*)` kept as a value |
 | database | A named set of roots inside an object space. | 1 | a database, or a schema |
@@ -42,6 +43,7 @@ variants lists them after a slash.
 | hot unit | A conflict unit that many transactions change at once: one of them commits per attempt and the others redo their work. | 5 | a hot row, contended by many writers |
 | immutable collection | A dictionary, list, set or other collection whose every change answers a new collection and leaves the old one as it was. | 2 | no analogue: a table is changed in place |
 | index | A structure kept inside a collection that finds elements by an attribute without reading them all; every change of the collection keeps it current. | 4 | an index |
+| index group | The elements that share one key of an equality index (all the proposals of an index by stage); a lookup reads one group. | 4 | the rows an index entry points to |
 | intention | What an operation of a transaction wants to change ("key 5 becomes this record"), recorded as data and applied, at commit, to the newest version. | 5 | the write of a transaction's write set |
 | inverse | The other end of a relation, read from the other entity: a deal has an `owner`, and the user has `opportunities`. | 3 | an ORM's back reference |
 | lease | A time-limited grant by which one node of a cluster may act as the owner of the commit order; it only decides who may try, never what is safe. | 10 | a leader lease |

@@ -93,7 +93,7 @@ _expect("""
 proposals, from the hand-kept lookup: 333
 """)
 
-# -- 04-indexes-and-queries.md, line 117 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 118 ----------------------------------------
 def plan_of(query):
     """The node names of a query's plan, from the root down."""
     names, node = [], query.explain()
@@ -111,7 +111,7 @@ _expect("""
 Filter <- CollectionScan -> 333 of 1000
 """)
 
-# -- 04-indexes-and-queries.md, line 148 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 149 ----------------------------------------
 from proto_db import EqualityIndex, RangeIndex
 
 with db.new_transaction() as tr:
@@ -140,7 +140,7 @@ owned by Ann                 IndexLookup              334 rows
 proposal and amount >= 9000  Filter <- IndexRange     36 rows
 """)
 
-# -- 04-indexes-and-queries.md, line 197 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 201 ----------------------------------------
 with db.new_transaction() as tr:
     small = tr.new_dictionary().add_index(EqualityIndex("by_stage", "stage"))
     for n in range(3):
@@ -164,7 +164,7 @@ title == opportunity 5     Filter <- CollectionScan 1 rows
 proposal or amount > 9000  Union <- IndexLookup     405 rows
 """)
 
-# -- 04-indexes-and-queries.md, line 236 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 240 ----------------------------------------
 from proto_db import Agg
 
 tr = db.new_transaction()
@@ -185,7 +185,7 @@ _expect("""
 [('lead', 334, 1808821), ('proposal', 333, 1795500), ('qualified', 333, 1783179)]
 """)
 
-# -- 04-indexes-and-queries.md, line 275 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 279 ----------------------------------------
 tr = db.new_transaction()
 plan = from_collection(tr.get_root_object("opportunities")).where(F.amount.between(9000, 9100)).explain()
 print(plan["plan"], plan["index"]["index"], plan["index"]["kind"], "| estimated rows:", plan["estimate"]["rows"])
@@ -194,7 +194,7 @@ _expect("""
 IndexRange by_amount RangeIndex | estimated rows: 11.0
 """)
 
-# -- 04-indexes-and-queries.md, line 291 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 295 ----------------------------------------
 tr = db.new_transaction()
 query = from_collection(tr.get_root_object("opportunities")).where((F.stage == "proposal") & (F.amount >= 9000))
 node = query.explain()
@@ -210,7 +210,7 @@ IndexRange   by_amount  {'path': 'amount', 'op': '>=', 'value': 9000}  estimated
 actual rows: 36
 """)
 
-# -- 04-indexes-and-queries.md, line 332 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 338 ----------------------------------------
 with db.new_transaction() as tr:
     pager = tr.pager("opportunities", where=[["stage", "==", "proposal"]], order_by=[("amount", True), "number"],
                      page_size=100)
@@ -219,7 +219,7 @@ _expect("""
 333 rows in 4 pages; the first starts with 242
 """)
 
-# -- 04-indexes-and-queries.md, line 353 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 359 ----------------------------------------
 def cy_imports(tr):
     deals = tr.get_root_object("opportunities")
     deal = tr.new_object(number=1000, title="opportunity 1000", stage="proposal", amount=5_000,
@@ -242,19 +242,20 @@ the hand-kept lookup: 333 proposals
 the index:            334 proposals, by IndexLookup
 """)
 
-# -- 04-indexes-and-queries.md, line 397 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 403 ----------------------------------------
 tr = db.new_transaction()
 query = from_collection(tr.get_root_object("opportunities")).where(
     (F.owner == erp_app.user("bob")) & F.amount.between(5000, 5100))
 plan = query.explain()
-print(plan_of(query), "| index:", plan["children"][0]["index"]["index"],
-      "| estimated", plan["estimate"]["rows"], "| actual", query.count())
+index_node = plan["children"][0]
+print(plan_of(query), "| index:", index_node["index"]["index"], "| range estimated", index_node["estimate"]["rows"],
+      "| filter estimated", plan["estimate"]["rows"], "| actual", query.count())
 tr.abort()
 _expect("""
-Filter <- IndexRange | index: by_amount | estimated 6.0 | actual 4
+Filter <- IndexRange | index: by_amount | range estimated 12.0 | filter estimated 6.0 | actual 4
 """)
 
-# -- 04-indexes-and-queries.md, line 421 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 428 ----------------------------------------
 def contact_7(tr):
     return from_collection(tr.get_root_object("opportunities")).where(F.contact == 7)
 
@@ -274,7 +275,7 @@ before: Filter <- CollectionScan 5
 after:  IndexLookup 5
 """)
 
-# -- 04-indexes-and-queries.md, line 453 ----------------------------------------
+# -- 04-indexes-and-queries.md, line 460 ----------------------------------------
 with db.new_transaction() as tr:
     pager = tr.pager("opportunities", where=[["owner", "==", erp_app.user("bob")], ["amount", ">=", 9000]],
                      order_by=[("amount", True), "number"], page_size=10)

@@ -49,7 +49,25 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 03-modelling.md, line 65 ----------------------------------------
+# -- 03-modelling.md, line 79 ----------------------------------------
+from proto_db import MemoryStorage, ObjectSpace, ProtoConflictError
+
+trial = ObjectSpace(MemoryStorage()).new_database("trial")
+first, second = trial.new_transaction(), trial.new_transaction()
+first.new_mutable("user:dee", first.new_object(login="dee", name="Dee One"))
+second.new_mutable("user:dee", second.new_object(login="dee", name="Dee Two"))
+first.commit()
+try:
+    second.commit()
+except ProtoConflictError as error:
+    print("second creation refused:", error)
+print(trial.new_transaction().get_mutable("user:dee").name)
+_expect("""
+second creation refused: Mutable 'user:dee' of database 'trial' was changed by a concurrent commit (unit CELL)
+Dee One
+""")
+
+# -- 03-modelling.md, line 101 ----------------------------------------
 from proto_db import MemoryStorage, MutableObject, ObjectSpace
 
 space = ObjectSpace(MemoryStorage())
@@ -94,21 +112,26 @@ owner now: Ann Lee-Smith
 history: [('lead', 12000, 'import'), ('qualified', 12000, 'ann'), ('proposal', 11500, 'bob')]
 """)
 
-# -- 03-modelling.md, line 129 ----------------------------------------
+# -- 03-modelling.md, line 171 ----------------------------------------
 import erp_app
 
 shop = space.new_database("shop")
 erp_app.seed(shop)
 tr = shop.new_transaction()
+print(erp_app.STAGES)
+deals = tr.get_root_object("opportunities")
+print([(n, deals.get_at(n).stage, deals.get_at(n).owner.get(tr).login, deals.get_at(n).amount) for n in range(4)])
 print(erp_app.pipeline(tr.get_root_object("opportunities")))
 print(sorted(tr.get_root_object("groups").get_at("sales")), tr.get_mutable("user:bob").name)
 tr.abort()
 _expect("""
+('lead', 'qualified', 'proposal', 'won', 'lost')
+[(0, 'lead', 'ann', 1000), (1, 'qualified', 'bob', 1037), (2, 'proposal', 'cy', 1074), (3, 'lead', 'ann', 1111)]
 [('lead', 334, 1808821), ('proposal', 333, 1795500), ('qualified', 333, 1783179)]
 ['ann', 'bob'] Bob Ruiz
 """)
 
-# -- 03-modelling.md, line 151 ----------------------------------------
+# -- 03-modelling.md, line 198 ----------------------------------------
 with shop.new_transaction() as tr:
     tr.set_mutable("user:bob", tr.get_mutable("user:bob").with_(name="Robert Ruiz"))
 
@@ -121,7 +144,7 @@ _expect("""
 333 opportunities of Bob; their owner's name: {'Robert Ruiz'}
 """)
 
-# -- 03-modelling.md, line 177 ----------------------------------------
+# -- 03-modelling.md, line 224 ----------------------------------------
 tr = db.new_transaction()
 first = tr.get_root_object("opportunities").get_at(1).previous.previous
 print(first.stage, first.changed_by, "| owner read through the old version:", first.owner.get(tr).name)
@@ -130,7 +153,7 @@ _expect("""
 lead import | owner read through the old version: Ann Lee-Smith
 """)
 
-# -- 03-modelling.md, line 265 ----------------------------------------
+# -- 03-modelling.md, line 332 ----------------------------------------
 from decimal import Decimal
 
 from proto_db.semantic import semantic
@@ -166,7 +189,7 @@ owner of each: [(1, 'ann'), (2, 'ann'), (3, 'ann')]
 A possible sale to a customer, owned by a user, moving through stages
 """)
 
-# -- 03-modelling.md, line 317 ----------------------------------------
+# -- 03-modelling.md, line 386 ----------------------------------------
 from proto_db import ProtoValidationError
 
 tr = model.new_transaction()
@@ -191,7 +214,7 @@ no amount:       refused: create('erp.Opportunity'): 'erp.Opportunity' has the r
 stage 'lsot':    accepted
 """)
 
-# -- 03-modelling.md, line 356 ----------------------------------------
+# -- 03-modelling.md, line 428 ----------------------------------------
 tr = model.new_transaction()
 s = semantic(tr)
 described = s.describe("erp.Opportunity")
@@ -227,7 +250,7 @@ modules: ['base', 'erp_model'] | types: ['erp.Group', 'erp.Membership', 'erp.Opp
 Ann's pipeline counts the misspelt deal: 15100
 """)
 
-# -- 03-modelling.md, line 415 ----------------------------------------
+# -- 03-modelling.md, line 487 ----------------------------------------
 copies = space.new_database("copies")
 erp_app.seed(copies)
 
@@ -250,7 +273,7 @@ the copies say: ['Bob Ruiz'] in 333 deals
 the cell says:  ['Robert Ruiz']
 """)
 
-# -- 03-modelling.md, line 460 ----------------------------------------
+# -- 03-modelling.md, line 532 ----------------------------------------
 erp_app.advance(shop, 4, "proposal", "ann")
 erp_app.advance(shop, 4, "won", "cy")
 
@@ -269,7 +292,7 @@ _expect("""
 [('qualified', 'import'), ('proposal', 'ann'), ('won', 'cy')]
 """)
 
-# -- 03-modelling.md, line 492 ----------------------------------------
+# -- 03-modelling.md, line 564 ----------------------------------------
 def hand_over(tr):
     s = semantic(tr)
     bob = s.create("erp.User", login="bob", name="Bob Ruiz")
@@ -290,7 +313,7 @@ ann [2, 3, 9] pipeline 3100
 bob [1] pipeline 12000
 """)
 
-# -- 03-modelling.md, line 525 ----------------------------------------
+# -- 03-modelling.md, line 598 ----------------------------------------
 tr = model.new_transaction()
 s = semantic(tr)
 for type_name in sorted(s.catalog()["entities"]):

@@ -181,7 +181,7 @@ the record kept: ['555-0100']
 a stored set is accepted: ['vip']
 """)
 
-# -- 02-values-and-collections.md, line 265 ----------------------------------------
+# -- 02-values-and-collections.md, line 273 ----------------------------------------
 import os
 import tempfile
 
@@ -212,7 +212,7 @@ assert edit < loaded / 50                             # the edit wrote a path, n
 disk.close()
 _sample()
 
-# -- 02-values-and-collections.md, line 331 ----------------------------------------
+# -- 02-values-and-collections.md, line 343 ----------------------------------------
 tr = db.new_transaction()
 pat = tr.get_root_object("persons").get_at(0)
 print("Pat has a company:", pat.has_defined_attr("company"), "| a fax:", pat.has_defined_attr("fax"),
@@ -238,7 +238,7 @@ version 2: sales = ['ann', 'bob']
 version 1: sales = ['ann', 'bob']
 """)
 
-# -- 02-values-and-collections.md, line 375 ----------------------------------------
+# -- 02-values-and-collections.md, line 387 ----------------------------------------
 tr = db.new_transaction()
 cache = {number: person.company for number, person in tr.get_root_object("persons").items()}
 tr.abort()
@@ -263,7 +263,7 @@ the stored: {0: 'Globex', 1: 'Globex', 2: 'Globex'}
 versions that held the copy: []
 """)
 
-# -- 02-values-and-collections.md, line 419 ----------------------------------------
+# -- 02-values-and-collections.md, line 431 ----------------------------------------
 def regroup(tr):
     groups = tr.get_root_object("groups")
     groups = groups.set_at("support", groups.get_at("support").add("eve"))
@@ -278,7 +278,7 @@ _expect("""
 {'managers': ['ann'], 'sales': ['ann', 'bob', 'dee'], 'support': ['cy', 'eve']}
 """)
 
-# -- 02-values-and-collections.md, line 446 ----------------------------------------
+# -- 02-values-and-collections.md, line 458 ----------------------------------------
 tr = db.new_transaction()
 stages = tr.new_counted_set()
 for stage in ("lead", "lead", "qualified", "won", "lead"):
@@ -292,7 +292,7 @@ lead: 3 | distinct: 3 | total: 5
 after one removal: 2 | the first still says: 3
 """)
 
-# -- 02-values-and-collections.md, line 470 ----------------------------------------
+# -- 02-values-and-collections.md, line 482 ----------------------------------------
 tr = db.new_transaction()
 before = tr.get_root_object("persons")
 tr.abort()
@@ -311,7 +311,7 @@ _expect("""
 kept: 3 Globex | now: 4 Initech
 """)
 
-# -- 02-values-and-collections.md, line 497 ----------------------------------------
+# -- 02-values-and-collections.md, line 509 ----------------------------------------
 space.close()
 
 os.chdir(home)

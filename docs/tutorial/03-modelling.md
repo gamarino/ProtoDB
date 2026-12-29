@@ -62,6 +62,42 @@ The calls are few. `tr.new_mutable(name, value)` creates the cell `name` holding
 handle; `tr.get_mutable(name)` reads what the cell holds in this transaction, and `tr.set_mutable(name, value)`
 replaces it. A handle read from a record answers the same with `handle.get(tr)`.
 
+A cell is close to a root of chapter 1: both are named places in a database whose value a commit replaces. They
+differ in four ways. A record holds a handle to a cell, never a reference to a root: a root's value stored in a
+record is that version of the value, and does not follow later commits of the root. Cells and roots are listed
+apart (`tr.mutable_names()` and `tr.root_names()`): a cell and a root of the same name are unrelated. A root is
+read with `tr.get_root_object(name)`; a cell with `tr.get_mutable(name)`, or through any handle to it. And when
+two transactions change the same collection at once, a root's collection may take both changes if they touch
+different keys (chapter 5 shows the rule), while a cell's value is never combined: the second commit that
+changed it is refused, whatever it changed inside.
+
+A cell's name is unique in its database (each database has its own cells). `new_mutable` refuses a name that
+already exists, and two transactions that create the same name at the same time [conflict](glossary.md): the
+first commit wins and the second is refused. Creating the cell `user:dee` is therefore a check and an add in
+one step, and two programs cannot both create the same user:
+
+```python
+from proto_db import MemoryStorage, ObjectSpace, ProtoConflictError
+
+trial = ObjectSpace(MemoryStorage()).new_database("trial")
+first, second = trial.new_transaction(), trial.new_transaction()
+first.new_mutable("user:dee", first.new_object(login="dee", name="Dee One"))
+second.new_mutable("user:dee", second.new_object(login="dee", name="Dee Two"))
+first.commit()
+try:
+    second.commit()
+except ProtoConflictError as error:
+    print("second creation refused:", error)
+print(trial.new_transaction().get_mutable("user:dee").name)
+```
+
+Output:
+
+```text
+second creation refused: Mutable 'user:dee' of database 'trial' was changed by a concurrent commit (unit CELL)
+Dee One
+```
+
 ```python
 from proto_db import MemoryStorage, MutableObject, ObjectSpace
 
@@ -123,8 +159,14 @@ invoice line); an entity is right when others must see the current state.
 
 `examples/tutorial/erp_app.py` packages this model at the size the later chapters need: three users, three
 groups, 200 persons and 1,000 opportunities, with the data of the [ERP topic tutorial](../source/tutorials/erp.rst).
-The other chapters start from its `seed`, and `erp_app.pipeline` counts the opportunities and adds up their
-amounts per stage:
+The other chapters start from its `seed(db)`, which builds the whole model in the empty database `db`, in one
+commit. Its data follows simple rules, so every figure can be worked out by hand. `erp_app.STAGES` lists the five
+stages; opportunity `n` is imported at stage `STAGES[n % 3]`, so the seed holds only leads, qualified
+opportunities and proposals, none won or lost. Its owner is `erp_app.LOGINS[n % 3]` (Ann, Bob and Cy in turn), its
+amount is `1000 + (n * 37) % 9000`, and its contact is person `n % 200`. By default the seed also builds four ways
+of finding records without reading them all, the subject of chapter 4: opportunities by stage, by amount and by
+owner, and persons by company. `seed(db, indexes=False)` leaves them out. `erp_app.pipeline` counts the
+opportunities and adds up their amounts per stage:
 
 ```python
 import erp_app
@@ -132,6 +174,9 @@ import erp_app
 shop = space.new_database("shop")
 erp_app.seed(shop)
 tr = shop.new_transaction()
+print(erp_app.STAGES)
+deals = tr.get_root_object("opportunities")
+print([(n, deals.get_at(n).stage, deals.get_at(n).owner.get(tr).login, deals.get_at(n).amount) for n in range(4)])
 print(erp_app.pipeline(tr.get_root_object("opportunities")))
 print(sorted(tr.get_root_object("groups").get_at("sales")), tr.get_mutable("user:bob").name)
 tr.abort()
@@ -140,6 +185,8 @@ tr.abort()
 Output:
 
 ```text
+('lead', 'qualified', 'proposal', 'won', 'lost')
+[(0, 'lead', 'ann', 1000), (1, 'qualified', 'bob', 1037), (2, 'proposal', 'cy', 1074), (3, 'lead', 'ann', 1111)]
 [('lead', 334, 1808821), ('proposal', 333, 1795500), ('qualified', 333, 1783179)]
 ['ann', 'bob'] Bob Ruiz
 ```
@@ -190,8 +237,13 @@ lead import | owner read through the old version: Ann Lee-Smith
 That is the right answer for "who owns it", and the wrong one for "to whom was the quote addressed". When a
 fact of a moment must keep the facts of another thing as they were then, store them in the fact, deliberately:
 a quote that records `recipient_name="Pat Doe"` is a value, and is meant never to follow later corrections.
+The rule underneath: a record stored inside a record stores the value of that version, fixed, as `previous`
+stores the version it replaced; only a handle follows later changes, because it holds a name, not a value.
 The semantic model below has a declared form of the same choice: its `Quote` binds its recipient to the
-person's version of that moment (`binding="version"` in `erp_model.py`). What the database cannot decide for
+person's version of that moment (`binding="version"` in `erp_model.py`). In plain words, the quote records the
+person's record as it was when the quote was created, and reading the quote's recipient later returns that
+record, not the person's current one. Without it a role holds the person's handle and reads the current record
+(the default, `binding="identity"`). What the database cannot decide for
 you is which of the two a copy is meant to be. The section "The copy that drifts" shows the copy that was
 meant to follow, and did not.
 
@@ -224,6 +276,8 @@ class Opportunity(DBObject):
     expected = Computed("amount * probability", unit="currency:company", ...)
     owner = Relation("erp.User", cardinality="many-to-one", inverse="opportunities")
     contact = Relation("erp.Person", cardinality="many-to-one", inverse="opportunities")
+    quotes = RelationTo("erp.Quote", role="opportunity", ordered=True)
+    __constraints__ = [Invariant("probability >= 0 and probability <= 1", name="probability_range", ...)]
 
 class User(DBObject):
     __type_name__ = "erp.User"
@@ -238,6 +292,12 @@ class Membership(Relationship):                   # a relation that carries data
     user = Role("erp.User", inverse="memberships")
     group = Role("erp.Group", inverse="memberships")
     role = Field(Enum("member", "manager"), default="member")
+
+class Quote(Relationship):                        # an offer sent to a contact, for an opportunity
+    __type_name__ = "erp.Quote"
+    opportunity = Role("erp.Opportunity", inverse="quotes", ordered=True)
+    recipient = Role("erp.Person", inverse="quotes", binding="version")
+    amount = Field(Decimal, required=True, unit="currency:company")
 ```
 
 Four kinds of declaration carry the model:
@@ -247,7 +307,8 @@ Four kinds of declaration carry the model:
   opportunity has an `owner`, and the user has `opportunities`. This is a [**relation**](glossary.md), and
   the other end is its [**inverse**](glossary.md);
 * a **`Relationship`** is a relation that carries data. Each `Role` is one of its ends, and `RelationTo` is the
-  end seen from the other entity: a `Membership` relates a user and a group, *in a role*. This is a
+  end seen from the other entity: a `Membership` relates a user and a group, *in a role*, and an opportunity's
+  `quotes` is the end, seen from the opportunity, of the `Quote` relationship. This is a
   [**relationship**](glossary.md);
 * a **`Computed`** attribute is an expression over the entity's own data (`amount * probability`), and an
   **`Aggregate`** sums or counts over a relation; a *maintained* aggregate is stored and updated by every
@@ -255,12 +316,18 @@ Four kinds of declaration carry the model:
   [**maintained aggregate**](glossary.md).
 
 In the semantic model every entity, an opportunity included, lives in a cell of its own, and a relation
-holds handles: the model itself takes the entity side of the choice above.
+holds handles: the model itself takes the entity side of the choice above. The model names the cells it
+creates: the type name, `#` and a random identifier (`erp.User#` followed by 32 hexadecimal digits), so two
+creations never pick the same name.
 
 The semantic session, `semantic(tr)`, creates and reads entities through the catalog. `tr.install_module`
 installs a registry module by its import name. `s.create(type, **fields)` creates an entity and returns the
-handle of its cell; `s.relate(type, **roles)` creates one atom of a relationship (one membership);
-`s.get(handle)` reads an entity, whose attributes, relations and figures read as Python attributes:
+handle of its cell; `s.relate(type, **roles)` creates one link of a relationship (one membership), a record of
+its own that names the entities it relates and needs no cell, because a link is never changed in place;
+`s.get(handle)` reads an entity, whose attributes, relations and figures read as Python attributes. What
+`s.get` returns, like what a relation such as `user.opportunities` yields, is a version: the entity's record as
+this transaction reads it. A version's `.entity` is the handle of the cell it belongs to, the value to give
+where the session expects an entity (`owner=ann`, `contact=pat`):
 
 ```python
 from decimal import Decimal
@@ -311,8 +378,10 @@ means and which module defined it, without the Python code.
 ### What the semantic model checks, and what it only describes
 
 The model refuses some writes and only describes other facts. `erp_model.py` declares that a probability is
-between 0 and 1 (an `Invariant`), that `amount` is required, and that the stage is one of five words. The
-first two are checked at the write; the stage's five words, in this release, are described and not checked:
+between 0 and 1, that `amount` is required, and that the stage is one of five words. The first is an
+`Invariant`: a rule, written as an expression over the entity's attributes, that every stored version must
+satisfy. The first two are checked at the write; the stage's five words, in this release, are described and
+not checked. The block takes Pat's handle from the `contact` of one of Ann's opportunities (`.entity`, above):
 
 ```python
 from proto_db import ProtoValidationError
@@ -351,7 +420,10 @@ catalog says so itself: the next section asks it.
 The catalog answers, from the database alone, what a kind of thing is. `s.describe(type)` returns the
 composed description of one type as plain data: its meaning, its attributes (fields, computed attributes,
 relations), its rules and which module declared each; `s.catalog()` returns the whole description, with the
-modules installed:
+modules installed. Each rule states its level. A **structural** rule is enforced: the write that would break it
+is refused, so every stored entity satisfies it. The invariant on the probability and each `required` field
+are structural. The other levels (`described`, the default, then `warned` and `audited`) never refuse a write:
+they describe the rule, or report its violations. The semantic model tutorial covers them:
 
 ```python
 tr = model.new_transaction()
@@ -394,18 +466,18 @@ Ann's pipeline counts the misspelt deal: 15100
 ```
 
 The description states what the model enforces: `enforced: False` on the stage's values, and the level of
-each rule (`structural` is refused at the write). The expression of `expected` is stored as data, a small tree,
-so a program that never imported `erp_model` can still say what `expected` is. The modules are `base`, which
-`install_module` adds first to every database that installs a module, and
-`erp_model`.
+each rule. The expression of `expected` is stored as data, a small tree, so a program that never imported
+`erp_model` can still say what `expected` is. The modules are `base`, which `install_module` adds first to
+every database that installs a module, and `erp_model`.
 
 ## Which to use
 
-The plain model is the whole database: records, collections and cells, queried with the LINQ front end
-(chapter 4). The semantic model is built on it, and adds a self-description, relations maintained on both
-sides, computed attributes, aggregates and checked rules. Use the semantic model when the meaning of the data
-matters to more than one program; use plain records when the code is the only reader. Both commit through the
-same transactions and the same rules for concurrent writers (chapter 5).
+The plain model is the whole database: records, collections and cells, queried by chaining calls,
+`from_collection(deals).where(...)` (chapter 4). The semantic model is built on it, and adds a
+self-description, relations maintained on both sides, computed attributes, aggregates and checked rules. Use
+the semantic model when the meaning of the data matters to more than one program; use plain records when the
+code is the only reader. Both commit through the same transactions and the same rules for concurrent writers
+(chapter 5).
 
 ## The copy that drifts
 
@@ -516,7 +588,8 @@ bob [1] pipeline 12000
 
 One link changed, and both ends read it: Ann keeps opportunities 2, 3 (lost) and 9 (the misspelt one), and her
 pipeline drops by 12,000 to 3,000 + 100; Bob's is the 12,000 of opportunity 1. Both maintained aggregates moved
-in the same transaction as the link. `.entity` is the handle of the entity a read version belongs to.
+in the same transaction as the link. `.entity` turns the version of opportunity 1 back into its handle, which
+`unlink` and `link` expect.
 
 **3.** Ask the catalog, not the module: for each type of the ERP, print its meaning.
 
@@ -557,7 +630,8 @@ erp.User         A person who signs in to the ERP and owns opportunities
   chain reaches stays stored as long as the current one points at it.
 * **The semantic model checks only what it says it checks.** Its rules state their level, and some are only
   described (the stage's values above). The [semantic model tutorial](semantic-model/README.md) explains every
-  declaration, the levels of a rule, and how a model changes over time.
+  declaration, the levels of a rule, and how a model changes over time; to write a module of your own, start
+  with [your first model](semantic-model/01a-your-first-model.md).
 * The relational way of keeping versions, and when to prefer it, is in
   [modelling data](../source/tutorials/modelling-data.rst); the decisions behind the semantic model are in the
   [decision log](../decisions.md).

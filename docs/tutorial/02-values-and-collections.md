@@ -244,13 +244,21 @@ the record kept: ['555-0100']
 a stored set is accepted: ['vip']
 ```
 
-Why these are refused. Every canonical value has one stored form, one order and one equality, which every
-program that reads the space shares, whatever its code: that is what lets a `Dictionary` keep its keys in order
-and a later version be compared with an earlier one. A Python `set` (or `frozenset`) has no stored form of its
-own; the stored set is `proto_db`'s `Set`, made with `tr.new_set()`. An object of a class of your program
-means what that class's code says, and the database does not have the code. A complex number has no order.
-Rather than guess, the database refuses. A list or a dictionary is accepted as a value, but it has no order
-either, so it cannot be a key of a `Dictionary`; a tuple can.
+Why these are refused. Every canonical value has one stored form and one equality, which every program that
+reads the space shares, whatever its code: that is what lets a later version be compared with an earlier one. A
+Python `set` (or `frozenset`) has no stored form of its own; the stored set is `proto_db`'s `Set`, made with
+`tr.new_set()`. An object of a class of your program means what that class's code says, and the database does
+not have the code. Rather than guess, the database refuses.
+
+A key is held to one more rule: it must have a place in the database's one order of values, because a
+`Dictionary` keeps its keys in that order (and a `Set` its elements). That order ranks the kinds of value
+(`None` before booleans, booleans before numbers, numbers before strings, then bytes, dates and times, `UUID`,
+tuples, records and collections, and one kind chapter 3 introduces) and orders the values inside each kind. A list and
+a dictionary are given no place in it: they are canonical values, so a record holds them, but they are not keys.
+The rule is the database's, by decision (D17), not a property of lists: a Python list is ordered and comparable,
+and Python refuses it as a key of a `dict` too, for its own reason (it is mutable). A tuple is a key, as long as
+everything inside it is one: `(1, 2)` is accepted, `(1, [2])` is refused. A complex number is refused everywhere,
+and a float NaN is a value but not a key, because it is not equal to itself.
 
 The last two lines show the other side of the rule: a list given to a record is copied into the record's frozen
 form when the record is built, so a later change to the program's own list does not reach the record.
@@ -301,9 +309,13 @@ the byte counts vary slightly from run to run, because each version stores its c
 ```
 
 The `assert` is what the chapter checks on every run: the edit wrote less than a fiftieth of what loading the
-collection wrote. The edit cost about the height of the tree, not the size of the collection: the height grows
-with the logarithm of the size, and a balanced tree of 10,000 entries is 14 to 19 levels deep (2 to the 14th power
-is 16,384). It is also permanent: nothing is ever deleted, so a space grows with every edit it keeps.
+collection wrote. The edit cost about the height of the tree, not the size of the collection. Every collection is
+an AVL tree (`proto_db/collections/avl.py`): a binary tree, two children per node, in which the heights of the two
+subtrees of every node differ by at most one. Its height grows with the logarithm of the size, and a tree of
+10,000 entries is 14 to 18 levels deep. Fourteen is the least any binary tree can manage: 13 levels hold at most
+8,191 nodes, 14 hold 16,383. Eighteen is the most an AVL tree can reach, the bound of about 1.44 log2 n: the
+sparsest AVL tree of 19 levels already needs 10,945 nodes. If you know ZODB: this is not a `BTree` with wide
+buckets of many keys per node; each node holds one key, so a path is longer and each node written is small. It is also permanent: nothing is ever deleted, so a space grows with every edit it keeps.
 
 ## Why values are immutable
 

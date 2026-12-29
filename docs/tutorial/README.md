@@ -119,6 +119,15 @@ before the chapter that teaches it.
 The prose is not checked by a machine. It is written to be accurate to the code it sits beside; where it is not,
 that is a defect to report.
 
+## How the chapters were reviewed
+
+A reader who has not seen the text is the best test of it. Chapters 0 to 5 and the two comparison pages were read
+by two reviewers playing this tutorial's readers, a SQL and ORM programmer and a ZODB programmer, who reported every
+sentence they could not follow, every term they needed before it was taught, what they could do at the end, and
+their own answer to the central question of chapter 5. Their reports, verbatim, and what was done about each of
+their 98 findings are in [the review of chapters 0 to 5](reviews/2026-12-complete-tutorial.md). Both readers were
+played by fresh AI agents; no outside reader, and not the maintainer, has reviewed the chapters yet.
+
 ## Conventions
 
 * The product is `proto_db` (`pip install proto_db`, `import proto_db`); the repository is protoBase.

@@ -45,6 +45,10 @@ the report sees deal 3 as lead
 a new transaction sees it as won
 ```
 
+The last line opens a transaction only to read, and never ends it. That is harmless: an open transaction
+registers nothing in the space and holds no lock; it is an object in memory, with its base, that Python
+frees when nothing refers to it any more. This chapter reads the newest state that way several times.
+
 A snapshot alone is not enough. If Ann and Bob both read deal 5 and each writes a new version of it, both
 worked on a consistent snapshot, and yet publishing both would lose one of the two changes: the second
 version would be built from a deal 5 that no longer exists. Something must be checked at commit. The question
@@ -153,15 +157,6 @@ free-threaded; the first count varies from run to run, about 110 to 150 there; t
 Every attempt beyond 100 is work redone because of a change to a deal it never looked at. The second figure
 is the model this chapter builds up to: the same 100 moves, each committed at its first attempt.
 
-**A short history.** Until 2.0.0rc4, `proto_db` itself worked this way: its unit of conflict was the named
-root. It tried to soften the coarse unit, and the softening brought two defects of its own, which are not
-properties of version-per-root locking (the hand-written version above reads its cell on every write, so it
-never loses an update): a collection written without being read was merged by replaying its operations, but
-only under a condition the caller could not see; and a root or a cell written without being read was compared
-with nothing, so the last writer won, silently. 2.0.0rc5 replaced the coarse unit and both defects with the
-model of this chapter ([decision D73](../decisions.md)), which every later version, the current one included,
-uses.
-
 **The idea, in plain words.** Do not protect "the opportunities". Protect exactly what each transaction looked
 at. While a transaction works, every operation notes what it saw ("deal 5 was this version") and what it wants
 to change ("deal 5 becomes this new version"). At commit, the notes are checked against the newest committed
@@ -170,24 +165,39 @@ version, even though the transaction never saw it. If one note fails, nothing is
 transaction is redone on a new base. Ann and Bob moving different deals saw different things, so both commit.
 Ann and Bob moving the same deal saw the same thing, and the second one's note fails.
 
+Where the notes are taken matters, and every example of this chapter follows one pattern: read the collection
+with `get_root_object`, read and change it through its methods (`get_at`, `set_at`, a query), and assign the
+result back to **the same root, in the same transaction**, with `set_root_object`. The fine notes ("key 5")
+are recorded on that collection and on the versions derived from it. `get_root_object` alone notes almost
+nothing: only that the root still exists and holds a collection of the same kind, so a transaction that reads
+the opportunities and then touches no deal conflicts with no change of a deal. A collection built elsewhere
+(`tr.new_dictionary()`, or one kept from another transaction) and assigned to the root carries no notes: it
+**replaces** the root as a whole, and example 3 shows what that costs.
+
 **Its name.** What an operation saw of its base, which must still hold at commit, is a
 [precondition](glossary.md). The change it wants to make, recorded as data, is an [intention](glossary.md).
 The part of the state one precondition protects (a key, a cell, an element, the group of an index key, a range
-of keys, a whole collection) is its [conflict unit](glossary.md). The guarantee is that committed transactions
-are [serializable](glossary.md) in commit order. The rest of the chapter adds two more terms: a
-[blind write](glossary.md) (example 3) and a [unique index](glossary.md) (example 2).
+of keys, a whole collection) is its [conflict unit](glossary.md). The check has a direction: a commit is
+refused when another commit, published after its base and before it, changed a unit it depends on. The
+guarantee is that committed transactions are [serializable](glossary.md) in commit order. The rest of the
+chapter adds two more terms: a [blind write](glossary.md) (example 3) and a [unique index](glossary.md)
+(example 2).
 
 > **If you know SQL or an ORM.** A relational database lets you pick an isolation level. At `READ COMMITTED`,
 > the default of PostgreSQL, a read-then-write loses updates unless you take a lock first with
 > `SELECT ... FOR UPDATE`, which makes the other writer wait. At `SERIALIZABLE`, the database watches what you
 > read and aborts one transaction with a serialization failure, which your code retries. `proto_db` has one
-> level, the second one: every transaction is serializable, and reading through a snapshot (below, "What this
-> does not do") is the one deliberate way out. There are **no locks to take**, so there is no `FOR UPDATE` and
-> no deadlock: nothing ever waits for another transaction. A transaction runs on its base, the check happens
-> at commit, and the loser redoes its work. The likeness stops at the unit: it is not a row, a page or a
-> table, but exactly what the operation read (one key, one group of an index, one range of keys), and it
-> follows from the call you make, not from a lock you declare. An ORM's version column is the obvious answer
-> above; "The copy that drifts" shows what happens when one writer forgets it.
+> level, the second one: every transaction is serializable. The one deliberate way out is a read-only
+> `Snapshot` opened with `db.snapshot_at`, whose reads are never checked ("What this does not do"). There are
+> **no locks on data**, so there is no `FOR UPDATE` and no deadlock: while a transaction works, it never waits
+> for another. It runs on its base, the check happens at commit, and the loser redoes its work. The one wait
+> is short and at the end: the commits of one space are checked and published one at a time (chapter 1
+> named the lock on the file `space.lock` that orders them between processes). The likeness stops at the
+> unit: it is not a row, a page or a table, but exactly what the operation read (one key, one group of an
+> index, one range of keys), and it follows from the call you make, not from a lock you declare. An ORM's
+> version column is close to the obvious answer above, but finer: it counts the changes of one row, where the
+> counter above counts the changes of the whole collection. The units of this chapter are finer still, and
+> need no column; "The copy that drifts" shows what happens when one writer forgets a counter.
 
 ## Examples
 
@@ -267,21 +277,57 @@ read is what it depended on.
 A precondition protects a **unit**: the smallest part of the state the operation depends on. Which unit an
 operation takes depends on the operation and on the value of the root:
 
-| You do | The unit | Two transactions conflict when |
+The last column is about order. A transaction's commit is checked against the commits published **after its
+base and before it**; a commit that came earlier is part of what it should have read. So the column says
+when the **later** commit is refused, because an earlier, concurrent commit changed its unit. The earlier one
+is never refused by a later one: a transaction that only read deal 1 and committed first does not stop a
+later writer of deal 1.
+
+| You do | The unit | The later commit is refused when an earlier one |
 |---|---|---|
-| read or write a record, number or string root | the root (`ROOT`) | either changed it |
-| read or write a mutable cell | the cell (`CELL`) | either changed it, read or not |
-| `get_at(k)`, `has(k)`, `set_at(k)`, `remove_at(k)` on a dictionary root | the key (`KEY`) | both touch key `k` and one changes it |
+| read or write a record, number or string root | the root (`ROOT`) | changed the root |
+| read or write a mutable cell | the cell (`CELL`) | changed the cell, whether the later one read it or only wrote it |
+| `get_at(k)`, `has(k)`, `set_at(k)`, `remove_at(k)` on a dictionary root | the key (`KEY`) | changed key `k` (wrote it, added it or removed it) |
 | `add(e)` to a set | none | never: every order leaves `e` present |
-| `remove(e)` from a set | the element (`ELEMENT`) | `e` changed concurrently |
+| `remove(e)` from a set | the element (`ELEMENT`) | changed whether `e` is in the set |
 | `add` to a counted set | none | never: counts compose |
 | `append_last` to a list | none | never: appends land in commit order |
-| `set_at(i)` of an existing list position | the position (`POSITION`) | both change position `i` |
-| `insert_at`, `remove_at`, `append_first` on a list | the whole list (`WHOLE`) | anything changed the list (for the transaction that inserted) |
-| a query answered by an equality index | the group of the key (`INDEX_GROUP`) | an element entered or left the group, or a member changed |
-| a query answered by a range index | the key range (`RANGE`) | an element with a key inside the range was added, removed or changed |
-| a write to a collection with a `unique=True` index | the group of the written key (`INDEX_GROUP`) | another transaction wrote an element with the same key, read or not |
-| `len`, iteration, `keys()`, `values()`, a scan | the whole collection (`WHOLE`) | anything in it changed |
+| `set_at(i)` of an existing list position | the position (`POSITION`) | changed position `i` |
+| `insert_at`, `remove_at`, `append_first` on a list | the whole list (`WHOLE`), taken by the transaction that inserts or removes | changed the list in any way, an append included |
+| a query answered by an equality index | the group of the key (`INDEX_GROUP`) | made an element enter or leave the group, or changed a member |
+| a query answered by a range index | the key range (`RANGE`) | added, removed or changed an element with a key inside the range |
+| a write to a collection with a `unique=True` index | the group of the written key (`INDEX_GROUP`) | wrote an element with the same key, whether either of them read first or not |
+| `len`, iteration, `keys()`, `values()`, a scan | the whole collection (`WHOLE`) | changed anything in it |
+| more than 1,024 of the fine units above (`KEY`, `ELEMENT`, `POSITION`, `INDEX_GROUP`, ...) on one collection root, **writes included** | the whole collection (`WHOLE`), instead of all of them | changed anything in it |
+
+"Changed" means changed exactly: a commit that writes back the very value the unit already held (the same
+number in a cell, the same stored record at a key) leaves the precondition true ("Why reapplying is safe"
+above).
+
+The last row matters for bulk work. Each `set_at(k)` declares its key, because a write that was not read is
+checked too (example 3). A transaction that writes more than 1,024 keys of one root, a bulk import for
+example, therefore depends on the whole collection, and any concurrent change of any element refuses it.
+Import in batches of fewer than 1,024 keys per transaction when others write the same collection meanwhile:
+
+```python
+def import_new_deals(tr):
+    """An import of 2,000 new deals in one transaction: 2,000 KEY preconditions, so one WHOLE."""
+    deals = tr.get_root_object("opportunities")
+    for number in range(2001, 4001):
+        deals = deals.set_at(number, tr.new_object(title=f"import {number}", stage="lead", amount=100))
+    tr.set_root_object("opportunities", deals)
+
+print("an import of 2,000 deals; one deal changes:", race(move(17, "won"), import_new_deals))
+```
+
+Output:
+
+```text
+an import of 2,000 deals; one deal changes: conflict on WHOLE
+```
+
+The import did not touch deal 17, and was refused anyway. Split in two transactions of 1,000 deals each, it
+would have committed.
 
 Two rules shape the table. **Reading is declaring**: whatever a transaction read is taken as necessary for
 its logic, and must be unchanged at commit, so do not read what the logic does not need. And **coarser when
@@ -372,13 +418,20 @@ Reading the results:
 * A **set** and a **counted set** let concurrent adders all commit, because every serial order gives the same
   result. Two removes of the same member conflict: each declared "bob is still here".
 * A **list** appends in commit order; an insertion shifts every later position, so it takes the whole list.
-* A **query** declares what its plan read. The lookup returned the leads themselves, so their content is what
-  it read: it conflicts when a deal enters or leaves the `lead` group (deal 12 left it) and when a lead changes
-  while staying one (deal 15's amount), but not when a deal outside the group changes (deal 11). The range query
-  conflicts with any change of an element whose amount is in its range, also one that keeps its amount (deal
-  242 only changed its stage), and not with a small deal (deal 13). A scan conflicts with anything. Indexes
-  narrow conflicts as well as reads, and `explain()` tells you which plan, and so which unit, a query will
-  use.
+* A **query** declares what its plan read. A query answered by an equality lookup declares the group of its
+  key, the content of the members included, whatever is then done with the result: here only a count. It
+  conflicts when a deal enters or leaves the `lead` group (deal 12 left it) and when a lead changes while
+  staying one (deal 15's amount), but not when a deal outside the group changes (deal 11). For a count, the
+  content of the members is more than the query needed: deal 15's new amount did not change the count. That
+  conflict is an extra one, a retry that was not strictly needed, and it is the rule "coarser when in doubt"
+  below at work: safe, never wrong. The range query conflicts with any change of an element whose amount is
+  in its range, also one that keeps its amount (deal 242 only changed its stage), and not with a small deal
+  (deal 13). A scan conflicts with anything.
+* **The unit of a query depends on its plan**, and the [planner](glossary.md) of chapter 4 chooses the plan by
+  its estimated cost, from the collection as it is. The same `where(F.login == "dee")` that reads one index
+  group on a populated collection is answered by a scan on an empty one, where a scan costs nothing, and then
+  takes the whole collection ("Check and add" below shows it). Indexes narrow conflicts as well as reads, and
+  `explain()` tells you which plan, and so which unit, a query will use.
 
 ### 2. Realistic: verify before you write
 
@@ -390,7 +443,8 @@ under concurrency.
 
 Some conflicts are the point. Assigning an opportunity to Cy is valid only while Cy's user exists. If the
 assigning transaction reads Cy's cell, that read is a precondition, and a concurrent removal of the user
-becomes a conflict instead of a dangling owner:
+becomes a conflict instead of a dangling owner. `tr.remove_mutable(name)` deletes the cell `name` when the
+transaction commits; like a write, it is checked against the cell's value in the base:
 
 ```python
 def retire(login):
@@ -423,8 +477,13 @@ conflicted on Cy's cell, and its retry would find no user and refuse.
 #### Check and add
 
 The most common concurrency question is "create it if it does not exist yet": a user with a new login, a
-contact with a new e-mail. Two transactions that both check, find nothing and add must not both commit. What
-they conflict on depends on **how the existence was checked**. `EqualityIndex(..., unique=True)` declares a
+contact with a new e-mail. Two transactions that both check, find nothing and add must not both commit. A
+database that checks only what transactions wrote would let them: when the two new members land on different
+keys (seats 1 and 2 below), neither wrote what the other wrote, and each kept the rule "one dee" on its own
+snapshot. That anomaly has a name, **write skew**: two transactions each read the same thing, each write
+something different, and together they break a rule that each of them kept. Here the check is a read, so it
+is a precondition, and the later of the two is refused. What they conflict on depends on **how the existence
+was checked**. `EqualityIndex(..., unique=True)` declares a
 [unique index](glossary.md): an equality index (chapter 4) that refuses two elements with the same key:
 
 ```python
@@ -435,7 +494,7 @@ with db.new_transaction() as tr:
     tr.set_root_object("staff", tr.new_dictionary().add_index(EqualityIndex("by_login", "login")))
     tr.set_root_object("accounts", tr.new_dictionary().add_index(EqualityIndex("by_login", "login", unique=True)))
     tr.set_root_object("people", tr.new_dictionary())                                   # no index
-    for root in ("staff", "people"):                  # 50 existing members: enough for the planner to use an index
+    for root in ("staff", "people"):                  # 50 existing members (an empty collection is scanned)
         members = tr.get_root_object(root)
         for seat in range(100, 150):
             members = members.set_at(seat, tr.new_object(login=f"user{seat}"))
@@ -477,7 +536,7 @@ for label, make in (("by key, has(k)", by_key), ("by an equality lookup", by_loo
 try:
     db.run(unique_no_read(3))
 except ProtoValidationError:
-    print("the retry of a duplicate: ProtoValidationError")
+    print("a later duplicate, run alone: ProtoValidationError")
 ```
 
 Output:
@@ -487,20 +546,49 @@ by key, has(k)           conflict on KEY 'dee'
 by an equality lookup    conflict on INDEX_GROUP 'dee' of index 'by_login'
 unique index, no read    conflict on INDEX_GROUP 'dee' of index 'by_login'
 by a scan                conflict on WHOLE
-the retry of a duplicate: ProtoValidationError
+a later duplicate, run alone: ProtoValidationError
 ```
 
 | How existence is checked | The conflict unit |
 |---|---|
 | by key or element (`get_at(k)`, `has(k)`, `has(e)`) | that key or that element |
-| by an equality index on the field | the group of that index key |
+| by an equality index on the field, when the planner uses that index | the group of that index key |
 | with a declared unique index | the group, imposed by the engine even when the application does not read first |
 | by a traversal, or a query no equality index answers | the whole collection |
 
 All four are correct; they differ in what else they conflict with. Keying the collection by the identifier, or
 declaring a unique index on it, keeps the conflict to the one identifier. A unique index also refuses a
-duplicate within the transaction (`ProtoValidationError` at once) and, after a concurrent duplicate, the
-retry through `run` sees it and fails the same way.
+duplicate as soon as it is written (`ProtoValidationError`, at `set_at`): the last line above is a later
+transaction, run alone after `dee` was committed, and it is refused at once. The retry of the refused
+transaction of the race, through `run`, meets exactly that.
+
+Keyed by the login, the check is not even what makes the two writers conflict: `set_at("dee")` alone declares
+the key, because a write that was not read is checked too (example 3). Without the `has` test, the second
+writer would still be refused on `KEY 'dee'`. The check decides what its retry then does: with it, the retry
+sees `dee` and refuses; without it, the retry overwrites the first writer's `dee` with its own.
+
+The lookup's unit holds only while the planner answers it from the index. On an empty collection a scan costs
+nothing, so the planner scans, and the same check takes the whole collection:
+
+```python
+with db.new_transaction() as tr:
+    tr.set_root_object("guests", tr.new_dictionary().add_index(EqualityIndex("by_login", "login")))
+
+def plan_of(root):
+    with db.new_transaction() as tr:
+        return from_collection(tr.get_root_object(root)).where(F.login == "dee").explain()["plan"]
+
+print("plan on staff (51 members):", plan_of("staff"), "| plan on guests (empty):", plan_of("guests"))
+```
+
+Output:
+
+```text
+plan on staff (51 members): IndexLookup | plan on guests (empty): Filter
+```
+
+`Filter` is a scan with a condition (chapter 4). Here that costs nothing: no transaction writes `guests`
+meanwhile. On a busy collection that starts empty, two such checks conflict on `WHOLE` until it has members.
 
 #### `Database.run` retries
 
@@ -558,8 +646,8 @@ that several machines run together, chapter 10) is never retried: a retry could 
 #### Writes you did not read are checked too
 
 A transaction may write a root or a cell without reading it first: a [blind write](glossary.md). It is a
-precondition as well: the commit still compares it with the value it had in the transaction's base. The
-silent last writer of rc4 does not exist:
+precondition as well: the commit still compares it with the value it had in the transaction's base, so the
+last writer never wins silently:
 
 ```python
 first, second = db.new_transaction(), db.new_transaction()
@@ -584,6 +672,36 @@ A collection built separately (`tr.new_dictionary()`) and assigned to an existin
 too: it **replaces** the root, compared against the base value. Fine-grained intentions are recorded only on
 the collection that `get_root_object` returned (or a version derived from it), assigned back to the same root
 of the same transaction.
+
+#### A collection kept from an older transaction
+
+The check compares with the base of the transaction that commits, and nothing else. A collection read in one
+transaction and assigned in a later one is, for the later one, a collection built elsewhere: a blind write
+whose base is the newest version, which nobody changed since. It commits, and it erases what was committed in
+between. Ann reads the follow-up list, Bob adds deal 2 to it, and Ann's program, still holding the version it
+read, adds deal 3 in a new transaction:
+
+```python
+with db.new_transaction() as tr:
+    tr.set_root_object("follow_up", tr.new_dictionary().set_at(1, "call back"))
+
+kept = db.new_transaction().get_root_object("follow_up")                 # Ann reads, and keeps the value
+db.run(lambda tr: tr.set_root_object("follow_up", tr.get_root_object("follow_up").set_at(2, "send quote")))
+db.run(lambda tr: tr.set_root_object("follow_up", kept.set_at(3, "visit")))   # Ann writes from what she kept
+print("deals to follow up:", list(db.new_transaction().get_root_object("follow_up").keys()))
+```
+
+Output:
+
+```text
+deals to follow up: [1, 3]
+```
+
+Bob's deal 2 is gone, and nothing was refused: the second transaction never read what it changed, so it had
+nothing to compare. The rule is to **read and derive inside the transaction that writes**, through the `tr`
+it receives; `run` makes that the natural shape, and with it Ann's function would read the list again and
+keep deal 2. This is a gap the model documents rather than polices ("reusing objects" and "a read-modify-write
+split across two transactions", principle P2 of [the design principles](../design-principles.md)).
 
 #### One level only
 
@@ -611,7 +729,32 @@ nested set, two adds: conflict on KEY 'sales'
 set root, two adds:   both committed
 ```
 
-When concurrent writers are expected inside one part of the model, give that part a root of its own.
+A mutable cell is one unit whatever it holds. A dictionary kept in a cell has no keys of its own for the
+model: the sales settings below are one cell, so two transactions that change different settings both write
+the cell, and the later one is refused:
+
+```python
+with db.new_transaction() as tr:
+    tr.new_mutable("settings:sales", {"currency": "ARS", "quota": 100})
+
+def set_setting(name, value):
+    def work(tr):
+        settings = dict(tr.get_mutable("settings:sales"))    # a stored dict is frozen: copy, change, write back
+        settings[name] = value
+        tr.set_mutable("settings:sales", settings)
+    return work
+
+print("a dictionary in a cell, two keys:", race(set_setting("currency", "USD"), set_setting("quota", 120)))
+```
+
+Output:
+
+```text
+a dictionary in a cell, two keys: conflict on CELL 'settings:sales'
+```
+
+When concurrent writers are expected inside one part of the model, give that part a root of its own: a
+dictionary root keyed by the setting, here, would let both commit.
 
 #### A record holding the deals
 
@@ -637,13 +780,24 @@ read-only, at any later time. Chapter 6 is about that reference.
 
 ## Ask the database
 
-When a commit is refused, the error says what was refused and why. `ProtoConflictError` (a
-`ProtoLockingError`, so a `ProtoDBError`) carries:
+When a commit is refused, the error says what was refused and why. `ProtoConflictError` is a
+`ProtoLockingError`, which is a `ProtoDBError`. `ProtoLockingError` is only the family name of the errors of
+concurrent access: despite the name, no lock on data is ever taken. Its other member,
+`ProtoTimeoutError`, is raised when a commit cannot get its turn to be checked and published (the storage's
+root lock) within the space's `lock_timeout`. A `ProtoConflictError` carries:
 
-* `unit`: the conflict unit whose precondition failed, a `Unit` with four fields: `kind` (a `UnitKind`:
-  `KEY`, `CELL`, `ROOT`, `ELEMENT`, `POSITION`, `INDEX_GROUP`, `RANGE`, `WHOLE` and a few more), `root` (the root
-  it belongs to; `None` for a cell), `key` (the key, the element, the cell's name or the index key) and `index`
-  (the index, for `INDEX_GROUP` and `RANGE`). `unit` is `None` when a conflict is not about one unit;
+* `unit`: the conflict unit whose precondition failed, a `Unit` with four fields: `kind`, `root` (the root
+  it belongs to; `None` for a cell and for the name sets), `key` (the key, the element, the cell's name or the
+  index key) and `index` (the index, for `INDEX_GROUP` and `RANGE`). `kind` is a `UnitKind`, one of `ROOT` (a
+  record, number or string root), `ROOT_PRESENCE` (a collection root still exists and holds a collection of
+  the same kind: what `get_root_object` of a collection records), `ROOT_NAMES` (the set of root names),
+  `CELL`, `CELL_NAMES` (the set of cell names), `KEY`, `ELEMENT`, `COUNT` (the count of one element of a
+  counted set), `RECORDS` (the records of one key of a dictionary with repeated keys), `POSITION`, `WHOLE`,
+  `INDEX_DEFS` (the index definitions of a collection), `INDEX_GROUP` and `RANGE`;
+* `unit` is `None` when the refusal is not about a part of the data: the database no longer exists in the
+  newest version, modules were installed concurrently (chapter 8), the storage refused the publication of
+  the new version itself because another one was published at the same moment, or, on several machines, the
+  commit could not be ordered in time (chapter 10). The message says which;
 * `database`: the name of the database;
 * `code`: a stable number for the kind of error, 70100 for a conflict;
 * its message, which says the same in a sentence.
@@ -713,8 +867,9 @@ a value in the range your query read (by_amount) changed
 something in opportunities changed while you read all of it
 ```
 
-For a `RANGE`, `key` is the range itself (a `KeyRange`), whose bounds are kept in an internal order form,
-not as the amounts the query wrote; name the index, not the bounds. The error is data, not text to parse: a
+For a `RANGE`, `key` is the range itself (a `KeyRange`). Its bounds, `low` and `high`, are not the amounts
+the query wrote but their order keys, an encoding the engine compares without running any code of yours;
+a message for people names the index, not the bounds. The error is data, not text to parse: a
 caller that wants to retry checks the type, and one that wants to explain reads the unit.
 
 ## The copy that drifts
@@ -825,11 +980,15 @@ something in opportunities changed while you read all of it
 
 The model checks what a transaction read and wrote, and nothing else. Two gaps are deliberate:
 
-* **Reading from a `Snapshot` records nothing.** A summary computed from `db.snapshot_at(...)` is not refused
-  when its source changes; that is the deliberate way out, the analogue of `READ COMMITTED`.
+* **Reading from a `Snapshot` records nothing.** Two kinds of reading must not be confused. What a
+  transaction reads comes from its base, and is checked at its commit. A `Snapshot`, the read-only object
+  `db.snapshot_at(...)` returns, reads one fixed version, and its reads are never checked: a summary that a
+  transaction computes from a snapshot and writes is not refused when the snapshot's data changes meanwhile.
+  That is the deliberate way out, for a long report that must not conflict with every change it reads.
 * **A read-modify-write split across two transactions is not seen.** If one transaction reads and a later one
-  writes a value computed from that read, the second commit has nothing to compare with. Read and write in the
-  same transaction, which is what `run` makes natural.
+  writes a value computed from that read, the second commit has nothing to compare with ("A collection kept
+  from an older transaction", example 3). Read and write in the same transaction, which is what `run` makes
+  natural.
 
 These limits follow from the model; none of them can produce a result that no serial order produces:
 
@@ -840,16 +999,33 @@ These limits follow from the model; none of them can produce a result that no se
   of it; a range query, with any change inside its range.
 * **No merge inside a record.** Two changes of different attributes of one record conflict; nothing merges
   them.
-* **Extra conflicts.** A record restored with `with_` is a new record, and a transaction that records more
-  than 1,024 fine preconditions on one root has them replaced by the whole collection; both cost a retry,
-  never a wrong result.
-* **No locks, and no fairness.** Nothing can reserve a unit in advance, and a long transaction over a heavily
-  written unit can exhaust its retries.
-* **One ordering point per space.** Validation and publication of one space run one at a time; the commit
-  rate does not grow with cores. Building and saving the work does run in parallel.
+* **Extra conflicts.** A record restored with `with_` is a new record; a count answered by an equality lookup
+  depends on the content of the group's members; and a transaction that records more than 1,024 fine
+  preconditions on one root, its writes included, has them replaced by the whole collection ("The conflict
+  units, one by one"). All of them cost a retry, never a wrong result.
+* **No locks on data, and no fairness.** Nothing can reserve a unit in advance, and a long transaction over a
+  heavily written unit can exhaust its retries.
+* **Entities and aggregates under one owner.** An [entity](glossary.md) lives in a mutable cell (chapter 3),
+  so it is one `CELL` unit: two transactions that change the same entity conflict, whichever attributes they
+  change. The semantic model stores a maintained aggregate (the total of a user's opportunities, say) on its
+  owner, so two transactions that change different opportunities of the same user both write the user's cell,
+  and the later one is refused and retried ([semantic chapter 3](semantic-model/03-computed-and-aggregates.md),
+  "The price: the aggregate's owner is written").
+* **One ordering point per space.** Each commit first prepares in parallel with the others, outside any lock:
+  it computes the index keys of its changes, saves every new record it wrote to the storage, and checks its
+  preconditions against the newest version it can read. Then it takes its turn, the one lock of the space
+  (the storage's root lock): it checks only what was committed since that pre-check, applies its intentions,
+  saves the new version's root and publishes it. Those turns run one at a time, briefly, so the commit rate of
+  one space does not grow with cores. A commit refused at either step leaves the records it saved in the
+  storage, reachable from no version: nothing reads them, and the storage, which only grows (chapter 1), does
+  not reclaim them.
 
 Every rule, the commit protocol and the known limits are in [the concurrency model](../source/concurrency-model.rst);
 the decision is D73 in [the decisions](../decisions.md).
+
+For readers of earlier releases: up to 2.0.0rc4, `proto_db` checked conflicts per root, as the hand-written
+counter of "The problem" does, and a write that was not read was not checked at all, so the last writer
+could win without notice. Since 2.0.0rc5 it uses the model of this chapter.
 
 ## What to take away
 
@@ -863,7 +1039,7 @@ the decision is D73 in [the decisions](../decisions.md).
 * A conflict means "redo it": let `Database.run` retry, and do external effects after it returns.
 
 Depth: [the concurrency tutorial](../source/tutorials/concurrency.rst) (identifiers without a shared counter,
-lock cells), [the concurrency model](../source/concurrency-model.rst)
+and a cell used as a lock on work outside the database, with an owner and an expiry), [the concurrency model](../source/concurrency-model.rst)
 (every rule, the commit protocol, the known limits), and
 [queries under concurrency](queries/06-queries-under-concurrency.md).
 

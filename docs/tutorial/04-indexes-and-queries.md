@@ -109,10 +109,11 @@ And a query is built in Python (`from_collection(...).where(...)`), not in a str
 
 ### 1. Simple: a query with no index
 
-A query is built with the LINQ-style front end: `from_collection(collection)` starts it, `.where(condition)`
-narrows it, and `.count()` or `.to_list()` runs it. `F.stage` names an attribute; comparisons, `&`, `|` and `~`
-combine conditions. `query.explain()` returns the query plan as nested dictionaries; the small helper
-`plan_of` (also in `erp_app.py`) prints its node names from the top down:
+A query is built by chaining method calls, each returning a new query, in the style of C#'s LINQ
+(Language-Integrated Query); this chapter calls that the LINQ front end. `from_collection(collection)` starts it,
+`.where(condition)` narrows it, and `.count()` or `.to_list()` runs it. `F.stage` names an attribute; comparisons,
+`&`, `|` and `~` combine conditions. `query.explain()` returns the query plan as nested dictionaries; the small
+helper `plan_of` (also in `erp_app.py`) prints its node names from the top down:
 
 ```python
 def plan_of(query):
@@ -180,6 +181,9 @@ proposal and amount >= 9000  Filter <- IndexRange     36 rows
 
 * An `EqualityIndex` answers `==` and `in`; a `RangeIndex` also answers `<`, `<=`, `>`, `>=` and `between`,
   and yields its elements in key order.
+* An equality index keeps, for each key, the elements that have it: the 333 proposals are one group of
+  `by_stage`, Ann's 334 opportunities one group of `by_owner`. The elements that share one key of an equality
+  index are an [**index group**](glossary.md), and a lookup reads one group without touching the others.
 * `F.owner == erp_app.user("ann")` compares a `MutableObject` handle: it indexes by the entity's identity, so
   "Ann's opportunities" is a lookup however often Ann's record changes.
 * With two conditions, the planner used the index it estimated cheaper (the 108 amounts of 9,000 or more) and kept
@@ -324,7 +328,9 @@ concurrent commit.
 
 A long report read page by page while other people commit is a [**pager**](glossary.md): it is bound to one
 snapshot, so no page repeats or skips a row, whatever is committed between pages. Its conditions are
-`[path, operator, value]` lists, a form a resumable token can describe
+`[path, operator, value]` lists rather than `F` expressions, because a list is plain data: from it the pager
+can give a token (`pager.token()`, a few bytes) that names its snapshot and its query, and
+`db.resume_pager(token)`, in a later request or another process, serves the same pages
 ([queries chapter 4](queries/04-pagination.md)). `tr.pager(root, where=..., order_by=..., page_size=...)`
 plans the query once; `order_by` lists attributes, a pair `(attribute, True)` meaning descending; `pager.rows`
 and `pager.pages` say how much there is, and `pager.page(n)` reads page `n`, from 0:
@@ -399,19 +405,20 @@ tr = db.new_transaction()
 query = from_collection(tr.get_root_object("opportunities")).where(
     (F.owner == erp_app.user("bob")) & F.amount.between(5000, 5100))
 plan = query.explain()
-print(plan_of(query), "| index:", plan["children"][0]["index"]["index"],
-      "| estimated", plan["estimate"]["rows"], "| actual", query.count())
+index_node = plan["children"][0]
+print(plan_of(query), "| index:", index_node["index"]["index"], "| range estimated", index_node["estimate"]["rows"],
+      "| filter estimated", plan["estimate"]["rows"], "| actual", query.count())
 tr.abort()
 ```
 
 Output:
 
 ```text
-Filter <- IndexRange | index: by_amount | estimated 6.0 | actual 4
+Filter <- IndexRange | index: by_amount | range estimated 12.0 | filter estimated 6.0 | actual 4
 ```
 
-The amount range holds 12 opportunities (the `IndexRange`'s estimate) and Bob's group of the owner
-index 333: the range is cheaper, and the owner is the residual filter. The `Filter`'s estimate, 6, is again half
+The amount range holds 12 opportunities (the `IndexRange`'s estimate, exact again because every amount is
+different) and Bob's group of the owner index 333: the range is cheaper, and the owner is the residual filter. The `Filter`'s estimate, 6, is again half
 of what it reads; 4 of the 12 are Bob's.
 
 **2.** Make "the opportunities of contact 7" a lookup instead of a scan. Show the plan before and after.

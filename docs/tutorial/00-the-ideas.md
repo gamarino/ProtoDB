@@ -89,8 +89,11 @@ refuses Bob for a change to a deal he never looked at.
 to do ("key 6 becomes this new deal"). At commit, it checks only what this transaction relied on, against the
 newest version. Ann's change did not touch key 6, so Bob's commit succeeds, and his change is applied to the deals
 as Ann left them: both changes are kept. Had they both changed deal 5, the second commit would be refused, and its
-work redone on the new version, where it sees the first change. No update is ever lost, and nobody waits for a
-lock, because there are none.
+work redone on the new version, where it sees the first change. No lock is ever taken on the data, and nobody
+waits while they work: the only step taken one at a time is the brief check and publication of each commit. And no
+update is lost, on one condition: a transaction reads what it changes inside itself. A value carried over from an
+older transaction and written back is not checked against what was committed meanwhile, and replaces it; chapter
+5 shows the case and the habit that avoids it.
 
 The guarantee is that the committed transactions have the same effect as running them one after the other, in the
 order they committed; a relational database calls this level of isolation *serializable*. Runs in [chapter 5](05-concurrency.md).
@@ -103,8 +106,9 @@ stage, the deal as it was must stay as it was, because a quote was sent on it.
 These are two different kinds of thing. A deal at a moment is a *fact*: it does not change, and its next state is a
 new record that points at it. Ann is a *thing with an identity*: what matters is the current state of Ann, and
 whoever refers to her must see it. `proto_db` keeps the first kind as plain immutable records, and the second in a
-named place whose value a commit replaces; a record that refers to Ann holds a small reference to that place, and
-always reads her current state through it. Deciding, for each thing, which kind it is, is the first step of
+named place of its own, a *cell*, whose value a commit replaces; a record that refers to Ann holds a small reference
+to that cell, and always reads her current state through it. (The named entry points of a database, chapter 1's
+roots, are also replaced by commits; what sets a cell apart is that other records can refer to it.) Deciding, for each thing, which kind it is, is the first step of
 modelling. Runs in [chapter 3](03-modelling.md).
 
 ## 6. An index is part of the value it indexes
@@ -152,7 +156,7 @@ commit fail or its outcome unknown, never make it wrong. Runs in [chapter 10](10
 | 1. A stored value never changes | A change builds a new value that shares what did not change; readers never wait and never see half a change | [2. Values and collections](02-values-and-collections.md) |
 | 2. Every commit is a version | Every version stays readable; a record can point at the one it replaced | [1. First database](01-first-database.md), [6. Time](06-time.md) |
 | 3. A transaction reads one version | A plain object, fixed on one version, publishing all its changes or none | [1. First database](01-first-database.md) |
-| 4. The commit checks what you relied on | No locks; unrelated writers both commit; no update is lost | [5. Concurrency](05-concurrency.md) |
+| 4. The commit checks what you relied on | No locks on data; unrelated writers both commit; an update read and written in one transaction is never lost | [5. Concurrency](05-concurrency.md) |
 | 5. Identity that outlives its facts | Facts at a moment are records; things whose current state matters live in a named place | [3. Modelling](03-modelling.md) |
 | 6. An index is part of the value | It cannot disagree with its collection; a planner chooses how to read | [4. Indexes and queries](04-indexes-and-queries.md), [9. Vector search](09-vector-search.md) |
 | 7. The meaning lives in the database | One description that every reader asks, checked at commit, its changes attributed | [3. Modelling](03-modelling.md), [8. Extensible models](08-extensible-models.md), [the semantic model tutorial](semantic-model/README.md) |
