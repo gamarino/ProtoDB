@@ -61,8 +61,10 @@ The codes are :data:`DIAGNOSTIC_CODES`:
     An ``attr`` step the type does not declare, which a qualified defined concept in force defines on that type, a
     supertype or a subtype: one stored before such statements were refused (D101).  Queries read the model without
     qualifiers, so no query computes it; a query refuses the tree (the refusal says the same), and the repair is to
-    retract the concept and state it again without qualifiers.  Its ``catalog`` is empty: the model declares no such
-    element.
+    retract the concept and state it again without qualifiers.  Or one that two defined concepts in conflict define
+    (in force at the same specificity with different expressions, so the composition applies neither; D154): the
+    repair names the statements, and is to replace one with a reason or retract one.  Its ``catalog`` is empty: the
+    model declares no such element.
 
 :func:`before_reading` gives the static findings alone (``wrong_kind`` and ``undeclared_value``), with no probing
 query, so nothing is read but the catalog: the one check every query runs before reading.
@@ -187,6 +189,12 @@ class _Diagnosis:
         computes it, since queries read the model without qualifiers."""
         subject = self.session._qualified_subject((type_name, step))
         if subject is None:
+            conflict = self.session._conflicting_concept((type_name, step))
+            if conflict is not None:
+                from .session import conflicting_concept_reason
+                owner, _, name = conflict["subject"].rpartition(".")
+                self.report("not_computed", "error", path, owner, {"name": name},
+                            f"{conflict['subject']} {conflicting_concept_reason(conflict)[3:]}")
             return
         owner, _, name = subject.rpartition(".")
         self.report("not_computed", "error", path, owner, {"name": name},

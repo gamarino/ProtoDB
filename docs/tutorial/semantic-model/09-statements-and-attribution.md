@@ -600,8 +600,9 @@ projects  the wiki agrees: False | the model: The contract value of the sale, ov
 - **A conflict is reported, not prevented.** Accepting a statement that disagrees with one in force at the same
   specificity is not refused. `describe` names both under `conflicts` and applies neither, until a person resolves
   it. For a `defined_concept` that means the attribute is gone: `describe` omits it, and a query that names it is
-  refused as if the model did not declare it (the refusal does not mention the conflict), so read `conflicts` after
-  an acceptance. Two acceptances at the same moment collide at commit, so one runs again and becomes the second
+  refused. The refusal says why: it names the conflicting statements and the two ways out, a replacement with a
+  reason or a retraction (decision D154), and `check_query` reports the same as a `not_computed` error. Read
+  `conflicts` after an acceptance, so that the first to learn of a conflict is not a query. Two acceptances at the same moment collide at commit, so one runs again and becomes the second
   statement of a reported conflict, never a silent overwrite.
 - **A statement is not an RDF statement.** In RDF a statement is a triple. Here it is an attributed, versioned
   record about one element of the model, with qualifiers, closer to a Wikidata statement or a nanopublication.

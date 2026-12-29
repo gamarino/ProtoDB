@@ -125,6 +125,16 @@ def semantic(source, *, valid_at=None) -> "SemanticSession":
     return SemanticSession(source, valid_at)
 
 
+def conflicting_concept_reason(conflict: Mapping) -> str:
+    """Why a name that conflicting defined concepts define is not declared (D154): the conflict, its statements and
+    the ways out."""
+    statements = ", ".join(conflict["statements"])
+    return (f"it is defined by the defined concepts {statements} of {conflict['subject']!r}, which are in conflict "
+            f"(in force at the same specificity, with different expressions), so the model applies neither and declares "
+            f"no such attribute until a person resolves it: replace one of them with a reason, or retract one "
+            f"(describe lists the conflict under 'conflicts')")
+
+
 class SemanticSession:
     """The semantic catalog of one database version (see the module docstring).  Open it with
     :func:`semantic`.  Its answers are neutral data (dicts, lists, strings and canonical values)."""
@@ -788,7 +798,8 @@ class SemanticSession:
         the query's do): an ``error`` when a group holds more than one unit, a ``warning`` when the unit cannot be
         checked.  Carried, never refused: the query answered as before, and the answer says its number may add
         different units (Task 22m, D102).  A refusal of an attribute that only a stored qualified defined concept of
-        the type defines says that no query computes it (D101).  A tree with ``since`` (the version a series started
+        the type defines says that no query computes it (D101), and one that conflicting defined concepts define names
+        the conflict (D154).  A tree with ``since`` (the version a series started
         at: a ``ref`` an answer gave, or a version number; no later than, and in the history of, the version read)
         carries a ``definition_changed`` caveat for each element it reads whose definition differs between the
         catalog at ``since`` and the catalog it reads, after the rule caveats (issue #8, D105;
@@ -964,16 +975,45 @@ class SemanticSession:
         try:
             yield
         except ProtoValidationError as error:
-            subject = self._qualified_subject(getattr(error, "undeclared", None))
-            if subject is None:
+            undeclared = getattr(error, "undeclared", None)
+            subject = self._qualified_subject(undeclared)
+            conflict = None if subject is not None else self._conflicting_concept(undeclared)
+            if subject is None and conflict is None:
                 raise
-            explained = ProtoValidationError(
-                f"{error}; it is defined only by the defined concept {subject!r} stated under qualifiers, which no "
-                f"query computes: queries read the model without qualifiers (retract it and state it again without "
-                f"qualifiers).")
+            if subject is not None:
+                explained = ProtoValidationError(
+                    f"{error}; it is defined only by the defined concept {subject!r} stated under qualifiers, which no "
+                    f"query computes: queries read the model without qualifiers (retract it and state it again "
+                    f"without qualifiers).")
+            else:
+                explained = ProtoValidationError(f"{error}; {conflicting_concept_reason(conflict)}.")
             explained.__dict__.update(error.__dict__)        # its marks (semantic_plain, the part it arose in) kept
-            explained.qualified_concept = subject
+            if subject is not None:
+                explained.qualified_concept = subject
+            else:
+                explained.conflicting_concept = conflict
             raise explained from None
+
+    def _conflicting_concept(self, undeclared):
+        """``{"subject", "statements"}`` of the defined concepts in force that conflict in the unqualified view (the
+        one queries read, so the composition applies none of them, spec section 4.6) and define the name of
+        ``undeclared`` (``(type, name)``) on that type, one of its supertypes or one of its subtypes; ``None`` when
+        no conflict does (D154)."""
+        if undeclared is None:
+            return None
+        base, name = undeclared
+        stored, own = self._statement_items()
+        model = self._verified()
+        if model is None or base not in model["entities"]:
+            return None
+        related = _compose.subtypes(model, base)
+        _, conflicts = _statements.applicable(stored + own)
+        for conflict in sorted(conflicts, key=lambda c: c["subject"]):
+            owner, _, concept = conflict["subject"].rpartition(".")
+            if conflict["kind"] == "defined_concept" and concept == name and owner in model["entities"] and (
+                    owner in related or base in _compose.subtypes(model, owner)):
+                return {"subject": conflict["subject"], "statements": list(conflict["statements"])}
+        return None
 
     def _qualified_subject(self, undeclared):
         """The subject ``Type.name`` of a qualified defined concept in force that defines the name of ``undeclared``

@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the way out, and creates nothing; `FileStorage(path, create=True)` opens the space or starts a new one there, as
   the constructor did before. Code that relied on the constructor to create a space must pass `create=True`.
   `FileStorage.open_existing` is now the same as the default open.
+- A query that names an attribute two conflicting defined concepts define is refused naming the conflict (decision
+  D154): the refusal said only that the type declares no such attribute. It now names the conflicting statements and
+  the ways out (replace one with a reason, or retract one), the error carries `conflicting_concept`, and
+  `check_query` reports it as a `not_computed` error.
 - A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
   number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
   for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,
