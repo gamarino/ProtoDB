@@ -74,9 +74,9 @@ The write was accepted by the operation, and the commit report is empty, because
 transaction commits. The warned rule, the cardinality of what was written, the audit of a rule made stricter and the
 principal the commit is made as are all checked there. Aborting skips all of them.
 
-The second obvious way is to commit and see. Then a warned write is already history, and a refused one only tells
-you its first refusal. The third is to copy the rules into the agent's prompt, which is the copy that drifts of
-chapter 0: the day `amount_cap` changes, the prompt is wrong and nobody can tell.
+The second obvious way is to commit and see. Then a warned write is already history before anyone has read the
+warning. The third is to copy the rules into the agent's prompt, which is the copy that drifts of chapter 0: the day
+`amount_cap` changes, the prompt is wrong and nobody can tell.
 
 **The idea, in plain words.** Run the write exactly as the commit would, every check included, and stop just before
 anything is saved. Answer what the commit would have said.
