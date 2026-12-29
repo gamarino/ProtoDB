@@ -216,7 +216,7 @@ stage 'lsot':    refused: create('erp.Opportunity'): 'lsot' is not a value of th
 stage 'qualified': accepted
 """)
 
-# -- 03-modelling.md, line 433 ----------------------------------------
+# -- 03-modelling.md, line 434 ----------------------------------------
 tr = model.new_transaction()
 s = semantic(tr)
 described = s.describe("erp.Opportunity")
@@ -252,7 +252,7 @@ modules: ['base', 'erp_model'] | types: ['erp.Group', 'erp.Membership', 'erp.Opp
 Ann's pipeline counts deal 9: 15100
 """)
 
-# -- 03-modelling.md, line 492 ----------------------------------------
+# -- 03-modelling.md, line 493 ----------------------------------------
 copies = space.new_database("copies")
 erp_app.seed(copies)
 
@@ -275,7 +275,7 @@ the copies say: ['Bob Ruiz'] in 333 deals
 the cell says:  ['Robert Ruiz']
 """)
 
-# -- 03-modelling.md, line 537 ----------------------------------------
+# -- 03-modelling.md, line 538 ----------------------------------------
 erp_app.advance(shop, 4, "proposal", "ann")
 erp_app.advance(shop, 4, "won", "cy")
 
@@ -294,7 +294,7 @@ _expect("""
 [('qualified', 'import'), ('proposal', 'ann'), ('won', 'cy')]
 """)
 
-# -- 03-modelling.md, line 569 ----------------------------------------
+# -- 03-modelling.md, line 570 ----------------------------------------
 def hand_over(tr):
     s = semantic(tr)
     bob = s.create("erp.User", login="bob", name="Bob Ruiz")
@@ -315,7 +315,7 @@ ann [2, 3, 9] pipeline 3100
 bob [1] pipeline 12000
 """)
 
-# -- 03-modelling.md, line 603 ----------------------------------------
+# -- 03-modelling.md, line 604 ----------------------------------------
 tr = model.new_transaction()
 s = semantic(tr)
 for type_name in sorted(s.catalog()["entities"]):

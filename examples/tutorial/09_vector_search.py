@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 09-vector-search.md, line 67 ----------------------------------------
+# -- 09-vector-search.md, line 72 ----------------------------------------
 import math
 import random
 
@@ -83,7 +83,7 @@ _expect("""
 600 ['by_meaning'] VectorIndex
 """)
 
-# -- 09-vector-search.md, line 119 ----------------------------------------
+# -- 09-vector-search.md, line 124 ----------------------------------------
 def plan_of(query):
     names, node = [], query.explain()
     while node:
@@ -104,7 +104,7 @@ VectorSearch <- VectorExact | [42, 378, 384, 573, 348] | same as brute force: Tr
 topics: {'licences'}
 """)
 
-# -- 09-vector-search.md, line 154 ----------------------------------------
+# -- 09-vector-search.md, line 162 ----------------------------------------
 won_like_42 = from_collection(deals).where(F.vec.near(target, k=3) & (F.stage == "won"))
 got = [d.number for d in won_like_42.to_list()]
 expected = [n for n in sorted(range(600), key=lambda n: -cosine(target, deals.get_at(n).vec))
@@ -118,7 +118,7 @@ _expect("""
 2 with cosine similarity >= 0.9: True
 """)
 
-# -- 09-vector-search.md, line 184 ----------------------------------------
+# -- 09-vector-search.md, line 194 ----------------------------------------
 from proto_db import ProtoNotSupportedError
 
 def add_deal(collection, number, **attributes):
@@ -134,21 +134,24 @@ print("ever returned:", {d.number for d in from_collection(edge).where(F.vec.nea
 try:
     from_collection(edge).where(F.vec.near((1.0, 2.0), k=3)).to_list()
 except ProtoNotSupportedError as error:
-    print(type(error).__name__ + ":", str(error).split(";")[1].strip())
+    print(type(error).__name__ + ":", str(error).split(" in Term")[0])
 _expect("""
 603 deals | 600 valid vectors | 3 invalid
 ever returned: set()
-ProtoNotSupportedError: add a vector index on its path
+ProtoNotSupportedError: No index supports the 'near[]' term
 """)
 
-# -- 09-vector-search.md, line 236 ----------------------------------------
-def recall(nprobe, queries=range(0, 600, 20), k=10):
+# -- 09-vector-search.md, line 262 ----------------------------------------
+held_out = random.Random(5)
+QUERIES = [tuple(x + held_out.gauss(0, 0.35) for x in TOPICS[list(TOPICS)[i % 3]]) for i in range(30)]
+
+def recall(nprobe, queries=QUERIES, k=10):
     ivf = deals.remove_index("by_meaning").add_index(
         VectorIndex("by_meaning", "vec", DIM, metric="cosine", backend="ivf_flat", nlist=16, nprobe=nprobe))
     found = 0
-    for n in queries:
-        exact = {d.number for d in from_collection(deals).where(F.vec.near(deals.get_at(n).vec, k=k)).to_list()}
-        approximate = {d.number for d in from_collection(ivf).where(F.vec.near(deals.get_at(n).vec, k=k)).to_list()}
+    for vector in queries:
+        exact = {d.number for d in from_collection(deals).where(F.vec.near(vector, k=k)).to_list()}
+        approximate = {d.number for d in from_collection(ivf).where(F.vec.near(vector, k=k)).to_list()}
         found += len(exact & approximate)
     return found, k * len(queries)
 
@@ -156,11 +159,11 @@ for nprobe in (1, 16):
     found, wanted = recall(nprobe)
     print(f"nprobe={nprobe:2}: {found} of {wanted} true neighbours found ({found / wanted:.0%})")
 _expect("""
-nprobe= 1: 180 of 300 true neighbours found (60%)
+nprobe= 1: 162 of 300 true neighbours found (54%)
 nprobe=16: 300 of 300 true neighbours found (100%)
 """)
 
-# -- 09-vector-search.md, line 270 ----------------------------------------
+# -- 09-vector-search.md, line 299 ----------------------------------------
 step = like_42.explain()["children"][0]
 print(step["plan"], "| backend:", step["backend"], "| metric:", step["metric"], "| rows expected:",
       step["estimate"]["rows"])
@@ -173,7 +176,7 @@ given to the index with near: {'path': 'stage', 'op': '==', 'value': 'won'}
 {'backend': 'exact', 'dim': 8, 'metric': 'cosine', 'params': {'numpy': True}, 'vectors': 600, 'invalid': 0}
 """)
 
-# -- 09-vector-search.md, line 300 ----------------------------------------
+# -- 09-vector-search.md, line 329 ----------------------------------------
 side_store = {d.number: d.vec for d in deals.values()}              # the second copy, taken once
 
 def side_nearest(vector, k):
@@ -196,7 +199,7 @@ second store: [42, 378, 384, 573, 348] | still a deal: [True, False, True, True,
 vector index: [42, 573, 348, 87, 450]
 """)
 
-# -- 09-vector-search.md, line 344 ----------------------------------------
+# -- 09-vector-search.md, line 373 ----------------------------------------
 seven = deals.get_at(7).vec
 query = from_collection(deals).where(F.vec.near(seven, k=4, threshold=0.8) & (F.stage == "proposal"))
 got = [d.number for d in query.to_list()]
@@ -207,17 +210,21 @@ _expect("""
 [466, 478, 166, 82] True | plan: VectorSearch <- VectorExact
 """)
 
-# -- 09-vector-search.md, line 367 ----------------------------------------
-for nprobe in (2, 4, 8):
+# -- 09-vector-search.md, line 396 ----------------------------------------
+for nprobe in range(1, 17):
     found, wanted = recall(nprobe)
-    print(f"nprobe={nprobe}: {found} of {wanted}")
+    print(f"nprobe={nprobe}: {found} of {wanted} ({found / wanted:.1%})")
+    if found >= 0.99 * wanted:
+        break
 _expect("""
-nprobe=2: 266 of 300
-nprobe=4: 300 of 300
-nprobe=8: 300 of 300
+nprobe=1: 172 of 300 (57.3%)
+nprobe=2: 246 of 300 (82.0%)
+nprobe=3: 285 of 300 (95.0%)
+nprobe=4: 296 of 300 (98.7%)
+nprobe=5: 300 of 300 (100.0%)
 """)
 
-# -- 09-vector-search.md, line 389 ----------------------------------------
+# -- 09-vector-search.md, line 422 ----------------------------------------
 tr.abort()
 space.close()
 print("closed")

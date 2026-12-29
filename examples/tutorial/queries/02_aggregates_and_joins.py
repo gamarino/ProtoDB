@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 02-aggregates-and-joins.md, line 34 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 36 ----------------------------------------
 from proto_db import Agg, F, MemoryStorage, ObjectSpace, from_collection
 
 import erp_app
@@ -60,12 +60,13 @@ db = space.new_database("erp")
 erp_app.seed(db)
 tr = db.new_transaction()
 deals, persons, groups = (tr.get_root_object(name) for name in ("opportunities", "persons", "groups"))
-print(len(deals), "opportunities,", len(persons), "persons,", len(groups), "groups")
+print(len(deals), "opportunities,", len(persons), "persons,", len(groups), "groups;",
+      "persons indexed by", persons.index_names())
 _expect("""
-1000 opportunities, 200 persons, 3 groups
+1000 opportunities, 200 persons, 3 groups; persons indexed by ['by_company']
 """)
 
-# -- 02-aggregates-and-joins.md, line 60 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 68 ----------------------------------------
 by_stage = (from_collection(deals)
             .group_by(F.stage, {"stage": Agg.key(), "n": Agg.count(), "total": Agg.sum(F.amount),
                                 "average": Agg.avg(F.amount), "smallest": Agg.min(F.amount)})
@@ -80,7 +81,7 @@ _expect("""
 Sort <- Project <- GroupBy <- CollectionScan
 """)
 
-# -- 02-aggregates-and-joins.md, line 83 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 95 ----------------------------------------
 big_contacts = (from_collection(deals)
                 .group_by(F.contact, {"contact": Agg.key(), "total": Agg.sum(F.amount), "numbers": Agg.collect(F.number)})
                 .where(F.total >= 32_500).order_by(F.total, descending=True))
@@ -92,21 +93,22 @@ _expect("""
 lead [486, 243]
 """)
 
-# -- 02-aggregates-and-joins.md, line 105 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 120 ----------------------------------------
 large = from_collection(deals).where(F.amount >= 9950).order_by(F.number)
 pairs = large.join(persons, F.contact, F.number).select(lambda pair: (pair[0].number, pair[1].name, pair[1].company))
 print(pairs.to_list())
 print(plan_of(pairs))
 
-with_owner = large.join(list(erp_app.USERS), lambda d: d.owner.name.split(":")[1], F(), kind="left")
-print([(d.number, login) for d, login in with_owner.to_list()][:3])
+sales_logins = ["ann", "bob"]                         # Cy is not in sales
+with_seller = large.join(sales_logins, lambda d: d.owner.name.split(":")[1], F(), kind="left")
+print([(d.number, login) for d, login in with_seller.to_list()][:3])
 _expect("""
 [(242, 'person 42', 'company 2'), (243, 'person 43', 'company 3'), (486, 'person 86', 'company 6'), (729, 'person 129', 'company 9'), (972, 'person 172', 'company 12')]
 Project <- Join <- Sort <- IndexRange
-[(242, 'cy'), (243, 'ann'), (486, 'ann')]
+[(242, MISSING), (243, 'ann'), (486, 'ann')]
 """)
 
-# -- 02-aggregates-and-joins.md, line 133 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 156 ----------------------------------------
 rows = (from_collection(deals).where(F.amount >= 9960).order_by(F.number)
         .select(lambda d: (d.number, d.owner.get(tr).name, persons.get_at(d.contact).company)))
 print(rows.to_list())
@@ -119,7 +121,7 @@ _expect("""
 [('Ann Lee', 36), ('Bob Ruiz', 36), ('Cy Park', 36)]
 """)
 
-# -- 02-aggregates-and-joins.md, line 160 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 186 ----------------------------------------
 memberships = (from_collection(groups.items())
                .select_many(lambda item: [(item[0], login) for login in sorted(item[1])]))
 print(memberships.to_list())
@@ -129,14 +131,29 @@ _expect("""
 ['ann', 'bob', 'cy']
 """)
 
-# -- 02-aggregates-and-joins.md, line 181 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 204 ----------------------------------------
+from proto_db import MISSING
+
+rows = [{"k": 1, "x": 5}, {"k": 2}, {"k": 3, "x": None}]
+print("groups:", [group["key"] for group in from_collection(rows).group_by(F.x).to_list()])
+print("aggregates:", from_collection(rows).group_by(lambda row: "all", {
+    "rows": Agg.count(), "sum": Agg.sum(F.x), "avg": Agg.avg(F.x), "values": Agg.collect(F.x)}).first())
+matched = from_collection(rows).join(rows, F.x, F.x, kind="left")
+print("join:", [(left["k"], MISSING if right is MISSING else right["k"]) for left, right in matched.to_list()])
+_expect("""
+groups: [5, MISSING, None]
+aggregates: {'key': 'all', 'rows': 3, 'sum': 5, 'avg': 5.0, 'values': (5,)}
+join: [(1, 1), (2, MISSING), (3, 3)]
+""")
+
+# -- 02-aggregates-and-joins.md, line 236 ----------------------------------------
 per_owner = from_collection(deals).group_by(F.owner, {"owner": Agg.key(), "n": Agg.count(), "total": Agg.sum(F.amount)})
 print(sorted((row["owner"].get(tr).name, row["n"], row["total"]) for row in per_owner.to_list()))
 _expect("""
 [('Ann Lee', 334, 1808821), ('Bob Ruiz', 333, 1783179), ('Cy Park', 333, 1795500)]
 """)
 
-# -- 02-aggregates-and-joins.md, line 196 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 251 ----------------------------------------
 rich = (from_collection(deals).group_by(F.stage, {"stage": Agg.key(), "average": Agg.avg(F.amount)})
         .where(F.average > 5380).order_by(F.stage).select(F.stage))
 print(rich.to_list())
@@ -144,7 +161,7 @@ _expect("""
 ['lead', 'proposal']
 """)
 
-# -- 02-aggregates-and-joins.md, line 213 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 269 ----------------------------------------
 company_3 = from_collection(persons).where(F.company == "company 3")
 found = (from_collection(deals).where(F.amount >= 9500).join(company_3, F.contact, F.number)
          .select(lambda pair: (pair[0].number, pair[0].amount, pair[1].name)).order_by(lambda row: row[0]))

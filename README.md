@@ -174,7 +174,7 @@ gives every term the chapter that teaches it; [coming from SQL](docs/tutorial/co
 7. [Durability and operations](docs/tutorial/07-durability-and-operations.md): how a commit is published,
    durability modes, a process killed mid-commit, `verify`, backup, and the storage format.
 8. [Extensible models](docs/tutorial/08-extensible-models.md): parents, registry modules, `_super`, an explicit
-   reload, and as-of reads with the modules of their time.
+   reload, and as-of reads with the module list of their time, when asked.
 9. [Vector search](docs/tutorial/09-vector-search.md): nearest neighbours, alone and with ordinary conditions.
 10. [Cluster](docs/tutorial/10-cluster.md): why machines agree instead of locking the storage, the coordinator,
     local reads that may lag, linearizable reads.
@@ -540,7 +540,7 @@ space.close()
 ```
 
 The [extensible-models tutorial](docs/source/tutorials/extensible-models.rst) covers `_super`, C3, catalog
-objects, as-of reads with the modules of their time, and every error the registry raises.
+objects, as-of reads with the module list of their time, when asked, and every error the registry raises.
 
 ## Examples
 

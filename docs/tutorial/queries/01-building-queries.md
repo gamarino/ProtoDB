@@ -18,7 +18,8 @@ written again by hand.
 **The idea, in plain words.** Write the question as a description instead of as a loop: which elements to keep,
 how to shape them, in what order, how many. The description is a value. It runs only when you ask for rows, and
 the database, which knows the collection's indexes, decides how to read it. Because the description is data,
-it can be shown (`explain()`, chapter 3), counted, paged (chapter 4) and run again.
+it can be shown (`explain()`, chapter 3), counted, run again, and paged (chapter 4, where a pager that outlives
+the request takes the same conditions written as plain lists).
 
 **Its name.** That description is a *query*. In `proto_db` it is a `Queryable`, started by
 `from_collection(source)` and refined by *operators* (`where`, `select`, `order_by`, `then_by`, `skip`,
@@ -26,13 +27,22 @@ it can be shown (`explain()`, chapter 3), counted, paged (chapter 4) and run aga
 
 **If you know SQL or an ORM.** `where` is SQL's `WHERE`, `select` its column list, `order_by` and `then_by` its
 `ORDER BY`, `skip` and `take` its `OFFSET` and `LIMIT`; a `Queryable` is lazy like a Django `QuerySet` or a
-SQLAlchemy `Select`. The likeness stops at the text: there is no SQL string and no parser, the conditions are
-Python expressions built with `F`, and the rows are the stored records themselves, not copies.
+SQLAlchemy `Select`. The likeness stops at the text: there is no SQL string and no parser, and the conditions
+are Python expressions built with `F`. A row is the stored record itself (the very object `get_at` returns), not
+a copy loaded for you: there is nothing to save back, and a change is a new version written to the collection.
+An absent attribute is not SQL's `NULL`: "Absent and `None`" below says where the two differ.
+
+**If you know LINQ.** The operators are LINQ's (`Where`, `Select`, `OrderBy`, `ThenBy`, `Skip`, `Take`,
+`First`, `FirstOrDefault`), with the same deferred execution. Where it stops: a C# lambda given to an
+`IQueryable` is an expression tree the provider can translate, while a Python lambda is opaque. That is why `F`
+exists: an `F` condition is data the planner can read, and a lambda is only run.
 
 ## The data
 
 The ERP of the [complete tutorial](../README.md): 1,000 opportunities with `number`, `title`, `stage`,
-`amount`, an `owner` (a user's cell handle) and a `contact` (a person's number), and 200 persons.
+`amount`, an `owner` (a user's cell handle) and a `contact` (a person's number), and 200 persons. Opportunity *n*
+has the stage `("lead", "qualified", "proposal")[n % 3]`, the owner Ann, Bob or Cy by the same rule, the amount
+`1000 + (n * 37) % 9000` (every amount differs) and the contact `n % 200`.
 
 ```python
 from proto_db import F, MISSING, MemoryStorage, ObjectSpace, ProtoUserError, from_collection
@@ -97,18 +107,58 @@ tutorial shows); the presence tests and the comparisons treat it differently:
 ```python
 print("previous is None:", from_collection(deals).where(F.previous.is_none()).count(),
       "| fax is None:", from_collection(deals).where(F.fax.is_none()).count(),
-      "| fax > 0:", from_collection(deals).where(F.fax > 0).count())
+      "| fax > 0:", from_collection(deals).where(F.fax > 0).count(),
+      "| fax != 0:", from_collection(deals).where(F.fax != 0).count(),
+      "| not (fax == 0):", from_collection(deals).where(~(F.fax == 0)).count())
 ```
 
 Output:
 
 ```text
-previous is None: 1000 | fax is None: 1000 | fax > 0: 0
+previous is None: 1000 | fax is None: 1000 | fax > 0: 0 | fax != 0: 0 | not (fax == 0): 1000
 ```
 
 Every opportunity holds `previous=None`, and none has a `fax`. `is_none()` matches both an explicit `None`
-and an absent attribute; a comparison is never true for an absent one. To tell the two apart on one record,
-use `has_defined_attr`.
+and an absent attribute. A comparison, `!=` included, is never true for an absent attribute; its negation with
+`~` is. So `F.fax != 0` and `~(F.fax == 0)` are two different conditions here, and the planner never turns one
+into the other. To tell an absent attribute from `None` on one record, use `has_defined_attr`.
+
+### Absent and `None`
+
+On a record without `x` and on one holding `x=None`:
+
+```python
+pair = [{"name": "no x"}, {"name": "x=None", "x": None}]
+for label, condition in (("x == 5", F.x == 5), ("x != 5", F.x != 5), ("~(x == 5)", ~(F.x == 5)),
+                         ("is_none()", F.x.is_none()), ("is_true()", F.x.is_true()), ("not_true()", F.x.not_true())):
+    print(f"{label:11}", from_collection(pair).where(condition).select(F.name).to_list())
+```
+
+Output:
+
+```text
+x == 5      []
+x != 5      ['x=None']
+~(x == 5)   ['no x', 'x=None']
+is_none()   ['no x', 'x=None']
+is_true()   []
+not_true()  ['x=None']
+```
+
+The rules, with SQL's for a `NULL` beside them:
+
+| Condition or operator | No `x` (`MISSING`) | `x=None` | SQL, for a `NULL` |
+| --- | --- | --- | --- |
+| `F.x == 5`, `F.x < 10` | false | false | unknown, so the row is dropped |
+| `F.x != 5` | false | **true** | unknown, so the row is dropped |
+| `~(F.x == 5)` | **true** | true | unknown, so the row is dropped |
+| `F.x.is_none()` / `not_none()` | true / false | true / false | `IS NULL` / `IS NOT NULL` |
+| `F.x.is_true()` / `not_true()` | false / **false** | false / true | no analogue |
+| `order_by(F.x)` | first | after the absent ones | `NULLS LAST` by default in PostgreSQL |
+| `order_by(F.x, descending=True)` | last | before the absent ones | `NULLS FIRST` by default |
+
+Grouping, joins and aggregates treat the two in their own way ([chapter 2](02-aggregates-and-joins.md),
+"Absent values in groups and joins").
 
 Two Python habits do not work, and both fail loudly instead of answering wrongly:
 
@@ -134,7 +184,8 @@ in:  ProtoUserError - write F.stage.in_([...])
 
 `startswith`, `endswith`, the computed values (`lower()`, `upper()`, `length()`, `abs()`, arithmetic),
 comparisons between two fields, and any Python callable still work. They run element by element in Python,
-and the plan says so with a `PythonFilter` node:
+and the plan says so with a `PythonFilter` node (a step that calls Python code on each element, code the planner
+cannot look inside):
 
 ```python
 for label, query in [
@@ -155,8 +206,11 @@ a lambda             PythonFilter <- CollectionScan   1 rows
 amount * 2 > 19900   PythonFilter <- CollectionScan   5 rows
 ```
 
-A `PythonFilter` cannot use an index and cannot be described by a pager token. Prefer `F` comparisons with a
-value where the question allows it.
+A `PythonFilter` cannot use an index and cannot be described by a pager's token (the bytes that let a later
+request resume a long result, chapter 4). Chapter 3 shows its sibling, `Filter`: an `F` condition with a value
+that no index answered. Both check each element in Python; the difference is that the planner can read a
+`Filter` (and use an index for it on another collection), while a `PythonFilter` is opaque. Prefer `F`
+comparisons with a value where the question allows it.
 
 ## Projections
 
@@ -185,9 +239,9 @@ absent values are left out.
 
 ## Order and window
 
-`order_by` sorts stably by one total order across types (`MISSING` first, then `None`, then the value ranks of
-the [concepts](../../source/concepts.rst)); `then_by` breaks ties and must follow `order_by`; `skip` and
-`take` cut a window:
+`order_by` sorts stably by one total order across types: `MISSING` first, then `None`, then the values by rank
+(booleans before numbers, numbers before strings; the full list is in the [concepts](../../source/concepts.rst)).
+`then_by` breaks ties and must follow `order_by`; `skip` and `take` cut a window:
 
 ```python
 ranked = (from_collection(deals).where(F.stage == "proposal")
@@ -208,10 +262,33 @@ Output:
 then_by must directly follow order_by or then_by
 ```
 
+The order is one for every type, but a comparison stays inside the type of its value: `F.v < 10` never matches
+`None` or `True`, although both sort before `10`. And, unlike Python, `True` is not equal to `1`. Strings sort by
+code point, with no collation, and descending reverses everything, absent values included (there is no
+`NULLS FIRST`):
+
+```python
+mixed = [{"v": 5}, {}, {"v": None}, {"v": True}, {"v": 1}, {"v": "B"}, {"v": "a"}]
+print([row.get("v", "absent") for row in from_collection(mixed).order_by(F.v).to_list()])
+print([row.get("v", "absent") for row in from_collection(mixed).order_by(F.v, descending=True).to_list()])
+print("v < 10:", from_collection(mixed).where(F.v < 10).select(F.v).to_list(),
+      "| v == 1:", from_collection(mixed).where(F.v == 1).select(F.v).to_list())
+```
+
+Output:
+
+```text
+['absent', None, True, 1, 5, 'B', 'a']
+['a', 'B', 5, 1, True, None, 'absent']
+v < 10: [5, 1] | v == 1: [1]
+```
+
 ## Running a query
 
 `to_list()`, iteration, `count()`, `first()` and `first_or_none()` run it; each run executes the plan again on
-the same source, so a query object can be kept and rerun:
+the same source, so a query object can be kept and rerun. `first()` of an empty result raises `ProtoUserError`;
+`first_or_none()` answers `None`. A predicate given to `count`, `first` or `first_or_none` is a `where` added to
+the query, so a lambda there is a `PythonFilter` like any other:
 
 ```python
 proposals = from_collection(deals).where(F.stage == "proposal").order_by(F.amount)
@@ -230,8 +307,9 @@ Queryable(Dictionary, ['where', 'order'])
 
 ## Plain Python data
 
-`from_collection` takes any iterable as well, copied once into a scan (never indexed). A dictionary is
-refused: iterate `.items()` or `.values()` explicitly.
+`from_collection` takes any iterable as well. It is copied when `from_collection` is called, so a rerun sees the
+copy, not later changes to the list, and a generator is read once. The copy is scanned, never indexed. A
+dictionary is refused: iterate `.items()` or `.values()` explicitly.
 
 ```python
 rows = [{"login": "ann", "deals": 334}, {"login": "bob", "deals": 333}, {"login": "cy", "deals": 333}]
@@ -274,13 +352,19 @@ monday = (from_collection(deals).where((F.stage == "proposal") & (F.amount >= 90
           .order_by(F.amount, descending=True))
 print(monday.count(), "rows in all; the first three:",
       monday.select({"number": F.number, "amount": F.amount}).take(3).to_list())
+print("its plan:", plan_of(monday))
 ```
 
 Output:
 
 ```text
 36 rows in all; the first three: [{'number': 242, 'amount': 9954}, {'number': 485, 'amount': 9945}, {'number': 728, 'amount': 9936}]
+its plan: Sort <- Filter <- IndexRange
 ```
+
+The plan answers the question "The problem" left open: an index is read (the amount index, for the 108
+opportunities of 9,000 or more), and the stage is checked on those alone. Chapter 3 reads such a plan node by
+node.
 
 **3.** Which opportunities have a title that ends with `"00"`? Which plan answers the question, and why can no
 index help?
@@ -314,8 +398,17 @@ computed key indexes any function of the element.
 * An attribute name is not checked. A misspelled `F.stag == "lead"` is `MISSING` on every record and matches
   nothing, without an error; there is no schema to check it against in the plain model.
 * A Python callable, `startswith`, `endswith` and the computed values run element by element: they cannot use
-  an index, a pager token cannot describe them, and the query result cache refuses them
-  ([the query planner](../../source/query-planner.rst), "Results, caching and pages").
+  an index, a pager token cannot describe them, and the query result cache refuses them. That cache is opt-in
+  (`query.cached(space.query_cache)`, and the pagers of chapter 4 use it): it keeps a result under the stored
+  versions it read, so an entry is never stale ([the query planner](../../source/query-planner.rst), "Results,
+  caching and pages").
+* `MISSING` and `None` differ from SQL's `NULL` ("Absent and `None`"). There is no `NULLS FIRST` or `NULLS LAST`
+  and no collation: for a case-insensitive order, index a computed key (chapter 5).
+* `NaN` cannot be compared: `F.v == math.nan` raises `ProtoValidationError`. Its message also names `UNKNOWN` and
+  `NO_VALUE`, two value kinds of the semantic model that the plain model does not use.
+* Only the leading `where`, `order_by` and window reach the planner. A `where` written after a `select`, a
+  `group_by` or a `join` filters their output and never uses an index (`select(F.amount).where(F() > 9900)` is
+  `Filter <- Project <- CollectionScan`).
 * `from_collection` over a plain Python list copies it once and scans it; it is never indexed.
 
 Next: [2. Aggregates, joins and relations](02-aggregates-and-joins.md)

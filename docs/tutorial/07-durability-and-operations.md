@@ -16,9 +16,10 @@ last night's copy of the directory a backup, or only a copy?
 
 The obvious design answers none of them well. A program that rewrites its data file in place, record by record,
 can stop between two records: the file then holds half of Bob's commit, and nothing on the disk says which half.
-Databases that work this way keep a journal of what they were about to do, and replay it at start-up; the replay
-is code that runs only after a crash, which is when nobody is watching. And a copy of a directory that nobody
-ever opened proves only that some bytes were copied.
+Databases that work this way keep a journal of what they were about to do, a write-ahead log, written and forced
+before the data, and replay it at start-up. That works, and is well proven; but it is a second structure that
+must be kept in step with the data, and read back after every crash. And a copy of a directory that nobody ever
+opened proves only that some bytes were copied.
 
 **The idea, in plain words.** Never change a byte that a reader may already rely on. A commit appends its new
 records to the end of a file that only its own process writes. Then it makes sure those records are on the disk.
@@ -33,14 +34,18 @@ How sure "on the disk" is, is a choice: the operating system keeps written data 
 an explicit request makes it write the data to the device and wait. Asking costs time on every commit.
 
 **Its name.** The fingerprint is a [**checksum**](glossary.md) (a CRC32). How far a file storage goes to put a
-commit on the device before it returns is its [**durability mode**](glossary.md). The small file is the root
-record, `space.root`, and the number it carries, which tells readers and writers which rules the space follows,
-is its [**format version**](glossary.md).
+commit on the device before it returns is its [**durability mode**](glossary.md). The file that only its own
+process appends to is a [**segment**](glossary.md). The small file is the [**root record**](glossary.md),
+`space.root`, and the number it carries, which tells readers and writers which rules the space follows, is its
+[**format version**](glossary.md).
 
-**If you know SQL or an ORM.** A relational database also refuses to report a commit before it is durable, and a
-setting such as PostgreSQL's `synchronous_commit` trades that away for speed, as the weaker durability modes do
-here. The likeness stops at recovery: there is no write-ahead log to replay and no recovery step at start-up.
-Opening a space reads the last published root record; that is all.
+**If you know SQL or an ORM.** A relational database also refuses to report a commit before it is durable.
+PostgreSQL's `synchronous_commit = off` trades some of that away safely: a crash loses the last few commits, and
+the database still starts. The weaker durability modes here are not that. After a power loss they can leave a
+space that refuses to open until it is restored (below), which is closer to PostgreSQL's `fsync = off`. The
+likeness also stops at recovery: there is no write-ahead log to replay and no recovery step at start-up. Opening
+a space reads the last published root record; that is all. (The machines that vote in chapter 10's
+several-machine mode keep a small log of their own, of the promises they made; it holds no data.)
 
 ## Examples
 
@@ -52,8 +57,8 @@ of afterwards, run it with `PROTO_DB_TUTORIAL_KEEP=1` in the environment: the di
 
 `FileStorage(path)` opens the directory `path` as a space, creating it when it does not exist.
 `storage.read_root()` answers the root record the directory holds now: its format version, the segment file and
-the offset at which the newest version starts, and its epoch, a counter that every published commit raises by
-one:
+the offset at which the newest version starts, and its [**epoch**](glossary.md), a counter of the space that every
+published root raises by one:
 
 ```python
 import os
@@ -101,16 +106,26 @@ A space is a directory of plain files:
 
 Creating the database was the first commit (epoch 1); setting `closed` was the second (epoch 2). The commit
 appended its records to the same segment, after the ones already there, and then replaced `space.root` with a
-record that points further on. In order, a commit on a `FileStorage` does this:
+record that points further on.
+
+The epoch is not the version of chapter 6. The version counts the commits of one database; the epoch counts the
+roots published in the whole space. A space that holds two databases raises its epoch for a commit to either.
+And commits that threads of one process make at the same moment are published together, under one root (a
+group commit): each keeps its own version, and the epoch rises by one for all of them.
+
+In order, a commit on a `FileStorage` does this:
 
 1. it appends its records to its own segment;
-2. it makes them durable, as far as the durability mode asks;
-3. under the lock, it checks that no one else published since it started (the epoch), then writes the new root
-   record to `space.root.tmp`, forces it to the disk, renames it over `space.root`, and forces the directory to
-   the disk, so the rename itself is durable.
+2. it takes the lock and reads the newest published root. If another commit was published since its
+   transaction started, it checks what that commit changed against what this one relied on, and reapplies its
+   changes on the newest version, as chapter 5 showed; the records this adds are appended too;
+3. it makes all its records durable, as far as the durability mode asks;
+4. still under the lock, it writes the new root record, with the epoch one higher, to `space.root.tmp`, forces
+   it to the disk, renames it over `space.root`, and forces the directory to the disk, so the rename itself is
+   durable.
 
 Data always reaches the disk before the root that refers to it. The durability mode says what "durable" means
-in step 2, and whether the root's own writes are forced:
+in step 3, and whether the root's own writes are forced:
 
 | Mode | The commit waits for | Survives a process kill | Survives a power loss |
 |---|---|---|---|
@@ -118,13 +133,24 @@ in step 2, and whether the root's own writes are forced:
 | `flush` | the segment data handed to the operating system; the root write is still forced | yes | no |
 | `none` | nothing | not promised | no |
 
-`FileStorage(path, durability="flush")` chooses a mode, and `storage.durability` answers it. Use `fsync` for
-data you cannot afford to lose; the other modes are for tests and for bulk loads that can be repeated. After a
-power loss in `flush` or `none` mode, acknowledged commits can be lost, and the published root can name records
-that never reached the disk; opening the space then fails with `ProtoCorruptionError`. It never opens a damaged
-database as if it were sound. What `fsync` costs is a property of the device: the
-[operations tutorial](../source/tutorials/operations.rst) measures it on the machine that builds the docs, and
-[performance](../source/performance.rst) has the measured rates by mode and by number of writers.
+`FileStorage(path, durability="flush")` chooses a mode, and `storage.durability` answers it.
+
+The risk of `flush` is easy to misjudge. After a power loss, the root, which was forced, can name records that
+were not. Opening the space then fails with `ProtoCorruptionError`, and every version fails with it: the whole
+space refuses to open until it is restored from a backup. It never opens a damaged database as if it were sound,
+but it does not open an older version either. So use `fsync` for data you cannot afford to lose. Use the other
+modes for tests, and for a bulk load into a space of its own, which can be thrown away and loaded again; never
+for a load into a space that already holds data.
+
+`none` forces nothing, not even the root's rename. In this release every mode hands the records to the
+operating system before it replaces the root, so a process kill in `none` mode has in practice left a sound
+space too; but that is not promised, and the crash tests do not check it.
+
+What `fsync` costs is a property of the device. Each commit waits for its flushes under the space's one lock;
+commits that threads of one process make at the same time share them (the group commit above), commits of
+separate processes do not. The [operations tutorial](../source/tutorials/operations.rst) measures the cost on the
+machine that builds the docs, and [performance](../source/performance.rst) has the measured rates by mode and by
+number of writers.
 
 So, for Bob in the default mode: if the power failed before the rename reached the disk, his commit does not
 exist, and deal 7 is as it was; if it failed after, his commit exists whole. If it failed between the rename and
@@ -176,16 +202,17 @@ killed by SIGKILL | the two roots agree: True | at least 21 commits: True
 
 The writer was killed between two arbitrary instructions, perhaps half way through writing a record. Opening
 the space read the last root that was published, a complete commit; anything written after it is ignored.
-There is no recovery step to run and no log to replay. The lock the killed process may have held is an advisory
-lock of the operating system, which is released with the process, so the next writer goes on at once. The
+There is no recovery step to run and no log to replay. The lock the killed process may have held is an
+[**advisory lock**](glossary.md) of the operating system (`flock` on POSIX): a lock that only the programs that
+ask for it respect, and that the system releases when the process ends, so the next writer goes on at once. The
 half-written bytes stay at the end of the dead process's segment: no process ever appends to a segment it did
 not create, so nothing is ever written after them.
 
 ### 3. At an edge: damage is loud
 
 A crash leaves bytes that nothing points at. Damage is different: a byte changed inside something that is
-pointed at. A damaged file never looks like an empty database. The block flips one byte of the root record of
-a copy of the crashed space:
+pointed at. A damaged root record is refused; it never opens as an empty database. The block flips one byte of
+the root record of a copy of the crashed space:
 
 ```python
 import shutil
@@ -210,9 +237,10 @@ Output:
 refused: ProtoCorruptionError
 ```
 
-Opening checks the checksum of the root record and of the record it points at, and refuses: a missing
-`space.root` would be an empty space, but a damaged or truncated one is an error. A record damaged inside a segment is found when it is read, by its
-checksum, and raises `ProtoCorruptionError` naming the record. Opening does not read every record, so a space
+Opening checks the checksum of the root record and of the record it points at, and refuses a damaged or
+truncated one. A *missing* `space.root` is another matter: it opens as an empty space, which is a trap
+("What this does not do"). A record damaged inside a segment is found when it is read, by its checksum, and
+raises `ProtoCorruptionError` naming the record. Opening does not read every record, so a space
 can open and still hold a damaged record that no one has read yet: the next section shows how to look for one.
 There is no repair tool: restore the backup.
 
@@ -220,8 +248,11 @@ There is no repair tool: restore the backup.
 
 "Is this space sound?" is a question the space answers itself. `proto_db.tools.verify` (also
 `python -m proto_db.tools.verify <directory>`) decodes every record reachable from the root, every version of
-every database, checks the checksums and the canonical encoding, validates every collection and index, and
-never writes. `verify(path)` answers a report and a list of failures, empty when everything was sound:
+every database, and checks the checksums. It checks that each record of the current format is in its canonical
+encoding, the one exact byte form the format allows for that value, so a record that decodes but was written
+in another form, by a faulty writer, is reported. It validates every collection and index. It never writes: it
+reads one published root, so it can run beside writers, and its time grows with the whole history, not with
+the current data. `verify(path)` answers a report and a list of failures, empty when everything was sound:
 
 ```python
 from proto_db.tools.verify import verify
@@ -250,8 +281,10 @@ roots: ['groups', 'opportunities', 'persons']
 ```
 
 `erp_app.seed` created the database (version 0) and stored the ERP's users, groups, persons and 300
-opportunities (version 1); `advance` moved deal 7 to "won" for Bob (version 2). The report counts the 13
-collections it validated, across the three versions, and lists the roots of the newest one.
+opportunities (version 1); `advance` moved deal 7 to "won" for Bob (version 2). `collections` counts every
+distinct collection object `verify` reached and validated: the database's own tables of roots and cells in each
+version, as well as the application's. A collection that no commit changed is shared by the versions and
+counted once, so the figure is not one per root. `roots` lists the roots of the newest version.
 
 Now the case opening cannot see. The block copies the space and flips one byte in the middle of its segment,
 then opens the copy and runs `verify` on it:
@@ -281,7 +314,8 @@ opened: True | verify found damage: True | reported as: ['ProtoCorruptionError']
 Each failure is a line `FAILED <where>: <exception class>: <message>`, and `verify` goes on with the next record,
 so one run lists every failure it can reach. Run `verify` on a restored backup, and on a space another
 implementation wrote, before trusting it. A record of an application type the process cannot import is read as
-an opaque atom and listed under `report["opaque_types"]`: not a failure, but usually a missing import.
+an opaque atom, its stored fields without the class that would give them behaviour, and listed under
+`report["opaque_types"]`: not a failure, but usually a missing import.
 
 ## Format versions and upgrading
 
@@ -307,29 +341,32 @@ a root record is written at 7 at least
 this space's segment: 4
 ```
 
-A writer marks each segment with the lowest version its records need, and the root record with the highest of
-the versions it wrote, never lower than the root it replaces. The plain ERP records of this chapter need nothing
-added after version 4, so their segment is version 4. Every root record is at least 7: version 7 is the mark of
-the commit checks of chapter 5, and a program that predates them, which would let the last writer win, refuses
-the space instead of writing it. Version 8 is written once a space holds a record of the newer parts of the
-semantic model (statements about the model, declared migrations, attribution of commits, unknown values, and
-the rest the [semantic model tutorial](semantic-model/README.md) teaches); from then on every root of that
-space is version 8.
+A writer marks each segment, in its header, with the version its records need: a record that needs a higher
+version than the segment it would go to starts a new segment. It marks the root record with the highest of the
+versions it wrote, never lower than the root it replaces. The plain ERP records of this chapter need nothing
+added after version 4, so their segment is version 4. Every root record is at least 7. Version 7 marks the
+commit checks of chapter 5. A program older than those checks would let the last writer win; it refuses a
+version-7 space instead of writing it. Version 8 is written once a space holds a record of the newer parts of
+the semantic model (statements about the model, declared migrations, the attribution of commits of chapter 6,
+unknown values, and the rest the [semantic model tutorial](semantic-model/README.md) teaches); from then on
+every root of that space is version 8.
 
-What an upgrade means today. This tree is `2.0.0rc7.dev0`; the last release is `2.0.0rc6` (2026-12-13), and the
-changes since then add no format version: this tree writes what `2.0.0rc6` writes.
+What an upgrade means. The rule is short: a format version only goes up, so back up before the first commit by
+a newer release. The details below matter only for a space an older release wrote. They are those of `2.0.0rc6`
+(released 2026-12-13); the code these chapters run, `2.0.0rc7.dev0`, writes what `2.0.0rc6` writes.
 
 * **Opening an older space needs no migration.** A space whose root is version 2 to 6 (written by `2.0.0rc4` or
   earlier) opens as it is; no segment or record is rewritten. Its first commit by this code writes a version-7
   root. A space of `2.0.0rc5` (version 7) opens as it is too.
 * **Every step up is one-way.** Once a space holds a version-7 root, `2.0.0rc4` and earlier refuse it. Once it
-  holds a version-8 root, `2.0.0rc5` refuses it, with `ProtoNotSupportedError`. A space that never stores a
+  holds a version-8 root, `2.0.0rc5` refuses it, with `ProtoNotSupportedError` (the error for a format or a
+  feature the running code does not support). A space that never stores a
   record of the newer semantic model stays at version 7, and `2.0.0rc5` keeps opening it.
 * **Back up first.** Copy the closed space, restore the copy and verify it (below) before the first commit by a
   newer release, if you may need to go back.
 * **Several machines** running one space (chapter 10) speak a protocol whose version is 17 in `2.0.0rc6` and
-  in this tree; a machine running `2.0.0rc5` (protocol 16) does not exchange messages with them. Upgrade them
-  together.
+  in `2.0.0rc7.dev0`; a machine running `2.0.0rc5` (protocol 16) does not exchange messages with them. There is
+  no rolling upgrade: stop every machine, upgrade them all, and start them again.
 * **protoBaseST**, the Smalltalk implementation of the format, says in its README that its 0.6.0 reads formats
   2 to 8 and writes as `2.0.0rc6` does without a semantic write (records of format 4 under roots of version 7),
   so it reads and writes the spaces `2.0.0rc6` writes; the writes of the semantic layer are refused there, and
@@ -346,8 +383,11 @@ when the disk filled, or copied a damaged segment faithfully. Every one of these
 until the day it is needed.
 
 A copy of a `proto_db` space can be made a real backup cheaply, because nothing in a space directory is
-rewritten in place: segments are append-only and the root is replaced atomically. A copy of a **closed** space
-is a backup, and it has the whole history. What makes it a backup is to restore it, verify it and read it:
+rewritten in place: segments are append-only and the root is replaced atomically. A copy of a **closed** space,
+one that no process has open, is a backup, and it has the whole history. Closing is up to you: stop every
+program that uses the space, the ERP's workers included, because nothing in the directory says whether one still
+does. What makes the copy a backup is to restore it, verify it and read it (opening it and running `verify`
+leave its files as they were):
 
 ```python
 shutil.copytree("erp-space", "erp-backup")
@@ -395,8 +435,9 @@ is not a backup of the whole.
 
 ## Exercises
 
-**1.** Open a `FileStorage` in a new directory `scratch` with the durability mode `"sync"`, and print what is
-refused. Then open it in `"flush"` mode and print its mode.
+**1.** Open a `FileStorage` in a new directory `scratch` with the durability mode `"sync"`, catch the
+`ProtoValidationError` it raises (chapter 1), and print its message. Then
+open it in `"flush"` mode and print its mode.
 
 Solution.
 
@@ -448,14 +489,23 @@ Version 0 is the empty database, before the seed stored any opportunity; version
 imported it, "qualified". The backup can answer "what was deal 7 before Bob closed it", which a copy of only the
 current state could not.
 
-**3.** Write `backup_is_good(path)`: it answers `True` only when `verify` finds no failure and the database
-`erp` opens and holds the root `opportunities`. Apply it to the four copies this chapter made.
+**3.** Write `backup_is_good(path, newest_version)`: it answers `True` only when `path` holds a space, `verify`
+finds no failure, the database `erp` opens and holds the root `opportunities`, and its newest version is at
+least `newest_version`, the version the live database had when the copy was due; it answers `False` in every
+other case, and never creates anything. Apply it to the four copies this chapter made, and to a path with a
+typo.
 
-Solution.
+Solution. `FileStorage(path)` creates a missing directory, and a directory without `space.root` opens as an
+empty space, so the function looks for `space.root` before it opens anything. The version check catches the copy
+job that stopped running: an old copy verifies perfectly.
 
 ```python
-def backup_is_good(path):
-    """A backup is good when it verifies and the application's data reads from it."""
+from proto_db import ProtoDBError
+
+def backup_is_good(path, newest_version):
+    """A backup is good when it verifies, the application's data reads from it, and it is recent enough."""
+    if not os.path.isfile(os.path.join(path, "space.root")):
+        return False                                  # no space here: never open, never create
     try:
         report, failures = verify(path)
     except Exception:                                 # a root record that cannot be read at all
@@ -464,15 +514,19 @@ def backup_is_good(path):
         return False
     restored = ObjectSpace(FileStorage(path))
     try:
-        tr = restored.open_database("erp").new_transaction()
+        db = restored.open_database("erp")
+        tr = db.new_transaction()
         found = tr.get_root_object("opportunities") is not None
         tr.abort()
-        return found
+        return found and db.history()[0].version >= newest_version
+    except ProtoDBError:                              # no database "erp", for one
+        return False
     finally:
         restored.close()
 
-for path in ("erp-backup", "erp-damaged", "erp-rotten", "erp-half-copied"):
-    print(path, backup_is_good(path))
+for path in ("erp-backup", "erp-damaged", "erp-rotten", "erp-half-copied", "erp-bakcup"):
+    print(path, backup_is_good(path, newest_version=2))
+print("erp-bakcup created:", os.path.exists("erp-bakcup"))
 
 os.chdir(home)
 if not keep:
@@ -486,19 +540,46 @@ erp-backup True
 erp-damaged False
 erp-rotten False
 erp-half-copied False
+erp-bakcup False
+erp-bakcup created: False
 ```
 
 ## What this does not do
 
 * **No repair tool.** A damaged record or root is reported, never repaired. The answer to damage is a backup;
   `verify` tells you which copy to trust.
-* **No backup tool.** A backup is a copy of the directory, made in the order above; nothing schedules it,
-  copies it or checks it for you.
+* **A missing root file opens as an empty space.** `FileStorage` opens a directory without `space.root` as a
+  space with no database, and creates a directory that does not exist. A backup whose root file was lost, or a
+  path with a typo, therefore does not refuse: it looks empty, and a program that then creates its database
+  there writes a new space beside the old segments, which `verify` reports as sound. (`verify` itself refuses a
+  directory without `space.root`.) Check that `space.root` exists before you open a space you expect to hold
+  data, as exercise 3 does.
+* **No backup tool, no point-in-time restore.** A backup is a copy of the directory, made in the order above;
+  nothing schedules it, copies it or checks it for you, and there is no incremental or continuous procedure:
+  what a restore can bring back is the last copy. An old version can be read from any copy (exercise 2), but
+  making it current again means committing its values as a new version.
 * **No compaction.** Every version is kept forever, and so is every record of a commit that lost its race or of
-  a process that crashed: the directory only grows ([decisions](../decisions.md), D32 and D43).
+  a process that crashed: the directory only grows, by the amounts chapter 6 measured
+  ([decisions](../decisions.md), D32 and D43). It also gathers files: every process that opens the space and
+  commits starts a segment of its own, so a service whose workers restart often leaves many small segments.
+* **A full disk, a failed write.** A write or a forced flush that fails, a full disk included, fails the commit
+  with `ProtoUnexpectedError`, and that storage object refuses every later write (reads keep working): a failed
+  forced flush cannot be safely retried, because the system may have dropped the data. Open a new
+  `FileStorage` once the cause is fixed; the space holds the last root that was published. A failure during the
+  rename or the flush of the directory leaves that one commit's outcome uncertain: the commit reads the root
+  back to decide, and if even that fails it raises `ProtoOutcomeUnknownError`; read the database to learn the
+  truth, as example 1 says.
+* **Local disks, as tested.** The ordering and the lock rely on the file system: an atomic rename, forced
+  writes, and the advisory lock. They are tested on local file systems, on Linux. A network file system (NFS, SMB)
+  implements locks and renames unevenly, and is not tested: keep a space on a local disk, and use chapter 10 to
+  share it between machines. On Windows a directory cannot be forced to the disk, so the rename itself is not
+  made durable.
+* **No encryption at rest.** The files hold the data in clear; encrypt the disk if it needs it.
+* **A checksum is not a seal.** A CRC32 catches damaged bytes. It does not catch a whole record that a faulty
+  device wrote in the wrong place, nor a deliberate change.
 * **What a crash may lose, by mode.** In `fsync` mode, no commit that returned is lost; a commit that had not
   returned may be lost or published whole. In `flush` mode, a process crash loses nothing that was
-  returned, and a power loss can lose returned commits, or leave a space that refuses to open until it is
+  returned, and a power loss can lose returned commits, or leave the whole space refusing to open until it is
   restored. In `none` mode, even a process crash is not promised.
 * **Devices that lie.** All of this assumes that the disk keeps what it said it wrote. A device or a file system
   that acknowledges and then drops forced writes is outside what is tested
@@ -510,10 +591,10 @@ erp-half-copied False
 
 * A version exists from the moment the new `space.root` is renamed into place; data is always on the disk
   before the root that points at it, so a crash leaves the last published commit and nothing half-made.
-* The durability mode decides what a returned commit survives: `fsync` survives a power loss, `flush` only a
-  process crash.
-* Every record carries a checksum: damage is refused when it is read, never taken for data. Opening checks the
-  root record and the record it points at; `verify` checks everything.
+* The durability mode decides what a returned commit survives: `fsync` survives a power loss; `flush` only a
+  process crash, and a power loss can leave the whole space unopenable.
+* Every record carries a checksum: damaged bytes are refused when they are read. Opening checks the root record
+  and the record it points at; `verify` checks everything. A missing root file is not refused: it opens empty.
 * A copy is a backup only once it has been restored, verified and read.
 * The format version only goes up; back up before the first commit of a newer release.
 

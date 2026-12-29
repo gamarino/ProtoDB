@@ -25,7 +25,9 @@ following a reference from one record to another, and *flattening* a collection 
 **If you know SQL or an ORM.** `group_by` with `Agg` is `GROUP BY` with `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`; a
 `where` after it is `HAVING`; `join` is an inner or left equi-join. Where it stops: a relation in the plain model
 is an attribute you follow yourself, not a foreign key the database knows, and nothing keeps the two sides in
-step (the semantic model tutorial does).
+step (the semantic model tutorial does). Nothing chooses for you either: the planner does not reorder a join or
+read the right side through its index, and an absent value is not SQL's `NULL` in a group or a join ("Absent
+values in groups and joins" below).
 
 ## The data
 
@@ -42,18 +44,24 @@ db = space.new_database("erp")
 erp_app.seed(db)
 tr = db.new_transaction()
 deals, persons, groups = (tr.get_root_object(name) for name in ("opportunities", "persons", "groups"))
-print(len(deals), "opportunities,", len(persons), "persons,", len(groups), "groups")
+print(len(deals), "opportunities,", len(persons), "persons,", len(groups), "groups;",
+      "persons indexed by", persons.index_names())
 ```
 
 Output:
 
 ```text
-1000 opportunities, 200 persons, 3 groups
+1000 opportunities, 200 persons, 3 groups; persons indexed by ['by_company']
 ```
+
+The seed follows simple rules, which the exercises rely on: opportunity *n* has the stage `("lead", "qualified",
+"proposal")[n % 3]`, the owner `("ann", "bob", "cy")[n % 3]` (so owner and stage go together), the amount
+`1000 + (n * 37) % 9000` (every amount differs) and the contact `n % 200`; person *p* works at company `p % 20`.
 
 ## Grouping and aggregating
 
-`group_by(key, aggregations)` yields one dictionary per group, in first-seen order. The aggregations are
+`group_by(key, aggregations)` yields one dictionary per group, in the order the plan below first met each key:
+that order changes when the plan does, so end with an `order_by` when it matters. The aggregations are
 `Agg.key()` (the group's key), `Agg.count()`, `Agg.sum(path)`, `Agg.avg(path)`, `Agg.min(path)`,
 `Agg.max(path)` and `Agg.collect(path)`:
 
@@ -76,9 +84,13 @@ Output:
 Sort <- Project <- GroupBy <- CollectionScan
 ```
 
+Read the plan from the bottom up. `group_by` groups whatever the read below it yields; it never reads an index to
+form its groups, so with no `where` the read is a full scan, even though an index by stage exists. A `where`
+before it is planned as in chapter 1 (`where(F.stage == "lead").group_by(...)` reads one index group). The
+`Project` renames each group's fields to the names of the mapping, and the `Sort` is the `order_by`.
+
 A group is a row like any other, so a `where` after `group_by` filters groups (SQL's `HAVING`), and
-`order_by` sorts them. Without aggregations, each group is `{"key": k, "items": (...)}`, its items in the order
-the plan read them (here by amount, from the range index):
+`order_by` sorts them. Without aggregations, each group is `{"key": k, "items": (...)}`:
 
 ```python
 big_contacts = (from_collection(deals)
@@ -96,11 +108,14 @@ Output:
 lead [486, 243]
 ```
 
+The items of a group come in the order the plan read them. In the second query the amount index answered
+`amount > 9980` and yields in key order, so deal 486 (9,982) comes before deal 243 (9,991).
+
 ## Joins
 
 `join(other, left_key, right_key, kind)` is an equi-join: it yields `(left, right)` pairs whose keys are equal.
-`kind="left"` keeps a left element without a match, paired with `MISSING`. An opportunity's `contact` is a
-person's `number`:
+`kind` is `"inner"` by default; `kind="left"` keeps a left element without a match, paired with `MISSING`. An
+opportunity's `contact` is a person's `number`:
 
 ```python
 large = from_collection(deals).where(F.amount >= 9950).order_by(F.number)
@@ -108,8 +123,9 @@ pairs = large.join(persons, F.contact, F.number).select(lambda pair: (pair[0].nu
 print(pairs.to_list())
 print(plan_of(pairs))
 
-with_owner = large.join(list(erp_app.USERS), lambda d: d.owner.name.split(":")[1], F(), kind="left")
-print([(d.number, login) for d, login in with_owner.to_list()][:3])
+sales_logins = ["ann", "bob"]                         # Cy is not in sales
+with_seller = large.join(sales_logins, lambda d: d.owner.name.split(":")[1], F(), kind="left")
+print([(d.number, login) for d, login in with_seller.to_list()][:3])
 ```
 
 Output:
@@ -117,18 +133,25 @@ Output:
 ```text
 [(242, 'person 42', 'company 2'), (243, 'person 43', 'company 3'), (486, 'person 86', 'company 6'), (729, 'person 129', 'company 9'), (972, 'person 172', 'company 12')]
 Project <- Join <- Sort <- IndexRange
-[(242, 'cy'), (243, 'ann'), (486, 'ann')]
+[(242, MISSING), (243, 'ann'), (486, 'ann')]
 ```
 
+The second join pairs each deal with its owner's login when that login is in a plain list of the sales team.
+`d.owner` is the handle of the user's cell, and `d.owner.name` is the handle's own name, `"user:cy"`, not the
+user's name: reading it needs no read of the cell (the next section reads the cell). Deal 242 is Cy's, and Cy is
+not in the list, so the left join pairs it with `MISSING`.
+
 The right side can be any source: a collection, a query or a plain list. A join is a hash join: each run reads
-the whole right side once into a table, then streams the left side through it, in the left side's order. It
-does not use the right side's indexes, so filter the right side when you can, and put the smaller side on the
-right.
+the whole right side once into a table in memory, then streams the left side through it, in the left side's
+order. It does not use the right side's indexes, and the planner never swaps the sides: filter the right side
+when you can, and put the smaller side on the right yourself.
 
 ## Following relations
 
 In the plain model a relation is an attribute that names another record: a key (`contact`), or the handle of
-an entity's cell (`owner`). Following it is a read, and the handle reads the entity's **current** value:
+an entity's cell (`owner`). Following it is a read, one per row: `d.owner.get(tr)` reads the cell's value as
+the transaction sees it (its base version, plus what it wrote itself), so a later correction of the user's
+record shows wherever the handle is held:
 
 ```python
 rows = (from_collection(deals).where(F.amount >= 9960).order_by(F.number)
@@ -148,7 +171,10 @@ Output:
 ```
 
 Grouping by the handle groups by entity identity, however often the user's record changes, and an
-`EqualityIndex` on the handle answers "the opportunities of this user" (chapter 3). In the semantic model a
+`EqualityIndex` on the handle answers "the opportunities of this user" (chapter 3). Following a relation row by
+row is SQL's N+1 pattern: one key read per row. Inside a transaction that writes, each read is also a check made
+at commit, and past 1,024 of them on one root the transaction checks the whole root instead
+([chapter 6](06-queries-under-concurrency.md)). In the semantic model a
 relation is declared with its inverse and navigable from both sides; its queries are in the
 [semantic model tutorial](../semantic-model/02-entities-and-relations.md).
 
@@ -171,12 +197,41 @@ Output:
 ['ann', 'bob', 'cy']
 ```
 
+## Absent values in groups and joins
+
+An absent attribute and `None` are two different keys, in a group and in a join, and the aggregates skip both:
+
+```python
+from proto_db import MISSING
+
+rows = [{"k": 1, "x": 5}, {"k": 2}, {"k": 3, "x": None}]
+print("groups:", [group["key"] for group in from_collection(rows).group_by(F.x).to_list()])
+print("aggregates:", from_collection(rows).group_by(lambda row: "all", {
+    "rows": Agg.count(), "sum": Agg.sum(F.x), "avg": Agg.avg(F.x), "values": Agg.collect(F.x)}).first())
+matched = from_collection(rows).join(rows, F.x, F.x, kind="left")
+print("join:", [(left["k"], MISSING if right is MISSING else right["k"]) for left, right in matched.to_list()])
+```
+
+Output:
+
+```text
+groups: [5, MISSING, None]
+aggregates: {'key': 'all', 'rows': 3, 'sum': 5, 'avg': 5.0, 'values': (5,)}
+join: [(1, 1), (2, MISSING), (3, 3)]
+```
+
+SQL puts every `NULL` in one group; here an absent `x` and `x=None` form two. `Agg.count()` counts rows, like
+`COUNT(*)`; `sum`, `avg`, `min`, `max` and `collect` skip absent values and `None`, as SQL skips `NULL`. There is
+no `COUNT(x)`: filter with `where(F.x.not_none())` first. In a join an absent key matches nothing, as in SQL, but
+`None` matches `None`, unlike SQL (and like LINQ to Objects).
+
 ## Exercises
 
 **1.** For each owner, how many opportunities and what total amount? Name each owner by the current name of
 the user.
 
-Solution. Group by the owner's handle, then read each handle's current record:
+Solution. Group by the owner's handle, then read each handle's current record. Owner and stage go together in
+the seed, so the counts and totals are those of "Grouping and aggregating", under the owners' names:
 
 ```python
 per_owner = from_collection(deals).group_by(F.owner, {"owner": Agg.key(), "n": Agg.count(), "total": Agg.sum(F.amount)})
@@ -208,7 +263,8 @@ Output:
 **3.** Which opportunities of 9,500 or more have a contact who works at company 3?
 
 Solution. Filter the right side first, as "Joins" advises: only the persons of company 3 go into the join's
-table, read through the persons' `by_company` index. The last lines close what the chapter opened:
+table, read through the persons' `by_company` index. `order_by` takes a function as well as a path; here it
+sorts the joined rows by their first item. The last lines close what the chapter opened:
 
 ```python
 company_3 = from_collection(persons).where(F.company == "company 3")
@@ -227,10 +283,14 @@ IndexLookup | [(243, 9991, 'person 43'), (483, 9871, 'person 83'), (723, 9751, '
 
 ## What this does not do
 
-* A join is an equi-join: keys equal, nothing else. Its kinds are `"inner"` and `"left"`; for a right join, swap
-  the sides. It reads its right side whole into a table on every run and does not use that side's indexes.
-* `group_by` and the aggregations compute their result each time the query runs, in memory, from the rows the
-  plan below them reads. Nothing keeps a total up to date between runs.
+* A join is an equi-join: keys equal, nothing else (no `<` join). Its kinds are `"inner"` and `"left"`; for a
+  right join, swap the sides; there is no full outer join. It reads its right side whole into a table in memory
+  on every run, does not use that side's indexes, and is never reordered: joining ten deals to a million-row
+  right side reads the million rows.
+* `group_by` and the aggregations compute their result each time the query runs, in memory, from every row the
+  plan below them reads: nothing bounds that memory or spills it to disk, and nothing keeps a total up to date
+  between runs.
+* `group_by` never reads an index to form its groups, and a `where` after it filters groups without an index.
 * A relation in the plain model is a value (a key, a handle) the application follows. Nothing checks that the
   person a `contact` names exists, and nothing finds the opportunities of a person unless an index or a query
   says so. Declared, checked relations with their inverses are the

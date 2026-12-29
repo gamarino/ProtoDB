@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 10-cluster.md, line 199 ----------------------------------------
+# -- 10-cluster.md, line 269 ----------------------------------------
 import os
 import tempfile
 import time
@@ -83,7 +83,7 @@ _expect("""
 voters: ['n0', 'n1', 'n2']
 """)
 
-# -- 10-cluster.md, line 253 ----------------------------------------
+# -- 10-cluster.md, line 336 ----------------------------------------
 def close_deal(k):
     """Set the last closed deal to k on n0: True if acknowledged, False if the outcome is unknown."""
     try:
@@ -104,7 +104,7 @@ assert acknowledged == 10
 print(f"local reads on n1 that missed the commit just acknowledged on n0: {stale} of {acknowledged}")
 _sample()
 
-# -- 10-cluster.md, line 290 ----------------------------------------
+# -- 10-cluster.md, line 382 ----------------------------------------
 def linearizable(database, attempts=10):
     """A transaction that sees every commit acknowledged before this call started."""
     for attempt in range(attempts):
@@ -130,7 +130,7 @@ _expect("""
 linearizable reads that missed it: 0 of 10
 """)
 
-# -- 10-cluster.md, line 333 ----------------------------------------
+# -- 10-cluster.md, line 428 ----------------------------------------
 from proto_db import ProtoConflictError
 
 cy = reader.new_transaction()                     # Cy's snapshot, taken now on n1
@@ -161,7 +161,7 @@ refused: ProtoConflictError
 with Database.run, Cy's root holds the newest value: True
 """)
 
-# -- 10-cluster.md, line 383 ----------------------------------------
+# -- 10-cluster.md, line 480 ----------------------------------------
 def describe(node):
     stats = node.stats()
     return (f"{node.node_id}: voter={node.is_voter} majority={node.majority} of {len(node.voters)} "
@@ -176,7 +176,7 @@ n1: voter=True majority=2 of 3 healthy=True fenced=False tier_failed=False rejoi
 n2: voter=True majority=2 of 3 healthy=True fenced=False tier_failed=False rejoining=False
 """)
 
-# -- 10-cluster.md, line 407 ----------------------------------------
+# -- 10-cluster.md, line 506 ----------------------------------------
 members = sorted(nodes)
 close_deal(3000)
 for node in nodes.values():
@@ -189,7 +189,7 @@ print("n0 persisted every commit it knows:", spaces["n0"].persisted_epoch == spa
 assert spaces["n0"].persisted_epoch == spaces["n0"].committed_epoch
 _sample()
 
-# -- 10-cluster.md, line 442 ----------------------------------------
+# -- 10-cluster.md, line 548 ----------------------------------------
 class NodeCache:
     """A read cache kept by the application on one node: filled on the first read, then trusted."""
 
@@ -223,7 +223,7 @@ a linearizable read answers the last acknowledged commit: True
 and so does every local read on n1 after it: True
 """)
 
-# -- 10-cluster.md, line 495 ----------------------------------------
+# -- 10-cluster.md, line 601 ----------------------------------------
 def close_with_revenue(k):
     try:
         writer.run(lambda tr: (tr.set_root_object("deals_won", k), tr.set_root_object("revenue", 1000 * k)),
@@ -249,7 +249,7 @@ _expect("""
 local reads that saw half a commit: 0 of 20
 """)
 
-# -- 10-cluster.md, line 533 ----------------------------------------
+# -- 10-cluster.md, line 640 ----------------------------------------
 tr = linearizable(reader)                         # n1 now knows every acknowledged commit
 tr.abort()
 before = len(reader.history())
@@ -263,7 +263,7 @@ _expect("""
 versions added by a read-only run: 0 | by a barrier, at least one: True
 """)
 
-# -- 10-cluster.md, line 560 ----------------------------------------
+# -- 10-cluster.md, line 668 ----------------------------------------
 spaces["n2"].close()
 nodes["n2"].stop()
 acknowledged, k = 0, 6000
@@ -278,7 +278,7 @@ _expect("""
 with n2 stopped, 10 commits acknowledged by a majority of 2 | n1 reads the last: True
 """)
 
-# -- 10-cluster.md, line 584 ----------------------------------------
+# -- 10-cluster.md, line 692 ----------------------------------------
 for space in spaces.values():
     space.close()                                     # closing a closed space does nothing
 for node in nodes.values():

@@ -32,10 +32,10 @@ The obvious ways each fail somewhere:
 **The idea, in plain words.** Keep the decision in the database. The database lists, by name, the units of code
 that apply to it. Each unit adds definitions (a method, or a plain value to answer when nothing more specific
 does) under the name of a kind, such as `erp.Opportunity`, without replacing the kind and without touching a
-stored record. Every program computes one order from that list: a unit after the units it depends on, and,
-between two units that do not depend on each other, the order of their names. To answer an attribute, a record
-first looks at what it holds itself, then at the records it was told to fall back on, then at those units'
-definitions, the unit last in the order first. A definition may call the one it replaces, so the second CRM
+stored record. Every program computes the same order from that list: it places the units one at a time, each
+time taking, among the units whose dependencies are all placed already, the one whose name sorts first. To answer
+an attribute, a record first looks at what it holds itself, then at the records it was told to fall back on,
+then at the definitions of the kinds it falls back on, the unit last in the order first. A definition may call the one it replaces, so the second CRM
 module's label is the first one's label plus a few words.
 
 The same "look in the record, then where it falls back" works between records too: a person can fall back on
@@ -53,9 +53,13 @@ the record itself, then its parents in C3 order, then the runtime registry.
 and extends them by inheritance or mixins, which is the subclass way above. Frameworks that extend a model by
 name from modules installed per database (Odoo's model inheritance is one) are the closest likeness: a module
 extends a model it did not declare, after the modules it depends on, and calls the definition it overrides.
-The likeness stops at two places. Here the stored record never changes when a module is installed: no column is
-added, nothing is rewritten. And an old version of the database is read with the modules it listed then, not
-with today's.
+The likeness stops at four places. Here the stored record never changes when a module is installed: no column is
+added, nothing is rewritten, and a module's default is never written into a record, so a query does not see it
+([What this does not do](#what-this-does-not-do)). An Odoo worker reloads its registry by itself after an
+install; here each process reloads when it is told to (example 3). C3 orders records when an attribute is looked
+up, not classes when they are defined, so a hierarchy it cannot order is refused at the lookup (example 3). And
+an old version of the database can be read with the module names it listed then, when the program asks for it
+([As-of reads](#as-of-reads-and-the-modules-of-their-time)).
 
 ## Examples
 
@@ -86,9 +90,10 @@ True False True
 ```
 
 Copying the company's fields into each person would work until the company is corrected: the copy cannot tell
-its own fields from the copied ones. A parent keeps them apart. A miss returns `None`, as for any record; `in`
-searches the parents, and `has_defined_attr` sees only the record's own attributes (which is also all that an
-index or a query reads).
+its own fields from the copied ones. A parent keeps them apart. A miss returns `None`, as for any record, so
+`None` does not tell a missing attribute from a stored `None`; `in` does, and searches the parents.
+`has_defined_attr` sees only the record's own attributes, which is also all that an index or a query reads: a
+query for `city == "Rosario"` does not find Pat through Globex ([What this does not do](#what-this-does-not-do)).
 
 A record may have several parents, and a parent its own. Pat works for Globex and sells in the South region;
 both fall back on the company's defaults. `proto_db.resolution.linearize(record)` answers the order in which
@@ -138,7 +143,13 @@ class Opportunity:
 ```
 
 The class is a container for definitions; it is never instantiated. Opportunities created *before* the module
-is installed get its behaviour as soon as it is. `tr.install_module(name)` installs a module at commit, with
+is installed get its behaviour as soon as it is. A parent may be a record or a registry name, and a record
+created through the semantic model has the registry name of its kind, here `erp.Opportunity`, as an implicit last
+parent, after any parents it lists. That parent is not stored: it comes from the record's type. A plain
+`tr.new_object(...)` with no registry name among its parents never consults the registry. Registry names take
+their place in the C3 order like records, so a parent record that holds a plain `label` hides the kind's `label`
+method: unlike Python, where a class's methods come right after the instance, here every parent's data comes
+first. `tr.install_module(name)` installs a module at commit, with
 the modules it depends on that the database lacks, and `tr.installed_modules()` lists the installed names:
 
 ```python
@@ -158,11 +169,12 @@ def load(tr):
 deal = db.run(load)
 with db.new_transaction() as tr:
     print(tr.installed_modules(), "| has a label:", semantic(tr).get(deal).label is not None)
+    stored_before = tr.get_mutable(deal.name).oid     # the identity of the stored record
 
 db.run(lambda tr: tr.install_module("erp_labels"))
 with db.new_transaction() as tr:
     opportunity = semantic(tr).get(deal)
-    print(tr.installed_modules())
+    print(tr.installed_modules(), "| same stored record:", tr.get_mutable(deal.name).oid == stored_before)
     print(opportunity.label(), "|", opportunity.currency)
 ```
 
@@ -170,13 +182,16 @@ Output:
 
 ```text
 ('base', 'erp_model') | has a label: False
-('base', 'erp_model', 'erp_labels')
+('base', 'erp_model', 'erp_labels') | same stored record: True
 #1 ERP licences (lead) | ARS
 ```
 
-No record was rewritten. The database stores the module **names** and the data; the method exists only in the
-processes that import the module. `base` is the module every list starts with; installing the first module
-added it. A database used from another language maps each module name to that language's own code.
+No record was rewritten: the opportunity's stored record is the one written before the install (a new version
+of a record has a new identity). The database stores the module **names** and the data; the method exists only
+in the processes that import the module. `base` is the module every list starts with; installing the first
+module added it. A program in another language (protoBaseST, the Smalltalk implementation, reads the same
+format) needs its own code for each module name, written by whoever ports the module; nothing checks that it
+answers what the Python code answers.
 
 `erp_crm` depends on `erp_labels`, overrides `label` and calls the definition it overrides with
 `self._super()`; it also replaces the currency default:
@@ -220,7 +235,8 @@ this process:  #1 ERP licences (lead), expected 6000.0 USD
 `self._super().label()` reached `erp_labels`' definition with the same `self`, and `self.currency`, looked up
 from the start, found the newest default, `erp_crm`'s. Only `_super()` starts further down the chain; a name
 asked of `self` is always searched from the top. When several registry names are parents of one another, the
-order is the C3 linearization of example 1.
+order is the C3 linearization of example 1, and `_super()` follows it: first the older extensions of the same
+name, then the next names in that order, as Python's `super()` follows the method resolution order.
 
 ### 3. At an edge: another process, and an explicit reload
 
@@ -252,10 +268,16 @@ ProtoValidationError: Database 'erp': registry built for modules ['base', 'erp_m
 after the reload: #1 ERP licences (lead), expected 6000.0 USD
 ```
 
-Transactions already running keep the registry they started with, and a rebuild never happens between two
-lines of a running program: a mismatch is an error, and `ObjectSpace.reload_registry(database)` rebuilds when
-the process is ready (after deploying the new module's code). A process that cannot import a listed module
-still reads data, and fails at the first lookup that needs the module, naming it.
+A transaction that was already running in the other process when `erp_crm` was installed keeps the registry
+it started with, and still commits: an install never conflicts with other transactions. A transaction started
+after the install refuses every lookup that reaches the registry, a miss included: only the attributes a record
+holds itself are answered. A rebuild never happens between two lines of a running program: a mismatch is an
+error, and `ObjectSpace.reload_registry(database)` rebuilds when the process is ready. Nothing tells a process
+that another one installed a module; the error is the signal. A fleet of processes, such as the workers of a web
+server, is updated in three steps: deploy the module's code to every process, install the module from one, then
+make every process reload (call `reload_registry`, or restart it). A worker that meets the error before its turn
+can reload and retry the request. A process that cannot import a listed module still reads the attributes records
+hold, and fails at the first lookup that reaches the registry, naming the module.
 
 The second edge is a hierarchy C3 cannot order. One record lists Globex before the region, another lists them
 the other way round, and a third falls back on both. No single order keeps both promises:
@@ -283,11 +305,11 @@ ProtoValidationError: Inconsistent parent hierarchy
 The record is built; the lookup is refused, naming the records it cannot order. An attribute is never looked up
 in some arbitrary order. The same holds for registry names whose extensions declare parents of one another.
 
-## As-of reads use the modules of their time
+## As-of reads, and the modules of their time
 
-A version of the database records the modules installed then. Reading an old version through today's modules
-would mix old data with new rules. A record read from a snapshot resolves with the database's current modules,
-unless it is read inside `with snapshot:`, where the snapshot's objects resolve with the registry of their
+A version of the database records the names of the modules installed then. Reading an old version through
+today's modules would mix old data with new rules. By default a record read from a snapshot resolves with the
+database's current modules. Inside a `with snapshot:` block, lookups resolve with the registry of the snapshot's
 own version; a semantic session over a snapshot always does:
 
 ```python
@@ -308,13 +330,23 @@ a semantic session over the snapshot: #1 ERP licences (lead)
 ```
 
 The block is explicit on purpose: an as-of read for one report never switches the rest of the process to old
-behaviour.
+behaviour. What counts is where the attribute is looked up, not where the record was read: a record read before
+the block resolves with the old modules inside it. The block holds for the running thread or `asyncio` task
+(Python's `contextvars`): another thread reading the same snapshot at the same moment resolves with today's
+modules, unless it was started inside the block and inherited its context, as threads do by default on
+free-threaded Python 3.14.
+
+The modules of their time are **names**. The code that runs is the code the process imported: if a module's code
+changed since that version was written (as in [The copy that drifts](#the-copy-that-drifts), below), the old
+version runs the new code under its old list. To keep the old behaviour available, change it in a new module
+that extends the old one, not in the old module's code.
 
 ## Ask the database
 
 Which modules apply, in which order, and which one answers a name: a transaction answers all three.
 `tr.installed_modules()` is the list as stored, in the order the modules were installed. `tr.registry` is the
-runtime registry built from it: `registry.key` is the load order, `registry.depends_of(module)` the
+runtime registry built from it: `registry.key` is the load order (read the attribute's name as "the module
+names in load order"), `registry.depends_of(module)` the
 dependencies a module's code declares, `registry.source_of(module)` the Python module that declared it, and
 `registry.chain(name)` the extensions of a registry name, each with its `module` and its `definitions` (a
 mapping from each name to its kind and its value; the kind is `"method"`, `"data"` for a data default, or
@@ -395,11 +427,41 @@ finance-first | installed: ('erp_finance', 'erp_export') | load order: ('erp_exp
 export-first | installed: ('erp_export', 'erp_finance') | load order: ('erp_export', 'erp_finance') | currency: EUR
 ```
 
-The installed lists differ and the load order does not. The two modules waited for nothing but `erp_model`, so
-they are placed in the order of their names, `erp_export` before `erp_finance`, and `erp_finance`, loaded last,
-answers first: euros in both databases. That is a **tie**, and it is broken by the names alone, in code-point
-order (an upper-case letter sorts before a lower-case one). No team chose it. If one module's definition must
-win over another's, it must depend on the other, as `erp_crm` depends on `erp_labels`.
+The installed lists differ and the load order does not. The two modules waited for nothing but `erp_model`: once
+it is placed both are ready, and the one whose name sorts first, `erp_export`, is placed first. `erp_finance`,
+loaded last, answers first: euros in both databases. That is a **tie**, two modules that define the same name
+and do not depend on each other, and no team chose its outcome. Names are compared in code-point order (an
+upper-case letter sorts before a lower-case one).
+
+It is not simply "the name that sorts last wins". A module waits for its dependencies, whatever its name. Add
+`erp_audit`, whose name sorts before both, which depends on `erp_finance` and knows nothing of `erp_export`:
+
+```python
+write_module("erp_audit", '''
+    from proto_db.registry import module
+    audit = module("erp_audit", depends=("erp_finance",))
+    @audit.extends("erp.Opportunity")
+    class Opportunity:
+        currency = "CHF"
+''')
+audit_db = teams.new_database("audit")
+for module_name in ("erp_export", "erp_audit"):
+    audit_db.run(lambda tr: tr.install_module(module_name))
+tr = audit_db.new_transaction()
+print("load order:", tr.registry.key[2:], "| currency:", tr.new_object(parents=("erp.Opportunity",)).currency)
+tr.abort()
+```
+
+Output:
+
+```text
+load order: ('erp_export', 'erp_finance', 'erp_audit') | currency: CHF
+```
+
+`erp_audit` could not be placed before `erp_finance`, and by then `erp_export` was placed, so `erp_audit` is loaded
+last and wins over `erp_export`, a module it never named. Who wins a tie depends on the names and on every
+dependency of both modules. If one module's definition must win over another's, it must depend on the other, as
+`erp_crm` depends on `erp_labels`.
 
 ## The copy that drifts
 
@@ -478,9 +540,9 @@ least shows every module that defines it.
 
 ## Exercises
 
-**1.** For the opportunity `deal` of the main database, which module's definition answers `currency`, and which
-answers `label`? Answer from `tr.registry.chain("erp.Opportunity")`: the first extension, in chain order, whose
-`definitions` hold the name.
+**1.** For the opportunity `deal` of the main database, which holds neither `currency` nor `label` itself and has
+no parent record, which module's definition answers `currency`, and which answers `label`? Answer from
+`tr.registry.chain("erp.Opportunity")`: the first extension, in chain order, whose `definitions` hold the name.
 
 Solution.
 
@@ -503,8 +565,10 @@ label -> erp_crm
 title -> erp_model
 ```
 
-`title` is a field `erp_model` declares (a definition of kind `"descriptor"`); a deal's stored record holds its
-value, which answers before any module's definition (exercise 3).
+The helper reads the registry only, so it names the module whose definition applies when nothing comes before
+it. `title` shows the difference: it is a field `erp_model` declares (a definition of kind `"descriptor"`), but a
+deal's stored record holds its value, which answers before any module's definition (exercise 3). For a record
+that holds the name, or has a parent record that does, the helper's answer is not the one the record gives.
 
 **2.** Install only `erp_crm` into a new database of the `teams` space, and print what it installed.
 
@@ -529,14 +593,21 @@ before them all.
 
 **3.** Can a module change what a record holds itself? Build, in the main database, a record whose parent is
 `erp.Opportunity` and which holds its own `currency`, "CLP", and print its currency and its label's currency.
+Then put it in a list with a record that holds no currency, and ask a query for the deals in US dollars.
 
 Solution.
 
 ```python
+from proto_db import F, from_collection
+
 with db.new_transaction() as tr:
     chilean = tr.new_object(parents=("erp.Opportunity",), number=2, title="Mine", stage="lead",
                             expected=Decimal("10"), currency="CLP")
     print(chilean.currency, "|", chilean.label())
+    plain = tr.new_object(parents=("erp.Opportunity",), number=3, title="Plain", stage="lead")
+    both = tr.new_list().append_last(chilean).append_last(plain)
+    print("plain.currency:", plain.currency, "| query currency == 'USD':",
+          [d.number for d in from_collection(both).where(F.currency == "USD").to_list()])
 
 space.close()
 other.close()
@@ -549,43 +620,64 @@ Output:
 
 ```text
 CLP | #2 Mine (lead), expected 10 CLP
+plain.currency: USD | query currency == 'USD': []
 ```
 
 A record's own attributes come first: `erp_crm`'s "USD" is a default for records that hold no currency, never a
-change of one that does. A module adds behaviour and defaults; it never rewrites data.
+change of one that does. A module adds behaviour and defaults; it never rewrites data. And a default is not
+data: `plain` answers "USD", but the query, which reads only what records hold, finds no deal in US dollars.
 
 ## What this does not do
 
-* **A module cannot change structure.** A later module may add elements, change labels, meanings and defaults,
-  and add rules. It may not change an element's kind, its value type, a relation's target or cardinality, or a
-  role's binding: that is refused at installation, and needs a new element and a migration
-  ([what a module cannot change](semantic-model/06-schema-evolution.md), in the semantic model tutorial).
-* **No uninstall.** Installing is additive and permanent: a module evolves through a new version of its code or
-  through a module that extends it ([decisions](../decisions.md), D70).
-* **The code is not in the database.** The database stores module names. Every process that reads it must be
-  able to import every listed module, with the same declarations; a process that cannot fails at the first
-  lookup that needs the module, and one whose code declares a module differently from the stored catalog is
-  refused with `ProtoValidationError`. Deploy a module's code everywhere before installing it.
-* **Ties are decided by names.** Two modules that do not depend on each other and define the same name have not
-  agreed on anything: the one whose name sorts last wins, silently. Make the order explicit with a dependency.
+* **Queries and indexes see only what a record holds.** An attribute a record inherits from a parent, and a default
+  a module adds, answer when the attribute is asked of the record, but an index and a query read only the record's
+  own attributes (exercise 3; [decision D62](../decisions.md)). Store an attribute you need to query in the record
+  itself, for instance by writing the default when the record is created.
+* **A module cannot change structure.** A later module of the semantic model may add fields and relations, change
+  labels, meanings and defaults, and add rules. It may not turn a field into a relation, change the type of a
+  field's values, change which kind a relation points to or how many records it allows, or change which kind a role
+  of a relationship refers to: that is refused at installation, and needs a new field and a migration ([what a
+  module cannot change](semantic-model/06-schema-evolution.md), in the semantic model tutorial).
+* **No uninstall.** Installing is additive and permanent: a module evolves through a new version of its behaviour
+  (its methods, which are not stored) or through a module that extends it ([decisions](../decisions.md), D70). A
+  change to the semantic declarations of an installed module is refused when a process opens the database ("module
+  evolution is designed, not built", ruling R263; [semantic chapter
+  5](semantic-model/05-modules-and-composition.md#what-this-does-not-do)).
+* **The code is not in the database.** The database stores module names. Every process that reads it must be able to
+  import every listed module; a process that cannot fails at the first lookup that reaches the registry. What the
+  semantic model of chapter 3 declares is compared with the catalog stored at installation: a process whose module
+  declares a field, a relation or a kind differently is refused with `ProtoValidationError`, naming the element.
+  Methods and data defaults are not compared. Two processes that run different code under one module name answer
+  differently, and nothing detects it ([The copy that drifts](#the-copy-that-drifts) changes a method in place).
+  Deploy one version of a module's code everywhere before installing it, and keep track of which version each
+  process runs. `importlib.reload`, used in this chapter to keep every step in one program, leaves objects made by
+  the old code in use; restarting a process is the safer way to change its code.
+* **Ties are decided by names and dependencies, not by a choice.** Two modules that do not depend on each other and
+  define the same name have not agreed on anything: the load order decides, silently, and the winner is not always
+  the one whose name sorts last ([Ask the database](#ask-the-database)). Make the order explicit with a dependency.
 * **No automatic reload.** A process that started before an install keeps its registry until
-  `ObjectSpace.reload_registry(database)` is called, and refuses to resolve in between.
+  `ObjectSpace.reload_registry(database)` is called, and refuses to resolve in between; nothing notifies it (example
+  3 gives the steps for a fleet of processes).
+* **The cost of a lookup is not measured.** An attribute a record does not hold walks its parents and the chains of
+  its kinds; the order is computed once per list of parents and cached, but no latency figure of this release is
+  published ([decision D62](../decisions.md)).
 * **Nothing detects a copied definition.** The registry orders definitions; it does not compare them.
 
 ## What to take away
 
 * A record answers an attribute from itself first, then its parents in C3 order, then the runtime registry of
-  the database's installed modules.
+  the database's installed modules; queries and indexes read only what it holds itself.
 * A module adds methods and defaults to a kind it did not declare, without editing that kind's module and
   without rewriting a stored record; `_super()` reaches the definition it overrides.
 * The database stores the module names; the load order is computed from them and their dependencies, never from
-  the order of installation, and ties go by name.
+  the order of installation. Between modules that do not depend on each other, the outcome is not chosen by
+  anyone: make it explicit with a dependency.
 * A process with an outdated list refuses to resolve until it reloads; an old version is read with the modules
   of its time when asked to.
 * Call a definition from another module instead of copying it: a copy drifts and nothing reports it.
 
-Depth: [extensible models](../source/tutorials/extensible-models.rst) (catalog objects, data defaults
-overridden by the catalog and by instances, C3 shown on a diamond, every error the registry raises, what is
+Depth: [extensible models](../source/tutorials/extensible-models.rst) (catalog objects, the one record the
+database keeps for each kind, whose data overrides the modules' defaults; C3 shown on a diamond, every error the registry raises, what is
 never persisted), [the registry in the design guide](../source/design-guide/registry.rst), and
 [modules and composition in the semantic model tutorial](semantic-model/05-modules-and-composition.md).
 

@@ -422,13 +422,14 @@ counts it. The catalog says which of its rules are enforced: the next section as
 
 ## Ask the database
 
-The catalog answers, from the database alone, what a kind of thing is. `s.describe(type)` returns the
-composed description of one type as plain data: its meaning, its attributes (fields, computed attributes,
-relations), its rules and which module declared each; `s.catalog()` returns the whole description, with the
-modules installed. Each rule states its level. A **structural** rule is enforced: the write that would break it
-is refused, so every stored entity satisfies it. The invariant on the probability and each `required` field
-are structural. The other levels (`described`, the default, then `warned` and `audited`) never refuse a write:
-they describe the rule, or report its violations. The semantic model tutorial covers them:
+The catalog answers, from the database alone, what a kind of thing is. `s.describe(type)` returns the composed
+description of one type as plain data: its meaning, its attributes (fields, computed attributes, relations), its
+rules and which module declared each; `s.catalog()` returns the whole description, with the modules installed.
+Each rule states its level. A **structural** rule is enforced: a write through the semantic session that would
+break it is refused. A raw write of the stored record (`tr.set_mutable`) is not checked ([semantic chapter
+4](semantic-model/04-validation-and-intents.md#what-is-not-checked)). The invariant on the probability and each
+`required` field are structural. The other levels (`described`, the default, then `warned` and `audited`) never
+refuse a write: they describe the rule, or report its violations. The semantic model tutorial covers them:
 
 ```python
 tr = model.new_transaction()

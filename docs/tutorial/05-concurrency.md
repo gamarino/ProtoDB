@@ -174,6 +174,7 @@ the opportunities and then touches no deal conflicts with no change of a deal. A
 (`tr.new_dictionary()`, or one kept from another transaction) and assigned to the root carries no notes: it
 **replaces** the root as a whole, and example 3 shows what that costs.
 
+<!-- glossary-ok: term -->
 **Its name.** What an operation saw of its base, which must still hold at commit, is a
 [precondition](glossary.md). The change it wants to make, recorded as data, is an [intention](glossary.md).
 The part of the state one precondition protects (a key, a cell, an element, the group of an index key, a range

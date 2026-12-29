@@ -301,13 +301,14 @@ valid. The new pages are `docs/tutorial/00-the-ideas.md`, `docs/tutorial/glossar
 
 - **The learner review covers chapters 0 to 5 of the complete tutorial** and the two comparison pages, not chapters 6
   to 11, the queries tutorial or the semantic chapters' new sections. Those were checked by their writers against the
-  code and by the guards, not by readers; a second review round is the next step.
+  code and by the guards, not by readers; a second review round is the next step. *Done in the follow-up (section
+  10).*
 - **No concept guide beside chapter 0.** protoBaseST has seven concept pages; chapter 0 states the eight ideas on one
   page, and the semantic tutorial's chapter 0 does the same for the model. A page per idea was judged more than a
   newcomer needs before chapter 1.
 - **The semantic glossary is not guarded for order.** The complete tutorial's glossary is; the semantic tutorial's
   glossary has a different format (headings, not a table) and its chapters were not audited for terms used early.
-  Extending `tests/docs/test_tutorial_glossary.py` to it is a separate task.
+  Extending `tests/docs/test_tutorial_glossary.py` to it is a separate task. *Done in the follow-up (section 10).*
 - **The queries tutorial has no "Ask the database" or "The copy that drifts" part.** Its chapters are deep
   references on one subject each; they gained the problem, exercises and limits (5.3), not the full shape.
 - **Chapter 15 of the semantic tutorial is untouched** (section 6), and so is 15a.
@@ -318,7 +319,7 @@ valid. The new pages are `docs/tutorial/00-the-ideas.md`, `docs/tutorial/glossar
 - **A gap in the code found while writing** (semantic chapter 3, "What this does not do"): a maintained aggregate
   whose condition or term reads through a member's relation (`contact.company`) is accepted, and its stored total does
   not move when the related entity changes; the unmaintained form of the same aggregate does. The chapter states it;
-  a guard in the code is left to the maintainer.
+  a guard in the code is left to the maintainer. *Fixed in the follow-up (section 10, decision D150).*
 
 ## 9. Review of the work
 
@@ -351,3 +352,28 @@ Verification, at `f661b85`, with the free-threaded CPython 3.14.6 of the maintai
   worktree);
 - the full suite (`tests/unit tests/property tests/conformance tests/docs tests/contracts tests/static
   tests/integration/test_examples.py`): 9643 passed, 6 skipped, 6 xfailed, in 34 minutes.
+
+## 10. Follow-up (2026-12-29)
+
+Four items section 8 left, done on this branch after `07665f9`:
+
+1. **The code gap is closed (decision D150).** Composition refuses a maintained aggregate whose term or `where`
+   reads beyond its member: a path through a role bound by identity or lineage, or an aggregate or a `via` evaluated
+   on the member, directly or through computed attributes (`compose._beyond_member`). The message names the path and
+   the ways out (keep the value on the member, or `maintained=False`); a version-bound role is still read through.
+   Tests first reproduced the stale total (`tests/unit/test_semantic_compose.py`, the module `acme_through_role`).
+   Semantic chapter 3 shows the refusal with `examples/tutorial/erp_customer_pipeline.py`, a module that never
+   installs. D150 was numbered to avoid the parallel branch's D112 onward and may be renumbered at merge.
+2. **The ERP enforces its deal stages.** `erp_model` declares `stage` with the named, enforced enumeration
+   `erp.Stage`. The chapters that discussed stages show the refusal (complete 3; semantic 0, 1, 2a, 8, 13, 14a, 15);
+   a membership's `role` is now the example of a list that is only described. Chapter 15 changed only where its
+   outputs and the sentences about the stages required it.
+3. **The second review round**, of chapters 6 to 11, the queries tutorial and the semantic chapters' limits, is in
+   `docs/tutorial/reviews/2026-12-second-round.md`: four readers (two newcomers, two experts), 490 findings, each
+   disposed of, the reports verbatim, and the code behaviours the review uncovered (listed there for the maintainer;
+   none was changed in the library).
+4. **The semantic glossary is guarded for order** by `tests/docs/test_semantic_glossary.py`, the complete
+   tutorial's guard adapted to a heading-per-term glossary (the first `Taught in` link names the chapter; chapters
+   follow file-name order, so `01a` comes after `01`; the text of a link to a chapter is not prose). The chapters it
+   flagged were fixed: a glossary chapter corrected where an earlier chapter really teaches the term, a forward use
+   reworded in plain words, or an ordinary English word escaped.

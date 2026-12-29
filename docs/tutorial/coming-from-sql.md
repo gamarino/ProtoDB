@@ -59,7 +59,7 @@ when history is never erased, and when the database is a library inside the prog
 | Advisory locks, for work outside the database [S2] | A lock cell: a mutable cell with an owner and an expiry ([the concurrency tutorial](../source/tutorials/concurrency.rst), "Lock cells") | A convention built from ordinary cells, not an engine feature. |
 | `CREATE INDEX` on a table | `collection.add_index(EqualityIndex(...))`, `RangeIndex`, `VectorIndex`: an [index](glossary.md) is part of the collection, and each change of the collection updates it in the same step ([chapters 4](04-indexes-and-queries.md) and [9](09-vector-search.md)) | Every version of a collection has its own consistent index, so an [as-of read](glossary.md) uses the indexes of that time. |
 | `EXPLAIN`: the plan the planner chose and its estimated cost [S3] | `explain()`: the [query plan](glossary.md) as a dictionary, with the index read and the [planner](glossary.md)'s estimate of rows and cost ([chapter 4](04-indexes-and-queries.md)) | The plan also decides which conflict units a query declares ([chapter 5](05-concurrency.md)). This page shows no equivalent of `EXPLAIN ANALYZE`. |
-| `UNIQUE` constraint | `EqualityIndex(..., unique=True)`: a [unique index](glossary.md) ([chapter 5](05-concurrency.md)) | A duplicate in one transaction is refused at once (`ProtoValidationError`); a duplicate written by a concurrent transaction is a conflict, even when neither read first, and its retry is refused. |
+| `UNIQUE` constraint | `EqualityIndex(..., unique=True)`: a [unique index](glossary.md) ([chapter 5](05-concurrency.md)) | A duplicate in one transaction is refused at once (`ProtoValidationError`); a duplicate written by a concurrent transaction is a conflict, even when neither read first, and its retry is refused. The semantic model has no uniqueness rule on an entity's field ([semantic 1a](semantic-model/01a-your-first-model.md#what-this-does-not-do)). |
 | `NOT NULL`, `CHECK`, domain constraints | Nothing for plain records. The [semantic model](glossary.md) declares required fields, enumerations and rules, checked at commit ([chapter 3](03-modelling.md), [semantic chapters 4](semantic-model/04-validation-and-intents.md) and [10](semantic-model/10-rules-and-reports.md)) | |
 | DDL and the information schema | No schema for plain records. A [registry module](glossary.md) of the semantic model, installed into the database, writes its description, the [catalog](glossary.md), where any program reads it ([chapter 3](03-modelling.md), [semantic chapter 1](semantic-model/01-declaring-a-model.md)) | The catalog also carries each element's meaning and unit, which an information schema does not. |
 | Schema migrations (`ALTER TABLE`, a migration tool such as Alembic) | Adding: a new module, audited against the stored data before it takes effect ([semantic chapter 6](semantic-model/06-schema-evolution.md)). Renaming or retyping: a declared migration, converted on read, with an optional idempotent backfill ([semantic chapter 11](semantic-model/11-migrations.md)) | No stored record is rewritten by a rename. A structural change a module cannot make in place is refused at installation. A renamed record type keeps loading through `__type_aliases__`. |
@@ -69,28 +69,32 @@ when history is never erased, and when the database is a library inside the prog
 | Temporal tables (SQL:2011 system versioning, `FOR SYSTEM_TIME AS OF` [S4]) | Every committed version is readable: `history()` and `snapshot_at` ([chapter 6](06-time.md)); valid time ("in force from a date") in the semantic model's `valid_at` ([semantic chapter 13a](semantic-model/13a-identity-and-valid-time.md)) | MariaDB can prune system-versioned history with `DELETE HISTORY` [S4]; `proto_db` never drops a version. Whether PostgreSQL's core offers system-versioned tables is **(not verified)** here. |
 | `LIMIT ... OFFSET` pages, or a cursor held open on the server | A [pager](glossary.md) bound to one version, resumable from a token by another request ([chapters 4](04-indexes-and-queries.md) and [6](06-time.md)) | No row repeats or is skipped while others commit, and nothing is held open. |
 | SQL | No SQL. A LINQ-style front end in Python (`from_collection(...).where(...).order_by(...)`, `group_by`, `join`, `select`) ([chapter 4](04-indexes-and-queries.md), [the queries tutorial](queries/02-aggregates-and-joins.md)); JSON query trees over the semantic model ([semantic chapters 2](semantic-model/02-entities-and-relations.md) and [2a](semantic-model/02a-query-reference.md)) | Queries are Python objects in the program, not text sent to a server. A query tree is JSON, so another program or an agent can send it. |
-| Many clients over the network, users, roles, `GRANT` | A library in your process. Several processes on one host share a directory through an advisory file lock; several machines, through a [cluster](glossary.md) ([chapters 1](01-first-database.md), [7](07-durability-and-operations.md) and [10](10-cluster.md)) | No wire protocol, no client drivers for other languages, and no access control: who may read what is the application's decision ([objects across transactions](../source/objects-across-transactions.rst), "No access policy"). |
+| Many clients over the network, users, roles, `GRANT` | A library in your process. Several processes on one host share a directory through an advisory file lock; several machines, through a [cluster](glossary.md) ([chapters 1](01-first-database.md), [7](07-durability-and-operations.md) and [10](10-cluster.md)) | No wire protocol, no client drivers for other languages, and no access control: who may read what is the application's decision ([objects across transactions](../source/objects-across-transactions.rst), "No access policy"). In a cluster the nodes talk over plain TCP, with no authentication or encryption ([chapter 10](10-cluster.md)). |
 | `synchronous_commit`, fsync settings | [Durability modes](glossary.md) of `FileStorage`: `fsync` (default), `flush`, `none` ([chapter 7](07-durability-and-operations.md)) | |
 | Write-ahead log, crash recovery, point-in-time recovery | No log to replay: a commit is published by atomically replacing one root file, and a crash leaves the last published commit ([chapter 7](07-durability-and-operations.md)) | Point-in-time reads need no recovery: the past versions are in the space. |
 | Backups (`pg_dump`, base backups) | A copy of the closed space directory, checked with `proto_db.tools.verify` ([chapter 7](07-durability-and-operations.md)) | No backup tool beyond the copy and the verifier. |
-| Streaming replication, read replicas | A cluster: commits ordered by agreement among voting nodes and durable on a majority; a [local read](glossary.md) may lag, a [linearizable read](glossary.md) pays a commit ([chapter 10](10-cluster.md)) | The cluster is new and has no production history. |
+| Streaming replication, read replicas | A cluster: commits ordered by agreement among voting nodes and durable on a majority; a [local read](glossary.md) may lag, a [linearizable read](glossary.md) pays a commit ([chapter 10](10-cluster.md)). The nodes share an object store (S3 or Google Cloud Storage), written off the commit path | The cluster is new and has no production history. |
 
 ## What a SQL or ORM user will miss
 
 - **SQL itself**, and everything that speaks it: reporting and BI tools, notebooks, `psql`, drivers for every
-  language, and people who already know it. `proto_db` is read and written from Python (the Smalltalk implementation
-  of the format cannot open the current format yet, [chapter 7](07-durability-and-operations.md)).
-- **Declarative integrity in the plain model**: foreign keys and `CHECK` constraints that the server enforces whatever
-  the client does. In `proto_db` they come with the semantic model, or from the application.
+  language, and people who already know it. `proto_db` is read and written from Python, and from Smalltalk by
+  protoBaseST, which reads and writes the spaces of `2.0.0rc6` but not the writes of the semantic model ([chapter
+  7](07-durability-and-operations.md)).
+- **Declarative integrity in the plain model**: foreign keys and `CHECK` constraints that the server enforces
+  whatever the client does. In `proto_db` they come with the semantic model, which checks the writes made through
+  it, not a raw write of a stored record ([semantic chapter
+  4](semantic-model/04-validation-and-intents.md#what-is-not-checked)), or from the application.
 - **Access control**: users, roles, grants, row-level security.
 - **Deleting data for good.** A right-to-erasure request needs another mechanism, such as encryption with a key held
   outside the database ([chapter 6](06-time.md)).
 - **A mature optimizer** with table statistics, many join algorithms and decades of tuning; online DDL; monitoring,
-  administration and backup tools; and the scale, production record and ecosystem of PostgreSQL. `proto_db` makes
-  no claim of comparable scale.
+  administration and backup tools; and the scale, production record and ecosystem of PostgreSQL. `proto_db` makes no
+  claim of comparable scale.
 - **Pessimistic locking**, when a workload really needs writers to queue rather than retry: one hot unit written by
   many transactions commits one per attempt ([chapter 5](05-concurrency.md), "What this does not do").
-- **Space that is reclaimed.** A `proto_db` space only grows; there is no compaction ([chapter 2](02-values-and-collections.md)).
+- **Space that is reclaimed.** A `proto_db` space only grows; there is no compaction ([chapter
+  2](02-values-and-collections.md)).
 
 ## What `proto_db` tries instead
 

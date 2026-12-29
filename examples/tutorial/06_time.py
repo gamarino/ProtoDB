@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 06-time.md, line 56 ----------------------------------------
+# -- 06-time.md, line 61 ----------------------------------------
 import datetime as dt
 import time
 
@@ -63,7 +63,7 @@ erp_app.seed(db)
 
 def work_on(number, stage, who, **changes):
     erp_app.advance(db, number, stage, who, **changes)
-    time.sleep(0.01)                                  # commits get distinct timestamps on a fast machine
+    time.sleep(0.01)                                  # so that no two commits share a timestamp (see below)
 
 before_week = dt.datetime.now(dt.timezone.utc)
 time.sleep(0.02)
@@ -79,7 +79,7 @@ _expect("""
 7 versions: [6, 5, 4, 3, 2, 1, 0]
 """)
 
-# -- 06-time.md, line 96 ----------------------------------------
+# -- 06-time.md, line 101 ----------------------------------------
 def as_of(moment):
     """The database as it was at ``moment``."""
     for entry in db.history():                        # newest first
@@ -98,7 +98,7 @@ mid-week: [('lead', 333, 1807710), ('lost', 1, 1148), ('proposal', 333, 1795500)
 before:   [('lead', 334, 1808821), ('proposal', 333, 1795500), ('qualified', 333, 1783179)]
 """)
 
-# -- 06-time.md, line 127 ----------------------------------------
+# -- 06-time.md, line 134 ----------------------------------------
 def audit(deal):
     """Every version of an opportunity, oldest first: (stage, amount, changed_by)."""
     trail = []
@@ -118,7 +118,7 @@ _expect("""
 ('won', 7500, 'bob')
 """)
 
-# -- 06-time.md, line 154 ----------------------------------------
+# -- 06-time.md, line 161 ----------------------------------------
 with db.new_transaction() as tr:
     tr.set_mutable("user:ann", tr.get_mutable("user:ann").with_(name="Ann Lee-Smith"))
 
@@ -130,9 +130,11 @@ _expect("""
 owner now: Ann Lee-Smith | before the week: Ann Lee
 """)
 
-# -- 06-time.md, line 180 ----------------------------------------
+# -- 06-time.md, line 187 ----------------------------------------
+OPEN = ["lead", "qualified", "proposal"]                # neither won nor lost
+
 def top_open(source):
-    return (from_collection(source).where(F.stage != "won")
+    return (from_collection(source).where(F.stage.in_(OPEN))
             .order_by(F.amount, descending=True).then_by(F.number))
 
 def offset_page(k, size=250):
@@ -150,9 +152,9 @@ _expect("""
 500 rows in two offset pages; 40 of the first 500 never shown
 """)
 
-# -- 06-time.md, line 207 ----------------------------------------
+# -- 06-time.md, line 216 ----------------------------------------
 with db.new_transaction() as tr:
-    pager = tr.pager("opportunities", where=[["stage", "!=", "won"]], order_by=[("amount", True), "number"],
+    pager = tr.pager("opportunities", where=[["stage", "in", OPEN]], order_by=[("amount", True), "number"],
                      page_size=250)
     report = [d.number for d in pager.page(0)]
     token = pager.token()
@@ -166,10 +168,10 @@ for k in range(1, resumed.pages):
     report += [d.number for d in resumed.page(k)]
 print(len(report), "rows,", len(set(report)), "distinct,", rows_at_start, "at the start")
 _expect("""
-959 rows, 959 distinct, 959 at the start
+958 rows, 958 distinct, 958 at the start
 """)
 
-# -- 06-time.md, line 239 ----------------------------------------
+# -- 06-time.md, line 250 ----------------------------------------
 with db.new_transaction() as tr:
     ref = tr.snapshot_ref                             # bytes: keep them anywhere
 
@@ -177,16 +179,16 @@ for number in report[40:45]:
     erp_app.advance(db, number, "won", "bob")
 
 again = db.snapshot_at(ref)
-open_then = from_collection(again.get_root_object("opportunities")).where(F.stage != "won").count()
+open_then = from_collection(again.get_root_object("opportunities")).where(F.stage.in_(OPEN)).count()
 with db.new_transaction() as tr:
-    open_now = from_collection(tr.get_root_object("opportunities")).where(F.stage != "won").count()
+    open_now = from_collection(tr.get_root_object("opportunities")).where(F.stage.in_(OPEN)).count()
 print(type(ref).__name__, "| opened version", again.version, "while the newest is", db.history()[0].version,
       "| open then:", open_then, "| open now:", open_now)
 _expect("""
-bytes | opened version 87 while the newest is 92 | open then: 919 | open now: 914
+bytes | opened version 87 while the newest is 92 | open then: 918 | open now: 913
 """)
 
-# -- 06-time.md, line 272 ----------------------------------------
+# -- 06-time.md, line 284 ----------------------------------------
 entries = db.history()
 newest, oldest = entries[0], entries[-1]
 print("versions:", len(entries), "| newest:", newest.version, "| oldest:", oldest.version,
@@ -201,7 +203,15 @@ ordered in time: True
 the snapshot reads version 92 | same moment: True | reopened from its ref: 92
 """)
 
-# -- 06-time.md, line 294 ----------------------------------------
+# -- 06-time.md, line 318 ----------------------------------------
+with db.new_transaction(attribution={"agent": "ann", "activity": "price review"}) as tr:
+    tr.set_root_object("reviewed", "the prices of December")
+print([entry.attribution for entry in db.history()[:2]])
+_expect("""
+[{'agent': 'ann', 'activity': 'price review'}, None]
+""")
+
+# -- 06-time.md, line 336 ----------------------------------------
 def changes_of(number):
     """[(version, stage, changed_by)] for every version in which deal ``number`` changed, oldest first."""
     found, last = [], None
@@ -223,7 +233,7 @@ _expect("""
 (4, 'won', 7500, 'bob')
 """)
 
-# -- 06-time.md, line 330 ----------------------------------------
+# -- 06-time.md, line 372 ----------------------------------------
 with db.new_transaction() as tr:
     tr.set_root_object("audit", tr.new_list())
 
@@ -253,14 +263,14 @@ chain:       [('lead', 'import'), ('qualified', 'ann'), ('lost', 'bob'), ('propo
 history:     [('lead', 'import'), ('qualified', 'ann'), ('lost', 'bob'), ('proposal', 'ann')]
 """)
 
-# -- 06-time.md, line 385 ----------------------------------------
+# -- 06-time.md, line 429 ----------------------------------------
 deal = as_of(mid_week).get_root_object("opportunities").get_at(4)
 print("deal 4 at mid-week:", deal.stage, "by", deal.changed_by)
 _expect("""
 deal 4 at mid-week: lost by cy
 """)
 
-# -- 06-time.md, line 398 ----------------------------------------
+# -- 06-time.md, line 442 ----------------------------------------
 with db.new_transaction() as tr:
     tr.set_root_object("month_end", tr.snapshot_ref)
 erp_app.advance(db, 10, "won", "cy")
@@ -273,7 +283,7 @@ _expect("""
 deal 10 at the month's end: qualified | now: won
 """)
 
-# -- 06-time.md, line 421 ----------------------------------------
+# -- 06-time.md, line 466 ----------------------------------------
 old_name = [entry.version for entry in db.history()
             if entry.get_mutable("user:ann") is not None and entry.get_mutable("user:ann").name == "Ann Lee"]
 print(len(old_name), "versions, from", min(old_name), "to", max(old_name))

@@ -131,11 +131,11 @@ in a report's SQL, in a wiki, in the instructions given to an AI assistant, in p
 apart and nobody notices.
 
 `proto_db` can keep that description, the *model*, in the database, next to the data it describes. Every program,
-tool or assistant reads it from there, the database checks the data against its rules at every commit, and every
-change of meaning is recorded with who made it and why. Modules from different teams can add to one kind of thing
-without editing each other, and every reader composes them in the same order. Runs in
-[chapter 3](03-modelling.md), [chapter 8](08-extensible-models.md), and in depth in the
-[semantic model tutorial](semantic-model/README.md).
+tool or assistant reads it from there, the database checks the data written through the model against its rules at
+every commit (a raw write of a stored record is not checked), and every change of meaning is recorded with who made
+it and why. Modules from different teams can add to one kind of thing without editing each other, and every reader
+composes them in the same order. Runs in [chapter 3](03-modelling.md), [chapter 8](08-extensible-models.md), and in
+depth in the [semantic model tutorial](semantic-model/README.md).
 
 ## 8. Durability is publishing, and agreement is not a lock
 

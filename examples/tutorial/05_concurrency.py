@@ -140,7 +140,7 @@ assert fine == 100                                     # deals no other thread t
 print(f"100 commits: {whole} attempts with a version per root, {fine} with the precondition model")
 _sample()
 
-# -- 05-concurrency.md, line 208 ----------------------------------------
+# -- 05-concurrency.md, line 209 ----------------------------------------
 print("different deals:", race(move(8, "won"), move(9, "lost")))
 deals = db.new_transaction().get_root_object("opportunities")
 print("deal 8:", deals.get_at(8).stage, "| deal 9:", deals.get_at(9).stage)
@@ -149,13 +149,13 @@ different deals: both committed
 deal 8: won | deal 9: lost
 """)
 
-# -- 05-concurrency.md, line 228 ----------------------------------------
+# -- 05-concurrency.md, line 229 ----------------------------------------
 print("Ann and Bob move the same deal:", race(move(5, "qualified"), move(5, "lost")))
 _expect("""
 Ann and Bob move the same deal: conflict on KEY 5
 """)
 
-# -- 05-concurrency.md, line 312 ----------------------------------------
+# -- 05-concurrency.md, line 313 ----------------------------------------
 def import_new_deals(tr):
     """An import of 2,000 new deals in one transaction: 2,000 KEY preconditions, so one WHOLE."""
     deals = tr.get_root_object("opportunities")
@@ -168,7 +168,7 @@ _expect("""
 an import of 2,000 deals; one deal changes: conflict on WHOLE
 """)
 
-# -- 05-concurrency.md, line 341 ----------------------------------------
+# -- 05-concurrency.md, line 342 ----------------------------------------
 from proto_db import F, from_collection
 
 with db.new_transaction() as tr:
@@ -237,7 +237,7 @@ amount >= 9900; a large deal changes   conflict on RANGE of index 'by_amount'
 title scan; any deal changes           conflict on WHOLE
 """)
 
-# -- 05-concurrency.md, line 449 ----------------------------------------
+# -- 05-concurrency.md, line 450 ----------------------------------------
 def retire(login):
     return lambda tr: tr.remove_mutable(f"user:{login}")
 
@@ -258,7 +258,7 @@ unchecked: both committed
 checked:   conflict on CELL 'user:cy'
 """)
 
-# -- 05-concurrency.md, line 489 ----------------------------------------
+# -- 05-concurrency.md, line 490 ----------------------------------------
 from proto_db import EqualityIndex
 
 with db.new_transaction() as tr:
@@ -317,7 +317,7 @@ by a scan                conflict on WHOLE
 a later duplicate, run alone: ProtoValidationError
 """)
 
-# -- 05-concurrency.md, line 573 ----------------------------------------
+# -- 05-concurrency.md, line 574 ----------------------------------------
 with db.new_transaction() as tr:
     tr.set_root_object("guests", tr.new_dictionary().add_index(EqualityIndex("by_login", "login")))
 
@@ -330,7 +330,7 @@ _expect("""
 plan on staff (51 members): IndexLookup | plan on guests (empty): Filter
 """)
 
-# -- 05-concurrency.md, line 601 ----------------------------------------
+# -- 05-concurrency.md, line 602 ----------------------------------------
 attempts, notices = [], []
 
 def bob_closes(tr):
@@ -356,7 +356,7 @@ attempts: [1, 2] | notices: ['deal 40 won after proposal']
 history of deal 40: qualified (import) -> proposal (ann) -> won (bob)
 """)
 
-# -- 05-concurrency.md, line 652 ----------------------------------------
+# -- 05-concurrency.md, line 653 ----------------------------------------
 first, second = db.new_transaction(), db.new_transaction()
 first.set_root_object("company", first.new_object(name="ACME", currency="USD"))    # neither read the root
 second.set_root_object("company", second.new_object(name="ACME", currency="EUR"))
@@ -371,7 +371,7 @@ blind write refused: Root 'company' of database 'erp' was changed by a concurren
 currency: USD
 """)
 
-# -- 05-concurrency.md, line 684 ----------------------------------------
+# -- 05-concurrency.md, line 685 ----------------------------------------
 with db.new_transaction() as tr:
     tr.set_root_object("follow_up", tr.new_dictionary().set_at(1, "call back"))
 
@@ -383,7 +383,7 @@ _expect("""
 deals to follow up: [1, 3]
 """)
 
-# -- 05-concurrency.md, line 713 ----------------------------------------
+# -- 05-concurrency.md, line 714 ----------------------------------------
 def add_member(login):
     def work(tr):
         groups = tr.get_root_object("groups")
@@ -398,7 +398,7 @@ nested set, two adds: conflict on KEY 'sales'
 set root, two adds:   both committed
 """)
 
-# -- 05-concurrency.md, line 736 ----------------------------------------
+# -- 05-concurrency.md, line 737 ----------------------------------------
 with db.new_transaction() as tr:
     tr.new_mutable("settings:sales", {"currency": "ARS", "quota": 100})
 
@@ -414,14 +414,14 @@ _expect("""
 a dictionary in a cell, two keys: conflict on CELL 'settings:sales'
 """)
 
-# -- 05-concurrency.md, line 766 ----------------------------------------
+# -- 05-concurrency.md, line 767 ----------------------------------------
 keep = lambda tr: tr.set_root_object("report", tr.new_object(deals=tr.get_root_object("opportunities")))
 print("a record holding the deals:", race(move(16, "won"), keep))
 _expect("""
 a record holding the deals: conflict on WHOLE
 """)
 
-# -- 05-concurrency.md, line 805 ----------------------------------------
+# -- 05-concurrency.md, line 806 ----------------------------------------
 def refusal(first, second):
     """Like race, but return the ProtoConflictError itself (None when both committed)."""
     a, b = db.new_transaction(), db.new_transaction()
@@ -443,7 +443,7 @@ unit: Unit(kind=<UnitKind.KEY: 'key'>, root='opportunities', key=60, index=None)
 message: Key 60 of root 'opportunities' of database 'erp' was changed by a concurrent commit (unit KEY)
 """)
 
-# -- 05-concurrency.md, line 833 ----------------------------------------
+# -- 05-concurrency.md, line 834 ----------------------------------------
 def for_people(error):
     """What changed under the user, from the unit of a conflict."""
     unit = error.unit
@@ -476,7 +476,7 @@ a value in the range your query read (by_amount) changed
 something in opportunities changed while you read all of it
 """)
 
-# -- 05-concurrency.md, line 883 ----------------------------------------
+# -- 05-concurrency.md, line 884 ----------------------------------------
 before = db.new_transaction()
 counter_seen = before.get_mutable("version:opportunities")
 before.abort()
@@ -489,13 +489,13 @@ _expect("""
 the counter changed: False | deal 50 changed: won
 """)
 
-# -- 05-concurrency.md, line 905 ----------------------------------------
+# -- 05-concurrency.md, line 906 ----------------------------------------
 print("counter guard after the import:", race(move(51, "won"), whole_root(move(51, "lost"))))
 _expect("""
 counter guard after the import: conflict on KEY 51
 """)
 
-# -- 05-concurrency.md, line 930 ----------------------------------------
+# -- 05-concurrency.md, line 931 ----------------------------------------
 print("add and remove of different members:",
       race(on_root("group:sales", lambda s: s.add("hal")), on_root("group:sales", lambda s: s.remove("ann"))))
 members = db.new_transaction().get_root_object("group:sales")
@@ -505,7 +505,7 @@ add and remove of different members: both committed
 hal: True | ann: False
 """)
 
-# -- 05-concurrency.md, line 948 ----------------------------------------
+# -- 05-concurrency.md, line 949 ----------------------------------------
 def count_leads(tr):
     tr.set_root_object("lead_count", leads(tr.get_root_object("opportunities")).count())
 
@@ -519,7 +519,7 @@ lookup: both committed
 len(): conflict on WHOLE
 """)
 
-# -- 05-concurrency.md, line 968 ----------------------------------------
+# -- 05-concurrency.md, line 969 ----------------------------------------
 print(for_people(refusal(move(308, "won"), count_all)))
 space.close()
 _expect("""

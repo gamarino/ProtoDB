@@ -65,7 +65,7 @@ Chapter 0 has no code: it states the eight ideas behind the rest. Chapter 11 is 
 7. [Durability and operations](07-durability-and-operations.md): how a commit is published, the durability modes, a
    process killed mid-commit, `verify`, backup and restore, and the storage format.
 8. [Extensible models and the runtime registry](08-extensible-models.md): parents, modules that add behaviour
-   without rewriting data, `_super`, an explicit reload, and as-of reads with the modules of their time.
+   without rewriting data, `_super`, an explicit reload, and as-of reads with the module list of their time, when asked.
 9. [Vector search](09-vector-search.md): embeddings, a vector index on the opportunities, nearest neighbours, and
    `near` combined with ordinary conditions.
 10. [Cluster](10-cluster.md): why several machines agree instead of locking the storage, the coordinator, local reads

@@ -22,6 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- A second learner review round, of the complete tutorial's chapters 6 to 11, the queries tutorial and the semantic
+  tutorial's "What this does not do" sections, by four reviewers played by agents (two newcomers, two experts), is
+  kept verbatim in `docs/tutorial/reviews/2026-12-second-round.md` with the disposition of each of its 490 findings.
+  Checking them against the code corrected the tutorials in many places, among them: structural rules are checked on
+  writes through the semantic session, not on a raw `tr.set_mutable`; a directory without `space.root` opens as an
+  empty space; `flush` after a power loss can leave a space unopenable; the module load order rule; queries do not
+  see inherited values; installed modules cannot change their declarations; a vector search conflicts with every
+  concurrent write to its collection; a linearizable read is no guard for check-then-act; and several statements of
+  the queries tutorial about absent values, ranges, plans and what a query declares. Library behaviours that
+  surprised the readers are listed in the review record and stated in the chapters' limits; no library code changed.
+  `docs/source/query-planner.rst` no longer says a vector search raises when the built-in index could restrict it.
 - The tutorials' ERP enforces its deal stages. `examples/tutorial/erp_model.py` declares `stage` with the named,
   enforced enumeration `erp.Stage`, so a misspelt stage is refused at the write instead of being stored and counted
   in a pipeline. The chapters that discussed stages show the refusal: the complete tutorial's chapter 3 and the
