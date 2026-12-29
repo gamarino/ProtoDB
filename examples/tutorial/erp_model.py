@@ -65,7 +65,9 @@ class Opportunity(DBObject):
     __synonyms__ = ["deal"]
     number = Field(int, required=True, label="Number")
     title = Field(str, required=True, label="Title")
-    stage = Field(Enum("lead", "qualified", "proposal", "won", "lost"), default="lead", label="Stage")
+    stage = Field(Enum("lead", "qualified", "proposal", "won", "lost", name="erp.Stage", enforced=True,
+                       meaning="The stage of a sale, from the first contact to its outcome"),
+                  default="lead", label="Stage")
     amount = Field(Decimal, required=True, unit="currency:company", meaning="The amount of the sale if it is won")
     probability = Field(Decimal, default=Decimal("0.1"), meaning="The chance of winning, from 0 to 1")
     expected = Computed("amount * probability", unit="currency:company",

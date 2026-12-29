@@ -324,7 +324,7 @@ tr.abort()
 Output:
 
 ```text
-undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them, but the values are described, not enforced, so a stored value may still be 'maybe': the query runs; check the spelling, or compare with one of them
+undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'maybe' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them
 many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path does not name one value: use a via over 'quotes' (and read the attribute of its members)
 mixed_units /aggregate/1 | unit not checked: erp.Quote.amount is in 'currency:company', and 'company' is not a path of erp.Quote, so the catalog does not say which unit each value is in: check that the values share one, or filter to one
 wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
@@ -449,18 +449,18 @@ into a refusal would make every question over such an attribute unanswerable, wh
 with the qualification; turning an error into a warning would deliver the meaningless number that the check
 exists to stop. The line is whether a correct reading of the answer *exists*.
 
-**A declared list that is not enforced.** `stage` is an unnamed `Enum`: its values are described, not enforced
-(chapter 1), so a stored deal *can* hold `maybe`. That is why `stage == "maybe"` is a warning and not an error. The
-check judges the question against the model, and the model says the stages are those five, so a tree comparing with
-a sixth almost always means a word the asker invented ("closed", "open"); but the list is not a guarantee, so the
-answer still depends on what is stored, and the query runs. Where the finding reaches the asker matters, so here it
-is for each one: a program's plain `query` checks names and kinds before reading, refuses only a comparison that can
-never match (over an enforced list), and otherwise answers with the finding in its `diagnostics` (as it does a unit
-finding); `diagnose`, run
-before the query, reports it in a program; `check_query`, and `query` with `checked=True`, report it to an agent.
-None of them answers a bare `0`, and a program that reads only `rows` misses it, which is why chapter 1a's
-`checked_query` asks `diagnose` first. The question an auditor really means, "which deals hold a stage outside the
-list?", is written as such, with `not in` over the declared values, and the check accepts it:
+**An enforced list, and a described one.** `stage` is an enforced list (chapter 1): no stored deal can hold
+`maybe`, so `stage == "maybe"` can never hold, and the finding above is an error. Over a described list, such as a
+membership's `role`, the same comparison is a warning: the model says the roles are those two, so a tree comparing
+with a third almost always means a word the asker invented; but the list is not a guarantee, so the answer still
+depends on what is stored, and the query runs (the [query reference](02a-query-reference.md) runs both cases).
+Where the finding reaches the asker matters, so here it is for each one: a program's plain `query` checks names and
+kinds before reading, refuses a comparison that can never match (over an enforced list), and otherwise answers with
+the finding in its `diagnostics` (as it does a unit finding); `diagnose`, run before the query, reports it in a
+program; `check_query`, and `query` with `checked=True`, report it to an agent. None of them answers a bare `0`, and
+a program that reads only `rows` misses a warning, which is why chapter 1a's `checked_query` asks `diagnose` first.
+The question an auditor really means, "which deals hold a stage outside the list?", is written as such, with `not
+in` over the declared values, and the check accepts it:
 
 ```python
 OFF_LIST = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
@@ -478,8 +478,9 @@ Output:
 [] [{'count': 0}]
 ```
 
-None here; chapter 13 shows how to make the list a rule (an enforced enumeration), after an audit proves the
-stored data keeps it, at which point a sixth value is not only a probable mistake but impossible.
+None, and none can be: the list is enforced, so the answer is a guarantee, not a count of what happens to be
+stored. Over a described list the same tree is how an auditor finds the values outside it, before
+[chapter 13](13-richer-models.md)'s audited way makes such a list a rule.
 
 **What the check does not claim.** It reads the tree and the catalog, and the data only where a unit says it must:
 a unit `currency:currency` is a statement that the amount's currency is the member's `currency`, and the only
@@ -518,13 +519,13 @@ Output:
 [{'group': ['ann'], 'sum': '23000'}] at version 3
 now: [{'group': ['bob'], 'sum': '25500'}]
 as answered: [{'group': ['ann'], 'sum': '23000'}]
-erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
+erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'closed' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them
 ```
 
 The agent added nothing and compared nothing: the leader, the sum and the version all came from the database. The
 answer can be re-derived from the version it names, by anyone, at any later date. The last line is the same agent
-asking a question with a word the model does not have ("closed"): the interface answers with the repair beside the
-rows, never with an empty list alone.
+asking a question with a word the model does not have ("closed"): the comparison can never hold, so the interface
+refuses it and answers with the repair in place of rows, never with an empty list alone.
 
 > **The copy that drifts.** The tempting way to answer a grouped question is to fetch the rows and finish the job
 > in the caller: a loop that sums per owner, a spreadsheet, the agent's own addition. The caller's code is a copy
@@ -653,8 +654,8 @@ the repaired question?
 <summary>Solution</summary>
 
 `closed` is not a declared value of `stage`, so the check returns an `undeclared_value` finding naming the values the
-model declares: a warning, since the list is described and not enforced, so `ok` stays true and the query would answer
-0 with the warning beside it. What "closed" means is a question for the model, not for whoever writes the tree: the
+model declares: an error, since the list is enforced and the comparison can never hold, so `ok` is false and the
+query is refused. What "closed" means is a question for the model, not for whoever writes the tree: the
 agent looks for the word in what `describe` states, and finds it in the meaning of the intent `move_to`:
 
 ```python
@@ -673,12 +674,12 @@ space.close()
 Output:
 
 ```text
-True ['undeclared_value', 'mixed_units']
+False ['undeclared_value', 'mixed_units']
 ['move_to: Move the opportunity to another stage; a won or lost opportunity is closed']
 True [{'sum': '26500'}]
 ```
 
-The first check holds the `undeclared_value` warning and the "unit not checked" warning on `amount`. The model states
+The first check holds the `undeclared_value` error and the "unit not checked" warning on `amount`. The model states
 the meaning of "closed" in one sentence, "a won or lost opportunity is closed", and the repaired tree says exactly
 that with `in`; it keeps only the unit warning. (Chapter 15 makes this search a function of the agent's host,
 `settle`, and has the agent propose "closed" as a defined concept so that the next one finds it as a term.) The agent

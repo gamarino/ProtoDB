@@ -272,27 +272,36 @@ closed = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]]
 for finding in diagnose(s, closed):
     print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
 print(operations.check_query(db, closed)["ok"])
+try:
+    s.query(closed)
+except ProtoValidationError:
+    print("the query is refused before reading")
 print(s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]]})["explain"])
 _expect("""
-undeclared_value warning /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
-True
+undeclared_value error /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'closed' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them
+False
+the query is refused before reading
 {'from': ['extent', 'erp.Opportunity'], 'plan': None, 'indexed': [], 'residual': [['==', ['attr', 'stage'], ['const', 'won']]]}
 """)
 
-# -- 02a-query-reference.md, line 513 ----------------------------------------
+# -- 02a-query-reference.md, line 519 ----------------------------------------
 tr.abort()
-db.run(lambda tr: semantic(tr).update(deals[4], stage="invoiced"))      # a stage the list does not have
+db.run(lambda tr: semantic(tr).relate("erp.Membership", user=ann, group=sales, role="owner"))   # not in the list
 tr = db.new_transaction()
 s = semantic(tr)
-off_list = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
-                                             ["const", ["lead", "qualified", "proposal", "won", "lost"]]]],
-            "select": ["number", "stage"]}
+owners = {"from": ["via", ["cell", sales.name], "memberships"], "where": ["==", ["attr", "role"], ["const", "owner"]],
+          "aggregate": ["count"]}
+answer = s.query(owners)
+print(answer["rows"], [(d["code"], d["severity"]) for d in answer["diagnostics"]])
+off_list = {"from": ["via", ["cell", sales.name], "memberships"],
+            "where": ["not", ["in", ["attr", "role"], ["const", ["member", "manager"]]]], "select": ["user.login", "role"]}
 print(operations.check_query(db, off_list)["ok"], s.query(off_list)["rows"])
 _expect("""
-True [{'number': 5, 'stage': 'invoiced'}]
+[{'count': 1}] [('undeclared_value', 'warning')]
+True [{'user.login': 'ann', 'role': 'owner'}]
 """)
 
-# -- 02a-query-reference.md, line 547 ----------------------------------------
+# -- 02a-query-reference.md, line 557 ----------------------------------------
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
                              "where": [">", ["attr", "close_date"], ["const", {"date": "2026-11-01"}]],
                              "select": ["number", "amount", "close_date"]})

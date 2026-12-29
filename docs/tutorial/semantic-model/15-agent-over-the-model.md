@@ -248,9 +248,9 @@ print(shown(won))
 Output:
 
 ```text
-{"answerable": true, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": [], "suggestions": {}, "grounded": {"won": [{"kind": "value", "type_name": "erp.Opportunity", "name": "stage", "value": "won", "values_enforced": false}]}}
-5563 characters of describe; its stage and amount:
-{"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true, "values_enforced": false}
+{"answerable": true, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": [], "suggestions": {}, "grounded": {"won": [{"kind": "value", "type_name": "erp.Opportunity", "name": "stage", "value": "won", "values_enforced": true}]}}
+5590 characters of describe; its stage and amount:
+{"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "enumeration": "erp.Stage", "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true, "values_enforced": true}
 {"name": "amount", "kind": "field", "value_type": "decimal", "required": true, "unit": "currency:company", "meaning": "The amount of the sale if it is won", "provenance": ["erp_model"], "value_type_enforced": true}
 {"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 7, "ref": "..."}}
 {"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 7, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "trust": {"basis": "checked"}}
@@ -264,12 +264,11 @@ Read it as the model does:
    writes it as a constant, `["const", "won"]`. Only *declared* values are grounded: the server never searches
    the stored data for a word.
 2. `describe` says what `amount` is (the amount of the sale *if it is won*, in the company's currency) and that
-   `stage` takes five values, one of them `won`. Read that JSON with care, because a model will not: the
-   `values` of `stage` are **described, not enforced** (an unnamed `Enum`, chapters 1 and 4), and the JSON says
-   so: `values_enforced: false` is about the list, `value_type_enforced: true` about the *kind* (every stored
-   stage is a `str`). So a stored deal may hold a sixth stage, and the agent reads the list as what the business
-   uses, not as a guarantee; a field whose list is an enforced enumeration says `values_enforced: true`, and no
-   write can put another value there.
+   `stage` takes five values, one of them `won`. Read that JSON with care, because a model will not:
+   `values_enforced: true` is about the list (the named enumeration `erp.Stage`, enforced, chapters 1 and 13), so no
+   write can put a sixth stage there, and the agent may read the list as a guarantee; `value_type_enforced: true` is
+   about the *kind* (every stored stage is a `str`). A field whose list is only described says
+   `values_enforced: false`, and the agent reads that list as what the business uses, not as a guarantee.
 3. `check_query` found nothing wrong (`ok: true`) and states one thing it could **not** check: the unit. The model
    declares `amount` in `currency:company`, and `company` is not a path of an opportunity (chapter 1 explains the
    notation), so nothing in the catalog says which currency each amount is in, and a sum over two currencies would
@@ -429,23 +428,23 @@ CLOSED = {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage
           "aggregate": ["count"]}
 _, _, (diagnosed, answered) = ask(("check_query", {"tree": CLOSED}), ("query", {"tree": CLOSED}))
 print(shown(diagnosed))
-print(json.loads(answered)["rows"], json.loads(answered)["diagnostics"] == json.loads(diagnosed)["diagnostics"])
+print(json.loads(answered).get("rows"), json.loads(answered)["diagnostics"] == json.loads(diagnosed)["diagnostics"])
 ```
 
 Output:
 
 ```text
-{"ok": true, "diagnostics": [{"code": "undeclared_value", "severity": "warning", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them"}], "version": {"number": 7, "ref": "..."}}
-[{'count': 0}] True
+{"ok": false, "diagnostics": [{"code": "undeclared_value", "severity": "error", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'closed' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them"}], "version": {"number": 7, "ref": "..."}}
+None True
 ```
 
 The tree is well-formed, and no stored deal has that stage. The check answers with a diagnostic and a **repair**
-naming the values the model declares. It is a `warning`, not an `error`, because the stages are an unnamed `Enum`,
-described and not enforced: a stored deal could hold "closed", so the query runs, and its `0` comes with the same
-warning beside it, from every query (with or without `--checked`, and a program's too): never a silent `0`. Over an
-enforced list (a named enumeration declared enforced) the same comparison could never match, and every query refuses
-it before reading. The repair is text written for the model to read: put back in its context, it is what the next
-attempt is written from.
+naming the values the model declares. It is an `error`, because the stages are an enforced list: no stored deal can
+hold "closed", so the comparison can never hold, and every query refuses it before reading (`query` answers the same
+diagnostics and no rows), whether or not it was asked with `--checked`, and a program's too: never a silent `0`. Over
+a described list (one not enforced) the same comparison would be a `warning`, since a stored value could lie outside
+the list: the query would run, and its `0` would come with the warning beside it. The repair is text written for the
+model to read: put back in its context, it is what the next attempt is written from.
 
 ### A retry loop that answers the whole question, or says what it dropped
 
@@ -490,14 +489,14 @@ attempt 2: ok
 Closed deals: 2 (as of version 7). Checked against the model, not verified by a person. Not answered: 'last quarter' (the model states nothing it means), so the figure does not take it into account.
 ```
 
-Three rules make the loop safe. It is **bounded**: when it runs out, the agent says that it could not answer, never
-a number it could not check. It **stops for an error and goes on with a warning**: a warning such as "unit not
-checked" leaves the answer meaningful, and the qualification travels with it. This host adds one rule of its own:
-it also repairs a value the model does not list (`undeclared_value`), because such a value is far more often a
-mistake than a real stored stage, even where the list is only described. And a **word the model does not state is
-never dropped in silence**: the figure is "2 closed deals, at any date", and the sentence says
-that the date was not applied. A host that cannot say that should not answer at all; one that can lets the manager
-decide whether "closed, ever" is useful.
+Three rules make the loop safe. It is **bounded**: when it runs out, the agent says that it could not answer, never a
+number it could not check. It **stops for an error and goes on with a warning**: a warning such as "unit not checked"
+leaves the answer meaningful, and the qualification travels with it. This host adds one rule of its own: it also
+repairs a value the model does not list (`undeclared_value`) when the list is only described and the finding is a
+warning, because such a value is far more often a mistake than a real stored value. And a **word the model does not
+state is never dropped in silence**: the figure is "2 closed deals, at any date", and the sentence says that the date
+was not applied. A host that cannot say that should not answer at all; one that can lets the manager decide whether
+"closed, ever" is useful.
 
 The agent can do one more thing, so that the next agent does not have to repeat the search: propose "closed" as a
 defined concept of the model, with the sentence it was grounded on as its reason. A proposal changes nothing until a
@@ -844,11 +843,11 @@ Output:
 ```text
 erp.Group          873
 erp.Membership     863
-erp.Opportunity   5647
+erp.Opportunity   5674
 erp.Person        1234
 erp.Quote         1234
 erp.User          1843
-all: 11694
+all: 11721
 ```
 
 Three habits keep it small, and all three are the "ask the model first" habit applied to the context:

@@ -153,7 +153,7 @@ _expect("""
 lead import | owner read through the old version: Ann Lee-Smith
 """)
 
-# -- 03-modelling.md, line 332 ----------------------------------------
+# -- 03-modelling.md, line 333 ----------------------------------------
 from decimal import Decimal
 
 from proto_db.semantic import semantic
@@ -189,7 +189,7 @@ owner of each: [(1, 'ann'), (2, 'ann'), (3, 'ann')]
 A possible sale to a customer, owned by a user, moving through stages
 """)
 
-# -- 03-modelling.md, line 386 ----------------------------------------
+# -- 03-modelling.md, line 388 ----------------------------------------
 from proto_db import ProtoValidationError
 
 tr = model.new_transaction()
@@ -208,13 +208,15 @@ def attempt(**fields):
 print("probability 1.5:", attempt(amount=Decimal("100"), probability=Decimal("1.5")))
 print("no amount:      ", attempt())
 print("stage 'lsot':   ", attempt(amount=Decimal("100"), stage="lsot"))
+print("stage 'qualified':", attempt(amount=Decimal("100"), stage="qualified"))
 _expect("""
 probability 1.5: refused: The probability 1.5 is not between 0 and 1
 no amount:       refused: create('erp.Opportunity'): 'erp.Opportunity' has the required fields ['amount'] with no value; required fields are given at creation
-stage 'lsot':    accepted
+stage 'lsot':    refused: create('erp.Opportunity'): 'lsot' is not a value of the enforced enumeration 'erp.Stage' of erp.Opportunity.stage: ['lead', 'qualified', 'proposal', 'won', 'lost']
+stage 'qualified': accepted
 """)
 
-# -- 03-modelling.md, line 428 ----------------------------------------
+# -- 03-modelling.md, line 433 ----------------------------------------
 tr = model.new_transaction()
 s = semantic(tr)
 described = s.describe("erp.Opportunity")
@@ -232,13 +234,13 @@ for attribute in described["attributes"]:
 print("rules:", [(rule["name"], rule["level"]) for rule in described["constraints"]])
 catalog = s.catalog()
 print("modules:", catalog["module_set"], "| types:", sorted(catalog["entities"]))
-print("Ann's pipeline counts the misspelt deal:", s.get(ann).pipeline)
+print("Ann's pipeline counts deal 9:", s.get(ann).pipeline)
 tr.abort()
 _expect("""
 entity | A possible sale to a customer, owned by a user, moving through stages
   number       int
   title        str
-  stage        str, values ['lead', 'qualified', 'proposal', 'won', 'lost'], enforced: False
+  stage        str, values ['lead', 'qualified', 'proposal', 'won', 'lost'], enforced: True
   amount       decimal
   probability  decimal
   expected     computed: ['*', ['attr', 'amount'], ['attr', 'probability']]
@@ -247,10 +249,10 @@ entity | A possible sale to a customer, owned by a user, moving through stages
   quotes       relation to erp.Quote, many, read back as 'opportunity'
 rules: [('probability_range', 'structural'), ('number.required', 'structural'), ('title.required', 'structural'), ('amount.required', 'structural')]
 modules: ['base', 'erp_model'] | types: ['erp.Group', 'erp.Membership', 'erp.Opportunity', 'erp.Person', 'erp.Quote', 'erp.User']
-Ann's pipeline counts the misspelt deal: 15100
+Ann's pipeline counts deal 9: 15100
 """)
 
-# -- 03-modelling.md, line 487 ----------------------------------------
+# -- 03-modelling.md, line 492 ----------------------------------------
 copies = space.new_database("copies")
 erp_app.seed(copies)
 
@@ -273,7 +275,7 @@ the copies say: ['Bob Ruiz'] in 333 deals
 the cell says:  ['Robert Ruiz']
 """)
 
-# -- 03-modelling.md, line 532 ----------------------------------------
+# -- 03-modelling.md, line 537 ----------------------------------------
 erp_app.advance(shop, 4, "proposal", "ann")
 erp_app.advance(shop, 4, "won", "cy")
 
@@ -292,7 +294,7 @@ _expect("""
 [('qualified', 'import'), ('proposal', 'ann'), ('won', 'cy')]
 """)
 
-# -- 03-modelling.md, line 564 ----------------------------------------
+# -- 03-modelling.md, line 569 ----------------------------------------
 def hand_over(tr):
     s = semantic(tr)
     bob = s.create("erp.User", login="bob", name="Bob Ruiz")
@@ -313,7 +315,7 @@ ann [2, 3, 9] pipeline 3100
 bob [1] pipeline 12000
 """)
 
-# -- 03-modelling.md, line 598 ----------------------------------------
+# -- 03-modelling.md, line 603 ----------------------------------------
 tr = model.new_transaction()
 s = semantic(tr)
 for type_name in sorted(s.catalog()["entities"]):

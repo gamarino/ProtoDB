@@ -489,42 +489,52 @@ closed = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]]
 for finding in diagnose(s, closed):
     print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
 print(operations.check_query(db, closed)["ok"])
+try:
+    s.query(closed)
+except ProtoValidationError:
+    print("the query is refused before reading")
 print(s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]]})["explain"])
 ```
 
 Output:
 
 ```text
-undeclared_value warning /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
-True
+undeclared_value error /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'closed' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them
+False
+the query is refused before reading
 {'from': ['extent', 'erp.Opportunity'], 'plan': None, 'indexed': [], 'residual': [['==', ['attr', 'stage'], ['const', 'won']]]}
 ```
 
-The `undeclared_value` finding is about the model's list of stages, which an unnamed `Enum` describes and does not
-enforce (chapter 1). So it is a warning: `stage == "closed"` is a probable mistake, not an impossible value, and
-every query that compares with it runs and carries the warning in its answer (`diagnostics`), so its `0` is never
-silent. Over an enforced list (a named enumeration declared enforced) no stored value lies outside it, so an `==`
-with such a constant, or an `in` that lists only such constants, can never hold; when the filter requires it (the
-whole `where`, or one of its `and` conjuncts) the query can never match, and every query refuses it before reading.
-Anything else leaves the answer to the data (`!=`, an ordering, an `in` that also lists a declared value, a branch
-of an `or`, a `not`) and runs with the warning. The question an auditor means, "which deals hold a stage outside the
-list?", is asked with `not in`, which raises nothing:
+The `undeclared_value` finding compares a constant with the attribute's declared list of values. The stages are an
+enforced list (chapter 1): no stored deal can hold a stage outside it, so `stage == "closed"` can never hold, and
+the finding is an error. An `==` with such a constant, or an `in` that lists only such constants, can never hold;
+when the filter requires it (the whole `where`, or one of its `and` conjuncts) the query can never match, and every
+query refuses it before reading. A membership's `role` is a described list (chapter 1), so a stored membership may
+hold a role outside it, and `role == "owner"` is a probable mistake, not an impossible value: the finding is a
+warning, and every query that compares with it runs and carries the warning in its answer (`diagnostics`), so its
+`0` is never silent. Anything that leaves the answer to the data (`!=`, an ordering, an `in` that also lists a
+declared value, a branch of an `or`, a `not`) runs, with the warning over a described list. The question an
+auditor means, "which memberships hold a role outside the list?", is asked with `not in`, which raises nothing:
 
 ```python
 tr.abort()
-db.run(lambda tr: semantic(tr).update(deals[4], stage="invoiced"))      # a stage the list does not have
+db.run(lambda tr: semantic(tr).relate("erp.Membership", user=ann, group=sales, role="owner"))   # not in the list
 tr = db.new_transaction()
 s = semantic(tr)
-off_list = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
-                                             ["const", ["lead", "qualified", "proposal", "won", "lost"]]]],
-            "select": ["number", "stage"]}
+owners = {"from": ["via", ["cell", sales.name], "memberships"], "where": ["==", ["attr", "role"], ["const", "owner"]],
+          "aggregate": ["count"]}
+answer = s.query(owners)
+print(answer["rows"], [(d["code"], d["severity"]) for d in answer["diagnostics"]])
+off_list = {"from": ["via", ["cell", sales.name], "memberships"],
+            "where": ["not", ["in", ["attr", "role"], ["const", ["member", "manager"]]]], "select": ["user.login", "role"]}
 print(operations.check_query(db, off_list)["ok"], s.query(off_list)["rows"])
 ```
 
 Output:
 
 ```text
-True [{'number': 5, 'stage': 'invoiced'}]
+[{'count': 1}] [('undeclared_value', 'warning')]
+True [{'user.login': 'ann', 'role': 'owner'}]
 ```
 
 ## The same tree from an agent or another language

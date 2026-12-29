@@ -181,9 +181,10 @@ Output:
 ## Named enumerations
 
 An order's `state` is one of four codes: `A` active, `H` on hold for credit, `X` cancelled, `C` closed. An unnamed
-`Enum` field, such as `stage` (chapter 1), catalogues its set of values and does not enforce it. The obvious improvement
-is to make every field enforce its own list, which spreads one fact over every field that uses it, and lets two
-fields drift to different spellings of one state.
+`Enum` field, such as a membership's `role` (chapter 1), catalogues its set of values and does not enforce it;
+chapter 1's `stage` already names its list, `erp.Stage`, and enforces it. The obvious improvement is to make every
+field enforce its own list, which spreads one fact over every field that uses it, and lets two fields drift to
+different spellings of one state.
 
 An **`Enumeration`** is a named record: its values, whether they are enforced, and what it means. A field names it,
 `Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A")`, and every field that names

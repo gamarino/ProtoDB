@@ -209,15 +209,15 @@ legacy.execute("INSERT INTO deals VALUES (5, 'Audit', '900', 'closed', '1', 'bob
 print("refused:", sync())
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["extent", "erp.Opportunity"],
-                             "where": ["==", ["attr", "stage"], ["const", "closed"]], "aggregate": ["count"]})
+                             "where": ["==", ["attr", "number"], ["const", 5]], "aggregate": ["count"]})
 tr.abort()
-print(answer["rows"], [d["code"] for d in answer["diagnostics"]])
+print("deal 5 in the copy:", answer["rows"])
 _expect("""
-refused: []
-[{'count': 1}] ['undeclared_value']
+refused: [(5, 'erp.Opportunity.stage.enumeration')]
+deal 5 in the copy: [{'count': 0}]
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 314 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 317 ----------------------------------------
 [(copied_at, _)] = [(entry, amount) for entry, amount in amounts_of_deal_1() if amount == Decimal("15000")]
 print("version", copied_at.version, "|", copied_at.attribution)
 space.close()

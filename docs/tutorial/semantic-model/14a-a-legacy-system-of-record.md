@@ -261,8 +261,8 @@ The list above is about any copy. These limits are of this job, and of the appro
 - **A deleted legacy row stays in the copy.** The job creates and updates; a deal removed from the CRM is still in
   `proto_db` until a job that compares both sides removes it.
 - **The mapping is a copy the model does not check.** The job matches a contact by name, so two people with one name
-  become one `erp.Person`; it converts text to decimals and spells stages as the CRM does (exercise 1). The model
-  checks what the job writes, not whether it was mapped right.
+  become one `erp.Person`; it converts text to decimals and copies stages as the CRM spells them, so a stage outside the
+  model's list is refused (exercise 1). The model checks what the job writes, not whether it was mapped right.
 - **A sync is many commits, not one state.** Each row is its own commit, so a reader during a sync sees some rows
   new and others old. One commit for the whole sync would be atomic, and one refused row would then refuse all of it.
 - **A refused row is recorded only by the job.** The refused commit writes nothing, so `proto_db` keeps no trace of
@@ -276,8 +276,8 @@ model does not list. Is it copied, and what does a program asking for the closed
 <details>
 <summary>Solution</summary>
 
-`stage` is an unnamed `Enum`: its values are described, not enforced (chapter 1), so the row is copied. A query that
-asks for `"closed"` runs and carries the `undeclared_value` warning, whose repair names the stages the model lists:
+It is not copied. The stages are an enforced list (chapter 1), so the row's commit is refused, as deal 4's was, and
+`sync()` names the rule that refused it:
 
 ```python
 legacy.execute("UPDATE deals SET probability = '1' WHERE number = 2")            # the legacy row fixed first
@@ -285,21 +285,24 @@ legacy.execute("INSERT INTO deals VALUES (5, 'Audit', '900', 'closed', '1', 'bob
 print("refused:", sync())
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["extent", "erp.Opportunity"],
-                             "where": ["==", ["attr", "stage"], ["const", "closed"]], "aggregate": ["count"]})
+                             "where": ["==", ["attr", "number"], ["const", 5]], "aggregate": ["count"]})
 tr.abort()
-print(answer["rows"], [d["code"] for d in answer["diagnostics"]])
+print("deal 5 in the copy:", answer["rows"])
 ```
 
 Output:
 
 ```text
-refused: []
-[{'count': 1}] ['undeclared_value']
+refused: [(5, 'erp.Opportunity.stage.enumeration')]
+deal 5 in the copy: [{'count': 0}]
 ```
 
-The legacy word reached the copy, and the model said what it knows about it: it is not one of the declared stages.
-The fix belongs to the mapping, in the sync job (what does the CRM mean by "closed"?), or to the model (an
-enumeration, enforced after an audit, chapter 13, would make the sync refuse the row instead).
+The legacy word stopped at the copy, and the job knows which rule stopped it, so a program asking for the closed
+deals never meets a stage the model does not have. The fix belongs to the mapping, in the sync job: what does the
+CRM mean by "closed"? The model's intent `move_to` says it (a won or lost opportunity is closed), so the job maps
+the row to one of the two. Had the list been only described (an `Enum` with no `enforced`, as a membership's `role`
+is), the row would have been copied, and a query asking for "closed" would have carried the `undeclared_value`
+warning instead.
 
 </details>
 

@@ -155,19 +155,32 @@ erp.Opportunity.number.value_type
 a value of the kind 'str' is not a value of the kind 'int' that erp.Opportunity.number declares; its value type is enforced (the structural rule erp.Opportunity.number.value_type)
 """)
 
-# -- 01-declaring-a-model.md, line 251 ----------------------------------------
-odd = db.run(load(7, "maybe"))
+# -- 01-declaring-a-model.md, line 254 ----------------------------------------
+try:
+    db.run(load(7, "maybe"))
+except ProtoConstraintError as refused:
+    print("refused:", refused.constraint)
+odd = db.run(load(7, "lead"))
+db.run(lambda tr: semantic(tr).relate("erp.Membership", user=semantic(tr).create("erp.User", login="bob", name="Bob"),
+                                      group=sales, role="owner"))
 tr.abort()
 tr = db.new_transaction()
 s = semantic(tr)
-print(s.get(odd).stage, s.get(odd).number)
+print(sorted((row["user.login"], row["role"]) for row in
+             s.query({"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "role"]})["rows"]))
+for type_name, name in (("erp.Opportunity", "stage"), ("erp.Membership", "role")):
+    field = next(a for a in s.describe(type_name)["attributes"] if a["name"] == name)
+    print(f"{type_name}.{name}: values enforced {field['values_enforced']}")
 print(next(a["value_type_enforced"] for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "number"))
 _expect("""
-maybe 7
+refused: erp.Opportunity.stage.enumeration
+[('ann', 'member'), ('bob', 'owner')]
+erp.Opportunity.stage: values enforced True
+erp.Membership.role: values enforced False
 True
 """)
 
-# -- 01-declaring-a-model.md, line 275 ----------------------------------------
+# -- 01-declaring-a-model.md, line 291 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(odd, amount=15000))
 tr.abort()
 tr = db.new_transaction()
@@ -182,7 +195,7 @@ Decimal 15000
 refused: erp.Opportunity.amount.value_type
 """)
 
-# -- 01-declaring-a-model.md, line 306 ----------------------------------------
+# -- 01-declaring-a-model.md, line 322 ----------------------------------------
 DATA_DICTIONARY = {"erp.Opportunity": ["number", "title", "stage", "amount", "probability", "expected",
                                        "owner", "contact", "quotes"]}           # written by hand, once
 
@@ -199,7 +212,7 @@ the dictionary misses: ['close_date']
 the catalog's label of title: {'und': 'Subject'}
 """)
 
-# -- 01-declaring-a-model.md, line 342 ----------------------------------------
+# -- 01-declaring-a-model.md, line 358 ----------------------------------------
 for entity in s.list_entities("contact"):
     print(f"{entity['type_name']:14} {entity['meaning']}")
 contact = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "contact")
@@ -211,14 +224,14 @@ erp.Quote      An offer sent to a contact for an opportunity, with the terms of 
 an opportunity's contact: erp.Person
 """)
 
-# -- 01-declaring-a-model.md, line 372 ----------------------------------------
+# -- 01-declaring-a-model.md, line 388 ----------------------------------------
 amount = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "amount")
 print(amount["unit"], "|", amount["meaning"])
 _expect("""
 currency:company | The amount of the sale if it is won
 """)
 
-# -- 01-declaring-a-model.md, line 396 ----------------------------------------
+# -- 01-declaring-a-model.md, line 412 ----------------------------------------
 expected = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "expected")
 print(expected["kind"], expected["expression"]["ast"])
 tr.abort()

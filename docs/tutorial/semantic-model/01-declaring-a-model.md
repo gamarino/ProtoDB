@@ -56,7 +56,7 @@ class Person(DBObject):
 | Descriptor | Declares | Chapter |
 |---|---|---|
 | `Field(type, required=, default=, unit=, label=, meaning=, sensitivity=)` | stored data | this one |
-| `Enum("a", "b", ...)` as a field's type | a string field with listed values | this one |
+| `Enum("a", "b", ..., name=, enforced=)` as a field's type | a string field with listed values, a rule when `enforced=True` | this one |
 | `Relation(target, cardinality=, inverse=)` | a link between two entities, navigable from both sides | 2 |
 | `Relationship` with `Role`s, seen from the other side as `RelationTo` | a relation that carries data | 2 |
 | `Computed(expression)` | a value computed from the entity's own data | 3 |
@@ -245,29 +245,45 @@ erp.Opportunity.number.value_type
 a value of the kind 'str' is not a value of the kind 'int' that erp.Opportunity.number declares; its value type is enforced (the structural rule erp.Opportunity.number.value_type)
 ```
 
-An unnamed `Enum`'s list of values is description only. The edge case shows it, a deal whose stage is not one of the
-five:
+A list of values is a rule only when it says so. The edge case shows both kinds. A deal's stage is declared
+`Enum("lead", "qualified", "proposal", "won", "lost", name="erp.Stage", enforced=True)`: the list is enforced, so a
+sixth stage is refused. (Its name lets every field that uses the list share the one rule; chapter 13 teaches named
+lists.) A membership's `role` is declared `Enum("member", "manager")`, with no name and no `enforced`: that list is
+description only, and a role outside it is stored:
 
 ```python
-odd = db.run(load(7, "maybe"))
+try:
+    db.run(load(7, "maybe"))
+except ProtoConstraintError as refused:
+    print("refused:", refused.constraint)
+odd = db.run(load(7, "lead"))
+db.run(lambda tr: semantic(tr).relate("erp.Membership", user=semantic(tr).create("erp.User", login="bob", name="Bob"),
+                                      group=sales, role="owner"))
 tr.abort()
 tr = db.new_transaction()
 s = semantic(tr)
-print(s.get(odd).stage, s.get(odd).number)
+print(sorted((row["user.login"], row["role"]) for row in
+             s.query({"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "role"]})["rows"]))
+for type_name, name in (("erp.Opportunity", "stage"), ("erp.Membership", "role")):
+    field = next(a for a in s.describe(type_name)["attributes"] if a["name"] == name)
+    print(f"{type_name}.{name}: values enforced {field['values_enforced']}")
 print(next(a["value_type_enforced"] for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "number"))
 ```
 
 Output:
 
 ```text
-maybe 7
+refused: erp.Opportunity.stage.enumeration
+[('ann', 'member'), ('bob', 'owner')]
+erp.Opportunity.stage: values enforced True
+erp.Membership.role: values enforced False
 True
 ```
 
-An unnamed `Enum` lists the values, but they are not checked when a value is stored. What is checked: required
-fields, unknown names, each field's value type (`describe` says, per field, whether it is enforced), the targets'
-types of relations, cardinalities, invariants and intents' preconditions (chapter 4), and named enumerations
-declared `enforced` (chapter 13). nil and an unset field stay allowed, as do the opt-in `UNKNOWN` and `NO_VALUE`
+An unnamed `Enum` lists the values, but they are not checked when a value is stored; `describe` says, per field,
+whether its list is enforced. What is checked: required fields, unknown names, each field's value type (`describe`
+says, per field, whether it is enforced), the targets' types of relations, cardinalities, invariants and intents'
+preconditions (chapter 4), and lists declared `enforced`, such as the stage's (chapter 13). nil and an unset field stay allowed, as do the opt-in `UNKNOWN` and `NO_VALUE`
 (chapter 10). One conversion is made for you, because it loses nothing: an `int` written to a `decimal` field (or to a
 `float` field, when the float holds it exactly) is stored as the wider value. Nothing else converts: `True` is not an
 `int`, `2.5` is not a `decimal`, and a decimal never narrows into an `int`:

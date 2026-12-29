@@ -126,7 +126,7 @@ refused: The probability 2 is not between 0 and 1
 
 # -- 00-why-a-model.md, line 209 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_rules"))
-db.run(lambda tr: semantic(tr).update(deals[3], stage="maybe"))
+db.run(lambda tr: semantic(tr).update(deals[3], stage="won"))
 db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("60000")), attribution={"agent": "the-ceo"})
 
 tr = db.new_transaction()
@@ -136,7 +136,7 @@ print("reported:", [(report["rule"], len(report["violators"])) for report in s.c
 print("recorded author:", db.history()[0].attribution)
 tr.abort()
 _expect("""
-stored: 60000 maybe
+stored: 60000 won
 reported: [('erp.Opportunity.amount_cap', 1)]
 recorded author: {'agent': 'the-ceo'}
 """)
@@ -222,17 +222,20 @@ expected: The amount weighted by the chance of winning = ['*', ['attr', 'amount'
 tr = db.new_transaction()
 s = semantic(tr)
 stage = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "stage")
-print("declared values:", stage["values"])
-print("rules:", [line for line in s.verbalization("erp.Opportunity") if line.startswith("Rule")])
+print("declared values:", stage["values"], "| enforced:", stage["values_enforced"])
 print("stored stages:", sorted({s.get(deal).stage for deal in deals}))
 tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).update(deals[3], stage="maybe"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
 _expect("""
-declared values: ['lead', 'qualified', 'proposal', 'won', 'lost']
-rules: ['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (warned): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.', 'Rule number.required (structural): Every erp.Opportunity has a value for number.', 'Rule title.required (structural): Every erp.Opportunity has a value for title.', 'Rule amount.required (structural): Every erp.Opportunity has a value for amount.']
-stored stages: ['lost', 'maybe', 'proposal', 'won']
+declared values: ['lead', 'qualified', 'proposal', 'won', 'lost'] | enforced: True
+stored stages: ['lost', 'proposal', 'won']
+refused: erp.Opportunity.stage.enumeration
 """)
 
-# -- 00-why-a-model.md, line 535 ----------------------------------------
+# -- 00-why-a-model.md, line 539 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 print("(a)", all(s.get(deal).probability <= 1 for deal in deals))

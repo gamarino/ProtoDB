@@ -198,9 +198,9 @@ would teach a false sense of safety:
   W3C PROV vocabulary for whoever acted: a person, a program or an AI agent alike.)
 * **Operational rules report; they do not refuse.** A rule of level `warned` or `audited` lets the write in and
   records the violation where readers will see it. The rule is true of the model, not of every stored entity.
-* **Facts no rule covers are only as good as whoever wrote them.** The model checks what it states. A stage it
-  lists but does not enforce, a company name typed wrong, an amount that is plausible and false: no rule
-  covers them, and the database stores them.
+* **Facts no rule covers are only as good as whoever wrote them.** The model checks what it states. A deal
+  marked won that was not, a company name typed wrong, an amount that is plausible and false: no rule covers
+  them, and the database stores them.
 
 All three, in one run. `erp_rules` (chapter 10) adds two operational rules: a `warned` one, "a deal above 50000
 needs a second approval", and an `audited` one, `positive_amount`, "an opportunity has a positive amount"
@@ -208,7 +208,7 @@ needs a second approval", and an `audited` one, `positive_amount`, "an opportuni
 
 ```python
 db.run(lambda tr: tr.install_module("erp_rules"))
-db.run(lambda tr: semantic(tr).update(deals[3], stage="maybe"))
+db.run(lambda tr: semantic(tr).update(deals[3], stage="won"))
 db.run(lambda tr: semantic(tr).update(deals[0], amount=Decimal("60000")), attribution={"agent": "the-ceo"})
 
 tr = db.new_transaction()
@@ -222,12 +222,12 @@ tr.abort()
 Output:
 
 ```text
-stored: 60000 maybe
+stored: 60000 won
 reported: [('erp.Opportunity.amount_cap', 1)]
 recorded author: {'agent': 'the-ceo'}
 ```
 
-A stage the model lists but does not enforce was committed, and so was the amount above the cap; the commit
+Deal 4 marked won was committed, since no rule says when a deal is won, and so was the amount above the cap; the commit
 report of that last commit names the rule it broke and one violator. The author is whatever the writer
 declared. None of this is a defect: the model says, for each rule, how strongly it is held, and the reader who
 asks gets that answer. What would be a defect is a tutorial that claimed more.
@@ -255,8 +255,8 @@ finance report agrees with the model: False (60000 against 68000)
 assistant      agrees with the model: False (30000.0 against 68000)
 ```
 
-> (The figures have moved since the first sample, because the run above raised deal 1 to 60000 and gave deal 4 an
-> odd stage; the copies are wrong in a new way, and still cannot tell.) Neither copy can find this out on its own;
+> (The figures have moved since the first sample, because the run above raised deal 1 to 60000 and marked deal 4
+> won; the copies are wrong in a new way, and still cannot tell.) Neither copy can find this out on its own;
 > the comparison is only possible because the model holds the one definition both should have read.
 
 ## The habit: ask the model first
@@ -494,30 +494,34 @@ it". Settle it by asking the model, not the colleague.
 <details>
 <summary>Solution</summary>
 
-The rules the model holds are its verbalization, with their levels. The stage's list of values is described in
-`describe`, but no rule about it appears among the sentences, and the stored data shows the consequence:
+`describe` states, for each field with a list of values, whether the list is enforced (`values_enforced`), and
+the stored data and a write agree with it:
 
 ```python
 tr = db.new_transaction()
 s = semantic(tr)
 stage = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "stage")
-print("declared values:", stage["values"])
-print("rules:", [line for line in s.verbalization("erp.Opportunity") if line.startswith("Rule")])
+print("declared values:", stage["values"], "| enforced:", stage["values_enforced"])
 print("stored stages:", sorted({s.get(deal).stage for deal in deals}))
 tr.abort()
+try:
+    db.run(lambda tr: semantic(tr).update(deals[3], stage="maybe"))
+except ProtoConstraintError as error:
+    print("refused:", error.constraint)
 ```
 
 Output:
 
 ```text
-declared values: ['lead', 'qualified', 'proposal', 'won', 'lost']
-rules: ['Rule probability_range (structural): A probability is between 0 and 1.', 'Rule amount_cap (warned): A deal above 50000 needs a second approval.', 'Rule positive_amount (audited): An opportunity has a positive amount.', 'Rule number.required (structural): Every erp.Opportunity has a value for number.', 'Rule title.required (structural): Every erp.Opportunity has a value for title.', 'Rule amount.required (structural): Every erp.Opportunity has a value for amount.']
-stored stages: ['lost', 'maybe', 'proposal', 'won']
+declared values: ['lead', 'qualified', 'proposal', 'won', 'lost'] | enforced: True
+stored stages: ['lost', 'proposal', 'won']
+refused: erp.Opportunity.stage.enumeration
 ```
 
-The model lists the values and guarantees nothing about them: the colleague's claim is false, and the model
-said so without anyone reading the code. Chapter 13 shows how to make the list an enforced rule (an
-`Enumeration`), after an audit proves the stored data keeps it.
+The colleague is right, and the model, not the code, says so: the list is enforced, so every stored stage is one
+of the five, and a write of a sixth is refused whoever makes it. Not every list is a rule: a list declared without
+`enforced=True` is only described, and a stored value may lie outside it (chapter 1); chapter 13 shows how such a
+list becomes enforced, after an audit proves the stored data keeps it.
 
 </details>
 

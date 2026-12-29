@@ -270,7 +270,8 @@ class Opportunity(DBObject):
     __meaning__ = "A possible sale to a customer, owned by a user, moving through stages"
     number = Field(int, required=True, label="Number")
     title = Field(str, required=True, label="Title")
-    stage = Field(Enum("lead", "qualified", "proposal", "won", "lost"), default="lead", label="Stage")
+    stage = Field(Enum("lead", "qualified", "proposal", "won", "lost", name="erp.Stage", enforced=True, ...),
+                  default="lead", label="Stage")
     amount = Field(Decimal, required=True, unit="currency:company", meaning="The amount of the sale if it is won")
     probability = Field(Decimal, default=Decimal("0.1"), meaning="The chance of winning, from 0 to 1")
     expected = Computed("amount * probability", unit="currency:company", ...)
@@ -378,10 +379,11 @@ means and which module defined it, without the Python code.
 ### What the semantic model checks, and what it only describes
 
 The model refuses some writes and only describes other facts. `erp_model.py` declares that a probability is
-between 0 and 1, that `amount` is required, and that the stage is one of five words. The first is an
-`Invariant`: a rule, written as an expression over the entity's attributes, that every stored version must
-satisfy. The first two are checked at the write; the stage's five words, in this release, are described and
-not checked. The block takes Pat's handle from the `contact` of one of Ann's opportunities (`.entity`, above):
+between 0 and 1, that `amount` is required, and that the stage is one of five words. The first is an `Invariant`:
+a rule, written as an expression over the entity's attributes, that every stored version must satisfy. All three
+are checked at the write: the stage's list is declared `enforced=True`. A list declared without it would only be
+described, and a misspelt stage would be stored. The block takes Pat's handle from the `contact` of one of Ann's
+opportunities (`.entity`, above):
 
 ```python
 from proto_db import ProtoValidationError
@@ -402,6 +404,7 @@ def attempt(**fields):
 print("probability 1.5:", attempt(amount=Decimal("100"), probability=Decimal("1.5")))
 print("no amount:      ", attempt())
 print("stage 'lsot':   ", attempt(amount=Decimal("100"), stage="lsot"))
+print("stage 'qualified':", attempt(amount=Decimal("100"), stage="qualified"))
 ```
 
 Output:
@@ -409,11 +412,13 @@ Output:
 ```text
 probability 1.5: refused: The probability 1.5 is not between 0 and 1
 no amount:       refused: create('erp.Opportunity'): 'erp.Opportunity' has the required fields ['amount'] with no value; required fields are given at creation
-stage 'lsot':    accepted
+stage 'lsot':    refused: create('erp.Opportunity'): 'lsot' is not a value of the enforced enumeration 'erp.Stage' of erp.Opportunity.stage: ['lead', 'qualified', 'proposal', 'won', 'lost']
+stage 'qualified': accepted
 ```
 
-The misspelt stage was stored, and Ann's pipeline now counts it, because `'lsot'` is not `'lost'`. The
-catalog says so itself: the next section asks it.
+The misspelt stage was refused, and the rule that refused it is named: had it been stored, Ann's pipeline would
+count it, because `'lsot'` is not `'lost'`. The same deal with a stage from the list is stored, and the pipeline
+counts it. The catalog says which of its rules are enforced: the next section asks it.
 
 ## Ask the database
 
@@ -443,7 +448,7 @@ for attribute in described["attributes"]:
 print("rules:", [(rule["name"], rule["level"]) for rule in described["constraints"]])
 catalog = s.catalog()
 print("modules:", catalog["module_set"], "| types:", sorted(catalog["entities"]))
-print("Ann's pipeline counts the misspelt deal:", s.get(ann).pipeline)
+print("Ann's pipeline counts deal 9:", s.get(ann).pipeline)
 tr.abort()
 ```
 
@@ -453,7 +458,7 @@ Output:
 entity | A possible sale to a customer, owned by a user, moving through stages
   number       int
   title        str
-  stage        str, values ['lead', 'qualified', 'proposal', 'won', 'lost'], enforced: False
+  stage        str, values ['lead', 'qualified', 'proposal', 'won', 'lost'], enforced: True
   amount       decimal
   probability  decimal
   expected     computed: ['*', ['attr', 'amount'], ['attr', 'probability']]
@@ -462,11 +467,11 @@ entity | A possible sale to a customer, owned by a user, moving through stages
   quotes       relation to erp.Quote, many, read back as 'opportunity'
 rules: [('probability_range', 'structural'), ('number.required', 'structural'), ('title.required', 'structural'), ('amount.required', 'structural')]
 modules: ['base', 'erp_model'] | types: ['erp.Group', 'erp.Membership', 'erp.Opportunity', 'erp.Person', 'erp.Quote', 'erp.User']
-Ann's pipeline counts the misspelt deal: 15100
+Ann's pipeline counts deal 9: 15100
 ```
 
-The description states what the model enforces: `enforced: False` on the stage's values, and the level of
-each rule. The expression of `expected` is stored as data, a small tree, so a program that never imported
+The description states what the model enforces: `enforced: True` on the stage's values (the list is its own
+rule, kept with the field rather than among the type's rules), and the level of each rule. The expression of `expected` is stored as data, a small tree, so a program that never imported
 `erp_model` can still say what `expected` is. The modules are `base`, which `install_module` adds first to
 every database that installs a module, and `erp_model`.
 
@@ -586,7 +591,7 @@ ann [2, 3, 9] pipeline 3100
 bob [1] pipeline 12000
 ```
 
-One link changed, and both ends read it: Ann keeps opportunities 2, 3 (lost) and 9 (the misspelt one), and her
+One link changed, and both ends read it: Ann keeps opportunities 2, 3 (lost) and 9 (qualified), and her
 pipeline drops by 12,000 to 3,000 + 100; Bob's is the 12,000 of opportunity 1. Both maintained aggregates moved
 in the same transaction as the link. `.entity` turns the version of opportunity 1 back into its handle, which
 `unlink` and `link` expect.
@@ -629,9 +634,9 @@ erp.User         A person who signs in to the ERP and owns opportunities
   that forgets `previous=current` cuts the history of that opportunity, and nothing refuses it. Every version a
   chain reaches stays stored as long as the current one points at it.
 * **The semantic model checks only what it says it checks.** Its rules state their level, and some are only
-  described (the stage's values above). The [semantic model tutorial](semantic-model/README.md) explains every
-  declaration, the levels of a rule, and how a model changes over time; to write a module of your own, start
-  with [your first model](semantic-model/01a-your-first-model.md).
+  described (a list of values declared without `enforced=True`, as a membership's `role` is). The [semantic model
+  tutorial](semantic-model/README.md) explains every declaration, the levels of a rule, and how a model changes over
+  time; to write a module of your own, start with [your first model](semantic-model/01a-your-first-model.md).
 * The relational way of keeping versions, and when to prefer it, is in
   [modelling data](../source/tutorials/modelling-data.rst); the decisions behind the semantic model are in the
   [decision log](../decisions.md).

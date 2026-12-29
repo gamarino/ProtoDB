@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The tutorials' ERP enforces its deal stages. `examples/tutorial/erp_model.py` declares `stage` with the named,
+  enforced enumeration `erp.Stage`, so a misspelt stage is refused at the write instead of being stored and counted
+  in a pipeline. The chapters that discussed stages show the refusal: the complete tutorial's chapter 3 and the
+  semantic tutorial's chapters 0, 1, 2a, 8, 13, 14a and 15 (an `undeclared_value` finding over the stages is now an
+  error, and a query that can never match is refused). A membership's `role` stays an unnamed `Enum`, the tutorials'
+  example of a list that is only described.
 - The tutorials are rewritten as an immersion for a reader new to the subject, after the protoBaseST tutorials'
   example (design: `docs/superpowers/specs/2026-12-29-tutorial-immersion-design.md`). Chapters 1 to 10 of the
   complete tutorial now share one shape: the problem in the running ERP, the idea in plain words before its name, a
