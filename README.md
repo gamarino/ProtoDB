@@ -250,6 +250,7 @@ The capstone and the agents:
 15. [An agent over the model](docs/tutorial/semantic-model/15-agent-over-the-model.md), with
     [evaluating an agent](docs/tutorial/semantic-model/15a-evaluating-an-agent.md).
 16. [Who may see what, and who answers for it](docs/tutorial/semantic-model/16-who-may-see-what.md).
+17. [An agent that acts](docs/tutorial/semantic-model/17-an-agent-that-acts.md): a dry run of any write.
 
 ## Design principles
 
@@ -374,6 +375,10 @@ reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.r
   bound to the slices it may read, and a session opened with it reads only those, at every step and from an index.
   A commit made through a principal records who it was and who answers for it, beside what the writer declared
   ([chapter 16](docs/tutorial/semantic-model/16-who-may-see-what.md)).
+- **A dry run of any write.** `db.dry_run(fn)` runs a write and everything its commit would check (rules, audits,
+  reports, the principal), and stops before anything is saved: it answers what the commit would refuse or report, as
+  of the version it read, and writes nothing. An agent's proposal can be tried the same way
+  ([chapter 17](docs/tutorial/semantic-model/17-an-agent-that-acts.md)).
 
 > **The enforcement boundary.** Scopes hold in a session opened with a principal (`semantic(tr, principal=...)`)
 > and in the agent interface that opens one (an MCP server started with a credential's key). Code that opens the

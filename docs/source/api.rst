@@ -23,6 +23,17 @@ The units, ranges and read log of the precondition concurrency model (:doc:`conc
 .. automodule:: proto_db.preconditions
    :members: UnitKind, Unit, KeyRange, ReadLog, PRECONDITION_ESCALATION_LIMIT
 
+proto_db.dryrun
+---------------
+
+A dry run of any write (W3, D134 to D137): :meth:`proto_db.transactions.Database.dry_run` runs a function and
+everything its commit would check, on the transaction's snapshot, and answers a :class:`~proto_db.dryrun.DryRun`
+without publishing or writing anything. The agent's ``propose`` takes ``dry_run=True``
+(:func:`proto_db.agent.operations.propose`). Tutorial: semantic model chapter 17.
+
+.. automodule:: proto_db.dryrun
+   :members: DryRun
+
 proto_db.core.atom
 ------------------
 

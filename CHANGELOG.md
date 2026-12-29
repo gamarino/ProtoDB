@@ -123,6 +123,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     as a non-root user.
   - New refusal codes: `budget.exceeded`, `budget.request_too_large`, `budget.rate_exceeded`, `store.read_only`. The
     prefix `budget.` is no longer reserved.
+- A dry run of any write (decisions D134 to D137; agent-ready system of record, step 2, W3; tutorial chapter 17).
+  - `Database.dry_run(fn, *, attribution=None, principal=None)` runs `fn` in a transaction and everything its commit
+    would check, in the commit's order: what the operations check, then the scope index, the audit of what the
+    transaction makes stricter (an install, a promotion, the conversion of a migration it accepts), the recomputed
+    aggregates, cardinality and keys, the warned and audited rules and the principal, then the build of the module
+    list, the catalog and the statements, in memory on the snapshot. It answers a `proto_db.dryrun.DryRun`:
+    `result`, `commits`, `refused`, `error`, `refusal` (W2's shape), `reports` (the commit report), `audits`,
+    `warnings` and the `version` and `ref` it read. On the same snapshot, without a concurrent commit, the real
+    commit answers the same (tested over 22 cases that cover every rule kind). A storage failure, a corruption or a
+    closed space propagates: the dry run could not evaluate.
+  - Nothing is published and nothing is written: the commit's two saves (the written values, the candidate maps) are
+    the only steps it leaves out (`Transaction._prepare_commit(persist=False)`), and no other step writes. The bytes
+    on disk, the newest version, the cells, the statements and the history are unchanged after every kind of write,
+    and a dry run runs over a storage opened read-only. Nothing is consumed (no counter is allocated, no statement
+    or report recorded), and no root lock, lease or commit round is taken, so a dry run never delays a real commit.
+    The transaction `fn` receives says `dry_run` (the hook for W4's idempotency keys) and refuses `commit`.
+  - `propose(..., dry_run=True)` in the agent interface, and the MCP tool's `dry_run` argument: every check of the
+    real call, the proposal's commit dry-run, and the answer `{"dry_run": true, "version", "refusal"}`, the refusal
+    served inside the caller's scope. Classified in the agent surface table.
+  - A real commit's cost is unchanged. The commit microbenchmark (a root write, a cell write and a semantic update,
+    in memory and on files with durability `none`; the median of five rounds of 400 commits), run twice, interleaved
+    with the code before the change, in microseconds per commit, before then after: memory root 718/709 then
+    686/702, cell 2,513/2,460 then 2,520/2,444, semantic 5,398/5,299 then 5,274/5,130; files root 1,086/1,084 then
+    1,017/1,000, cell 3,036/3,051 then 2,883/2,897, semantic 5,873/5,786 then 5,777/5,750. Every difference is
+    within the run-to-run noise.
 
 ### Fixed
 

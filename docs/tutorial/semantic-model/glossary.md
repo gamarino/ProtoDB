@@ -258,7 +258,15 @@ Two types no entity may belong to at once (`__disjoint_with__`). Taught in [13](
 
 ### dry run
 Evaluating a proposed *migration*'s conversion over a snapshot, writing nothing, to see what it would convert and
-where it would fail. Taught in [11](11-migrations.md).
+where it would fail (`migrations.dry_run`). Taught in [11](11-migrations.md); for any write, see *dry run of a
+write*.
+
+### dry run of a write, dry_run
+Running a write and everything its commit would check (the commit report, the audits, the *principal*), then
+stopping before anything is saved: `db.dry_run(fn)` answers the result, the reports, the warnings and the refusal,
+with the version it read, and leaves no version, byte, cell, statement or history entry behind. On the same version
+the real commit answers the same; it reserves nothing. The agent's `propose` takes `dry_run=True`. Taught in
+[17](17-an-agent-that-acts.md).
 
 ## E
 

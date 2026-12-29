@@ -678,9 +678,12 @@ other way round.
   writer that changes one of them meanwhile; the retry recomputes.
 - **Retiring is not erasing.** A retired value disappears from current reads, and stays in every earlier version,
   where the as-of reads of chapter 7 find it.
-- **A dry run previews a proposed migration, nothing else.** The other writes of this chapter (a reclassification, a
-  promotion) are checked when they commit, not previewed. A dry run is not offered by the agent server of chapter 15
-  either: its sample shows stored values that no sensitivity screen has removed.
+- **This dry run previews a migration's conversion, record by record, nothing else.** The other writes of this
+  chapter (an acceptance, a reclassification, a promotion) are previewed by the dry run of any write,
+  `db.dry_run(fn)` of [chapter 17](17-an-agent-that-acts.md), which runs everything their commit would (the
+  acceptance's audit of the conversion included) and writes nothing; it answers what the commit would refuse or
+  report, not a sample of conversions. `migrations.dry_run` is not offered by the agent server of chapter 15: its
+  sample shows stored values that no sensitivity screen has removed.
 
 ## Exercises
 

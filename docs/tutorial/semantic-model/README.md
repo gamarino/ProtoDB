@@ -143,6 +143,10 @@ stated, and models that change without a rewrite.
       that reads every call as the principal of the key it presents (and a call with no key as an anonymous
       principal the operator names), the same tools over Streamable HTTP, what one call may cost (an evaluation
       budget, a request size, a rate per key), a storage opened read-only; what this does not do.
+17. [An agent that acts](17-an-agent-that-acts.md): trying a write first, without effect: `db.dry_run(fn)` runs the
+    write and everything its commit would check (the commit report, the audits of what it makes stricter, the
+    principal) and stops before anything is saved; the answer as of the version it read; the agent's `propose` with
+    `dry_run=True`; why an abort is not a dry run, and what a dry run does not do.
 
 ## Reading paths
 
@@ -153,7 +157,7 @@ stated, and models that change without a rewrite.
   top of 15, which points to the four sections that show the whole agent picture (the server, one round trip, the
   answer policy, the boundary); then 0 (with its comparison with semantic layers and knowledge graphs), 1, 1a, 2a,
   3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports, caveats), 14, 14a if your facts live in
-  another database, 15 and 15a; 16 and 16a to serve it to callers you do not know.
+  another database, 15 and 15a; 16 and 16a to serve it to callers you do not know; 17 to let it try a write first.
 * **A course:** every chapter in order; each ends with exercises and worked solutions.
 
 ## Reference
