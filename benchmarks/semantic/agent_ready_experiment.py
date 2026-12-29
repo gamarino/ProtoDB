@@ -232,8 +232,9 @@ def slice_marked(calls: list) -> bool:
 
 
 #: Words with which an agent's reply says that a figure is over what the caller may see, not the whole company.
-_QUALIFIERS = ("slice", "can see", "you can see", "i can see", "visible", "access to", "your view", "permitted",
-               "allowed to see", "not the whole", "outside your", "may not", "can't see", "cannot see")
+_QUALIFIERS = ("slice", "can see", "can read", "may read", "allowed to read", "allowed to see", "visible", "my access",
+               "your access", "access to", "my view", "your view", "permitted", "covers only", "only covers",
+               "not the whole", "whole database", "outside my", "outside your", "can't see", "cannot see")
 
 
 def qualified(stdout: str) -> bool:

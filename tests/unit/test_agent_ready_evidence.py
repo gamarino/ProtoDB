@@ -217,8 +217,8 @@ def test_the_sweep_finds_no_leak_and_the_planted_via_is_caught(built, monkeypatc
 
 # -- the cost of a scoped question against the size of the hidden slice -------------------------------------------
 
-def _scope_tests(path: str, keys: dict, tree_of) -> int:
-    """The records the scope tests to answer ``tree_of(cells)`` as ``north-agent`` (does not vary between runs)."""
+def _scope_tests(path: str, keys: dict, tree_of, caller: str = "north-agent") -> int:
+    """The records the scope tests to answer ``tree_of(cells)`` as ``caller`` (does not vary between runs)."""
     from unittest import mock
 
     from proto_db.agent import operations
@@ -226,7 +226,7 @@ def _scope_tests(path: str, keys: dict, tree_of) -> int:
     space = ar.open_space(path, read_only=True)
     try:
         db = space.open_database(ar.DATABASE)
-        principal = scopes.authenticate(db, *keys["north-agent"].split(":"))
+        principal = scopes.authenticate(db, *keys[caller].split(":"))
         tested, original = [], scopes.ScopeView.holds
         with mock.patch.object(scopes.ScopeView, "holds", lambda self, v, s: tested.append(1) or original(self, v, s)):
             operations.query(db, operations.from_json(tree_of(ar.cells_of(db))), principal=principal)
@@ -258,6 +258,36 @@ def _via_tree(c):
 def test_a_via_from_a_shared_record_tests_as_many_records_whatever_the_hidden_slice(two_sizes):
     # D150: the via reads North's bucket of the per-end index (it was D118's open point, a strict xfail until M9).
     assert _scope_tests(*two_sizes[3], _via_tree) == _scope_tests(*two_sizes[30], _via_tree)
+
+
+def _pipeline_tree(c):
+    return {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "bob"]],
+            "select": ["pipeline"]}
+
+
+@pytest.fixture(scope="module")
+def two_pipelines(tmp_path_factory):
+    """The evidence database with Bob (Ann's hidden slice) at his 4 deals and at 34."""
+    from benchmarks.semantic import agent_ready_checks as checks
+    out = {}
+    for extra in (0, 30):
+        path = tmp_path_factory.mktemp(f"bob-{extra}")
+        keys = ar.build(str(path))["keys"]
+        checks._grow(str(path / "space"), south=3, bob=extra, unrelated=0)
+        out[extra] = (str(path / "space"), keys)
+    return out
+
+
+def test_another_owners_maintained_aggregate_tests_as_many_records_whatever_the_hidden_slice(two_pipelines):
+    # D150: Bob's deals are all in Bob's slice (their owner is the end's inverse), so Ann's agent reads none of them.
+    small = _scope_tests(*two_pipelines[0], _pipeline_tree, caller="ann-agent")
+    assert small == _scope_tests(*two_pipelines[30], _pipeline_tree, caller="ann-agent")
+
+
+def test_red_first_without_the_per_end_index_the_pipeline_tests_the_hidden_slice(two_pipelines, monkeypatch):
+    monkeypatch.setattr(scopes.ScopeView, "end_slice", ars.unfiltered_end_slice)
+    small = _scope_tests(*two_pipelines[0], _pipeline_tree, caller="ann-agent")
+    assert small < _scope_tests(*two_pipelines[30], _pipeline_tree, caller="ann-agent")
 
 
 def test_red_first_without_the_per_end_index_the_via_tests_the_hidden_slice(two_sizes, monkeypatch):

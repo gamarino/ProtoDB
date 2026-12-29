@@ -99,7 +99,7 @@ from ..indexing.keyspec import _step as _stored_step
 from ..refusals import refused
 from ..values import MISSING, MutableObject, is_atom, is_orderable, order_key
 
-__all__ = ["SYSTEM_PREFIX", "PRINCIPAL_TYPE", "ROLE_TYPE", "CREDENTIAL_TYPE", "MARKER_PREFIX",
+__all__ = ["owned_ends", "SYSTEM_PREFIX", "PRINCIPAL_TYPE", "ROLE_TYPE", "CREDENTIAL_TYPE", "MARKER_PREFIX",
            "WITHHELD_SENSITIVITIES", "Authenticated", "Principal", "ScopeView", "ScopedMembers", "resolve_principal",
            "create_role", "create_principal", "issue_credential", "authenticate", "reading_scope", "in_scope",
            "scope_active", "markers", "marker_name", "rebuild_scope_index", "heal_index", "keep_index", "is_system_type",
@@ -397,14 +397,28 @@ def end_plans(model: Mapping) -> dict:
     is filed.  A catalog that declares no scope has none, so nothing is written (S5)."""
     if not model:
         return {}
+    return _plans_of(model)[0]
+
+
+def owned_ends(model: Mapping) -> dict:
+    """``{(owner type, end): (member kinds, dimensions)}``: the ``many`` ends of ``model`` whose members a scope key
+    puts in the holder's own slice on ``dimensions`` (the key is the end's inverse: every one of a salesperson's deals
+    has that salesperson as owner).  On such a dimension the caller's slice of the end is the whole end when the
+    holder is in its binding and nothing otherwise, so a scoped read needs no bucket (D150)."""
+    if not model:
+        return {}
+    return _plans_of(model)[1]
+
+
+def _plans_of(model: Mapping) -> tuple:
     memo = _PLANS.get(id(model))
     if memo is not None and memo[0] is model:
         return memo[1]
-    plans = _compute_end_plans(model)
+    found = _compute_end_plans(model)
     if len(_PLANS) > 64:
         _PLANS.clear()
-    _PLANS[id(model)] = (model, plans)
-    return plans
+    _PLANS[id(model)] = (model, found)
+    return found
 
 
 def _elements_of(entity: Mapping) -> dict:
@@ -415,8 +429,8 @@ def _compute_end_plans(model: Mapping) -> dict:
     from .compose import subtypes
     entities = model["entities"]
     if not any(entity.get("scope") for entity in entities.values()):
-        return {}
-    plans = {}
+        return {}, {}
+    plans, owned = {}, {}
     for owner, entity in sorted(entities.items()):
         if entity.get("retired"):
             continue
@@ -430,7 +444,23 @@ def _compute_end_plans(model: Mapping) -> dict:
             plan = _end_plan(model, owner, end, element, inverse, subtypes)
             if plan is not None:
                 plans[(owner, end)] = plan
-    return plans
+            mine = _owned_end(model, element, inverse, subtypes)
+            if mine is not None:
+                owned[(owner, end)] = mine
+    return plans, owned
+
+
+def _owned_end(model, element, inverse, subtypes):
+    """``(member kinds, dimensions)`` when a key of the members' own scope is the end's inverse, else ``None``."""
+    entities = model["entities"]
+    kinds = frozenset(k for k in subtypes(model, element["target"]) if k in entities and not entities[k].get("retired"))
+    if not kinds or len({repr(entities[k].get("scope")) for k in kinds}) != 1:
+        return None
+    scope = entities[element["target"]].get("scope") or {}
+    if scope.get("shared") or scope.get("through") is not None:
+        return None
+    dims = tuple(sorted(dimension for dimension, name in (scope.get("keys") or {}).items() if name == inverse))
+    return (kinds, dims) if dims else None
 
 
 def _end_plan(model, owner, end, element, inverse, subtypes):
@@ -1167,6 +1197,25 @@ class ScopeView:
 
     # -- serving a many end (D150) ----------------------------------------------------------------------------------
 
+    def _owned_slice(self, type_name: str, end: str, owned: tuple, cell: str, collection):
+        """How an end whose members a key puts in the holder's own slice is served (:func:`owned_ends`): for the
+        first such dimension the principal is bound on, the whole end when the holder's cell is in the binding,
+        ``EMPTY`` otherwise; ``None`` when the principal is bound on none, or today's declarations differ."""
+        kinds, dims = owned
+        if self.principal.scopes is not None:
+            for kind in kinds:
+                entity = self.model["entities"].get(kind, {})
+                if repr(entity.get("scope")) != repr(self.principal.scopes.get(kind)):
+                    return None
+        for dimension in dims:
+            if dimension not in self.principal.keys:
+                continue
+            bound = {binding_key(value) for value in self.principal.bindings[dimension] if _bindable(value)}
+            explain = {"served_by": "end_index", "end": f"{type_name}.{end}", "dimension": dimension,
+                       "key": "holder"}
+            return (collection, explain) if ("cell", cell) in bound else (EMPTY, explain)
+        return None
+
     def end_slice(self, holder, end: str, collection, holder_cell: str | None = None):
         """How the ``many`` end ``end`` of the record ``holder`` (read from the cell ``holder_cell``, else the cell it
         was noted as read from), whose stored collection is ``collection``, is served for this principal:
@@ -1176,10 +1225,17 @@ class ScopeView:
         does not grow with the members of other slices.  Each member read is still tested by the rule."""
         type_name = getattr(type(holder), "__type_name__", None)
         plan = end_plans(self.model).get((type_name, end))
-        if plan is None:
+        owned = owned_ends(self.model).get((type_name, end))
+        if plan is None and owned is None:
             return collection, None
         cell = holder_cell if holder_cell is not None else self.cell_of(holder)
         if cell is None:
+            return collection, None
+        if owned is not None:
+            served = self._owned_slice(type_name, end, owned, cell, collection)
+            if served is not None:
+                return served
+        if plan is None:
             return collection, None
         if not any(self.readable(kind) for kind in plan.kinds):
             return EMPTY, {"served_by": "none", "end": f"{type_name}.{end}",

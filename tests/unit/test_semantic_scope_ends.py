@@ -430,3 +430,55 @@ def test_red_first_without_the_index_the_records_tested_grow(space, monkeypatch)
     monkeypatch.setattr(scopes.ScopeView, "end_slice",
                         lambda self, holder, end, collection, holder_cell=None: (collection, None))
     assert _via_tests(space, 3, "small") < _via_tests(space, 30, "large")
+
+
+# -- an end whose members are all in the holder's own slice ---------------------------------------------------------
+
+DESK, CARD = "acme.ends.Desk", "acme.ends.Card"
+
+
+def _desk_cards(space, extra: int, name: str):
+    """The labels of each desk's cards read by a caller bound to desk ``one``, and the records it tested, with
+    ``extra`` more cards on desk ``two``."""
+    db = space.new_database(name)
+    db.run(lambda tr: tr.install_module("acme_scope_ends"))
+
+    def build(tr):
+        s = semantic(tr)
+        one, two = s.create(DESK, name="one"), s.create(DESK, name="two")
+        for i in range(3 + extra):
+            s.create(CARD, label=f"c{i}", desk=one if i < 2 else two)
+        role = scopes.create_role(s, "cards", [DESK, CARD])
+        return {"one": one, "two": two,
+                "who": scopes.create_principal(s, "one", kind="agent", roles=[role], bindings={"company": [one]})}
+    c = db.run(build)
+    out, tested = {}, []
+    original = scopes.ScopeView.holds
+    with mock.patch.object(scopes.ScopeView, "holds", lambda self, v, st="path": tested.append(1) or
+                           original(self, v, st)):
+        tr, s = _as(db, c["who"])
+        try:
+            for desk in ("one", "two"):
+                answer = s.query({"from": ["via", ["cell", c[desk].name], "cards"], "select": ["label"]})
+                out[desk] = (sorted(row["label"] for row in answer["rows"]), answer["explain"]["scope"])
+        finally:
+            tr.abort()
+    assert not [n for n in db.new_transaction().mutable_names() if n.startswith(scopes.END_PREFIX)]   # no bucket
+    return out, len(tested)
+
+
+def test_an_end_whose_key_is_its_inverse_is_served_whole_or_empty(space):
+    """A desk's cards all have that desk as their key (``Desk.cards`` is the inverse of the key on ``company``): a
+    caller bound on ``company`` reads the whole end of its own desk and nothing of another, with no bucket and without testing
+    the other desk's cards, however many it holds."""
+    small, small_tested = _desk_cards(space, 0, "small")
+    large, large_tested = _desk_cards(space, 20, "large")
+    explain = [{"served_by": "end_index", "end": f"{DESK}.cards", "dimension": "company", "key": "holder", "step": "via"}]
+    assert small["one"] == large["one"] == (["c0", "c1"], explain)
+    assert small["two"] == large["two"] == ([], explain)
+    assert small_tested == large_tested
+
+
+def test_red_first_without_the_owned_end_the_records_tested_grow(space, monkeypatch):
+    monkeypatch.setattr(scopes.ScopeView, "_owned_slice", lambda self, *args: None)
+    assert _desk_cards(space, 0, "small")[1] < _desk_cards(space, 20, "large")[1]
