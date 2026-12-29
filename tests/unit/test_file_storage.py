@@ -270,8 +270,11 @@ def test_durability_modes(tmp_path):
     fs = CountingFS()
     s = FileStorage(str(tmp_path / "flush"), durability="flush", _fs=fs)
     s.publish_root(s.push_atom(atom_payload(1)), 0)
+    fs.calls.clear()
+    s.publish_root(s.push_atom(atom_payload(2)), 1)
     s.close()
-    assert fs.ops() == ["open", "write", "open", "write", "fsync", "rename", "dirsync"]
+    # D151: the data and the root file are forced before the rename; the rename is not.
+    assert fs.ops() == ["write", "fsync", "open", "write", "fsync", "rename"]
     fs = CountingFS()
     s = FileStorage(str(tmp_path / "none"), durability="none", _fs=fs)
     s.publish_root(s.push_atom(atom_payload(1)), 0)

@@ -250,9 +250,9 @@ def commit_durability(ctx, p):
         result.add_timing(f"sqlite3 synchronous={SQLITE_SYNC[mode]}", samples, per=k)
         result.add_rate(f"sqlite3 synchronous={SQLITE_SYNC[mode]} commits/s", [k / s for s in samples], "commits/s")
     result.checksum, result.expected = checksum, expected
-    result.notes.append("flush and SQLite NORMAL are in the same class: process-crash safe, not power-loss "
-                        "safe. proto_db flush also fsyncs the root (D19), which costs sync work without making "
-                        "the commit's data power-loss safe; no crash-matrix test covers flush under power loss")
+    result.notes.append("flush and SQLite NORMAL are in the same class: process-crash safe; a power loss loses "
+                        "recent commits and leaves the space openable. proto_db flush fsyncs the data and the "
+                        "root file, not the directory (D151); the crash matrix covers flush under power loss")
     return result
 
 

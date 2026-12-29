@@ -41,8 +41,8 @@ process appends to is a [**segment**](glossary.md). The small file is the [**roo
 
 **If you know SQL or an ORM.** A relational database also refuses to report a commit before it is durable.
 PostgreSQL's `synchronous_commit = off` trades some of that away safely: a crash loses the last few commits, and
-the database still starts. The weaker durability modes here are not that. After a power loss they can leave a
-space that refuses to open until it is restored (below), which is closer to PostgreSQL's `fsync = off`. The
+the database still starts. The `flush` mode here is that trade: a power loss can lose the last commits, and the
+space still opens, at an earlier commit (below). The `none` mode is closer to PostgreSQL's `fsync = off`. The
 likeness also stops at recovery: there is no write-ahead log to replay and no recovery step at start-up. Opening
 a space reads the last published root record; that is all. (The machines that vote in chapter 10's
 several-machine mode keep a small log of their own, of the promises they made; it holds no data.)
@@ -130,17 +130,18 @@ in step 3, and whether the root's own writes are forced:
 | Mode | The commit waits for | Survives a process kill | Survives a power loss |
 |---|---|---|---|
 | `fsync` (default) | the segment data forced to the device, then the root file and the directory | yes | yes |
-| `flush` | the segment data handed to the operating system; the root write is still forced | yes | no |
+| `flush` | the segment data and the new root file forced to the device; not the rename | yes | no: the space opens at an earlier commit |
 | `none` | nothing | not promised | no |
 
 `FileStorage(path, durability="flush")` chooses a mode, and `storage.durability` answers it.
 
-The risk of `flush` is easy to misjudge. After a power loss, the root, which was forced, can name records that
-were not. Opening the space then fails with `ProtoCorruptionError`, and every version fails with it: the whole
-space refuses to open until it is restored from a backup. It never opens a damaged database as if it were sound,
-but it does not open an older version either. So use `fsync` for data you cannot afford to lose. Use the other
-modes for tests, and for a bulk load into a space of its own, which can be thrown away and loaded again; never
-for a load into a space that already holds data.
+What `flush` saves is the last step: the rename is not forced, so the commit does not wait for the directory.
+After a power loss the file system may have kept an older `space.root`, from a commit some seconds earlier; the
+commits after it are lost, although they had returned. Whichever root survives, the records it names were forced
+before it, so the space opens, at that commit, and every version up to it reads whole. (Before decision D151 this
+mode forced the root and not the records, so a power loss could leave a root naming records the disk never
+kept, and the whole space refusing to open.) So use `fsync` for data you cannot afford to lose, and `flush` where
+losing the last few seconds of commits is acceptable, such as a bulk load you can resume. `none` is for tests.
 
 `none` forces nothing, not even the root's rename. In this release every mode hands the records to the
 operating system before it replaces the root, so a process kill in `none` mode has in practice left a sound
@@ -461,7 +462,7 @@ mode: flush
 ```
 
 A mode is checked when the storage is opened; there is no fourth mode. `flush` is the right choice for a bulk
-load you can repeat from its source, never for the ERP's daily work.
+load you can resume from its source, never for the ERP's daily work.
 
 **2.** A backup holds the whole history. In `erp-backup`, read deal 7 as of every version, oldest first, with
 `db.snapshot_at(entry)` (chapter 6).
@@ -579,8 +580,8 @@ erp-bakcup created: False
   device wrote in the wrong place, nor a deliberate change.
 * **What a crash may lose, by mode.** In `fsync` mode, no commit that returned is lost; a commit that had not
   returned may be lost or published whole. In `flush` mode, a process crash loses nothing that was
-  returned, and a power loss can lose returned commits, or leave the whole space refusing to open until it is
-  restored. In `none` mode, even a process crash is not promised.
+  returned, and a power loss can lose the latest returned commits; the space opens at an earlier commit. In
+  `none` mode, even a process crash is not promised, and a power loss can leave the space unopenable.
 * **Devices that lie.** All of this assumes that the disk keeps what it said it wrote. A device or a file system
   that acknowledges and then drops forced writes is outside what is tested
   ([durability and recovery](../source/durability.rst) describes the crash tests).
@@ -591,8 +592,8 @@ erp-bakcup created: False
 
 * A version exists from the moment the new `space.root` is renamed into place; data is always on the disk
   before the root that points at it, so a crash leaves the last published commit and nothing half-made.
-* The durability mode decides what a returned commit survives: `fsync` survives a power loss; `flush` only a
-  process crash, and a power loss can leave the whole space unopenable.
+* The durability mode decides what a returned commit survives: `fsync` survives a power loss; `flush` a
+  process crash, and a power loss loses only its latest commits: the space opens at an earlier one.
 * Every record carries a checksum: damaged bytes are refused when they are read. Opening checks the root record
   and the record it points at; `verify` checks everything. A missing root file is not refused: it opens empty.
 * A copy is a backup only once it has been restored, verified and read.

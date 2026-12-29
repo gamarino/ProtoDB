@@ -81,7 +81,7 @@ files: ['<uuid>.seg', 'space.lock', 'space.root']
 durability: fsync | format version: 7 | epoch: 1 -> 2 | same segment: True | starts further on: True
 """)
 
-# -- 07-durability-and-operations.md, line 166 ----------------------------------------
+# -- 07-durability-and-operations.md, line 167 ----------------------------------------
 WRITER = """
 import sys
 from proto_db import FileStorage, ObjectSpace
@@ -114,7 +114,7 @@ _expect("""
 killed by SIGKILL | the two roots agree: True | at least 21 commits: True
 """)
 
-# -- 07-durability-and-operations.md, line 217 ----------------------------------------
+# -- 07-durability-and-operations.md, line 218 ----------------------------------------
 import shutil
 
 from proto_db import ProtoCorruptionError
@@ -133,7 +133,7 @@ _expect("""
 refused: ProtoCorruptionError
 """)
 
-# -- 07-durability-and-operations.md, line 257 ----------------------------------------
+# -- 07-durability-and-operations.md, line 258 ----------------------------------------
 from proto_db.tools.verify import verify
 
 import erp_app
@@ -155,7 +155,7 @@ root record version: 7 | collections: 13 | failures: []
 roots: ['groups', 'opportunities', 'persons']
 """)
 
-# -- 07-durability-and-operations.md, line 292 ----------------------------------------
+# -- 07-durability-and-operations.md, line 293 ----------------------------------------
 shutil.copytree("erp-space", "erp-rotten")
 segment = next(os.path.join("erp-rotten", name) for name in os.listdir("erp-rotten") if name.endswith(".seg"))
 middle = os.path.getsize(segment) // 2
@@ -173,7 +173,7 @@ _expect("""
 opened: True | verify found damage: True | reported as: ['ProtoCorruptionError']
 """)
 
-# -- 07-durability-and-operations.md, line 325 ----------------------------------------
+# -- 07-durability-and-operations.md, line 326 ----------------------------------------
 from proto_db.storage import format as fmt
 
 print("reads:", sorted(fmt.READABLE_FORMAT_VERSIONS), "| highest:", fmt.FORMAT_VERSION)
@@ -188,7 +188,7 @@ a root record is written at 7 at least
 this space's segment: 4
 """)
 
-# -- 07-durability-and-operations.md, line 392 ----------------------------------------
+# -- 07-durability-and-operations.md, line 393 ----------------------------------------
 shutil.copytree("erp-space", "erp-backup")
 report, failures = verify("erp-backup")
 restored = ObjectSpace(FileStorage("erp-backup"))
@@ -202,7 +202,7 @@ _expect("""
 verified: True | deal 7: won | versions: 3
 """)
 
-# -- 07-durability-and-operations.md, line 412 ----------------------------------------
+# -- 07-durability-and-operations.md, line 413 ----------------------------------------
 shutil.copytree("erp-space", "erp-half-copied")
 segment = next(os.path.join("erp-half-copied", n) for n in os.listdir("erp-half-copied") if n.endswith(".seg"))
 with open(segment, "r+b") as f:
@@ -213,7 +213,7 @@ _expect("""
 verified: False | ProtoCorruptionError
 """)
 
-# -- 07-durability-and-operations.md, line 444 ----------------------------------------
+# -- 07-durability-and-operations.md, line 445 ----------------------------------------
 from proto_db import ProtoValidationError
 
 try:
@@ -228,7 +228,7 @@ refused: durability must be one of ('fsync', 'flush', 'none')
 mode: flush
 """)
 
-# -- 07-durability-and-operations.md, line 471 ----------------------------------------
+# -- 07-durability-and-operations.md, line 472 ----------------------------------------
 restored = ObjectSpace(FileStorage("erp-backup"))
 db = restored.open_database("erp")
 for entry in reversed(db.history()):
@@ -241,7 +241,7 @@ _expect("""
 2 won
 """)
 
-# -- 07-durability-and-operations.md, line 502 ----------------------------------------
+# -- 07-durability-and-operations.md, line 503 ----------------------------------------
 from proto_db import ProtoDBError
 
 def backup_is_good(path, newest_version):

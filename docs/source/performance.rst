@@ -830,7 +830,11 @@ proto_db durability  commits/s             SQLite ``synchronous``  commits/s
 
 ``fsync`` and ``FULL`` are the like-for-like pair (both survive power loss; ``proto_db``'s crash
 matrix checks ``fsync``). ``flush`` and ``NORMAL`` are process-crash safe, not power-loss safe
-(D19); ``proto_db`` ``flush`` still syncs its root file and directory, which buys no data safety.
+(D19); ``proto_db`` ``flush`` still syncs its root file and directory, which buys no data safety. (Measured
+before D151. Since D151 ``flush`` syncs the data and the root file, not the directory, so a power loss loses
+recent commits but leaves the space openable, as SQLite ``NORMAL`` does; it still costs two syncs per commit,
+measured on the development machine (ZFS) at 238 to 269 commits/s against 262 to 267 before, through
+``FileStorage`` directly.)
 
 Commits of one process, ``FileStorage`` ``none``, commits/s at 1 / 4 / 16 threads [S0]
 (GIL on [S1]): conflicting counter 548 / 494 / 471 (923 / 651 / 216), with 1.0 / 2.02 / 5.95

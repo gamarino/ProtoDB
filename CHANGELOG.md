@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Decisions D151 onward were numbered to avoid a parallel branch's D112 onward; they may be renumbered at merge.
+- `durability="flush"` no longer risks the whole space on a power loss (decision D151). It forced the root and not
+  the records the root named, so after a power loss the surviving root could name records the disk never kept, and
+  every version refused to open. It now forces the segment data and the new root file before the rename, and leaves
+  only the rename unforced: a power loss can lose the latest commits, and the space opens at the commit before them.
+  It still costs two syncs per commit. `"fsync"` and `"none"` are unchanged.
 - A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
   number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
   for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,

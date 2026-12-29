@@ -17,15 +17,16 @@ Mode        What the commit waits for                   Survives a process kill 
 =========== =========================================== ======================== ==========================
 ``fsync``   data ``fsync``, then root ``fsync`` and     yes                      yes
             directory ``fsync``
-``flush``   data handed to the operating system, root   yes                      no
-            ``fsync``
+``flush``   data ``fsync`` and root file ``fsync``;      yes                      an earlier commit
+            not the directory
 ``none``    nothing                                     no guarantee             no
 =========== =========================================== ======================== ==========================
 
-After a power loss in ``flush`` or ``none`` mode, acknowledged commits can be lost, and the published
-root can name records that never reached the disk. Opening such a space checks the record at the root
-and can then fail with ``ProtoCorruptionError``; it never opens an empty or half-written database as if
-it were sound.
+After a power loss in ``flush`` mode the latest acknowledged commits can be lost, and the space opens at
+an earlier commit, whose records were forced before its root (D151). In ``none`` mode acknowledged
+commits can be lost, and the published root can name records that never reached the disk. Opening such a
+space checks the record at the root and can then fail with ``ProtoCorruptionError``; it never opens a
+half-written database as if it were sound.
 
 ``fsync`` is the default and the only mode to use for data you cannot afford to lose. The other two exist
 for tests, benchmarks and bulk loads that can be repeated. How much ``fsync`` costs is a property of the

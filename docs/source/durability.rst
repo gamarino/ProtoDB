@@ -38,13 +38,16 @@ Mode      What is synced                                           Survives proc
 ========= ======================================================== ======================= ===================
 ``fsync`` segment data, new segment directory entries, the root    yes                     yes
           temporary file and the directory after the rename
-``flush`` segment data is handed to the operating system, without  yes                     no
-          ``fsync``; the root write keeps its ``fsync`` calls
+``flush`` segment data, new segment directory entries and the root  yes                     an earlier commit
+          temporary file; not the directory after the rename
 ``none``  nothing                                                  not promised            no
 ========= ======================================================== ======================= ===================
 
 ``fsync`` is the default. ``flush`` and ``none`` are explicit opt-outs for tests, benchmarks and bulk loads
-that can be repeated (D6). After a power loss in the weaker modes, acknowledged commits can be lost and the
+that can be repeated (D6). After a power loss in ``flush`` mode the latest acknowledged commits can be lost: the
+rename that published them may not have reached the disk, so an older root survives. Whichever root survives
+names records that were forced before it, so the space opens at that commit (D151; before it, ``flush`` forced
+the root and not its records, and a power loss could leave the space unopenable). In ``none`` mode the
 published root can name records that never reached the disk; opening then fails with ``ProtoCorruptionError``
 instead of pretending to be sound.
 

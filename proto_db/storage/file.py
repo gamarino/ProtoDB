@@ -18,8 +18,12 @@ Durability modes (D6, D19):
 
 * ``"fsync"`` (default): segment data, new segment directory entries, the root file and
   the root rename are all fsynced; a returned ``publish_root`` survives power loss.
-* ``"flush"``: segment data is handed to the OS without fsync (it survives a process
-  crash, not a power loss); the root write keeps its fsyncs.
+* ``"flush"``: segment data, new segment directory entries and the temporary root file are
+  fsynced, the root rename is not (D151).  A returned ``publish_root`` survives a process
+  crash; a power loss may undo the latest renames, so it can lose recent commits, but the
+  root that survives always names durable data, and the space opens at a committed root.
+  (Before D151 this mode forced the root and not the data it named, so a power loss could
+  leave a root naming records the disk never kept, and the whole space unopenable.)
 * ``"none"``: no fsync at all; for tests and benchmarks.
 
 Segments are write-once per instance: each instance writes only segments it created
@@ -427,7 +431,7 @@ class FileStorage(SharedStorage):
 
     def _retire_sealed_segments(self) -> None:
         """Close write descriptors of sealed segments that have nothing left to write or sync."""
-        need_sync = self._durability == "fsync"
+        need_sync = self._durability != "none"
         with self._state_lock:
             done = [s for s in self._segments
                     if s.sealed and s.written == s.end and (s.synced == s.written or not need_sync)]
@@ -458,7 +462,9 @@ class FileStorage(SharedStorage):
     def flush(self) -> None:
         """Write the buffer and make it durable according to the durability mode."""
         self._check_open()
-        self._write_out(sync=self._durability == "fsync")
+        # Data is forced in "flush" mode too: a root may reach the disk (an unsynced rename
+        # the file system persists on its own) only once the records it names have (D151).
+        self._write_out(sync=self._durability != "none")
 
     def sync(self) -> None:
         """Write the buffer and ``fsync`` every segment written since its last sync, and the
@@ -707,16 +713,18 @@ class FileStorage(SharedStorage):
         return self._load_root()
 
     def _write_root(self, root: RootRecord) -> None:
-        sync = self._durability != "none"
+        # "flush" forces the root file before the rename, so a rename the file system persists
+        # never names an empty file, but not the rename itself: a power loss may then keep an
+        # older root, whose data is durable too, and lose the commits after it (D151).
         fd = self._fs.open(self._tmp_path, _ROOT_TMP_FLAGS, 0o644)
         try:
             self._write_all(fd, encode_root(root), 0)
-            if sync:
+            if self._durability != "none":
                 self._fs.fsync(fd)
         finally:
             self._fs.close(fd)
         self._fs.replace(self._tmp_path, self._root_path)
-        if sync:
+        if self._durability == "fsync":
             self._fs.fsync_dir(self._path)
 
     def publish_root(self, ptr: AtomPointer, expected_epoch: Optional[int], *,

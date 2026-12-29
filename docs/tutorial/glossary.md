@@ -36,7 +36,7 @@ explained in the chapter where it is first used. A term with variants lists them
 | counted set | A collection that counts how many times each element was added; concurrent additions never conflict. | 2 | a `GROUP BY ... COUNT(*)` kept as a value |
 | data replica / data replicas | For a cluster commit, the members after the committer in the sorted list of ids that also store its records, so that one more disk than the cluster may lose holds them. | 10 | a synchronous standby |
 | database | A named set of roots inside an object space. | 1 | a database, or a schema |
-| durability mode | How far a file storage goes to make a returned commit survive a crash (forcing it to the disk, or leaving that to the operating system). | 7 | `synchronous_commit` for what a process crash loses; after a power loss, `flush` and `none` are closer to `fsync = off` |
+| durability mode | How far a file storage goes to make a returned commit survive a crash (forcing it to the disk, or leaving that to the operating system). | 7 | `synchronous_commit`: `flush` is close to `synchronous_commit = off` (a power loss loses the last commits); `none` is closer to `fsync = off` |
 | embedding | A list of numbers that stands for the meaning of a text or an image, computed by a model outside the database; similar things have near embeddings. | 9 | no analogue: a column of floats |
 | entity | A thing whose identity outlives its facts: when it changes, everything that refers to it sees the change. Kept in a mutable cell. | 3 | a row with a primary key that other rows reference |
 | epoch | The counter in a space's root record, raised by one each time a root is published; not the version of a database, which counts that database's commits. | 7 | a log sequence number, loosely |
