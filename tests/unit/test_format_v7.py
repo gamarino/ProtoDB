@@ -147,12 +147,13 @@ def test_v7_root_round_trips_on_the_wire():
     assert known and term == 3 and decoded == record and decoded.version == 7
 
 
-def test_protocol_version_17():
+def test_protocol_version_18():
     """R51: every node of a cluster applies the same validation; a protocol-15 message is refused.  17
-    (D75): format-8 records may travel, so a protocol-16 message is refused as well."""
-    assert protocol.PROTOCOL_VERSION == 17
+    (D75): format-8 records may travel, so a protocol-16 message is refused as well.  18 (D114): format-9
+    records may travel, so a protocol-17 message is refused too."""
+    assert protocol.PROTOCOL_VERSION == 18
     msg = protocol.make_message("query", "n0", rid=1, inc=1, ballot=1, vs=0)
-    assert msg["v"] == 17
-    for older in (15, 16):
+    assert msg["v"] == 18
+    for older in (15, 16, 17):
         with pytest.raises(protocol.ClusterProtocolError):
             protocol.validate_message(dict(msg, v=older))

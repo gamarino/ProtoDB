@@ -47,7 +47,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. A section 
      - the header of every framed log file; versions 2 and 3 are read, and 2 is written unless the
        log is an acceptor log holding a versioned entry (kind 7, `The acceptor log (kind ROOT)`_)
    * - Cluster protocol (``PROTOCOL_VERSION``)
-     - 17
+     - 18
      - the ``v`` field of every cluster message; no other version is accepted
 
 There are three levels of conformance:
@@ -169,7 +169,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``e8b29c47d5d763551e68fe5b5a15b3acb1845672c870d3b1e9ae50e2528d46c9``. ``test_conformance.py`` checks that the committed files
+of that list file is ``6c9569d2c240bc506bca3f4d53a54fcc93896a554e5bead8a7270f3fd345ce45``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -3136,7 +3136,7 @@ Values a member must compute like the others:
 
 The meaning of each message, and the rules that make the protocol safe, are those of
 :doc:`coordinator-protocol` and of decisions D44 to D55; the field list above is complete for
-protocol 15, and unchanged in protocols 16 and 17. The vectors hold one frame of every type.
+protocol 15, and unchanged in protocols 16, 17 and 18. The vectors hold one frame of every type.
 
 
 A minimal external writer (file storage)
@@ -3320,7 +3320,8 @@ Every change since format 1 and how a reader of this revision treats data writte
        work, in this revision a ``Constraint``'s ``hint`` (`Agent-ready catalog fields (format 9)`_), uses it beside
        its other features. A record that carries one is version 9, and so is every later root of its space; data
        that uses none of them is unchanged, byte for byte. The invalid vectors of the first unread version are
-       renamed ``root-version-10`` and ``segment-version-10``
+       renamed ``root-version-10`` and ``segment-version-10``. The cluster ``PROTOCOL_VERSION`` rises to 18 in the
+       same change, so a protocol-17 node never labels a segment opened by a format-9 record with a lower version
      - Format 2 to 8 segments and roots are read as before. A reader of format 8 refuses a format-9
        segment or root (``ProtoNotSupportedError``), never misreads it
    * - Format 5 to 6 (D63 to D72; development branch, no release yet)
@@ -3332,10 +3333,11 @@ Every change since format 1 and how a reader of this revision treats data writte
        format-6 segment or root (``ProtoNotSupportedError``), never misreads it
 
 The cluster protocol has no compatibility across versions: every node of a cluster runs the
-same protocol version (17 here; the history of versions 6 to 17 is in
+same protocol version (18 here; the history of versions 6 to 18 is in
 ``proto_db/cluster/protocol.py``). Protocol 15 came with format 6: a node of protocol 14 does not know
 the catalog's aliases, so it would write a version-4 header over a segment opened by a catalog record.
-Protocol 17 came with format 8 for the same reason: a node of protocol 16 does not know alias 35. Before D35 a DatabaseRoot had no ``mutables``; such a
+Protocol 17 came with format 8 for the same reason: a node of protocol 16 does not know alias 35. Protocol 18 came with
+format 9: a node of protocol 17 does not know the feature ``agent_ready``. Before D35 a DatabaseRoot had no ``mutables``; such a
 database cannot be opened.
 
 

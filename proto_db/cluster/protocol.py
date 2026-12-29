@@ -193,7 +193,12 @@ __all__ = ["PROTOCOL_VERSION", "MAX_FRAME_BYTES", "CHUNK_BYTES", "MAX_RECORD_BYT
 #: built-in types from alias 35, D75).  The layout of every message is unchanged: a protocol-16 node
 #: does not know those aliases, so it would derive a lower header version for a segment opened by such
 #: a record and fail to decode it; as from 14 to 15, the two versions must not exchange messages.
-PROTOCOL_VERSION = 17
+#: 18: the records those messages carry may be format-9 records (the feature ``agent_ready``: a catalog
+#: record that carries a field of the agent-ready work, D114).  The layout of every message is
+#: unchanged: a protocol-17 node derives a segment's header version from the record bytes without
+#: knowing that feature, so it would label a segment opened by such a record with a lower version; as
+#: from 16 to 17, the two versions must not exchange messages.
+PROTOCOL_VERSION = 18
 #: Largest accepted frame payload, in bytes (a replicate message carries a commit's records).
 MAX_FRAME_BYTES = 64 * 1024 * 1024
 #: Record bytes a replication puts in one frame at most (a single record may fill one alone).
