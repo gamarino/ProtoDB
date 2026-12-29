@@ -194,13 +194,13 @@ print("a root record is written at", fmt.ROOT_WRITE_VERSION, "at least")
 with open(segment.replace("erp-rotten", "erp-space"), "rb") as f:
     print("this space's segment:", fmt.segment_header_version(f.read(fmt.SEGMENT_HEADER_SIZE)))
 _expect("""
-reads: [2, 3, 4, 5, 6, 7, 8] | highest: 8
-a segment is written at 4 unless a feature needs more: {'parents': 5, 'registry': 5, 'catalog': 6, 'preconditions': 7, 'semantic_evolution': 8}
+reads: [2, 3, 4, 5, 6, 7, 8, 9] | highest: 9
+a segment is written at 4 unless a feature needs more: {'parents': 5, 'registry': 5, 'catalog': 6, 'preconditions': 7, 'semantic_evolution': 8, 'agent_ready': 9}
 a root record is written at 7 at least
 this space's segment: 4
 """)
 
-# -- 07-durability-and-operations.md, line 407 ----------------------------------------
+# -- 07-durability-and-operations.md, line 411 ----------------------------------------
 shutil.copytree("erp-space", "erp-backup")
 report, failures = verify("erp-backup")
 restored = ObjectSpace(FileStorage("erp-backup"))
@@ -214,7 +214,7 @@ _expect("""
 verified: True | deal 7: won | versions: 3
 """)
 
-# -- 07-durability-and-operations.md, line 427 ----------------------------------------
+# -- 07-durability-and-operations.md, line 431 ----------------------------------------
 shutil.copytree("erp-space", "erp-half-copied")
 segment = next(os.path.join("erp-half-copied", n) for n in os.listdir("erp-half-copied") if n.endswith(".seg"))
 with open(segment, "r+b") as f:
@@ -225,7 +225,7 @@ _expect("""
 verified: False | ProtoCorruptionError
 """)
 
-# -- 07-durability-and-operations.md, line 459 ----------------------------------------
+# -- 07-durability-and-operations.md, line 463 ----------------------------------------
 try:
     FileStorage("scratch", durability="sync", create=True)
 except ProtoValidationError as error:
@@ -238,7 +238,7 @@ refused: durability must be one of ('fsync', 'flush', 'none')
 mode: flush
 """)
 
-# -- 07-durability-and-operations.md, line 484 ----------------------------------------
+# -- 07-durability-and-operations.md, line 488 ----------------------------------------
 restored = ObjectSpace(FileStorage("erp-backup"))
 db = restored.open_database("erp")
 for entry in reversed(db.history()):
@@ -251,7 +251,7 @@ _expect("""
 2 won
 """)
 
-# -- 07-durability-and-operations.md, line 515 ----------------------------------------
+# -- 07-durability-and-operations.md, line 519 ----------------------------------------
 from proto_db import ProtoDBError
 
 def backup_is_good(path, newest_version):

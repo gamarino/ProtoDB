@@ -216,8 +216,8 @@ as a non-root user, over a space that user cannot write.
 ## What one call may cost
 
 The server above runs with the defaults of `serve_http`: 200,000 records and 10 seconds per call, 64 KiB of
-arguments, 120 calls per key per minute. A budget can also be set around any library call, with
-`evaluation_budget`. Here a count of the orders, by trusted code (no principal, so every company's), may visit
+arguments, 120 calls per key per minute. The first two are the call's evaluation budget, which can also be set
+around any library call, with `evaluation_budget`. Here a count of the orders, by trusted code (no principal, so every company's), may visit
 three records:
 
 ```python

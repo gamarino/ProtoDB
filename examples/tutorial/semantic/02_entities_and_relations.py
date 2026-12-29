@@ -253,7 +253,7 @@ query refused:       the query's 'from': the type 'erp.User' declares no attribu
 check_query refused: the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
 """)
 
-# -- 02-entities-and-relations.md, line 401 ----------------------------------------
+# -- 02-entities-and-relations.md, line 402 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 for sentence in s.verbalization("erp.Quote"):
@@ -269,7 +269,7 @@ Rule amount.required (structural): Every erp.Quote has a value for amount.
   recipient   -> erp.Person      one  binding: version
 """)
 
-# -- 02-entities-and-relations.md, line 431 ----------------------------------------
+# -- 02-entities-and-relations.md, line 432 ----------------------------------------
 def keep_a_copy(tr):
     semantic(tr).update(ann, deal_numbers=[1])
 
@@ -281,7 +281,7 @@ _expect("""
 refused: 'erp.User' has no attribute or role 'deal_numbers'
 """)
 
-# -- 02-entities-and-relations.md, line 485 ----------------------------------------
+# -- 02-entities-and-relations.md, line 486 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", sales.name], "memberships", "user", "opportunities"],
                              "select": ["number", "contact.company"]})
@@ -291,7 +291,7 @@ _expect("""
 [{'number': 1, 'contact.company': 'Initech'}]
 """)
 
-# -- 02-entities-and-relations.md, line 510 ----------------------------------------
+# -- 02-entities-and-relations.md, line 511 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     s.unlink(licences, "owner", bob)
@@ -307,7 +307,7 @@ _expect("""
 owner: ann | ann's: [1] | bob's: []
 """)
 
-# -- 02-entities-and-relations.md, line 541 ----------------------------------------
+# -- 02-entities-and-relations.md, line 542 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(pat, company="Umbrella"))
 tr = db.new_transaction()
 s = semantic(tr)

@@ -384,6 +384,7 @@ query refused:       the query's 'from': the type 'erp.User' declares no attribu
 check_query refused: the query's 'from': the type 'erp.User' declares no attribute or role 'deals'
 ```
 
+<!-- glossary-ok: hint -->
 Why refuse instead of answering 0? Because a relation that does not exist has no members to count, and
 `[{'count': 0}]` would be a wrong answer delivered with confidence: "Ann owns no deals". The model is the source of
 truth for what *can* be asked as much as for what is stored, so a question it cannot answer is refused, naming

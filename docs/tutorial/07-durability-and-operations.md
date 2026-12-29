@@ -350,8 +350,8 @@ with open(segment.replace("erp-rotten", "erp-space"), "rb") as f:
 Output:
 
 ```text
-reads: [2, 3, 4, 5, 6, 7, 8] | highest: 8
-a segment is written at 4 unless a feature needs more: {'parents': 5, 'registry': 5, 'catalog': 6, 'preconditions': 7, 'semantic_evolution': 8}
+reads: [2, 3, 4, 5, 6, 7, 8, 9] | highest: 9
+a segment is written at 4 unless a feature needs more: {'parents': 5, 'registry': 5, 'catalog': 6, 'preconditions': 7, 'semantic_evolution': 8, 'agent_ready': 9}
 a root record is written at 7 at least
 this space's segment: 4
 ```
@@ -364,23 +364,27 @@ commit checks of chapter 5. A program older than those checks would let the last
 version-7 space instead of writing it. Version 8 is written once a space holds a record of the newer parts of
 the semantic model (statements about the model, declared migrations, the attribution of commits of chapter 6,
 unknown values, and the rest the [semantic model tutorial](semantic-model/README.md) teaches); from then on
-every root of that space is version 8.
+every root of that space is at least version 8. Version 9 is written once a space holds a record of the agent-ready
+parts of the semantic model (a type's scope, a rule's stated hint, a commit's authenticated author, semantic
+chapter 16); a space that holds none of them is written as before.
 
 What an upgrade means. The rule is short: a format version only goes up, so back up before the first commit by
 a newer release. The details below matter only for a space an older release wrote. They are those of `2.0.0rc6`
-(released 2026-12-13); the code these chapters run, `2.0.0rc7.dev0`, writes what `2.0.0rc6` writes.
+(released 2026-12-13); the code these chapters run, `2.0.0rc7.dev0`, writes what `2.0.0rc6` writes until a space
+holds a record of format 9.
 
 * **Opening an older space needs no migration.** A space whose root is version 2 to 6 (written by `2.0.0rc4` or
   earlier) opens as it is; no segment or record is rewritten. Its first commit by this code writes a version-7
   root. A space of `2.0.0rc5` (version 7) opens as it is too.
 * **Every step up is one-way.** Once a space holds a version-7 root, `2.0.0rc4` and earlier refuse it. Once it
   holds a version-8 root, `2.0.0rc5` refuses it, with `ProtoNotSupportedError` (the error for a format or a
-  feature the running code does not support). A space that never stores a
-  record of the newer semantic model stays at version 7, and `2.0.0rc5` keeps opening it.
+  feature the running code does not support), and once it holds a version-9 root, `2.0.0rc6` refuses it the same
+  way. A space that never stores a record of the newer semantic model stays at version 7, and `2.0.0rc5` keeps
+  opening it.
 * **Back up first.** Copy the closed space, restore the copy and verify it (below) before the first commit by a
   newer release, if you may need to go back.
-* **Several machines** running one space (chapter 10) speak a protocol whose version is 17 in `2.0.0rc6` and
-  in `2.0.0rc7.dev0`; a machine running `2.0.0rc5` (protocol 16) does not exchange messages with them. There is
+* **Several machines** running one space (chapter 10) speak a protocol whose version is 17 in `2.0.0rc6` and 18
+  in `2.0.0rc7.dev0`; machines of different protocols (`2.0.0rc5` speaks 16) do not exchange messages. There is
   no rolling upgrade: stop every machine, upgrade them all, and start them again.
 * **protoBaseST**, the Smalltalk implementation of the format, says in its README that its 0.6.0 reads formats
   2 to 8 and writes as `2.0.0rc6` does without a semantic write (records of format 4 under roots of version 7),

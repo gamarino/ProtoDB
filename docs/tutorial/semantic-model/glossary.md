@@ -48,7 +48,7 @@ secret values. Taught in [1](01-declaring-a-model.md), [8](08-one-question-one-t
 Everything an agent can reach through the *agent interface*: every tool, its arguments and every field of its
 answers and refusals, each classified as `scoped` (served under a caller's scope), `model` (the same for every
 caller) or `refused` (never served to a scoped caller) in one table, `proto_db.agent.surface.TOOLS`, that every call
-goes through. Shown in [15](15-agent-over-the-model.md).
+goes through. Taught in [15](15-agent-over-the-model.md).
 
 ### aggregate
 An `Aggregate` attribute: a sum or a count over a *relation*, optionally with a condition (`where`). In a query tree,
@@ -62,6 +62,11 @@ is complete. Taught in [11](11-migrations.md).
 ### alt_label
 A *statement* kind that adds a synonym to an element (a type is also called "deal"). Taught in
 [9](09-statements-and-attribution.md).
+
+### anonymous principal
+The *principal* a call that presents no key reads as, named by the operator (`anonymous=`, `--anonymous`). Allowed
+only on a read-only server, so no write tool is offered to it; a key that does not authenticate is refused, never
+read as anonymous. Taught in [16a](16a-serving-an-agent-over-http.md).
 
 ### answer policy
 The rules an agent's host follows before it answers: every word grounded in the model or declared unanswered; an
@@ -196,11 +201,6 @@ consumer that reads instead of copying follows every change of the model. Taught
 The expression a *migration* uses to turn an old stored value into the new shape, applied on read; a pure function
 of stored data. Taught in [11](11-migrations.md).
 
-### credential
-A `proto.Credential`: an identifier, an expiry and the SHA-256 digest of a secret, issued for one *principal*
-(`scopes.issue_credential`). The key an MCP server is started with is `identifier:secret`; the secret is never
-stored. Taught in [16](16-who-may-see-what.md).
-
 ### copy that drifts
 A definition or rule kept outside the model (in code, a report, a prompt, a wiki) that stays in use after the
 model changes. Each chapter has a box on one. Taught in [0](00-why-a-model.md) and [14](14-one-truth-many-consumers.md).
@@ -209,6 +209,11 @@ model changes. Each chapter has a box on one. Taught in [0](00-why-a-model.md) a
 `coverage(type)`: how many entities hold a value of each attribute, and the source of each entity's current
 version, read from the commits' *attribution*: the attribution's `source` when the commit declares one, else its
 `agent`, else `None` (unknown). Taught in [0](00-why-a-model.md).
+
+### credential
+A `proto.Credential`: an identifier, an expiry and the SHA-256 digest of a secret, issued for one *principal*
+(`scopes.issue_credential`). The key an MCP server is started with is `identifier:secret`; the secret is never
+stored. Taught in [16](16-who-may-see-what.md).
 
 ## D
 
@@ -264,7 +269,7 @@ changes are safe under any schedule; E5 absent stays the evolution signal (`None
 Taught in [9](09-statements-and-attribution.md) to [12](12-data-modules-and-notes.md).
 
 ### enforcement boundary
-Where *scopes* hold: in a *semantic session* opened with a *principal* and in the *agent interface* that opens
+Where *scope declarations* hold: in a *semantic session* opened with a *principal* and in the *agent interface* that opens
 one. Code that opens the storage, or an unscoped session, is trusted and sees everything. Taught in [16](16-who-may-see-what.md).
 
 ### entity
@@ -285,6 +290,12 @@ The operator's measurement of whether an agent answers settled questions the way
 *evaluation set* (a file of questions, each tied to a *verified_query* or marked not answerable), an agent's
 recorded answers and usage logs, scored exactly at the version each run read (`python -m proto_db.agent.evaluate`). It is no agent
 tool and publishes no accuracy figure. Taught in [15a](15a-evaluating-an-agent.md).
+
+### evaluation budget
+What one call may cost: `budget_records=` counts every record the evaluation reaches, inside the caller's slice,
+and `budget_seconds=` checks the clock as it goes; over either the call stops and is refused with
+`budget.exceeded`, naming the limit and not the data. Beside it, `max_request_bytes=` and `rate=` (calls per key
+per minute) refuse before anything runs. Taught in [16a](16a-serving-an-agent-over-http.md).
 
 ### expression language
 The small neutral language of computed attributes, aggregates' conditions, invariants and preconditions: paths,
@@ -324,8 +335,9 @@ A *statement* kind: a text that matches a term in `check_answerable` and is neve
 [9](09-statements-and-attribution.md).
 
 ### hint
-One sentence in a *refusal* on how to recover: fixed text per code, or the text a declared rule states with itself
-(`Invariant(..., hint=...)`), never built from stored values. See *refusal*.
+One sentence in a *refusal as data* on how to recover: fixed text per code, or the text a declared rule states with itself
+(`Invariant(..., hint=...)`), never built from stored values. See *refusal as data*. Taught in
+[15](15-agent-over-the-model.md).
 
 ### history
 Every commit is a version of the whole database, model included, and old versions stay readable. Taught in
@@ -363,7 +375,7 @@ does not make them unique, and the model has no uniqueness rule across a type (S
 Taught in [1](01-declaring-a-model.md), [1a](01a-your-first-model.md) and [13](13-richer-models.md).
 
 ### known disclosure
-What a *scope* cannot hide and therefore declares: a key unique across slices (`unique_across_slices`), whose
+What a *scope declaration* cannot hide and therefore declares: a key unique across slices (`unique_across_slices`), whose
 refusal of a duplicate says the value exists in another slice. `describe` lists them under `known_disclosures`.
 Taught in [16](16-who-may-see-what.md).
 
@@ -456,7 +468,7 @@ What a transaction read, recorded so that its commit conflicts when a concurrent
 A person, an agent or a service that a session reads for: a `proto.Principal` of the system module `proto`, with
 its roles (`proto.Role`, each listing the types it may read; not a relationship's *Role*) and its bindings (per scope
 dimension, `company` or `owner`, the values it may read; not a role's *binding*). `semantic(tr, principal=...)`
-opens a read-only session that reads through its *scope*. Taught in [16](16-who-may-see-what.md).
+opens a read-only session that reads through its *scope declaration*. Taught in [16](16-who-may-see-what.md).
 
 ### promote, promotion
 Making a model stricter over stored data (a field required, an operational rule structural, a bound narrower)
@@ -487,16 +499,21 @@ every part is in the [query reference](02a-query-reference.md).
 
 ## R
 
+### read-only storage, storage opened read-only
+`FileStorage(path, read_only=True)`: opens an existing space and never writes. Every write path refuses with
+`store.read_only`, and its file-system adapter refuses too; it never creates a space, so a path that holds none is
+refused and `create=True` beside it is refused. The public server opens its space this way. Taught in [16a](16a-serving-an-agent-over-http.md).
+
 ### reclassify
 Changing an entity's type to a subtype (and back) while it keeps its identity, history and links. Taught in
 [11](11-migrations.md).
 
-### refusal
+### refusal as data, refusal code
 An error as an agent can act on it: `{"code", "rule", "field", "message", "hint", "entity", "values", "retry"}`
 (`proto_db.agent.operations.refusal`). The code names the rule that refused (`query.unknown_attribute`,
 `proposal.limit`, `rule.required`), never the exception's class; `retry` says whether the same call can succeed
 (`never`, `after_change`, `later`). The codes, hints and retries are one table, `proto_db.refusals.REFUSALS`. A
-failure that is not the caller's stays content-free: its code names only its kind. Shown in
+failure that is not the caller's stays content-free: its code names only its kind. Taught in
 [15](15-agent-over-the-model.md).
 
 ### registry name
@@ -544,7 +561,7 @@ Taught in [10](10-rules-and-reports.md).
 
 ## S
 
-### scope
+### scope declaration, scoped session
 A type's declaration (`__scope__ = Scope(...)`) of which stored value puts a record in a slice: a key per
 dimension (`Scope(owner="owner")`), a parent (`Scope(through="order")`) or `shared`. A record is visible to a
 *principal* when one of its roles reads the type (a `shared` type needs no role) and, for every dimension the
@@ -596,6 +613,12 @@ A statement's state: `proposed`, `accepted`, `superseded` or `retracted`. Taught
 ### storage key
 The key an attribute is stored under; a change of type moves it to a fresh key (`amount~1`), so a record's shape
 says which migrations apply. Taught in [11](11-migrations.md).
+
+### Streamable HTTP
+The MCP transport over HTTP that `proto_db.agent.http.serve_http` serves at `/mcp` (`python -m proto_db.agent
+--http`, the optional extra `agent-http`). Each request presents its own key, `Authorization: Bearer
+identifier:secret`, and reads as that key's *principal*, or as the *anonymous principal*. Taught in
+[16a](16a-serving-an-agent-over-http.md).
 
 ### structural rule
 A rule enforced at commit: a write through the semantic session that breaks it is refused, whoever wrote the program,

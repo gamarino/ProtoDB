@@ -653,7 +653,7 @@ operator's declaration, not a proof, and the server is as trustworthy as whoever
 
 Every refusal above came back as prose, which a person reads and a model has to interpret. The same error result
 carries a second text block: the refusal as data, one shape for every tool. It names the rule that refused by a
-stable code, the field it concerns, one sentence on how to recover, and whether trying again can help:
+stable code (its refusal code), the field it concerns, one sentence on how to recover, and whether trying again can help:
 
 ```python
 def refusal(tool, arguments):
@@ -709,6 +709,13 @@ state its own hint, which the refusal then carries. A failure that is not the ag
 outage) stays content-free: its code names only the kind (`store.corrupt`, `store.unavailable`), and its message,
 entity and values say nothing about the data. In Python, `proto_db.agent.operations.refusal(error)` gives the same
 shape for any exception an operation raised.
+
+What an agent can reach is inventoried the same way. One table, `proto_db.agent.surface.TOOLS`, the agent surface,
+classifies every argument of every tool and every field of every answer and refusal: `model` (the catalog and its
+statements, the same for every caller), `scoped` (what depends on who is asking, which chapter 16 restricts) or
+`refused` (never served to a restricted caller: raw mode). Every call passes through the table, field by field, and
+a field it does not classify never reaches an agent: the call fails content-free instead, and a test that lists
+every tool and its answers fails first.
 
 ## A definition changed once, followed in another process
 
@@ -1160,6 +1167,7 @@ the person it acted for, and the person who accepted it.
 
 The honest limits are chapter 9's, and they matter more here:
 
+<!-- glossary-ok: credential -->
 * **The policy is code of the process that accepts, not part of the database.** The reviewers' application is
   opened with it; a process opened with the default policy accepts under the default. The server never accepts,
   under any policy.
@@ -1167,13 +1175,18 @@ The honest limits are chapter 9's, and they matter more here:
   (an agent's proposal accepted by the person who asked for it, a hurried self-approval), not against someone who
   writes another person's name into their own program. Making it a security boundary takes something outside the
   database that proves who writes: only the reviewers' application holds the credentials to accept, for example.
+  The database can also record who wrote, beside the names declared, when the writer presents a key:
+  [16. Who may see what, and who answers for it](16-who-may-see-what.md).
 * **A refusal does not say which condition failed.** The policy answers yes or no; a reviewers' application that
   wants to explain a refusal evaluates the same conditions itself before it calls `accept`.
 
 ## What the server does not do
 
-* **It does not authenticate.** It writes the attribution its operator gave it; whoever can start it with
-  `--agent-name carla` can make proposals in Carla's name (never acceptances: there is no tool for that).
+* **It does not authenticate, as started here.** It writes the attribution its operator gave it; whoever can start
+  it with `--agent-name carla` can make proposals in Carla's name (never acceptances: there is no tool for that).
+  Started with a key in `PROTODB_AGENT_KEY`, it checks the key on every call, reads only what the key's owner may
+  see, and records who presented it beside the declared names:
+  [16. Who may see what, and who answers for it](16-who-may-see-what.md).
 * **It does not decide what is true.** A proposal changes nothing until a person accepts it; an operational rule's
   caveat informs, it does not refuse.
 * **It does not plan for the model.** It answers the calls it receives; whether the model calls `check_query`
@@ -1182,7 +1195,8 @@ The honest limits are chapter 9's, and they matter more here:
   do is measured by the operator, outside the server, from a recorded run and the server's usage log:
   [15a. Evaluating an agent](15a-evaluating-an-agent.md).
 * **It serves one identity, tools only, and data as data.** Every user of one server shares its attribution and its
-  view of the data (no row is hidden from anyone), so run one server per person and let only that person start it.
+  view of the data (no row is hidden from anyone, unless it is started with a key, chapter 16), so run one server
+  per person and let only that person start it.
   It serves MCP tools, not resources or prompts, and does not cap the rows of a query. What it returns (titles,
   meanings, proposals other agents wrote) is data, which the host must never follow as instructions. A `verified`
   answer means a person accepted that tree under the name they declared, not that it was proven correct.

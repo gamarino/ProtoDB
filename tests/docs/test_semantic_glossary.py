@@ -40,8 +40,9 @@ CHAPTER = re.compile(r"^(\d\d[a-z]?)-[a-z0-9-]+\.md$")
 TAUGHT = re.compile(r"Taught\s+in\s+\[[^\]]*\]\(([^)#]+)(?:#[^)]*)?\)")
 UNCHECKED = {"00-why-a-model.md"}
 #: A link to a chapter (``[2. Entities and relations](02-entities-and-relations.md)``): its text names the chapter,
-#: it does not use the terms in it.
-CHAPTER_LINK = re.compile(r"\[[^\]]*\]\((?:\.\./)?(?:semantic-model/)?\d\d[a-z]?-[a-z0-9-]+\.md(?:#[^)]*)?\)")
+#: it does not use the terms in it.  Its text may wrap, but never spans a blank line (a link stays in its paragraph:
+#: a ``[`` in a code block followed, paragraphs later, by a link would otherwise swallow the prose between them).
+CHAPTER_LINK = re.compile(r"\[(?:[^\]\n]|\n(?![ \t]*\n))*\]\((?:\.\./)?(?:semantic-model/)?\d\d[a-z]?-[a-z0-9-]+\.md(?:#[^)]*)?\)")
 
 
 def chapters() -> list:
@@ -125,6 +126,9 @@ def test_the_guard_reads_the_heading_format():
     assert TAUGHT.search(body).group(1) == "02-entities-and-relations.md"
     assert [v.strip() for v in re.sub(r"\s*\([^)]*\)", "", heading).split(",")] == ["link", "unlink"]
     assert _code("a `describe` call\n```python\nx = `no`\n```\n") == "describe"
+    spanning = "x = [1,\n```\n\nThe agent surface, in [2. Entities](02-entities-and-relations.md)."
+    assert [m.group(0) for m in CHAPTER_LINK.finditer(spanning)] == ["[2. Entities](02-entities-and-relations.md)"]
+    assert CHAPTER_LINK.fullmatch("[2. Entities and\nrelations](02-entities-and-relations.md)")
 
 
 if __name__ == "__main__":

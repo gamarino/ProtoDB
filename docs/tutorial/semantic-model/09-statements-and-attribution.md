@@ -89,7 +89,8 @@ refuses to do to the one thing it promises never to change.
 `agent="ann"` is Ann. That is a limit to state plainly: attribution is an audit trail for honest mistakes and
 for reconstruction, and it becomes evidence against an adversary only when something outside the database (an
 access-control layer, a signed request) vouches for the declaration. This chapter returns to it at the policy
-hook.
+hook, and chapter 16 adds the check to the database itself: a commit made with a key also records who presented it,
+beside what was declared ([16. Who may see what, and who answers for it](16-who-may-see-what.md)).
 
 **It records who acted for whom.** `on_behalf_of` exists for the case this feature was written for: an AI
 agent writing a proposal for a person. The two names are different facts, and a trail that kept one would lose
@@ -581,10 +582,13 @@ projects  the wiki agrees: False | the model: The contract value of the sale, ov
 
 ## What this does not do
 
-- **It does not authenticate.** An attribution is what the writer declares: four text fields (`agent`,
-  `on_behalf_of`, `activity`, `source`), of which `agent` is required in any attribution given. The engine believes
-  it, and so does the acceptance policy ([D75](../../decisions.md), [semantic
-  evolution](../../source/semantic-evolution.rst)).
+- **The attribution it teaches is not authenticated.** An attribution is what the writer declares: four text
+  fields (`agent`, `on_behalf_of`, `activity`, `source`), of which `agent` is required in any attribution given.
+  The engine believes it, and so does the acceptance policy ([D75](../../decisions.md), [semantic
+  evolution](../../source/semantic-evolution.rst)). Authentication is a separate step: a commit made with a key
+  records, beside the declared fields, who was authenticated, who answers for them and with which key; no caller
+  can set those fields, and a declared `agent` that differs is kept and shown, not refused (W5,
+  [D117](../../decisions.md); [16. Who may see what, and who answers for it](16-who-may-see-what.md)).
 - **It does not require attribution.** A commit without one is stored, and reads `None` in the history. Nothing
   in the database refuses an unattributed write; an application that needs one on every commit checks it itself,
   for example by opening every transaction through one function that refuses to start without an attribution.

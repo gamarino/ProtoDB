@@ -327,6 +327,7 @@ under one formula instead, query every point at the current version.
 
 ## What this does not do
 
+<!-- glossary-ok: credential -->
 - **A version says when the database learned a fact, not when it happened.** A history entry's `committed_at`
   is the time of the commit, in UTC. A deal recorded a week late is a week late in the history; a fact that holds in
   the world from a date of its own is declared on the type, and chapter 13a shows how. There is no read by date
