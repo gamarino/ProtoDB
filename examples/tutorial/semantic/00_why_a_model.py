@@ -205,7 +205,7 @@ before: The total amount of the user's opportunities that are not lost
 changed by carla at version 7 because 'sales review, March'
 """)
 
-# -- 00-why-a-model.md, line 445 ----------------------------------------
+# -- 00-why-a-model.md, line 468 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 pipeline = next(a for a in s.describe("erp.User")["attributes"] if a["name"] == "pipeline")
@@ -218,7 +218,7 @@ the pipeline counts a deal when: ['!=', ['attr', 'stage'], ['const', 'lost']]
 expected: The amount weighted by the chance of winning = ['*', ['attr', 'amount'], ['attr', 'probability']]
 """)
 
-# -- 00-why-a-model.md, line 477 ----------------------------------------
+# -- 00-why-a-model.md, line 500 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 stage = next(a for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "stage")
@@ -232,7 +232,7 @@ rules: ['Rule probability_range (structural): A probability is between 0 and 1.'
 stored stages: ['lost', 'maybe', 'proposal', 'won']
 """)
 
-# -- 00-why-a-model.md, line 512 ----------------------------------------
+# -- 00-why-a-model.md, line 535 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 print("(a)", all(s.get(deal).probability <= 1 for deal in deals))

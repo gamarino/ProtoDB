@@ -203,7 +203,7 @@ deal 2's probability: legacy 2 | proto_db 1
 the next sync refuses it: [(2, 'probability_range')]
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 266 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 282 ----------------------------------------
 legacy.execute("UPDATE deals SET probability = '1' WHERE number = 2")            # the legacy row fixed first
 legacy.execute("INSERT INTO deals VALUES (5, 'Audit', '900', 'closed', '1', 'bob', 'Lou Kim')")
 print("refused:", sync())
@@ -217,7 +217,7 @@ refused: []
 [{'count': 1}] ['undeclared_value']
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 298 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 314 ----------------------------------------
 [(copied_at, _)] = [(entry, amount) for entry, amount in amounts_of_deal_1() if amount == Decimal("15000")]
 print("version", copied_at.version, "|", copied_at.attribution)
 space.close()

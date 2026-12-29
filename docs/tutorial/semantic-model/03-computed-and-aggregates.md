@@ -223,6 +223,31 @@ refused: 'pipeline' of 'erp.User' is a maintained aggregate; it is never written
 The same holds for `expected`. Every program that changes a deal moves the pipeline by the same rule, because
 the rule is applied by the commit, not by the program.
 
+## What this does not do
+
+- **A maintained aggregate follows its members, not what they point to.** It moves when a member joins, leaves or
+  changes. A `where` or a term that reads through a member's relation to a third entity (a deal's
+  `contact.company`) is accepted, but a change of that entity does not move the stored total, while an
+  unmaintained aggregate, computed at each read, sees it. Keep a maintained aggregate's terms on the member's own
+  fields, as the [semantic model design](../../superpowers/specs/2026-11-15-semantic-model-mvp-design.md) states
+  them. A rule checked at every commit that reads another entity is refused for the same reason (chapter 4).
+- **It is moved only by the semantic session.** The deltas are applied by `create`, `update`, `link` and
+  `unlink` of a semantic session. A raw write of an opportunity's cell (`tr.set_mutable`) changes the amount and
+  leaves the pipeline where it was, and nothing ever re-sums the relation to notice. The one full computation is
+  the seed of an aggregate a later module adds to existing entities (chapter 6).
+- **A declared aggregate is a sum or a count.** `Aggregate` takes `sum=` or `count=True`; a minimum, a maximum or
+  an average is asked in a query ([chapter 8](08-one-question-one-tree.md)), computed when it runs. A maintained
+  one runs over one of its owner's `many` ends; over a `one` end, or on a relationship whose atoms have no identity
+  of their own (chapter 13a), it is refused with `ProtoNotSupportedError`.
+- **Concurrent changes under one owner are not merged.** Two deltas to the same pipeline are not added together
+  at commit: the second commit conflicts on the owner's cell and `Database.run` runs it again, as shown above. The
+  choice between a maintained and an unmaintained aggregate is the only lever.
+- **The expression language is small on purpose.** It has paths, constants, the four operations over int and
+  decimal values, comparisons, `in`, `and`, `or` and `not`, and the aggregates over a relation. It has no
+  conditional, no text or date function, and no quantifier: `exists` and `all` are reserved and raise
+  `ProtoNotSupportedError`. What needs more is a Python callable, which only Python programs evaluate and a
+  maintained aggregate refuses to read. The tree is decision D65 in [`decisions.md`](../../decisions.md).
+
 ## Exercises
 
 **1.** Bob's deal 3 is won. Predict Bob's pipeline from the model before running it, then check.

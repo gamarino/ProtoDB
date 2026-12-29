@@ -281,7 +281,7 @@ the copy:  {'ann': 23000.0, 'bob': 25500.0} (no version)
 the model: [{'group': ['ann'], 'sum': Decimal('29000')}, {'group': ['bob'], 'sum': Decimal('25500')}] at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 573 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 590 ----------------------------------------
 tr = db.new_transaction()
 print(semantic(tr).query({"from": DEALS,
                           "where": ["in", ["attr", "stage"], ["const", ["lead", "qualified", "proposal"]]],
@@ -292,7 +292,7 @@ _expect("""
 [{'group': ['ann'], 'sum': Decimal('8000.0')}, {'group': ['bob'], 'sum': Decimal('2000.00')}]
 """)
 
-# -- 08-one-question-one-tree.md, line 608 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 625 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 [won] = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]],
@@ -305,7 +305,7 @@ _expect("""
 24000 / 54500 = 0.4403669724770642201834862385 at version 5
 """)
 
-# -- 08-one-question-one-tree.md, line 643 ----------------------------------------
+# -- 08-one-question-one-tree.md, line 660 ----------------------------------------
 checked = operations.check_query(db, {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]],
                                       "aggregate": ["sum", ["attr", "amount"]]})
 print(checked["ok"], [d["code"] for d in checked["diagnostics"]])

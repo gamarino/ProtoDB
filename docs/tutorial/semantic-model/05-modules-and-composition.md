@@ -245,6 +245,28 @@ erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements:
   design and its trade-offs are in [the registry chapter of the design
   guide](../../source/design-guide/registry.rst).
 
+## What this does not do
+
+- **A module is never uninstalled.** Installing is permanent, and composition deletes nothing: a module cannot
+  remove an element another module declared. A module evolves through a new version of its code or through a
+  module that extends it; decision D70 ([`decisions.md`](../../decisions.md)) gives the reason (the database is
+  perennial, and its history would name a module that no longer exists).
+- **Provenance names modules, not people.** It says which modules declared an element, in load order. It does not
+  say who wrote the module, when it was installed or why; the version that installed it is in the database's
+  history (chapter 7), and a change of meaning that carries its author and reason is chapter 9's subject.
+- **A later module may change what a computed attribute computes, with no reason recorded.** A computed attribute's
+  expression is free to redefine, like a label: an extension that declares `expected` as
+  `Computed("amount * probability * 2")` installs, and the only trace is a second module in the element's
+  provenance. A maintained aggregate's expression is structural and refused. Two unrelated modules that set the
+  same free field are not reported either: the load order picks one, as the rules above say.
+- **The database does not hold the code.** It stores module names and the composed catalog. Every process imports
+  the modules itself. In a process that cannot import a listed module, the first semantic read or write raises
+  `ProtoNotSupportedError` naming it; one whose code declares an element differently is refused with
+  `ProtoValidationError` (chapter 6).
+- **Behaviour is not part of the model.** A method or a data default from a plain registry module, like `erp_labels`'
+  `label()` or its `currency`, is not described, typed or checked by the model. It can disagree with the
+  model, as `currency` disagrees with the unit of `amount`, and nothing reports it.
+
 ## Exercises
 
 **1.** In a new database with only `erp_model`, install `erp_crm`. Which modules does the database list, and why?

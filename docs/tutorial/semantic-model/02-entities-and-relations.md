@@ -447,6 +447,24 @@ Declaring `deal_numbers` would be possible, and it would be declaring a second r
 consistent with the first. The model already holds the answer as the user's `opportunities`, maintained with the
 owner on every link and unlink.
 
+## What this does not do
+
+- **No entity is deleted.** The session creates, updates, links and unlinks; it has no call that removes an entity.
+  A role's `on_delete` is catalogued and nothing acts on it: entity deletion is out of scope of the
+  [semantic model design](../../superpowers/specs/2026-11-15-semantic-model-mvp-design.md), section 14. What ends
+  is a link (`unlink`) or a state the model declares (a deal that is `lost`).
+- **Two relations that state the same fact are not kept in step.** The two ends of one relation always agree. A
+  quote's `recipient` and its opportunity's `contact` are two relations: nothing checks that a quote goes to the
+  deal's contact, and nothing would.
+- **A relation that carries data has no identity here.** A membership is one stored record referenced from both
+  ends, not an entity with a cell, so nothing can point at it. Chapter 13a declares a relationship that has an
+  identity of its own.
+- **A role bound to a version keeps that version, mistakes included.** The quote shows the company as it was
+  stored when the quote was made. If that company was typed wrong and corrected later, the old quote still shows
+  the wrong one: the binding keeps what was stored, not what was true.
+- **An unordered `many` end has no order.** Sort what you read from it before you compare it, or declare
+  `ordered=True` when the order is part of the meaning.
+
 ## Exercises
 
 **1.** With one query tree, list the company of the contact of every opportunity owned by a member of the sales

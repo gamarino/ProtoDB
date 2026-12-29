@@ -409,6 +409,22 @@ spreadsheet: EMEA
 the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 14
 ```
 
+## What this does not do
+
+- **A note is invisible to the model's readers.** No query tree, rule, aggregate or `describe` reads it, and the agent
+  server of chapter 15 does not show it (decision D82 in [the decision log](../../decisions.md)). It is used only
+  after it is promoted to a field.
+- **A note has no declaration.** It has no meaning, unit, type or sensitivity, and any value is accepted except a link
+  to an entity (a link is a role, which the model declares). A misspelt name is stored as readily as a correct one;
+  only `notes_usage` shows it, as exercise 3 did.
+- **A promotion keeps the note's name.** `promote_note` fills the field of the same name; a better name is a rename
+  afterwards (chapter 11). It is refused for a field with a default, a list of values (enforced or not) or a stored index that
+  files records by it.
+- **A data module or a data type cannot be taken back.** An accepted one is never retracted; an element it declared
+  is hidden by a `retire` migration, and its name stays taken.
+- **Behaviour still needs a release.** An intent, a maintained aggregate or a default is code, so a data module or a
+  data type never declares one.
+
 ## Exercises
 
 **1.** The sales team wants a reminder, not a refusal: "a large deal names its competitor". Declare it without code

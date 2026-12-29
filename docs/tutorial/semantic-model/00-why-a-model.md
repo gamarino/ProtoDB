@@ -431,6 +431,29 @@ Each chapter has the same shape: the concept and why it belongs in the model; wo
 simple case, a realistic one, an edge case); an "ask the model" example; a box on the copy that drifts; and
 exercises with worked solutions.
 
+## What this does not do
+
+The three limits of "What 'source of truth' means, precisely" hold in every chapter: attribution is declared, an
+operational rule reports and stores, and a fact no rule covers is stored as written. The previews of this chapter
+have limits of their own:
+
+- **The database does not find the copies.** The check in "the copy that drifts" works because somebody wrote one
+  line per copy. The database does not know that a report, a wiki page or a prompt exists; it can only answer the
+  consumer that asks it.
+- **`check_answerable` matches whole terms, not language.** A term matches when it equals, ignoring case, a name, a
+  label or a synonym of the model, or a value an attribute declares. "Deal" matches; "deals" and "sales pipeline" do
+  not. Splitting a question into terms is the asker's work ([chapter 15](15-agent-over-the-model.md) shows an
+  agent doing it).
+- **`coverage` gives the source of an entity's newest version, not of each value.** A deal whose amount the import
+  wrote and whose stage a later commit changed counts, for every attribute, under the later commit's source: that is
+  why the three rows of the sample are equal. It walks the history of every entity, so it is a report to run on
+  demand, not a check on a busy path.
+- **The verbalization says what the roles and rules state, nothing more.** It is derived from the catalog on every
+  call. A rule kept only in application code, or a list of values with no rule over it (exercise 2), produces no
+  sentence, and the database does not warn that one is missing.
+- **The words of a meaning are not checked against its expression.** As the caution above says, whoever accepts a
+  change of meaning keeps the two in agreement; the expression is what every consumer computes.
+
 ## Exercises
 
 **1.** A manager asks the assistant: "does a won deal count in Ann's pipeline, and what is a deal's 'expected'

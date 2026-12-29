@@ -227,7 +227,7 @@ since version 10 read at version 12 | paths ['/aggregate/1']
   v12 replaced by carla: the sales director: a won deal stays in the forecast, so it does not drop when a deal closes
 """)
 
-# -- 07-history.md, line 335 ----------------------------------------
+# -- 07-history.md, line 354 ----------------------------------------
 seen = set()
 for entry in reversed(db.history()):
     modules = set(semantic(db.snapshot_at(entry)).catalog()["module_set"]) if entry.version else set()
@@ -242,7 +242,7 @@ erp_crm      version 6
 erp_forecast version 8
 """)
 
-# -- 07-history.md, line 363 ----------------------------------------
+# -- 07-history.md, line 382 ----------------------------------------
 previous = None
 for entry in reversed(db.history()):
     if entry.version < 2:                           # before the deal existed
@@ -257,7 +257,7 @@ _expect("""
 5 proposal
 """)
 
-# -- 07-history.md, line 395 ----------------------------------------
+# -- 07-history.md, line 414 ----------------------------------------
 from proto_db import ProtoValidationError
 
 def read(session, version, name):
@@ -279,7 +279,7 @@ _expect("""
 not in the model at version 7 | None | proposal
 """)
 
-# -- 07-history.md, line 436 ----------------------------------------
+# -- 07-history.md, line 455 ----------------------------------------
 start = months["February"]
 for month in ("February", "March", "April"):
     answer = semantic(as_of(months[month])).query({**FORECAST, "since": start})

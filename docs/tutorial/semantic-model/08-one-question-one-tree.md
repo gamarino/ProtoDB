@@ -559,6 +559,23 @@ the model: [{'group': ['ann'], 'sum': Decimal('29000')}, {'group': ['bob'], 'sum
 > moment it describes. The tree has none of those problems, because nothing was copied: the model's terms, the
 > engine's arithmetic and the version travel together in one answer.
 
+## What this does not do
+
+- **One tree computes one aggregate, and nothing filters the groups.** `aggregate` is one `[op, term]`, so a sum
+  and a count of the same groups are two queries. There is no condition over a group's result (SQL's `HAVING`),
+  and no ratio of two aggregates: read both in one transaction, as exercise 2 does. By this chapter's rule, each is
+  a word the language is missing ([what the language does not have](02a-query-reference.md#what-the-language-does-not-have)).
+- **A `limit` neither skips nor narrows.** There is no offset, so a tree cannot ask for "the next ten". And a
+  `limit` shortens what is returned, never what is read: an ordered query conflicts with every write to its source.
+- **A zero divisor refuses the whole query.** Division never yields a per-row error the answer carries on with.
+  A tree that may divide by zero keeps those members out in its `where` (`probability > 0`), so the answer says
+  which members it covers. Each quotient is rounded to 28 significant digits, half to even.
+- **The check judges the tree, not what the asker meant.** `check_query` cannot know that a well-formed tree asks
+  a different question from the one in the asker's head. A unit whose source is a related entity, or a name that is
+  not a path, is reported as "not checked", not judged ([D80](../../decisions.md), [D93](../../decisions.md)).
+- **Only a checked query stops on an error.** A program's plain `query` answers a sum of two currencies and
+  carries the finding in `diagnostics`; a program that reads only `rows` misses it.
+
 ## Exercises
 
 **1.** "Rank the owners by the *expected* value of their open deals (not won, not lost), highest first." Write it

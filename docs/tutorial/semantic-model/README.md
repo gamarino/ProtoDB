@@ -42,12 +42,20 @@ python examples/tutorial/semantic/00_why_a_model.py
 
 ## How each chapter works
 
-Each chapter states its concept first, and why it belongs in the model rather than in a copy. It then works
-through examples on the ERP (a simple case, a realistic one, an edge case), shows the question a person or an
-agent has answered from the model ("ask the model"), and has a box on **the copy that drifts**: the tempting way
-of keeping that truth outside the model, what goes wrong, and how the model prevents it. It ends with exercises
-and worked solutions. Where a design choice is not obvious, the chapter shows the obvious solution first and why
-it fails.
+Each chapter states its concept first, and why it belongs in the model rather than in a copy. It then works through
+examples on the ERP (a simple case, a realistic one, an edge case), shows the question a person or an agent has
+answered from the model ("ask the model"), and has a box on **the copy that drifts**: the tempting way of keeping
+that truth outside the model, what goes wrong, and how the model prevents it. Before its exercises and worked
+solutions, a section **what this does not do** (in a few chapters, a section of the same purpose under its own
+title) states the limits of what the chapter taught, with links to the reference pages and decisions that give them
+in full. Where a design choice is not obvious, the chapter shows the obvious solution first and why it fails.
+
+**What a machine checks, and what it does not.** The test suite runs every `python` block of every chapter, in
+order, in a fresh interpreter, and compares what it printed with each `Output:` block; the script of each chapter in
+`examples/tutorial/semantic/` is generated from the chapter, and a script that differs from it fails; every relative
+link must name a file that exists. A figure shown here is therefore one the code printed at this version. The prose
+is not checked by a machine: an explanation can be unclear, or claim more than the code shows. Where it does, the
+code and its output are the authority.
 
 ## Chapters
 
@@ -109,6 +117,9 @@ stated, and models that change without a rewrite.
       ontology over facts that stay in another database, synced by a job from a small SQLite CRM; what the copy
       keeps (rules at write, audits, history, checked reads, an agent held to the model) and what it loses (writes
       that bypass `proto_db`, history between syncs, who wrote a fact upstream).
+
+### The agent
+
 15. [An agent over the model](15-agent-over-the-model.md): the real MCP server, started with a fixed attribution;
     what a language model receives; a round trip from `check_answerable` to `propose`; screening, propose-only
     and attribution as the boundary; verified queries; `describe` in a context window; a retry loop that answers the

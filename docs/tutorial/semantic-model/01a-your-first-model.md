@@ -482,6 +482,22 @@ the model says: A loan lasts from 1 to 28 days | the form agrees: False
 > The help text was wrong on the day it was typed, and nothing would have told anyone. Read from the model, it
 > cannot be.
 
+## What this does not do
+
+- **`__key__` does not make the card number unique.** On an entity type the key says which fields identify an
+  entity, and messages use it to name one; it is not checked. Two members with card 1 are both stored. Chapter 13
+  shows a key that the commit does enforce, on a relation that carries data.
+- **Nothing stops a book from being lent twice.** The model states one rule about a loan, its length, and no rule
+  across loans. A book whose two loans are both out is stored. The rule could be declared, as a count of the book's
+  loans that are out and an invariant over that count (chapters 3 and 4); until it is, the database does not know it.
+- **`sensitivity="personal"` withholds the name from the agent interface only.** A program holding a session reads
+  the member's name (chapter 1 shows both side by side). The sensitivity is not access control: who may open the
+  database is decided outside the model.
+- **The loan's states are described, not enforced.** `Enum("out", "returned")` lists them, and `diagnose` warns
+  about another value, but a write of `"lent"` is stored. Chapter 13 shows a named enumeration that is a rule.
+- **A plain read does not check the name.** As "A checked read" says, `version.some_name` answers `None` for a typo;
+  the `read` helper is the recipe until `proto_db` has a strict reader.
+
 ## Exercises
 
 **1.** Before trying it, ask the model: may a loan's `days` be written as the text `"14"`? Which of the loan's

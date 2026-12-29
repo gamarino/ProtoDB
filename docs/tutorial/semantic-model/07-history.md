@@ -323,6 +323,25 @@ in the history of the version read: a later one, or one of another database, is 
 `ProtoValidationError`. To restate the whole series under one definition instead, query every point at the current
 version.
 
+## What this does not do
+
+- **A version says when the database learned a fact, not when it happened.** A history entry's `committed_at`
+  is the time of the commit. A deal recorded a week late is a week late in the history; a fact that holds in the
+  world from a date of its own is declared on the type, and chapter 13a shows how.
+- **The modules of then run today's code.** A version records its module names and its catalog, not the code. An
+  as-of read resolves with the modules that were installed then, as imported by this process: if the code of
+  `erp_crm` changes later, version 7's label is computed by the new code. The database does not version a
+  module's code: a report that must reproduce an old behaviour needs the code of its time.
+- **The past is not corrected.** A session over a snapshot is read-only. A wrong value at version 5 stays at
+  version 5; the correction is a new commit, and both remain readable.
+- **When the model learned a term is found by reading every version.** An installation is not a recorded change
+  of meaning with an author and a reason (that record is chapter 9's), so "since when" in this chapter opens the
+  catalog of each version in turn, and its cost grows with the history.
+- **A version's `ref` is a name, not a credential or a signature.** Any process of the space that holds one opens
+  that version, and the reference carries no proof of who stored it with a report. `Database.snapshot_at` checks
+  that it names a version of this database, as a guard against mistakes: never hand one to a party that must not
+  read every version of the database.
+
 ## Exercises
 
 **1.** At which version did each module arrive? Answer from the history, not from the chapter's code.

@@ -655,6 +655,22 @@ The refusal names both levels the file may state, and the path that would make `
 `relax` migration of the promoted rule to `audited`, accepted by a person. The file follows the database, never the
 other way round.
 
+## What this does not do
+
+- **An accepted migration is never undone.** It is never retracted, because the names it made perennial would be
+  freed. A mistaken rename is corrected by a further rename to a new name, and the old names stay as aliases
+  (exercise 3); decision D78 in [the decision log](../../decisions.md).
+- **A conversion reads one stored value and constants.** It may not read another field, a role, a cell or an
+  aggregate, so "join first and last name into one field" is not a conversion: it is a new field, filled by ordinary
+  writes. The language also has no cast from a decimal to an integer, as the dry run showed.
+- **Nothing runs the backfill for you.** It is a call somebody makes, and until it completes every read of an old
+  record converts. Completing it never rewrites history: an old snapshot still holds the old shape.
+- **Retiring is not erasing.** A retired value disappears from current reads, and stays in every earlier version,
+  where the as-of reads of chapter 7 find it.
+- **A dry run previews a proposed migration, nothing else.** The other writes of this chapter (a reclassification, a
+  promotion) are checked when they commit, not previewed. A dry run is not offered by the agent server of chapter 15
+  either: its sample shows stored values that no sensitivity screen has removed.
+
 ## Exercises
 
 **1.** Read the model as it was before the rename: which name did version 2 give the deal's value, and what did

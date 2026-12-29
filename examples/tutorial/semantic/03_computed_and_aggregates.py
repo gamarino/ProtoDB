@@ -172,7 +172,7 @@ _expect("""
 refused: 'pipeline' of 'erp.User' is a maintained aggregate; it is never written
 """)
 
-# -- 03-computed-and-aggregates.md, line 236 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 261 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(third, stage="won"))
 tr = db.new_transaction()
 print("bob's pipeline:", semantic(tr).get(bob).pipeline)
@@ -181,7 +181,7 @@ _expect("""
 bob's pipeline: 8000
 """)
 
-# -- 03-computed-and-aggregates.md, line 259 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 284 ----------------------------------------
 tr = db.new_transaction()
 answer = semantic(tr).query({"from": ["via", ["cell", ann.name], "opportunities"],
                              "aggregate": ["sum", ["attr", "expected"]]})
@@ -191,7 +191,7 @@ _expect("""
 [{'sum': Decimal('8600.0')}] at version 10
 """)
 
-# -- 03-computed-and-aggregates.md, line 287 ----------------------------------------
+# -- 03-computed-and-aggregates.md, line 312 ----------------------------------------
 def without_probability(tr):
     s = semantic(tr)
     return s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("2000"), owner=ann, contact=pat)

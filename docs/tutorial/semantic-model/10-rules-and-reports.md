@@ -486,6 +486,22 @@ reported: [('erp.Opportunity.amount_cap', 1)]
 > The form never saw the 75000; the model did. And because the rule is operational, the import was not blocked
 > either: the model says exactly what it was told to say, at the strength it was told to hold it.
 
+## What this does not do
+
+- **An operational rule never blocks, and nothing audits on its own.** A `warned` rule looks only at the entities
+  a commit touches; a violator nobody touches is found by an audit, and an audit runs when someone calls
+  `audit(rule)`. The database schedules nothing: a regular audit is an operator's job.
+- **A report names a sample, not every violator.** It lists at most 20 violators. The count is `checked` minus
+  `conforming`, and `checked` leaves out the exempted entities.
+- **A caveat does not say which rows break the rule.** The answer still includes the violators: a sum over
+  `amount` adds the zero deals in. The caveat names the rule, its level and its latest reports; filtering them out
+  is a question the asker writes.
+- **An exception names one entity and does not expire.** It holds whatever later happens to that entity, until a
+  person retracts it. A pattern of exceptions is a rule of its own, and a structural rule takes none.
+- **Unknown and no value are opt-in, per field.** A field without `unknown_allowed=True` cannot store them, and a
+  stored `None` is never turned into either: absent stays absent
+  ([D83](../../decisions.md), [semantic evolution](../../source/semantic-evolution.rst)).
+
 ## Exercises
 
 **1.** Audit `amount_cap` now. Before running it, predict how many deals it checks, how many conform, how many are

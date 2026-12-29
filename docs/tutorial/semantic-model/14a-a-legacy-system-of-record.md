@@ -252,6 +252,22 @@ application writes deals through the semantic session, and the legacy table beco
 more of the list above moves from "loses" to "keeps". That is the model-first direction chapter 0 describes: the data
 derived from the ontology, not the ontology described over the data.
 
+## What this does not do
+
+The list above is about any copy. These limits are of this job, and of the approach:
+
+- **`proto_db` ships no connector to the legacy database.** The job is your code: how often it runs, and what it does
+  when the legacy system is down, is yours to decide.
+- **A deleted legacy row stays in the copy.** The job creates and updates; a deal removed from the CRM is still in
+  `proto_db` until a job that compares both sides removes it.
+- **The mapping is a copy the model does not check.** The job matches a contact by name, so two people with one name
+  become one `erp.Person`; it converts text to decimals and spells stages as the CRM does (exercise 1). The model
+  checks what the job writes, not whether it was mapped right.
+- **A sync is many commits, not one state.** Each row is its own commit, so a reader during a sync sees some rows
+  new and others old. One commit for the whole sync would be atomic, and one refused row would then refuse all of it.
+- **A refused row is recorded only by the job.** The refused commit writes nothing, so `proto_db` keeps no trace of
+  deal 4; the list `sync()` returns is the only record, and the job must keep it.
+
 ## Exercises
 
 **1.** The sync job copies `stage` as the legacy CRM spells it. A new legacy row has the stage `"closed"`, which the

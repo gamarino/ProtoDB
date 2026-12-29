@@ -240,7 +240,7 @@ spreadsheet: EMEA
 the model:   [{'group': ['APAC'], 'sum': Decimal('12000')}] at version 14
 """)
 
-# -- 12-data-modules-and-notes.md, line 423 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 439 ----------------------------------------
 RULE = {"name": "large_names_competitor", "scope": "entity", "enforced": False, "level": "warned",
         "meaning": "A large deal names its competitor",
         "expression": {"ast": ["or", ["not", ["attr", "large"]], ["not", ["is_missing", ["attr", "competitor"]]]]}}
@@ -265,7 +265,7 @@ _expect("""
 [('erp.Opportunity.large_names_competitor', 1)]
 """)
 
-# -- 12-data-modules-and-notes.md, line 459 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 475 ----------------------------------------
 def required(tr):
     return semantic(tr).extend("erp.Opportunity", elements=[
         {"name": "competitor", "kind": "field", "value_type": "str", "required": True}])
@@ -278,7 +278,7 @@ _expect("""
 refused: its field 'required' is False, and the extension states True
 """)
 
-# -- 12-data-modules-and-notes.md, line 495 ----------------------------------------
+# -- 12-data-modules-and-notes.md, line 511 ----------------------------------------
 def misspelt(tr):
     s = semantic(tr)
     deal = s.query({"from": ["extent", "erp.Opportunity"],

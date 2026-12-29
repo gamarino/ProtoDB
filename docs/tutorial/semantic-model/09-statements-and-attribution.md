@@ -576,6 +576,25 @@ projects  the wiki agrees: False | the model: The contract value of the sale, ov
 > The wiki was right on the day it was written, for a reader with no scope. It cannot say that it is now wrong
 > for both units, and it never will; the model says so the moment someone asks.
 
+## What this does not do
+
+- **It does not authenticate.** An attribution is what the writer declares: four text fields, with `agent`
+  required when one is given. The engine believes it, and so does the acceptance policy
+  ([D75](../../decisions.md), [semantic evolution](../../source/semantic-evolution.rst)).
+- **It does not require attribution.** A commit without one is stored, and reads `None` in the history. Nothing
+  in the database refuses an unattributed write; an application that needs one on every commit checks it itself.
+- **It attributes a commit, not a value.** Every value a commit writes has the commit's one author. Two authors
+  for two values of one entity take two commits.
+- **The acceptance policy is the process's, not the database's.** It is the `accept_policy` an `ObjectSpace` is
+  opened with, and another process may open the same database with another one. It sees acceptances,
+  replacements and retractions only: `propose` and `withdraw` never reach it, so any writer may withdraw an open
+  proposal.
+- **A conflict is reported, not prevented.** Accepting a statement that disagrees with one in force at the same
+  specificity is not refused. `describe` names both under `conflicts` and applies neither, until a person resolves
+  it.
+- **A qualifier scopes words, never computation.** Queries read the unqualified model whoever asks, so a qualified
+  definition describes what a unit stores; it does not change any figure a query computes.
+
 ## Exercises
 
 **1.** Ann's agent proposed the synonym "prospect" above. Is "prospect" a synonym of the opportunity now? Answer
