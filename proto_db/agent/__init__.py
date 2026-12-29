@@ -6,6 +6,8 @@
   optional extra ``agent`` (the MCP SDK), imported only when the server starts;
 - ``python -m proto_db.agent --path P --database D [--mapping module=import.path ...] [--raw]`` runs the
   server over stdio;
+- :mod:`proto_db.agent.http` serves the same tools over Streamable HTTP, one database per process, every call read
+  as the principal of the key it presents (``python -m proto_db.agent --http``; optional extra ``agent-http``; D122);
 - :mod:`proto_db.agent.evaluate` is the operator's evaluation of an agent against the model's verified queries
   (``python -m proto_db.agent.evaluate``); it is no agent tool, and is not imported here (D98).
 

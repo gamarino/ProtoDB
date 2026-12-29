@@ -1,0 +1,16 @@
+# Only what the demonstration image copies is sent to the build: the package, its metadata and the demo's files.
+**
+!pyproject.toml
+!README.md
+!LICENSE
+!MANIFEST.in
+!CHANGELOG.md
+!proto_db/**
+!examples/tutorial/erp_model.py
+!examples/tutorial/erp_sales.py
+!examples/tutorial/erp_pricing.py
+!examples/tutorial/erp_scopes.py
+!examples/tutorial/erp_demo.py
+!examples/demo/**
+**/__pycache__
+**/*.pyc

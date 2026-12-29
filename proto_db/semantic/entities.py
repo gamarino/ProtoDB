@@ -186,7 +186,7 @@ from .migrations import check_value_type
 from .descriptors import RegistryReader
 from .statements import is_catalog_computed
 from .expressions import (AGGREGATES, Periods, Reader, counting_skipped, in_period, instant_of_kind, period_holds,
-                          reading_instant, reading_periods, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
+                          reading_instant, reading_periods, _arithmetic, check_kinds, charged, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
@@ -2673,6 +2673,8 @@ class Operations:
                     out.append((raw, followed))
             if holder is not None and followed is not MISSING:
                 reached(holder, step, followed)
+            elif holder is None:
+                charged(followed)               # no holder to report it to: charged to the budget alone (D123)
         return out
 
     def _scope_via(self, member) -> bool:

@@ -91,6 +91,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     its own precondition, `Unit(CELL_PREFIX, key=prefix)`: a concurrent creation or removal in the range conflicts,
     one elsewhere does not (D120). A scoped extent served by the scope index reads through it, instead of listing
     every cell name of the transaction (at 100,000 other cells: 4,056 ms before, 2.6 ms now).
+- The agent server over Streamable HTTP, and what one call may cost (decisions D122 to D125; agent-ready system of
+  record, step 1, W7; tutorial page 16a).
+  - `proto_db.agent.http.serve_http` and `python -m proto_db.agent --http [--host H] [--port P]` serve the agent
+    tools over the MCP SDK's Streamable HTTP transport at `/mcp`, one database per process, stateless, answering
+    JSON. The optional extra `agent-http` names the MCP SDK and uvicorn. The core gains no dependency.
+  - `build_server(presented=True)` reads every call as the principal of the key that call presents
+    (`Authorization: Bearer <identifier>:<secret>` over HTTP, `mcp_server.presenting(key)` in process), authenticated
+    at each call. A call with no key reads as the anonymous principal the operator names (`--anonymous NAME`,
+    `mcp_server.find_principal`), allowed only on a read-only server, and is refused with `scope.unauthenticated`
+    otherwise. A header that is not a bearer key is refused and never read as anonymous. The HTTP server opens its
+    space read-only and offers no `propose`, unless `--allow-propose`.
+  - An evaluation budget (`proto_db.semantic.budget.evaluation_budget(records=, seconds=)`): every record an
+    evaluation reaches inside the caller's slice is counted, and the clock is checked as it goes. Over either limit
+    the evaluation stops with `budget.exceeded` (`retry: never`, `field` `records` or `seconds`), whose message names
+    the limit and no data. `build_server(budget_records=, budget_seconds=, max_request_bytes=, rate=)` applies it to
+    every tool, with `budget.request_too_large` for arguments over a size and `budget.rate_exceeded` (`retry: later`)
+    for a key over its calls in a sliding minute (`mcp_server.RateLimit`). Defaults over HTTP: 200,000 records,
+    10 seconds, 64 KiB, 120 calls per minute; none over stdio. Without a budget the evaluation's cost is unchanged
+    within the noise (+0.057 % interpreter calls on the agent experiment's 22 trees); with a budget it never spends,
+    an extent of 2,000 records costs about 6 % more (`benchmarks/semantic/budget_overhead.py`).
+  - `FileStorage(path, read_only=True)`: opens an existing directory, never creates a file, and refuses every write
+    path (`push_atom`, `push_blob`, `append_record`, `publish_root`, `root_lock`, `spill`, ...) with
+    `ProtoNotSupportedError` coded `store.read_only`. Its file system adapter refuses too.
+  - The public demonstration: `examples/demo/build_demo.py --out DIR [--serve]` builds, deterministically, a
+    database on the pricing and booked-sales story with two companies (the registry module `erp_demo` slices the
+    tutorial's ERP by business unit), an anonymous principal and an analyst key per company.
+    `docs/demo/questions.md` gives ten questions with their expected answers, and a test asks all ten through the
+    MCP tools, in process and over HTTP. A `Dockerfile` builds the database into an image and serves it read-only,
+    as a non-root user.
+  - New refusal codes: `budget.exceeded`, `budget.request_too_large`, `budget.rate_exceeded`, `store.read_only`. The
+    prefix `budget.` is no longer reserved.
 
 ## [2.0.0rc6] - 2026-12-13
 

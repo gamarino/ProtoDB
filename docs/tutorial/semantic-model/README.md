@@ -123,6 +123,10 @@ stated, and models that change without a rewrite.
     session opened with a principal that reads only its slices at every step and from an index, the agent interface
     behind a credential's key (`whoami`, raw mode refused, refusals served inside the slice), and the authenticated
     principal of a commit beside its declared attribution; what the rule does not do.
+    * 16a. [Serving an agent over HTTP](16a-serving-an-agent-over-http.md): the demonstration database, a server
+      that reads every call as the principal of the key it presents (and a call with no key as an anonymous
+      principal the operator names), the same tools over Streamable HTTP, what one call may cost (an evaluation
+      budget, a request size, a rate per key), a storage opened read-only; what this does not do.
 
 ## Reading paths
 
@@ -133,7 +137,7 @@ stated, and models that change without a rewrite.
   top of 15, which points to the four sections that show the whole agent picture (the server, one round trip, the
   answer policy, the boundary); then 0 (with its comparison with semantic layers and knowledge graphs), 1, 1a, 2a,
   3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports, caveats), 14, 14a if your facts live in
-  another database, 15 and 15a.
+  another database, 15 and 15a; 16 and 16a to serve it to callers you do not know.
 * **A course:** every chapter in order; each ends with exercises and worked solutions.
 
 ## Reference

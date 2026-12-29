@@ -37,6 +37,14 @@ publish from referencing records whose write was lost; recover by opening a new 
 After a failure during the root rename or the directory fsync the outcome of that
 publish is unknown until the space is reopened.
 
+Read-only open (D124): ``FileStorage(path, read_only=True)`` opens an existing space that the instance can never
+write.  Every method of the write path (``push_atom``, ``push_blob``, ``append_record``, ``reserve_framed``,
+``publish_root``, ``roll_segment``, ``spill``, ``root_lock``) refuses with ``ProtoNotSupportedError`` coded
+``store.read_only``; ``flush`` and ``sync`` have nothing to write and do nothing.  The file-system adapter is replaced
+by one that refuses every write operation, so a write path missed above still cannot open, write, rename or sync a
+file, and the space directory is never created.  Reads open segments and the root with ``O_RDONLY`` only, and only
+files inside the space: the root file and ``<uuid hex>.seg`` names built from the root's and the records' pointers.
+
 Thread-safety: every public method may be called from any thread.  One lock guards the
 write buffer and segment bookkeeping, one serializes flushes, the page cache has its own
 lock, and ``root_lock`` combines a per-instance ``threading.Lock`` with an OS file lock.
@@ -58,6 +66,7 @@ from ..core.atom import AtomPointer
 from ..errors import (ProtoClosedError, ProtoConflictError, ProtoCorruptionError, ProtoLockingError,
                       ProtoNotSupportedError, ProtoTimeoutError, ProtoUnexpectedError,
                       ProtoValidationError)
+from ..refusals import refused
 from .base import SharedStorage, check_lock_timeout
 from .cache import BoundedCache
 from .format import (RECORD_HEADER_SIZE, SEGMENT_HEADER_SIZE, RecordKind,
@@ -177,6 +186,21 @@ class OsFileSystem:
             os.close(fd)
 
 
+class _ReadOnlyFileSystem:
+    """The file-system adapter of a read-only :class:`FileStorage` (D124): every operation of the write path refuses,
+    so no path of the instance can create, write, rename or sync a file, whatever reaches it."""
+
+    @staticmethod
+    def _refuse(*_args, **_kwargs):
+        raise _read_only_refusal()
+
+    open = write = fsync = close = replace = fsync_dir = _refuse
+
+
+def _read_only_refusal() -> ProtoNotSupportedError:
+    return refused(ProtoNotSupportedError("This storage was opened read-only: it never writes"), "store.read_only")
+
+
 class _Segment:
     """Bookkeeping of a segment created by this instance.
 
@@ -223,6 +247,8 @@ class FileStorage(SharedStorage):
         page_size: page size of the read cache.
         write_buffer_bytes: buffered bytes beyond which a push writes the buffer out
             (without fsync) to bound memory; durability still comes from ``flush``.
+        read_only: open an existing space that this instance never writes (D124; see the module
+            docstring): ``path`` must be an existing directory, and ``_fs`` may not be given.
         _fs: testing seam; a file-system adapter with the :class:`OsFileSystem` methods.
 
     Opening validates the published root: a corrupt or truncated ``space.root``, a
@@ -232,7 +258,8 @@ class FileStorage(SharedStorage):
 
     def __init__(self, path: str, durability: str = "fsync", cache_bytes: int = 64 * MIB,
                  lock_timeout: float = 30.0, *, segment_max_bytes: int = 256 * MIB,
-                 page_size: int = 16 * 1024, write_buffer_bytes: int = 8 * MIB, _fs=None):
+                 page_size: int = 16 * 1024, write_buffer_bytes: int = 8 * MIB, read_only: bool = False,
+                 _fs=None):
         if durability not in DURABILITY_MODES:
             raise ProtoValidationError(f"durability must be one of {DURABILITY_MODES}")
         if type(cache_bytes) is not int or cache_bytes < 0:
@@ -244,7 +271,11 @@ class FileStorage(SharedStorage):
             raise ProtoValidationError("page_size must be a positive int")
         if type(write_buffer_bytes) is not int or write_buffer_bytes <= 0:
             raise ProtoValidationError("write_buffer_bytes must be a positive int")
-        fs = OsFileSystem() if _fs is None else _fs
+        if type(read_only) is not bool:
+            raise ProtoValidationError("read_only must be a bool")
+        if read_only and _fs is not None:
+            raise ProtoValidationError("A read-only storage takes no file-system adapter: it never writes")
+        fs = _ReadOnlyFileSystem() if read_only else OsFileSystem() if _fs is None else _fs
         if not all(callable(getattr(fs, m, None))
                    for m in ("open", "write", "fsync", "close", "replace", "fsync_dir")):
             raise ProtoValidationError("_fs must provide the OsFileSystem methods")
@@ -254,12 +285,17 @@ class FileStorage(SharedStorage):
         path = os.path.abspath(os.fspath(path))
         if os.path.exists(path) and not os.path.isdir(path):
             raise ProtoValidationError(f"{path} exists and is not a directory")
-        try:
-            os.makedirs(path, exist_ok=True)
-        except OSError as e:
-            raise ProtoUnexpectedError(f"Cannot create space directory {path}: {e}") from e
+        if read_only:
+            if not os.path.isdir(path):
+                raise ProtoValidationError(f"No space directory at {path}: a read-only storage opens an existing one")
+        else:
+            try:
+                os.makedirs(path, exist_ok=True)
+            except OSError as e:
+                raise ProtoUnexpectedError(f"Cannot create space directory {path}: {e}") from e
 
         self._path = path
+        self._read_only = read_only
         self._root_path = os.path.join(path, ROOT_FILE)
         self._tmp_path = os.path.join(path, ROOT_TMP_FILE)
         self._lock_path = os.path.join(path, LOCK_FILE)
@@ -313,6 +349,11 @@ class FileStorage(SharedStorage):
         return self._path
 
     @property
+    def read_only(self) -> bool:
+        """Whether the instance was opened read-only (D124): it then never writes."""
+        return self._read_only
+
+    @property
     def durability(self) -> str:
         """The configured durability mode."""
         return self._durability
@@ -331,6 +372,8 @@ class FileStorage(SharedStorage):
 
     def _check_writable(self):
         self._check_open()
+        if self._read_only:
+            raise _read_only_refusal()
         if self._failed is not None:
             raise ProtoUnexpectedError(
                 f"An earlier write to {self._path} failed ({self._failed}); open a new storage instance")
@@ -456,16 +499,21 @@ class FileStorage(SharedStorage):
         return self._append(RecordKind.BLOB, bytes(data))
 
     def flush(self) -> None:
-        """Write the buffer and make it durable according to the durability mode."""
+        """Write the buffer and make it durable according to the durability mode (nothing, when read-only: nothing
+        is ever buffered)."""
         self._check_open()
+        if self._read_only:
+            return
         self._write_out(sync=self._durability == "fsync")
 
     def sync(self) -> None:
         """Write the buffer and ``fsync`` every segment written since its last sync, and the
         directory, whatever the durability mode: the checkpoint of a cluster tier (Task 8.3f
         phase B), which must make its own segments durable before its acceptor log drops the
-        records it holds for them."""
+        records it holds for them.  Nothing, when read-only."""
         self._check_open()
+        if self._read_only:
+            return
         self._write_out(sync=True)
         with self._flush_lock:
             with self._state_lock:
@@ -520,6 +568,7 @@ class FileStorage(SharedStorage):
     def spill(self) -> None:
         """Write the buffered records out (no sync): the deferred half of
         :meth:`reserve_framed`."""
+        self._check_writable()
         self._write_out(sync=False)
 
     @property
@@ -727,6 +776,8 @@ class FileStorage(SharedStorage):
         compares epochs and replaces ``space.root`` under the root lock (taken here unless
         the calling thread already holds it).
         """
+        if self._read_only:
+            raise _read_only_refusal()
         if not isinstance(ptr, AtomPointer):
             raise ProtoValidationError("Expected an AtomPointer")
         if expected_epoch is not None and (type(expected_epoch) is not int or expected_epoch < 0):
@@ -763,8 +814,11 @@ class FileStorage(SharedStorage):
 
         Holds this instance's thread lock and an OS advisory lock on ``space.lock``
         (process exclusion; the descriptor is opened per acquisition and closed on release).
+        Refused when read-only: the lock is the writers', and taking it creates the lock file.
         """
         self._check_open()
+        if self._read_only:
+            raise _read_only_refusal()
         return self._locked(self._lock_timeout if timeout is None else check_lock_timeout(timeout, "timeout"))
 
     @contextlib.contextmanager

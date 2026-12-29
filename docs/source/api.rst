@@ -378,6 +378,27 @@ proto_db.agent.mcp_server
 .. automodule:: proto_db.agent.mcp_server
    :members:
 
+proto_db.agent.http
+~~~~~~~~~~~~~~~~~~~
+
+The agent server over Streamable HTTP (D122): one database per process, opened read-only unless proposals are
+allowed (D124), every call read as the principal of the key it presents, an anonymous principal only when the
+operator names one, and the costs of D123 by default. It needs the optional extra ``agent-http``
+(``pip install proto_db[agent-http]``).
+
+.. automodule:: proto_db.agent.http
+   :members: serve_http, build_http_app, key_from, DEFAULT_BUDGET_RECORDS, DEFAULT_BUDGET_SECONDS,
+             DEFAULT_MAX_REQUEST_BYTES, DEFAULT_RATE, ENDPOINT
+
+proto_db.semantic.budget
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+What one evaluation may cost (D123): records visited and wall time, counted inside the evaluation and inside the
+caller's slice, refused with ``budget.exceeded``.
+
+.. automodule:: proto_db.semantic.budget
+   :members: evaluation_budget, current_budget, check_limits, Budget
+
 proto_db.agent.evaluate
 ~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -58,11 +58,12 @@ from ..refusals import refused
 from ..indexing.keyspec import _step as _stored_step
 from ..query.expressions import And, Expression, Not, Or
 from ..query.terms import MIRRORED, Term, compare
+from .budget import _BUDGET
 from .scopes import in_scope, scope_active
 from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_atom, is_orderable, order_key, \
     values_equal
 
-__all__ = ["Reader", "checking", "checking_reached", "reached", "agent_rules", "total_rules", "refusing",
+__all__ = ["Reader", "checking", "checking_reached", "reached", "charged", "agent_rules", "total_rules", "refusing",
            "counting_skipped", "PREDICATES", "Periods", "reading_periods", "in_period", "instant_of_kind",
            "reading_instant", "period_holds",
            "check_kinds", "check_ast", "evaluate", "to_planner", "dependencies", "parse", "unwrap_entry", "describe_operand",
@@ -189,10 +190,26 @@ def checking() -> bool:
 
 
 def reached(holder, step: str, member) -> None:
-    """Report ``member``, reached through ``step`` of ``holder``, to the check :func:`checking_reached` holds."""
+    """Report ``member``, reached through ``step`` of ``holder``, to the check :func:`checking_reached` holds, and
+    charge it to the evaluation budget of the call (:func:`~proto_db.semantic.budget.evaluation_budget`, D123)."""
     check = _REACHED.get()
-    if check is not None and member is not MISSING and (scope_active() is None or in_scope(member, "reached")):
-        check(holder, step, member)         # a member out of scope is never read, so never checked either (D118)
+    budget = _BUDGET.get()
+    if (check is None and budget is None) or member is MISSING:
+        return
+    if scope_active() is not None and not in_scope(member, "reached"):
+        return                              # a member out of scope is never read: never checked, never charged (D118)
+    if budget is not None:
+        budget.charge()
+    if check is not None:
+        check(holder, step, member)
+
+
+def charged(member) -> None:
+    """Charge ``member``, reached without a holder to report it to (a root's members, the members a planned query over
+    a stored end lists), to the evaluation budget of the call, when there is one and the scope reads it (D123)."""
+    budget = _BUDGET.get()
+    if budget is not None and member is not MISSING and (scope_active() is None or in_scope(member, "reached")):
+        budget.charge()
 
 
 # -- valid time (D109) -------------------------------------------------------------------------------------------

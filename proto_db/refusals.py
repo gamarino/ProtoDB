@@ -16,8 +16,8 @@ Every refusal that can reach an agent carries, beside its prose message and its 
 "values", "retry"}``.  A declared rule's refusal (``ProtoConstraintError``) fills ``rule`` with the rule's name and
 ``entity`` and ``values`` with what it read; any other refusal fills them only where its raise gave them.
 
-The prefixes ``budget.`` and ``intent.`` are kept for the evaluation budget and the intents agents apply (the later
-steps of the agent-ready work); no code here uses them yet.  ``scope.`` is the scope rule's (W1a, D116).
+The prefix ``intent.`` is kept for the intents agents apply (a later step of the agent-ready work); no code here uses it
+yet.  ``scope.`` is the scope rule's (W1a, D116), ``budget.`` what one call may cost (W7, D123).
 """
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ __all__ = ["Refusal", "REFUSALS", "RETRIES", "RESERVED_PREFIXES", "REFUSAL_ATTRI
 
 #: What a caller may do after a refusal.
 RETRIES = ("never", "after_change", "later")
-#: The code prefixes kept for the later steps (the evaluation budget, intents applied by agents).
-RESERVED_PREFIXES = ("budget.", "intent.")
+#: The code prefixes kept for the later steps (intents applied by agents); ``budget.`` is in use since D123.
+RESERVED_PREFIXES = ("intent.",)
 #: The attribute of an exception that holds what :func:`refused` marked on it.
 REFUSAL_ATTRIBUTE = "proto_refusal"
 
@@ -189,6 +189,19 @@ REFUSALS: dict = {
     "attribution.authenticated_field": Refusal(
         "Leave out principal, answerable and credential: the engine sets them from the principal of the session.",
         _CHANGE),
+    # -- what one call may cost (W7; D123) ------------------------------------------------------------------------
+    "budget.exceeded": Refusal(
+        "The call reached more records, or ran longer, than one call may: narrow it (a 'where', a 'limit', a smaller "
+        "origin, or an aggregate instead of rows) and ask the narrower question.", _NEVER),
+    "budget.request_too_large": Refusal(
+        "The call's arguments are larger than this server accepts: send a smaller query tree or fewer terms.",
+        _CHANGE),
+    "budget.rate_exceeded": Refusal(
+        "This key made more calls than the server allows per minute: wait a minute, then call again.", _LATER),
+    # -- the storage a server opened read-only (W7; D124) --------------------------------------------------------
+    "store.read_only": Refusal(
+        "This server opened its database read-only: nothing it serves writes; ask a person to make the change "
+        "through a server that writes.", _NEVER),
     # -- the fallback of a library refusal that names no finer rule -------------------------------------------------
     "validation.refused": Refusal(
         "A check of the database refused the call; the message says which and how to correct it.", _CHANGE),

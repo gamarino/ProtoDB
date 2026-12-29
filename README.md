@@ -98,6 +98,29 @@ Keeping a separate ontology over a legacy system of record is possible and may b
 ([14a](docs/tutorial/semantic-model/14a-a-legacy-system-of-record.md) works it through, with what a sync keeps and
 what it loses), but it is not the main goal, nor the only way to evaluate `proto_db`.
 
+### Try it: ask the demonstration database from a chat client
+
+The demonstration database holds two companies, a price that was corrected and then changed, and a definition of
+"booked sales" that two people changed with their reasons. It is served read-only over Streamable HTTP, at
+`http://localhost:8000/mcp`. Build and serve it with one command, from a checkout:
+
+```bash
+pip install -e ".[agent-http]"
+python examples/demo/build_demo.py --out demo --serve --port 8000
+```
+
+or in a container (the space is built into the image, and served by a non-root user that cannot write it):
+
+```bash
+docker build -t proto-db-demo .
+docker run --rm --read-only -p 8000:8000 proto-db-demo
+```
+
+Point an MCP client at the URL. With no key it reads as `public-reader`, which sees one company only. An analyst's
+key (`demo/keys.json`, in the container `/srv/demo/keys.json`) is sent as `Authorization: Bearer <key>`. The ten
+questions to ask, with their expected answers, are in [docs/demo/questions.md](docs/demo/questions.md);
+[chapter 16a](docs/tutorial/semantic-model/16a-serving-an-agent-over-http.md) explains the server.
+
 ### Status
 
 `2.0.0rc6` is the published release candidate of the 2.0 rebuild (design:

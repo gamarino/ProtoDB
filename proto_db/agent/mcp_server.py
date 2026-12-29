@@ -27,18 +27,23 @@ up on stderr), and it writes to the file ``log`` names, or nowhere when ``log`` 
 """
 from __future__ import annotations
 
+import collections
 import contextlib
+import contextvars
 import functools
 import json
 import logging
+import threading
+import time
 from collections.abc import Mapping
 
-from ..errors import ProtoDBError, ProtoNotSupportedError, ProtoUserError
+from ..errors import ProtoDBError, ProtoNotSupportedError, ProtoUserError, ProtoValidationError
 from ..refusals import REFUSAL_ATTRIBUTE, refused
+from ..semantic.budget import check_limits, evaluation_budget
 from ..semantic.scopes import authenticate
 from . import operations
 
-__all__ = ["serve", "build_server"]
+__all__ = ["serve", "build_server", "presenting", "RateLimit", "find_principal"]
 
 _LOG = logging.getLogger("proto_db.agent")
 
@@ -192,6 +197,92 @@ def _dump(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+#: The key the call in progress presented (D122): ``identifier:secret``, ``""`` for a key that is not one (a malformed
+#: header: never read as no key), or ``None`` for none.  Set per call by the HTTP transport from the request's header,
+#: or by :func:`presenting` (an in-process caller); read by a server built with ``presented=True``.
+_PRESENTED: contextvars.ContextVar = contextvars.ContextVar("proto_db_agent_presented", default=None)
+
+
+@contextlib.contextmanager
+def presenting(key: str | None):
+    """While the block runs in this context, the tool calls of a server built with ``presented=True`` present ``key``
+    (``identifier:secret``; ``None``: no key, the anonymous principal when the server has one).  What the HTTP
+    transport does per request, for an in-process caller (tests, an application embedding the server)."""
+    token = _PRESENTED.set(key)
+    try:
+        yield
+    finally:
+        _PRESENTED.reset(token)
+
+
+def _split_key(key: str) -> tuple:
+    """``(identifier, secret)`` of a key ``identifier:secret``; ``("", "")`` for anything else, which no credential
+    authenticates (one refusal for every way a key fails, D116)."""
+    if not isinstance(key, str):
+        return "", ""
+    identifier, separator, secret = key.partition(":")
+    return (identifier, secret) if separator and identifier and secret else ("", "")
+
+
+class RateLimit:
+    """At most ``per_minute`` calls per key in any sliding window of 60 seconds (D123).  :meth:`take` refuses the call
+    over it (``budget.rate_exceeded``, ``retry: later``).  The key is what the caller presented, before it is
+    authenticated (a credential's identifier, ``anonymous`` for no key), so guessing secrets is bounded too.  At
+    most ``max_keys`` keys are remembered: when more are, the ones idle for a minute are forgotten first, and if none
+    is, the call is refused rather than remembered (a flood of new identifiers cannot grow the table)."""
+
+    def __init__(self, per_minute: int, *, max_keys: int = 10_000, clock=time.monotonic):
+        if type(per_minute) is not int or per_minute < 1:
+            raise refused(ValueError(f"A rate is a positive int of calls per minute, not {per_minute!r}"),
+                          "argument.invalid")
+        self.per_minute = per_minute
+        self.max_keys = max_keys
+        self._clock = clock
+        self._calls: dict = {}
+        self._lock = threading.Lock()
+
+    def take(self, key: str) -> None:
+        now = self._clock()
+        with self._lock:
+            calls = self._calls.get(key)
+            if calls is None:
+                if len(self._calls) >= self.max_keys:
+                    for idle in [k for k, v in self._calls.items() if not v or v[-1] <= now - 60]:
+                        del self._calls[idle]
+                if len(self._calls) >= self.max_keys:
+                    raise refused(ProtoUserError("The server is answering too many keys at once; this call was not "
+                                                 "run"), "budget.rate_exceeded")
+                calls = self._calls[key] = collections.deque()
+            while calls and calls[0] <= now - 60:
+                calls.popleft()
+            if len(calls) >= self.per_minute:
+                raise refused(ProtoUserError(f"This key made {self.per_minute} calls in the last minute, the most "
+                                             f"this server allows; this call was not run"), "budget.rate_exceeded")
+            calls.append(now)
+
+
+def find_principal(db, name: str):
+    """The handle of the one ``proto.Principal`` named ``name`` in the current version of ``db``, read unscoped (the
+    operator's choice of the anonymous principal, D122).  Refused (``scope.unknown_principal``) when none or more
+    than one is."""
+    from ..semantic import semantic
+    from ..semantic.scopes import PRINCIPAL_TYPE
+    tr = db.new_transaction()
+    try:
+        session = semantic(tr)
+        if PRINCIPAL_TYPE not in session._verified()["entities"]:
+            found = []
+        else:
+            found = session.query({"from": ["extent", PRINCIPAL_TYPE],
+                                   "where": ["==", ["attr", "name"], ["const", name]]}, members=True)["members"]
+    finally:
+        tr.abort()
+    if len(found) != 1:
+        raise refused(ProtoValidationError(f"The database holds {len(found)} principals named {name!r}; the anonymous "
+                                           f"principal is exactly one"), "scope.unknown_principal")
+    return found[0].entity
+
+
 def _following(db, call):
     """``call()``, over the modules the database lists at the version it reads (Task 22h, ruling 6).  Each operation
     reads the newest version, whose catalog it composes afresh, so reads follow an install by another process at
@@ -237,12 +328,15 @@ def _refusal_text(error: BaseException, db=None, caller=None) -> str:
     return _dump(operations.refusal(error, db=db, principal=principal))
 
 
-def _refusing(base, structured: bool, text=_refusal_text):
+def _refusing(base, structured: bool, text=_refusal_text, presented_from=None):
     """The ``FastMCP`` subclass :func:`build_server` builds (D113): over the protocol, a tool error answers, as before,
     an error result whose first text block is the SDK's text (``Error executing tool <name>: <message>``, or ``Unknown
     tool: <name>``), and, when ``structured``, a second text block with the refusal's shape as JSON
     (:func:`_refusal_text`).  The experiment's baseline is not ``structured``: its errors answer as the 2026-11-18
-    interface did.  ``call_tool`` itself (the in-process call) still raises the SDK's ``ToolError``."""
+    interface did.  ``call_tool`` itself (the in-process call) still raises the SDK's ``ToolError``.
+
+    ``presented_from`` (the HTTP transport, D122) is a function of the protocol request (a Starlette ``Request``, or
+    ``None``) that gives the key it presents: the call runs presenting it (:func:`presenting`)."""
     from mcp.server.fastmcp.exceptions import ToolError
     from mcp.types import CallToolResult, TextContent
 
@@ -253,6 +347,13 @@ def _refusing(base, structured: bool, text=_refusal_text):
 
         async def answer_tool(self, name, arguments):
             """The protocol's tool call: :meth:`call_tool`, a tool error answered as an error result."""
+            token = None
+            if presented_from is not None:
+                try:
+                    request = self._mcp_server.request_context.request
+                except LookupError:
+                    request = None
+                token = _PRESENTED.set(presented_from(request))
             try:
                 return await self.call_tool(name, arguments)
             except ToolError as error:
@@ -263,6 +364,9 @@ def _refusing(base, structured: bool, text=_refusal_text):
                         cause = refused(ProtoUserError(str(error)), "tool.unknown")
                     content.append(TextContent(type="text", text=text(cause)))
                 return CallToolResult(content=content, isError=True)
+            finally:
+                if token is not None:
+                    _PRESENTED.reset(token)
     return RefusingServer
 
 
@@ -315,7 +419,10 @@ def _stated(answer: str) -> dict:
 def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str | None = None,
                  agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
                  log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT,
-                 read_only: bool = False, key: str | None = None):
+                 read_only: bool = False, key: str | None = None, presented: bool = False, anonymous=None,
+                 budget_records: int | None = None, budget_seconds: float | None = None,
+                 max_request_bytes: int | None = None, rate: int | None = None, presented_from=None,
+                 **settings):
     """The MCP server (a ``FastMCP``) whose tools run the operations on ``db``: the four reads, ``verified_queries``,
     ``history`` (the statements about an element over time, Task 22i; ``describe`` then also takes ``as_of``) and
     ``propose``, the agent interface's only write (spec section 8.3), which the server always attributes
@@ -336,18 +443,42 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     every call a scoped one: each call authenticates the key (so an expired or removed credential stops at once,
     ``scope.unauthenticated``) and reads as its principal, which also adds ``whoami``.  A proposal's commit then
     records that principal as its authenticated author, beside the declared attribution.  Without a key the server
-    reads unscoped, as before: whoever reaches it sees everything (the enforcement boundary)."""
+    reads unscoped, as before: whoever reaches it sees everything (the enforcement boundary).
+
+    ``presented`` (D122; the HTTP transport's mode) makes every call read as the principal of the key *that call*
+    presents (:func:`presenting`, or the request's header over HTTP), authenticated at each call; a call that
+    presents no key reads as ``anonymous`` (a ``proto.Principal`` handle, :func:`find_principal`) when the operator
+    gave one, and is refused (``scope.unauthenticated``) otherwise.  A server with an anonymous principal is
+    ``read_only`` (it offers no write tool to anyone).
+
+    The limits of one call (D123; ``None``: none, as before): ``budget_records`` and ``budget_seconds`` bound what
+    the evaluation of a call may visit and how long it may run (:func:`~proto_db.semantic.budget.evaluation_budget`;
+    over them the call is refused, ``budget.exceeded``); ``max_request_bytes`` bounds the UTF-8 bytes of a call's
+    JSON arguments (``budget.request_too_large``); ``rate`` bounds the calls per minute of each key
+    (:class:`RateLimit`, ``budget.rate_exceeded``).  ``settings`` go to ``FastMCP`` (the HTTP transport's host, port,
+    path and body limit), and ``presented_from`` to :func:`_refusing`."""
     from mcp.server.fastmcp import FastMCP
 
     if type(max_open_proposals) is not int or max_open_proposals < 1:
         raise refused(ValueError(f"max_open_proposals is a positive int, not {max_open_proposals!r}"),
                       "argument.invalid")
+    check_limits(budget_records, budget_seconds)
+    if max_request_bytes is not None and (type(max_request_bytes) is not int or max_request_bytes < 1):
+        raise refused(ValueError(f"max_request_bytes is a positive int, not {max_request_bytes!r}"), "argument.invalid")
+    limiter = None if rate is None else RateLimit(rate)
 
     caller = None
-    if key is not None:
+    if key is not None or presented:
         if raw or baseline:
             raise refused(ValueError("A server with a key reads in its principal's scope, through the model: it "
                                      "serves neither raw mode nor the experiment's baseline"), "scope.raw_refused")
+    if key is not None and presented:
+        raise refused(ValueError("A server reads as one key (key=...) or as the key each call presents "
+                                 "(presented=True), not both"), "argument.invalid")
+    if anonymous is not None and not (presented and read_only):
+        raise refused(ValueError("An anonymous principal reads a server whose calls present their keys "
+                                 "(presented=True) and that writes nothing (read_only=True)"), "argument.invalid")
+    if key is not None:
         identifier, separator, secret = key.partition(":")
         if not separator or not identifier or not secret:
             raise refused(ValueError("A key is 'identifier:secret', as issue_credential gave them"),
@@ -355,49 +486,91 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
 
         def caller():
             return authenticate(db, identifier, secret)
+
+        def bucket():
+            return identifier
+    elif presented:
+        def caller():
+            given = _PRESENTED.get()
+            if given is None:
+                if anonymous is None:
+                    raise refused(ProtoValidationError("This server reads as the key a call presents, and this call "
+                                                       "presented none"), "scope.unauthenticated")
+                return anonymous
+            return authenticate(db, *_split_key(given))
+
+        def bucket():
+            given = _PRESENTED.get()
+            return "anonymous" if given is None else "key:" + _split_key(given)[0]
+    else:
+        def bucket():
+            return "server"
     text = functools.partial(_refusal_text, db=db, caller=caller)
     recorded = _usage_recorder(usage_log, log_trees, structured=not baseline, text=text)
+    budgeted = budget_records is not None or budget_seconds is not None
 
     def scoped(operation):
-        """``operation`` called as the key's principal, when the server has a key."""
-        if caller is None:
+        """``operation`` called as the caller's principal, when the server has one, inside the call's evaluation
+        budget, when it has one (the principal is authenticated first, outside the budget)."""
+        if caller is None and not budgeted:
             return operation
 
         @functools.wraps(operation)
         def call(*args, **kwargs):
-            return operation(*args, principal=caller(), **kwargs)
+            if caller is not None:
+                kwargs["principal"] = caller()
+            with evaluation_budget(budget_records, budget_seconds):
+                return operation(*args, **kwargs)
         return call
+
+    def limited(function):
+        """The tool ``function`` behind the request size and the rate of its key, when the server has them."""
+        if max_request_bytes is None and limiter is None:
+            return function
+
+        @functools.wraps(function)
+        def call(**arguments):
+            if limiter is not None:         # first: every call counts against its key's rate, refused or not
+                limiter.take(bucket())
+            if max_request_bytes is not None and len(_dump(arguments).encode("utf-8")) > max_request_bytes:
+                raise refused(ProtoUserError(f"The call's arguments are larger than the {max_request_bytes} bytes "
+                                             f"this server accepts; it was not run"), "budget.request_too_large")
+            return function(**arguments)
+        return call
+
+    def recorded_limited(function):
+        return recorded(limited(function))
     # Raw mode reads the stored structure without the modules' code, so it has no registry to follow.
     follow = (lambda call: call()) if raw else functools.partial(_following, db)
 
     # The same name, instructions and tool descriptions in every mode: the agent experiment's control arm is
     # told nothing about its arm (Task 12A ruling).
-    server = _refusing(FastMCP, structured=not baseline, text=text)(
+    server = _refusing(FastMCP, structured=not baseline, text=text, presented_from=presented_from)(
         "proto_db", instructions=_BASELINE_INSTRUCTIONS if baseline else
-        _READ_ONLY_INSTRUCTIONS if read_only else _INSTRUCTIONS, log_level="WARNING")
+        _READ_ONLY_INSTRUCTIONS if read_only else _INSTRUCTIONS, log_level="WARNING", **settings)
 
     @server.tool(name="list_entities", description="Where to start: the entity types of the database, with label "
                  "and meaning, and per type the names of the cells holding its entities (a query starts at "
                  "[\"cell\", name]).  An optional filter keeps the types whose name, label, synonyms or meaning "
                  "contain it.  At most 'limit' cell names per answer; pass the answer's 'next' as 'after' for the "
                  "next page (it reads the same version).")
-    @recorded
+    @recorded_limited
     def list_entities(filter: str | None = None, limit: int = operations.LIST_LIMIT, after: str | None = None) -> str:
         return _dump(follow(lambda: scoped(operations.list_entities)(db, filter, limit=limit, after=after, raw=raw)))
 
     if baseline:
         @server.tool(name="describe", description=_BASELINE_DESCRIBE_HELP)
-        @recorded
+        @recorded_limited
         def describe(type_name: str) -> str:
             return _dump(follow(lambda: scoped(operations.describe)(db, type_name, raw=raw, baseline=True)))
     else:
         @server.tool(name="describe", description=_DESCRIBE_HELP)
-        @recorded
+        @recorded_limited
         def describe(type_name: str, as_of: str | int | None = None) -> str:
             return _dump(follow(lambda: scoped(operations.describe)(db, type_name, raw=raw, as_of=as_of)))
 
         @server.tool(name="history", description=_HISTORY_HELP)
-        @recorded
+        @recorded_limited
         def history(subject: str) -> str:
             return _dump(follow(lambda: scoped(operations.history)(db, subject, raw=raw)))
 
@@ -407,7 +580,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "({name: value kind}; the tree reads each as [\"param\", name]).  query runs one by reference: "
                      "{\"verified\": id, \"parameters\": {name: value}} (every declared parameter, no other, each "
                      "a value of its kind, spelled as in a query's constants).")
-        @recorded
+        @recorded_limited
         def verified_queries(type_name: str) -> str:
             return _dump(follow(lambda: scoped(operations.verified_queries)(db, type_name, raw=raw)))
 
@@ -422,7 +595,7 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "[fields, computed attributes by expression, roles, rules], \"entity\"?: {\"meaning\", "
                      "\"label\", ...}}.  Answers {\"id\"}.  The proposal changes nothing anyone reads until "
                      "accepted.")
-        @recorded
+        @recorded_limited
         def propose(statement: dict) -> str:
             return _dump(follow(lambda: scoped(operations.propose)(db, operations.from_json(statement), raw=raw, attribution={
                 "agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "propose"},
@@ -430,12 +603,12 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
 
     @server.tool(name="check_answerable",
                  description=_BASELINE_CHECK_ANSWERABLE_HELP if baseline else _CHECK_ANSWERABLE_HELP)
-    @recorded
+    @recorded_limited
     def check_answerable(terms: list[str]) -> str:
         return _dump(follow(lambda: scoped(operations.check_answerable)(db, terms, raw=raw, baseline=baseline)))
 
     @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
-    @recorded
+    @recorded_limited
     def query(tree: dict) -> str:
         return _dump(follow(lambda: scoped(operations.query)(db, operations.from_json(tree), raw=raw, checked=checked,
                                                      baseline=baseline)))
@@ -445,13 +618,13 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                      "your roles and the entity types they let you read, the key values you are bound to per "
                      "dimension (company, owner; a dimension you are not bound on is unrestricted), and the "
                      "sensitivities never served to agents.  Records outside your scope read as absent.")
-        @recorded
+        @recorded_limited
         def whoami() -> str:
             return _dump(follow(lambda: scoped(operations.whoami)(db)))
 
     if checked:
         @server.tool(name="check_query", description=_BASELINE_CHECK_QUERY_HELP if baseline else _CHECK_QUERY_HELP)
-        @recorded
+        @recorded_limited
         def check_query(tree: dict) -> str:
             return _dump(follow(lambda: scoped(operations.check_query)(db, operations.from_json(tree), raw=raw)))
 
@@ -485,7 +658,8 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
           checked: bool = False, log: str | None = None, usage_log: str | None = None,
           agent_name: str = "mcp-agent", on_behalf_of: str = "operator", baseline: bool = False,
           log_trees: bool = False, max_open_proposals: int = operations.OPEN_PROPOSALS_LIMIT,
-          read_only: bool = False, key: str | None = None) -> None:
+          read_only: bool = False, key: str | None = None, budget_records: int | None = None,
+          budget_seconds: float | None = None, max_request_bytes: int | None = None, rate: int | None = None) -> None:
     """Serve the database ``database`` of the file space at ``path`` over stdio until the client closes it.
     ``mapping`` is the space's ``modules_mapping`` (registry module name -> import path of its code); ``log``
     the file the operator's log is appended to (``None``: the log is discarded; never the server's stderr);
@@ -493,7 +667,9 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
     query's tree, trust and version when ``log_trees``;
     ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`); ``baseline`` serves the 2026-11-18 interface only;
     ``max_open_proposals`` the open proposals that attribution may hold (D104); ``read_only`` offers no ``propose``;
-    ``key`` the credential key every call reads as (D116; :func:`build_server`)."""
+    ``key`` the credential key every call reads as (D116; :func:`build_server`); ``budget_records``,
+    ``budget_seconds``, ``max_request_bytes`` and ``rate`` what one call may cost (D123; :func:`build_server`).
+    The same database over Streamable HTTP: :func:`proto_db.agent.http.serve_http`."""
     from ..storage.file import FileStorage
     from ..transactions import ObjectSpace
 
@@ -503,7 +679,8 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
             server = build_server(space.open_database(database), raw=raw, checked=checked,
                                   usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of, baseline=baseline,
                                   log_trees=log_trees, max_open_proposals=max_open_proposals, read_only=read_only,
-                                  key=key)
+                                  key=key, budget_records=budget_records, budget_seconds=budget_seconds,
+                                  max_request_bytes=max_request_bytes, rate=rate)
             server.run("stdio")
         finally:
             space.close()

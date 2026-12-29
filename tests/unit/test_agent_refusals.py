@@ -39,7 +39,7 @@ pytestmark = [pytest.mark.timeout(120)]
 REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "proto_db"
 #: The modules of the agent boundary: every raise in them names its code.
-BOUNDARY = [PACKAGE / "agent" / "operations.py", PACKAGE / "agent" / "mcp_server.py"]
+BOUNDARY = [PACKAGE / "agent" / "operations.py", PACKAGE / "agent" / "mcp_server.py", PACKAGE / "agent" / "http.py"]
 SHAPE = {"code", "rule", "field", "message", "hint", "entity", "values", "retry"}
 
 
@@ -225,6 +225,13 @@ def _failing(monkeypatch, error):
     monkeypatch.setattr("proto_db.semantic.session.SemanticSession.catalog", fail)
 
 
+def _over_budget(db):
+    """A query over a budget of one record visited (D123)."""
+    from proto_db.semantic.budget import evaluation_budget
+    with evaluation_budget(records=1):
+        return operations.query(db, {"from": ["extent", ORDER], "aggregate": ["count"]})
+
+
 #: One call per code of the agent interface: ``(code, call(db, monkeypatch))``.
 SCENARIOS = {
     "argument.invalid": lambda db, mp: operations.list_entities(db, limit=0),
@@ -279,6 +286,7 @@ SCENARIOS = {
     "scope.unknown_principal": lambda db, mp: operations.describe(
         db, ORDER, principal=MutableObject("proto.Principal#" + "0" * 32)),
     "scope.unauthenticated": lambda db, mp: scopes.authenticate(db, "key-0", "not the secret"),
+    "budget.exceeded": lambda db, mp: _over_budget(db),
     "evaluation.failed": lambda db, mp: (
         mp.setattr("proto_db.semantic.session.SemanticSession.describe",
                    lambda self, *a, **k: (_ for _ in ()).throw(TypeError("Ann is 42"))),
@@ -297,7 +305,11 @@ SHOWN_ELSEWHERE = {"query.undeclared_value": "test_semantic_diagnostics.py (an e
                    "scope.read_only": "test_semantic_scopes.py (a write through a scoped session)",
                    "scope.unscoped_only": "test_semantic_scopes.py (the reports of a scoped session)",
                    "scope.principal_mismatch": "test_semantic_scopes.py (two principals on one transaction)",
-                   "attribution.authenticated_field": "test_semantic_scopes.py (a caller setting principal)"}
+                   "attribution.authenticated_field": "test_semantic_scopes.py (a caller setting principal)",
+                   # What the server limits beside the evaluation (D123), and the read-only storage (D124).
+                   "budget.request_too_large": "test_agent_http.py (arguments over the server's size)",
+                   "budget.rate_exceeded": "test_agent_http.py (calls over a key's rate)",
+                   "store.read_only": "test_file_storage_read_only.py (every write path of a read-only storage)"}
 
 
 def test_every_code_is_reached_by_an_agent_call_or_said_why_not():
