@@ -169,7 +169,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``0bed8ff8ea0fa896defa0038394be3d22a68f50056a597d69e4cc72a60571e6e``. ``test_conformance.py`` checks that the committed files
+of that list file is ``11a08d88d0c68a5e3b47de53a4efd79c9b22678286dc966153df2e6bc893f0fd``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1789,7 +1789,9 @@ parents (no ``p``).
      - ``name``; ``inherited_from``; ``meaning``; ``parameters``, a ``@tup`` of ``(name, value_type)`` pairs;
        ``requires`` (a ref to an Expression); ``commutes_with``; ``agent`` (D138: ``propose`` or ``allowed``,
        omitted at the default ``never``; a record that carries it uses the feature ``agent_ready`` beside
-       ``catalog`` and is version 9, `Agent modes of intents`_); ``effects``; ``languages``; ``provenance``.
+       ``catalog`` and is version 9, `Agent modes of intents`_); ``runs_as`` (D149: ``definer``, omitted at the
+       default ``caller``; likewise ``agent_ready`` and version 9, `Whose rights an intent runs with`_);
+       ``effects``; ``languages``; ``provenance``.
    * - ``proto_db.catalog.Constraint``
      - ``name``; ``inherited_from``; ``scope`` (``attribute``, ``entity``, ``relation`` or ``aggregate``);
        ``expression`` (a ref to an Expression); ``enforced``; ``level`` (D77: the level of an operational
@@ -1841,7 +1843,7 @@ every other listed field is **optional**, and absent means its default (below) o
 given, "not declared". The value kinds are those of the format (``str``, ``bool``, ``int``, ``@tup``, ``@map``,
 refs):
 
-- Text fields (``meaning``, ``message``, ``hint``, ``agent``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
+- Text fields (``meaning``, ``message``, ``hint``, ``agent``, ``runs_as``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
   ``sensitivity``, ``scope``, ``kind``, ``binding``, ``value_type``, ``type_name``, ``name``, ``module``, ``extends``,
   ``version``, ``inverse``, ``inherited_from``, ``target``) are ``str``.
 
@@ -2884,6 +2886,9 @@ of this revision, by record type (``proto_db.catalog.atoms.AGENT_READY_FIELDS`` 
    * - ``proto_db.catalog.Intent`` (alias 31)
      - ``agent``
      - `Agent modes of intents`_
+   * - ``proto_db.catalog.Intent`` (alias 31)
+     - ``runs_as``
+     - `Whose rights an intent runs with`_
 
 .. _Rule hints:
 
@@ -2963,6 +2968,21 @@ trusted applications apply it); ``propose``, record a request that a person acce
 when the agent's roles open it. In the module fold it is a free field (a later module may restate it, the newer value
 wins). It changes no stored record, no check and no conversion: it is read by a session opened with a principal of
 kind ``agent`` and by the agent interface, which refuse an intent by its mode before it runs.
+
+.. _Whose rights an intent runs with:
+
+**Whose rights an intent runs with.** An ``Intent`` may carry ``runs_as`` (D149), a text, ``definer``, omitted at the
+default ``caller`` (a composition that states ``caller`` writes no key, so an intent that runs as its caller is the
+record it was, byte for byte). It says whose rights the intent's body runs with when a principal applies it:
+``caller``, the principal's (every read the body makes sees only the principal's slice); ``definer``, the module's
+(the body reads every record). The checks of the commit and the maintenance of aggregates read every record in both.
+In the module fold it is a free field (a later module may restate it, the newer value wins; stating ``caller`` is
+the absence of a statement, so it does not undo an earlier ``definer``). It changes no stored record, no check and
+no conversion: it is read by a session opened with a principal, which decides from it what the body reads.
+
+The vector ``catalog/intent-runs-as-record.msgpack`` (manifest key ``intent_runs_as``) is the envelope of an Intent
+that carries ``runs_as`` and no ``agent``: its features are ``catalog`` and ``agent_ready`` (version 9); without the
+key ``runs_as`` the same state is a ``catalog`` record of version 6.
 
 .. _Intent requests and idempotency keys:
 

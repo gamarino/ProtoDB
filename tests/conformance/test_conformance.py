@@ -868,6 +868,30 @@ def test_intent_agent_record_vector():
     assert fmt.payload_features(plain) == {"catalog"} and fmt.atom_version(plain, {"catalog"}) == 6
 
 
+def test_intent_runs_as_record_vector():
+    """README step 30 (agent-ready work, M7b; D149): an Intent (alias 31) that carries ``runs_as`` (``definer``) and no
+    ``agent`` uses ``agent_ready`` beside ``catalog`` (version 9; a reader of format 8 refuses it instead of running
+    the intent in its caller's slice), decodes to the listed state and re-encodes byte for byte; without ``runs_as``
+    (the default, ``caller``) it is the ``catalog`` record of version 6 it was."""
+    entry = MANIFEST["intent_runs_as"]["intent_runs_as"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 31 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == ["agent_ready", "catalog"]
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 9
+    with pytest.raises(ProtoValidationError):
+        fmt.atom_version(payload, {"catalog"})
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert state["runs_as"] == "definer" and "agent" not in state
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+    plain = {**payload, "s": {k: v for k, v in payload["s"].items() if k != "runs_as"}}
+    assert fmt.payload_features(plain) == {"catalog"} and fmt.atom_version(plain, {"catalog"}) == 6
+
+
 def test_rules_database_segments():
     """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
     37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""

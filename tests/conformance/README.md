@@ -30,6 +30,7 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/lineage-role-record.msgpack` | The atom envelope of a `proto_db.catalog.Role` whose `binding` is `lineage` (D111) |
 | `vectors/catalog/constraint-hint-record.msgpack` | The atom envelope of a `proto_db.catalog.Constraint` that carries `hint` (agent-ready work, format 9) |
 | `vectors/catalog/intent-agent-record.msgpack` | The atom envelope of a `proto_db.catalog.Intent` that carries `agent` (agent-ready work, format 9; D138) |
+| `vectors/catalog/intent-runs-as-record.msgpack` | The atom envelope of a `proto_db.catalog.Intent` that carries `runs_as` (agent-ready work, format 9; D149) |
 | `vectors/catalog/scope-entity-record.msgpack`, `authenticated-attribution-record.msgpack`, `authenticated-statement-record.msgpack` | The atom envelopes of a `proto_db.catalog.Entity` that carries `scope` (D115), of a `proto_db.catalog.Attribution` that carries the authenticated fields and of a `proto_db.catalog.Statement` that carries `authenticated` (D117; agent-ready work, format 9) |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
@@ -335,6 +336,12 @@ A reader passes when, for every entry of `manifest.json`:
     `proto.IntentRequest`, `proto.IntentDecision`, `proto.IdempotencyKey`, whose cell names are digests: format spec,
     "Intent requests and idempotency keys") are ordinary cells and data records, existing value kinds, and need no
     vector of their own.
+30. `intent_runs_as`: whose rights an intent runs with (format spec, "Agent-ready catalog fields (format 9)", "Whose
+    rights an intent runs with"; D149). `intent_runs_as` is an `Intent` atom (alias 31) that carries `runs_as` (text:
+    `definer`; the default `caller` is omitted) and no `agent`: it uses the format-9 feature `agent_ready` beside
+    `catalog`, so its record is version 9. Decode it to the listed `state` and re-encode it byte for byte; a reader of
+    format 8 refuses its version. The same state without the key `runs_as` is a `catalog` record of version 6, as
+    before format 9.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

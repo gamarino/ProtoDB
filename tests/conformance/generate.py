@@ -1377,6 +1377,22 @@ def gen_intent_agent(manifest):
                                                                       "catalog/intent-agent-record.msgpack")}
 
 
+#: The oid of the catalog record of an intent that runs with its definer's rights (agent-ready work, M7b; D149).
+INTENT_RUNS_AS_OID = bytes.fromhex("5eed000000004000800000000000d149")
+
+
+def gen_intent_runs_as(manifest):
+    """``vectors/catalog/intent-runs-as-record.msgpack``: the atom envelope of a ``proto_db.catalog.Intent`` that
+    carries ``runs_as`` (D149: ``definer``, its body reads every record when a principal applies it) and no ``agent``.
+    It uses ``agent_ready`` beside ``catalog``, so the record is version 9; an intent at the default, ``caller``, omits
+    the field and is the record of version 6 it was."""
+    from proto_db.catalog.atoms import Intent
+    record = Intent(name="flag_contested", meaning="Flag the order when another company sells to its customer",
+                    runs_as="definer", provenance=("conformance.catalog_sales",))
+    manifest["intent_runs_as"] = {"intent_runs_as": _catalog_record_entry(record, INTENT_RUNS_AS_OID,
+                                                                          "catalog/intent-runs-as-record.msgpack")}
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -2064,6 +2080,7 @@ def main():
     gen_constraint_hint(manifest)
     gen_scopes(manifest)
     gen_intent_agent(manifest)
+    gen_intent_runs_as(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

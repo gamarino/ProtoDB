@@ -53,7 +53,7 @@ from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_at
 from .expressions import Reader, check_ast, dependencies, evaluate, parse, total_rules
 
 __all__ = ["Field", "Enum", "Computed", "Aggregate", "Relation", "RelationTo", "Role", "Invariant", "intent",
-           "Certified", "Validity", "SENSITIVITIES", "AGENT_MODES"]
+           "Certified", "Validity", "SENSITIVITIES", "AGENT_MODES", "RUNS_AS"]
 
 # SENSITIVITIES (``internal`` when not stated) and ON_DELETE (catalogued only: the MVP deletes no entity;
 # ``restrict`` when not stated) are the catalog model's enumerations, so a reader refuses a stored value outside them.
@@ -936,17 +936,22 @@ class Invariant:
 #: trusted application applies it), ``propose`` (an agent records a request, ``proto.IntentRequest``, that a person
 #: accepts under their own authority) or ``allowed`` (an agent whose roles open it applies it).
 AGENT_MODES = ("never", "propose", "allowed")
+#: Whose rights an intent's body runs with when a principal applies it (agent-ready work, step 2, M7b; D149):
+#: ``caller`` (the default: the body reads in the slice of the principal that applies it) or ``definer`` (the body
+#: reads every record, as the module that declares it would).
+RUNS_AS = ("caller", "definer")
 
 
 class IntentSpec:
     """What :func:`intent` declares about a function: its ``meaning``, ``requires`` (a tree or
     ``None``), ``commutes_with``, ``parameters`` (``(name, value_type)`` pairs, ``value_type`` a
-    value kind, an entity type name or ``None`` when not declared) and ``agent`` (one of :data:`AGENT_MODES`, or
-    ``None`` when not stated: ``never``)."""
+    value kind, an entity type name or ``None`` when not declared), ``agent`` (one of :data:`AGENT_MODES`, or
+    ``None`` when not stated: ``never``) and ``runs_as`` (one of :data:`RUNS_AS`, or ``None`` when not stated:
+    ``caller``)."""
 
-    __slots__ = ("meaning", "requires", "commutes_with", "parameters", "signature", "name", "agent")
+    __slots__ = ("meaning", "requires", "commutes_with", "parameters", "signature", "name", "agent", "runs_as")
 
-    def __init__(self, meaning, requires, commutes_with, parameters, signature, agent=None):
+    def __init__(self, meaning, requires, commutes_with, parameters, signature, agent=None, runs_as=None):
         #: The definition name, recorded when a class body declares the intent.
         self.name = None
         self.meaning = meaning
@@ -955,12 +960,14 @@ class IntentSpec:
         self.parameters = parameters
         self.signature = signature
         self.agent = agent
+        self.runs_as = runs_as
 
     def element(self, name: str) -> dict:
         """The Intent item named ``name``.  ``agent`` is stated only when declared other than the default, ``never``
         (D138): a catalog record omits a field at its default, so ``never`` declared and ``never`` left unsaid are one
         declaration, and an intent closed to agents is catalogued as before.  A later module that restates the intent
-        without a mode keeps the composed one."""
+        without a mode keeps the composed one.  ``runs_as`` likewise is stated only when ``definer`` (D149): an intent
+        that runs in the caller's slice, the default, is catalogued as before."""
         out = {"name": name, "meaning": self.meaning}
         if self.parameters:
             out["parameters"] = [[p, t] for p, t in self.parameters]
@@ -970,6 +977,8 @@ class IntentSpec:
             out["commutes_with"] = list(self.commutes_with)
         if self.agent not in (None, "never"):
             out["agent"] = self.agent
+        if self.runs_as == "definer":
+            out["runs_as"] = self.runs_as
         return out
 
 
@@ -1003,7 +1012,7 @@ def _parameter_type(where: str, value):
 
 
 def intent(*, meaning: str, requires=None, commutes_with=(), parameters: Mapping[str, str] | None = None,
-           agent: str | None = None):
+           agent: str | None = None, runs_as: str | None = None):
     """Declare the decorated method an intent (spec sections 4 and 9): it returns the same function with
     ``__proto_intent__`` set.  Its parameters are those of its signature after the receiver; their types
     come from ``parameters`` or the annotations (undeclared: ``None``, an explicit unknown).  The
@@ -1013,10 +1022,19 @@ def intent(*, meaning: str, requires=None, commutes_with=(), parameters: Mapping
     ``agent`` (D138) says what an agent may do with it: ``"never"`` (the default when omitted: only a person or a
     trusted application applies it), ``"propose"`` (an agent records a request a person accepts) or ``"allowed"``
     (an agent whose roles open the intent applies it).  It is catalogued as the Intent record's ``agent`` (format 9,
-    feature ``agent_ready``), only when it is not ``never``."""
+    feature ``agent_ready``), only when it is not ``never``.
+
+    ``runs_as`` (D149) says whose rights the body runs with when a principal applies the intent: ``"caller"`` (the
+    default when omitted: every read of the body, ``get``, navigation and the attributes it evaluates, sees only the
+    caller's slice) or ``"definer"`` (the body reads every record, as the module that declares it would; an explicit
+    escalation a reviewer sees).  The checks of the commit (invariants, cardinality, keys) and the maintenance of
+    aggregates read every record either way.  It is catalogued as the Intent record's ``runs_as`` (format 9, feature
+    ``agent_ready``), only when it is ``definer``."""
     meaning = _text("intent, meaning", meaning)
     if agent is not None and (type(agent) is not str or agent not in AGENT_MODES):
         raise _invalid("intent, agent", f"one of {list(AGENT_MODES)}, not {agent!r}")
+    if runs_as is not None and (type(runs_as) is not str or runs_as not in RUNS_AS):
+        raise _invalid("intent, runs_as", f"one of {list(RUNS_AS)}, not {runs_as!r}")
     tree = None if requires is None else expression_tree("intent, requires", requires)
     commutes = _names("intent, commutes_with", commutes_with)
     if parameters is not None and not isinstance(parameters, Mapping):
@@ -1046,7 +1064,8 @@ def intent(*, meaning: str, requires=None, commutes_with=(), parameters: Mapping
             pairs.append((parameter.name, found))
         if declared:
             raise _invalid(where, f"parameters= names {sorted(declared)}, which the signature does not have")
-        fn.__proto_intent__ = IntentSpec(meaning, tree, tuple(commutes), tuple(pairs), signature, agent)
+        fn.__proto_intent__ = IntentSpec(meaning, tree, tuple(commutes), tuple(pairs), signature, agent,
+                                         runs_as)
         return fn
 
     return decorate

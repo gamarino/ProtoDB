@@ -36807,6 +36807,49 @@
    ]
   }
  },
+ "intent_runs_as": {
+  "intent_runs_as": {
+   "file": "catalog/intent-runs-as-record.msgpack",
+   "tag": 31,
+   "type": "proto_db.catalog.Intent",
+   "oid": "5eed000000004000800000000000d149",
+   "features": [
+    "agent_ready",
+    "catalog"
+   ],
+   "version": 9,
+   "state": [
+    [
+     "name",
+     {
+      "str": "flag_contested"
+     }
+    ],
+    [
+     "meaning",
+     {
+      "str": "Flag the order when another company sells to its customer"
+     }
+    ],
+    [
+     "runs_as",
+     {
+      "str": "definer"
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.catalog_sales"
+       }
+      ]
+     }
+    ]
+   ]
+  }
+ },
  "rules_database": {
   "dir": "rules/space",
   "segments": [

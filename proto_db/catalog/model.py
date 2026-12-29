@@ -63,6 +63,7 @@ _ENUMERATIONS = {
     "on_delete": ON_DELETE,
     "level": frozenset(RULE_LEVELS),
     "agent": frozenset({"never", "propose", "allowed"}),     # an Intent's (D138)
+    "runs_as": frozenset({"caller", "definer"}),              # an Intent's (D149)
 }
 #: The fields an ``Extension.entity`` map may state, with their value kinds: ``kind`` (``entity`` or
 #: ``relationship``, default ``entity``) and Entity fields, each with the encoding of the Entity field.

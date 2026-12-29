@@ -16,7 +16,7 @@ The fold (normative)
     the fields a module may freely redefine (``label``, ``help``, ``group``, ``order``, ``meaning``,
     ``synonyms``, ``caveats``, ``examples``, ``default``, ``sensitivity``, ``deprecated``,
     ``certification``, ``ext``, the expression of a ``computed`` attribute with its ``languages``, the
-    ``level``, ``meaning`` and ``message`` of a constraint, the ``meaning`` and ``agent`` of an intent)
+    ``level``, ``meaning`` and ``message`` of a constraint, the ``meaning``, ``agent`` and ``runs_as`` of an intent)
     take the newer value; every other field it states is structural and must equal the composed one,
     else ``ProtoValidationError`` naming the module, the type, the element and the field.  A constraint's
     ``enforced`` is structural (spec section 6.1 as amended, D77, amending MVP spec section 5) and always
@@ -335,7 +335,7 @@ def _slotted_copy(value, engine, slots: tuple, where: str):
     return shadow
 
 
-_INTENT_SLOTS = ("meaning", "requires", "commutes_with", "parameters", "agent")
+_INTENT_SLOTS = ("meaning", "requires", "commutes_with", "parameters", "agent", "runs_as")
 _INVARIANT_SLOTS = ("tree", "meaning", "enforced", "message", "hint", "name", "level", "examples_conforming",
                     "examples_violating")
 
@@ -551,7 +551,8 @@ def _merge(existing: dict, new: dict, *, module: str, type_name: str, subtype: b
     if kind == "constraint" and "enforced" not in new:
         new = {**new, "enforced": _DEFAULTS["enforced"]}     # an Invariant always declares its enforcement
     if kind == "intent":
-        free = free | {"languages", "agent"}     # D138: a later module may open an intent to agents
+        # D138: a later module may open an intent to agents; D149: or let it run with its definer's rights
+        free = free | {"languages", "agent", "runs_as"}
     computed = kind == "attribute" and existing.get("kind") == "computed"
     if computed and new.get("kind") == "computed" and ("expression" in new or "languages" in new):
         existing.pop("expression", None)

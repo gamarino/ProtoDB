@@ -144,7 +144,7 @@ def test_the_intent_record_carries_agent_in_format_9_and_never_is_written_as_bef
     from proto_db.storage import format as fmt
     from tests.unit.test_semantic_rule_hints import stored_version
     assert atoms.Intent._fields["agent"] == atoms.TEXT
-    assert atoms.agent_ready_fields(Intent.__type_name__) == ("agent",)
+    assert atoms.agent_ready_fields(Intent.__type_name__) == ("agent", "runs_as")
     plain, opened = Intent(name="bump", meaning="m"), Intent(name="bump", meaning="m", agent="allowed")
     assert plain._record_features() == {"catalog"} and opened._record_features() == {"catalog", "agent_ready"}
     db, _ = acting_database(space)
