@@ -97,12 +97,12 @@ what is physically stored), `tr.is_active` (whether a refused commit already end
 ### A read of a name the model does not have
 
 A query refuses a name the model does not declare (below, "An edge case"), and so do `create` and `update`: they
-state something, and a statement about a name the model lacks is a mistake. A **read** of a version answers
-`None` for such a name, exactly as for a declared field that was never written. That is how objects evolve: a
-record written before a module added a field has no value for it, a program written against a newer model reads an
-older version, and `None` is the answer "there is no previous value" (chapter 10 calls it the evolution signal). A
-read cannot refuse a name without breaking that, so the name a program reads is its own to check, and the habit is
-to ask the model which names it declares. The checked read is the helper of chapter 1a ([a checked
+state something, and a claim about a name the model lacks is a mistake. A **read** of a version answers `None` for
+such a name, exactly as for a declared field that was never written. That is how objects evolve: a record written
+before a module added a field has no value for it, a program written against a newer model reads an older version,
+and `None` is the answer "there is no previous value" (chapter 10 calls it the evolution signal). A read cannot
+refuse a name without breaking that, so the name a program reads is its own to check, and the habit is to ask the
+model which names it declares. The checked read is the helper of chapter 1a ([a checked
 read](01a-your-first-model.md#a-checked-read-a-name-the-model-does-not-declare)), repeated here word for word so that
 this chapter runs on its own:
 
@@ -172,8 +172,9 @@ A relation's `cardinality` names both ends. Read it the same way on every relati
 | `Opportunity.owner` | `erp.User` | `many-to-one` | a user has **many** opportunities | an opportunity has **one** owner |
 | `User.opportunities` | `erp.Opportunity` | `one-to-many` | an opportunity has **one** user | a user has **many** opportunities |
 
-The two ends of one relation state the same fact from each side, so one is the other read backwards, and
-composition checks that they agree. (Chapter 13 adds bounds such as `1..20` in place of a word.) `link` and `unlink` change a relation, and both ends move together:
+The two ends of one relation state the same fact from each side, so one is the other read backwards, and installing
+the module checks that they agree. (Chapter 13 adds bounds such as `1..20` in place of a word.) `link` and `unlink`
+change a relation, and both ends move together:
 
 ```python
 def reassign(tr):
@@ -452,16 +453,21 @@ owner on every link and unlink.
 - **No entity is deleted.** The session creates, updates, links and unlinks; it has no call that removes an entity.
   A role's `on_delete` is catalogued and nothing acts on it: entity deletion is out of scope of the
   [semantic model design](../../superpowers/specs/2026-11-15-semantic-model-mvp-design.md), section 14. What ends
-  is a link (`unlink`) or a state the model declares (a deal that is `lost`).
+  is a link (`unlink`) or a state the model declares (a deal that is `lost`). `describe` lists `on_delete` with no
+  flag that says nothing acts on it. Nothing is erased from the past either: every version keeps what it held, so
+  data that must be erased on request needs another mechanism (chapter 1a says which).
 - **Two relations that state the same fact are not kept in step.** The two ends of one relation always agree. A
   quote's `recipient` and its opportunity's `contact` are two relations: nothing checks that a quote goes to the
-  deal's contact, and nothing would.
+  deal's contact, and nothing would. A rule that reads through a relation into another entity is refused at install
+  (chapter 4), so the model cannot state this one as a check. Where the two are one fact, declare one relation and
+  read the other end through it.
 - **A relation that carries data has no identity here.** A membership is one stored record referenced from both
   ends, not an entity with a cell, so nothing can point at it. Chapter 13a declares a relationship that has an
   identity of its own.
 - **A role bound to a version keeps that version, mistakes included.** The quote shows the company as it was
   stored when the quote was made. If that company was typed wrong and corrected later, the old quote still shows
-  the wrong one: the binding keeps what was stored, not what was true.
+  the wrong one: the binding keeps what was stored, not what was true. A role bound by identity reads the
+  corrected record instead, and chapter 13a adds a role that follows the record in force at a date.
 - **An unordered `many` end has no order.** Sort what you read from it before you compare it, or declare
   `ordered=True` when the order is part of the meaning.
 

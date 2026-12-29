@@ -387,7 +387,11 @@ exit status: 1
 * **Only settled questions.** A question no verified query covers has no ground truth here; the evaluation does
   not judge an answer by its likeness to another answer, and no language model grades another.
 * **Repetition is the operator's.** A language model may answer differently on each run; one run per question is
-  one sample. Run the agent several times and evaluate each run, as the agent experiment's protocol does.
+  one sample. Run the agent several times and evaluate each run, as the
+  [agent experiment's protocol](../../kit/semantic/agent-experiment.md) does. Five questions and one run give no
+  margin of error; compare two figures only over many questions and several runs each. And where the agent may call
+  the verified query itself, the score measures whether it picked the right one and bound its parameters; it
+  measures composing an answer only on questions whose verified query is kept from the agent.
 * **The agent must not see the set.** It lives outside the model and outside the agent's tools for that reason.
 * **Nothing is written to the model.** Turning a wrong answer into a proposal (a sharper definition, a new
   verified query) is a person's decision; the evaluation only shows where to look.

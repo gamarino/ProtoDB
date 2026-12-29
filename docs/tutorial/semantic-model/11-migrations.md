@@ -121,12 +121,12 @@ Output:
 2500 False
 ```
 
-What makes this safe is one invariant, and it is worth stating before any detail: **the conversion is a pure
-function of what is stored.** Its inputs are the stored entity version, the entity's stored notes at that
-version (chapter 12), and the migration records. Nothing else: no clock, no process state, no code outside the
-expression language. Because every input is stored history, every process and every language computes the same
-result, and a conversion read tomorrow gives what it gave today. A conversion that read the time, or a counter in
-the process, would let two readers of one version disagree, and no later tool could say which was right.
+What makes this safe is one invariant, and it is worth stating before any detail: **the conversion is a pure function
+of what is stored.** Its inputs are the stored entity version, the values stored on the entity outside its declared
+fields at that version (chapter 12), and the migration records. Nothing else: no clock, no process state, no code
+outside the expression language. Because every input is stored history, every process and every language computes the
+same result, and a conversion read tomorrow gives what it gave today. A conversion that read the time, or a counter
+in the process, would let two readers of one version disagree, and no later tool could say which was right.
 
 Which migrations apply to a record is decided by the **shape of the record**, not by the model that wrote it. The
 first design reached for that model: every version belongs to one commit, and that commit's version has its own
@@ -148,8 +148,8 @@ written, by an old program, a restored backup or a late commit, the next read co
 
 ## Names are perennial
 
-The rename above leaves the old name working. That is a rule, not a convenience: **a name in the model is
-never removed and never reused** (principle E3, after the discipline of Datomic's schema).
+The rename above leaves the old name working. That is a rule, not a convenience: **a name in the model is never
+removed and never reused**: it is a **perennial name** (principle E3, after the discipline of Datomic's schema).
 
 The reason is a reuse that looks harmless. Rename `amount` to `contract_value` and, a year later, add a new
 `amount` meaning the list price. Every stored record that says `amount` now has two possible meanings, the old
@@ -364,8 +364,8 @@ after each.
 
 The dry run is advice; the acceptance does not depend on anyone reading it. A migration is never retracted, and a
 record whose conversion fails is refused on every read, so a conversion that fails on stored data would leave the
-type unreadable with no way back through the model. The acceptance therefore runs the same evaluation as part of
-its commit, over every stored record of the type, and is refused while one fails, naming how many:
+type unreadable with no way back through the model. The acceptance therefore runs the same computation as part of its
+commit, over every stored record of the type, and is refused while one fails, naming how many:
 
 ```python
 from proto_db.errors import ProtoValidationError
@@ -441,19 +441,19 @@ refused: the cell is named for 'erp.Company', and holds an entity of that type o
 ```
 
 The one limit is the cell's name. A cell is named for the type it was created as (`erp.Company#...`), and a reader
-that sees the name must be able to trust it: the entity in it is of that type or one of its subtypes. So an entity
-moves down from the type of its cell and back, never above it. Moving back up has a second condition: no link may still
-designate the entity through a role that requires the narrower type (an end declared to hold a `KeyAccount`
-refuses a plain `Company`), so the reclassification reads the cells that could hold such a link and is refused
-while one does; a link committed meanwhile conflicts it. A reclassification is also a data write of one
-entity, not a statement about the model: it is attributed, conflicts like any write, and the invariants of the new
-type are checked when it commits.
+that sees the name must be able to rely on it: the entity in it is of that type or one of its subtypes. So an entity
+moves down from the type of its cell and back, never above it. Moving back up has a second condition: no link may
+still designate the entity through a role that requires the narrower type (an end declared to hold a `KeyAccount`
+refuses a plain `Company`), so the reclassification reads the cells that could hold such a link and is refused while
+one does; a link committed meanwhile conflicts it. A reclassification is also a data write of one entity, not a
+statement about the model: it is attributed, conflicts like any write, and the invariants of the new type are checked
+when it commits.
 
 ## Promoting a rule
 
 Chapter 10 separated rules that refuse from rules that warn, and said an operational rule may be promoted to a
 structural one. The promotion is a migration, of op `tighten`, and the reasoning is the same as for a rename:
-an invariant the database advertises ("every stored entity satisfies this") must stay true.
+an invariant the database advertises ("every entity written through the model satisfies this") must stay true.
 
 So the acceptance carries its own proof. The audit runs **in the accepting transaction**, and it accepts only if
 the audit finds no violation and no exception in force. It evaluates the rule over the version the transaction
@@ -664,7 +664,16 @@ other way round.
   aggregate, so "join first and last name into one field" is not a conversion: it is a new field, filled by ordinary
   writes. The language also has no cast from a decimal to an integer, as the dry run showed.
 - **Nothing runs the backfill for you.** It is a call somebody makes, and until it completes every read of an old
-  record converts. Completing it never rewrites history: an old snapshot still holds the old shape.
+  record converts, each time it is read: a busy type is worth backfilling soon. The answers are right meanwhile,
+  because a query's `where`, order and totals read converted values; a change of a field that an index files
+  records by is refused at declaration. A backfill batch is a commit like any other, so a writer, or a second
+  backfill, that changes an entity the batch read makes one of them conflict and run again. Completing it never
+  rewrites history: an old snapshot still holds the old shape.
+- **A maintained aggregate does not follow a conversion.** Its stored total was summed from the old values, and
+  neither the conversion nor the backfill recomputes it. A `change_type` whose conversion changes the value, not
+  only its kind (cents to units, say), leaves every maintained total over the field wrong; a query of the same sum
+  shows the difference (chapter 3). For such a field, convert only the kind, or declare a new field and a new
+  aggregate, which its install computes from the stored entities (chapter 6).
 - **Retiring is not erasing.** A retired value disappears from current reads, and stays in every earlier version,
   where the as-of reads of chapter 7 find it.
 - **A dry run previews a proposed migration, nothing else.** The other writes of this chapter (a reclassification, a

@@ -22,6 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The semantic model tutorial's limits, after the second review round: every page says that structural rules are
+  checked on writes through the semantic session (chapter 4 shows a raw write getting past them, and how to find and
+  repair it); and the limits now state the absence of erasure of personal data, that an entity's `__key__` is not a
+  uniqueness rule (with a recipe that holds under concurrency), that installed modules cannot change their
+  declarations, that a lineage role read without a date uses the process's clock, and that a `change_type` leaves a
+  maintained aggregate over the field stale.
+- A third guard, `tests/docs/test_semantic_glossary.py`: the semantic tutorial's glossary is in order, and no chapter
+  uses one of its terms before the chapter that teaches it (the complete tutorial's guard, adapted to a
+  heading-per-term glossary). The chapters it flagged were reworded, and nine entries now name the earlier chapter
+  that really teaches them (entity, relation, computed attribute, provenance, cardinality, handle, version, query
+  tree, aggregate).
 - A second learner review round, of the complete tutorial's chapters 6 to 11, the queries tutorial and the semantic
   tutorial's "What this does not do" sections, by four reviewers played by agents (two newcomers, two experts), is
   kept verbatim in `docs/tutorial/reviews/2026-12-second-round.md` with the disposition of each of its 490 findings.

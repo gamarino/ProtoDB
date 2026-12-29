@@ -130,7 +130,7 @@ _expect("""
 [{'count': 2}] [{'count': 1}]
 """)
 
-# -- 02a-query-reference.md, line 188 ----------------------------------------
+# -- 02a-query-reference.md, line 189 ----------------------------------------
 from proto_db.agent import operations
 from proto_db.semantic.diagnostics import diagnose
 
@@ -156,7 +156,7 @@ a model's term:      [1, 5]
 no close date:       [3, 4, 5]
 """)
 
-# -- 02a-query-reference.md, line 225 ----------------------------------------
+# -- 02a-query-reference.md, line 226 ----------------------------------------
 for tree in ({"from": DEALS, "where": ["==", ["attr", "stagee"], ["const", "won"]]},
              {"from": ["extent", "erp.User"], "where": [">", ["attr", "opportunities", "amount"], ["const", 0]]}):
     try:
@@ -170,7 +170,7 @@ refused: the query's 'where': erp.User.opportunities is a many end, so the path 
 ["erp.User.opportunities is a many end, so the path does not name one value: use a via over 'opportunities' (and read the attribute of its members)"]
 """)
 
-# -- 02a-query-reference.md, line 251 ----------------------------------------
+# -- 02a-query-reference.md, line 252 ----------------------------------------
 deals_per_owner = {"from": DEALS, "where": [">", ["attr", "amount"], ["const", 0]], "aggregate": ["count"],
                    "group_by": [["attr", "owner", "login"]], "order_by": [[["attr", "owner", "login"], "asc"]]}
 print(s.query(deals_per_owner)["rows"])
@@ -178,7 +178,7 @@ _expect("""
 [{'group': ['ann'], 'count': 2}, {'group': ['bob'], 'count': 3}]
 """)
 
-# -- 02a-query-reference.md, line 277 ----------------------------------------
+# -- 02a-query-reference.md, line 278 ----------------------------------------
 print("closes after Nov 1: ", numbers([">", ["attr", "close_date"], ["const", date(2026, 11, 1)]]))
 print("not that:           ", numbers(["not", [">", ["attr", "close_date"], ["const", date(2026, 11, 1)]]]))
 print("earliest close:     ", s.query({"from": DEALS, "aggregate": ["min", ["attr", "close_date"]]})["rows"])
@@ -194,7 +194,7 @@ by close date:       [2, 1, 3, 4, 5]
 grouped:             [{'group': [datetime.date(2026, 10, 2)], 'count': 1}, {'group': [datetime.date(2026, 12, 20)], 'count': 1}, {'group': [None], 'count': 3}]
 """)
 
-# -- 02a-query-reference.md, line 307 ----------------------------------------
+# -- 02a-query-reference.md, line 308 ----------------------------------------
 print(s.query({"from": DEALS, "where": ["==", ["attr", "number"], ["const", 1]],
                "select": ["title", "owner.login", "contact.company", "expected"]})["rows"])
 ANN = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "ann"]]}
@@ -207,7 +207,7 @@ Version ann 15000
 ['login', 'pipeline']
 """)
 
-# -- 02a-query-reference.md, line 328 ----------------------------------------
+# -- 02a-query-reference.md, line 329 ----------------------------------------
 print(s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})["rows"])
 for op in ("min", "max", "avg"):
     print(op, s.query({"from": DEALS, "aggregate": [op, ["attr", "amount"]]})["rows"])
@@ -227,7 +227,7 @@ avg [{'avg': Decimal('7400')}]
 [{'number': 1, 'amount': Decimal('12000')}, {'number': 5, 'amount': Decimal('9000')}]
 """)
 
-# -- 02a-query-reference.md, line 360 ----------------------------------------
+# -- 02a-query-reference.md, line 361 ----------------------------------------
 [won] = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]],
                  "aggregate": ["sum", ["attr", "amount"]]})["rows"]
 total = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})
@@ -240,7 +240,7 @@ _expect("""
 [{'sum': Decimal('0.32432432432432432432432432428')}]
 """)
 
-# -- 02a-query-reference.md, line 388 ----------------------------------------
+# -- 02a-query-reference.md, line 389 ----------------------------------------
 first = s.query({"from": DEALS, "aggregate": ["sum", ["attr", "amount"]]})
 tr.abort()
 db.run(lambda tr: semantic(tr).update(deals[3], amount=Decimal("50000")))
@@ -258,7 +258,7 @@ as before:  [{'sum': Decimal('37000')}] at version 4
 as_of:      [{'sum': '37000'}]
 """)
 
-# -- 02a-query-reference.md, line 455 ----------------------------------------
+# -- 02a-query-reference.md, line 457 ----------------------------------------
 answer = s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "lead"]], "select": ["number"]},
                  members=True)
 [lead] = answer["members"]
@@ -267,7 +267,7 @@ _expect("""
 [{'number': 4}] deal 4 True
 """)
 
-# -- 02a-query-reference.md, line 487 ----------------------------------------
+# -- 02a-query-reference.md, line 488 ----------------------------------------
 closed = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]], "aggregate": ["count"]}
 for finding in diagnose(s, closed):
     print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
@@ -284,7 +284,7 @@ the query is refused before reading
 {'from': ['extent', 'erp.Opportunity'], 'plan': None, 'indexed': [], 'residual': [['==', ['attr', 'stage'], ['const', 'won']]]}
 """)
 
-# -- 02a-query-reference.md, line 519 ----------------------------------------
+# -- 02a-query-reference.md, line 521 ----------------------------------------
 tr.abort()
 db.run(lambda tr: semantic(tr).relate("erp.Membership", user=ann, group=sales, role="owner"))   # not in the list
 tr = db.new_transaction()
@@ -301,7 +301,7 @@ _expect("""
 True [{'user.login': 'ann', 'role': 'owner'}]
 """)
 
-# -- 02a-query-reference.md, line 557 ----------------------------------------
+# -- 02a-query-reference.md, line 559 ----------------------------------------
 tree = operations.from_json({"from": ["extent", "erp.Opportunity"],
                              "where": [">", ["attr", "close_date"], ["const", {"date": "2026-11-01"}]],
                              "select": ["number", "amount", "close_date"]})

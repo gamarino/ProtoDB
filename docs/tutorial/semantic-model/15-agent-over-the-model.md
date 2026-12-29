@@ -1120,6 +1120,11 @@ The honest limits are chapter 9's, and they matter more here:
 * **It does not grade the agent.** Whether an agent answers settled questions the way the owners' verified queries
   do is measured by the operator, outside the server, from a recorded run and the server's usage log:
   [15a. Evaluating an agent](15a-evaluating-an-agent.md).
+* **It serves one identity, tools only, and data as data.** Every user of one server shares its attribution and its
+  view of the data (no row is hidden from anyone), so run one server per person and let only that person start it.
+  It serves MCP tools, not resources or prompts, and does not cap the rows of a query. What it returns (titles,
+  meanings, proposals other agents wrote) is data, which the host must never follow as instructions. A `verified`
+  answer means a person accepted that tree under the name they declared, not that it was proven correct.
 * **It is not a SQL or BI endpoint.** Tools that speak SQL (a BI dashboard, a notebook) are not served by it; a
   program in another language reads the catalog through the [format spec](../../source/format-spec.rst) or sends
   the same JSON trees.

@@ -160,8 +160,8 @@ member: a Member.", and nobody can forget to update it.
 
 ## Store something and query it
 
-The semantic session writes entities. `create` returns a *handle*, the identity of the new entity (chapter 2 says
-more about handles and versions):
+The semantic session writes entities. `create` returns a *handle*, the identity of the new entity, and `get(handle)`
+reads its *version*, the record the entity holds at the moment read (chapter 2 says more about handles and versions):
 
 ```python
 def lend(tr):
@@ -223,9 +223,10 @@ Every name is right, so `check_declared` says nothing. The value is wrong: the m
 error: `Enum("out", "returned")` describes the values without enforcing them (chapter 1), so a stored loan *could*
 hold "lent", and a query that asks for it can still run.
 
-The fix comes from the repair, and the helper below makes the two checks a habit: it runs a tree only when the model
-has nothing to say against it. It is strict on purpose (a warning refuses too), which suits a first model; chapter 8
-shows a model in which some warnings are expected, and how a program reads them from the answer instead:
+The fix comes from the repair, and the helper below, `checked_query`, makes the two checks a habit: a **checked
+query** runs a tree only when the model has nothing to say against it. It is strict on purpose (a warning refuses
+too), which suits a first model; chapter 8 shows a model in which some warnings are expected, and how a program reads
+them from the answer instead:
 
 ```python
 def checked_query(session, tree):
@@ -294,11 +295,11 @@ a model evolve: a version written before a module added a field has no value for
 newer model reads older versions, and `None` is the answer "there is no value here" (chapter 2 explains it, and
 chapter 10 calls it the evolution signal). A read cannot refuse an absent name without breaking that.
 
-The other half of the feature is that the model knows which names it declares, so a program that reads names it
-did not take from the model checks them against `describe`. The helper below is the whole recipe; put it in your
-project beside the model, and read with it wherever a name comes from outside your code (a form, a configuration,
-a report definition, an agent). It finds the entity's type through public API: `version.record` is the stored
-record, and its class's `__type_name__` is the type the model declares. Chapters 2, 7 and 14 use this same helper:
+The other half of the feature is that the model knows which names it declares, so a program that reads names it did
+not take from the model checks them against `describe`. The helper below is the whole recipe; put it in your project
+beside the model, and read with it wherever a name comes from outside your code (a form, a configuration, a report
+template, an agent). It finds the entity's type through public API: `version.record` is the stored record, and its
+class's `__type_name__` is the type the model declares. Chapters 2, 7 and 14 use this same helper:
 
 ```python
 def read(session, version, name):
@@ -327,8 +328,9 @@ read():               1
 read() of the typo:   library.Member declares no attribute 'on_laon'
 ```
 
-This is a known gap, stated plainly: `proto_db` has no strict reader yet, so `version.some_name` never checks the
-name, and `read` is the recipe until one exists. Asking `describe` once per type (not once per read, as this short
+This is a known gap, stated plainly. The plain read stays as it is, by design (above); what `proto_db` lacks is a
+separate strict reader that a program could choose, so `version.some_name` never checks the name, and `read` is the
+recipe until one exists. Asking `describe` once per type (not once per read, as this short
 version does) keeps it cheap.
 
 ## A write the model refuses
@@ -356,8 +358,8 @@ refused: loan_length | A loan of 60 days is not between 1 and 28
 ```
 
 The commit is refused, so nothing of it is stored, not even the new book. The program that wrote it never checked
-the rule. It did not need to: the rule is in the model, and the database applies it to every write, whoever wrote
-the program.
+the rule. It did not need to: the rule is in the model, and the database applies it to every write made through the
+semantic session, whoever wrote the program.
 
 ## Your application, for real
 
@@ -371,10 +373,10 @@ many times. Four facts are all it needs on day one:
 * **`install_module` on every start is safe.** Installing a module that is installed, unchanged, adds nothing and
   writes no version, so the same start-up code serves the first run and every restart.
 * **Every process that opens the database must be able to import the model.** The database stores the module's name,
-  `library_model`, and each process that opens it imports that module and checks it against the stored model
-  (chapter 5, "The rules of composition"; chapter 12 calls it the loading rule). Put the module's folder on
-  `sys.path` (running `app.py` from its own folder does that), or install your project as a package. A tool server
-  for an agent (chapter 15) is such a process too.
+  `library_model`, and each process that opens it imports that module and checks it against the stored model (chapter
+  5 gives the rules by which installed modules combine; chapter 12 calls this check the loading rule). Put the
+  module's folder on `sys.path` (running `app.py` from its own folder does that), or install your project as a
+  package. A server that offers the model to an AI agent (chapter 15) is such a process too.
 
 ```python
 import tempfile
@@ -423,7 +425,7 @@ Every answer on this page came from your declaration, through the catalog:
 * the meanings and the sentences came from `__meaning__`, `meaning=` and the relations' declarations;
 * the query was checked against the declared attributes (`book.title`, `days`, `state`) before it ran;
 * `on_loan` came from the `Aggregate`;
-* the refusal's sentence is the invariant's `message`, and its name is the rule's.
+* the refusal's sentence and its name are the rule's `message` and name.
 
 A second consumer proves it. The **agent interface** (`proto_db.agent.operations`, the operations an AI agent is
 given, [chapter 15](15-agent-over-the-model.md)) never imports `library_model.py`'s classes to answer; it reads the
@@ -458,9 +460,9 @@ each of these facts once.
 
 > **The copy that drifts.** The tempting next step is to repeat the rule where it is convenient: a check in the
 > lending form (`if days > 28: ...`), a line in the help page, a sentence in an assistant's prompt. Each is a copy of
-> the invariant, and when the library moves to 21-day loans each one must be found and changed. The copies are not
-> needed: a form that wants a friendly message reads the rule's meaning from the model (`describe`), and the
-> database refuses the write anyway. Compare a hard-coded copy with the model:
+> the rule, and when the library moves to 21-day loans each one must be found and changed. The copies are not
+> needed: a form that wants a friendly message reads the rule's meaning from the model (`describe`), and the database
+> refuses the write anyway. Compare a hard-coded copy with the model:
 
 ```python
 FORM_LIMIT_TEXT = "Loans last up to 30 days."            # typed into the form's help text, once
@@ -484,19 +486,34 @@ the model says: A loan lasts from 1 to 28 days | the form agrees: False
 
 ## What this does not do
 
-- **`__key__` does not make the card number unique.** On an entity type the key says which fields identify an
-  entity, and messages use it to name one; it is not checked. Two members with card 1 are both stored. Chapter 13
-  shows a key that the commit does enforce, on a relation that carries data.
+- **`__key__` does not make the card number unique, and nothing else in the model does.** On an entity type the key
+  says which fields identify an entity, and messages use it to name one; it is not checked, and `describe` lists it
+  with no flag that would say so. Two members with card 1 are both stored. The model has no rule that makes a field
+  unique across all the entities of a type (SQL's `UNIQUE`). What works today is a convention: create members through
+  one function that first queries the members for that card and creates only when none holds it, in the same
+  transaction. A query over all the members records the set of entities it read, so a concurrent creation makes this
+  commit fail and `db.run` runs the function again, which then finds the first member. The price: that query collides
+  with every concurrent creation in the database, and a writer that calls `create` directly is not checked. Chapter
+  13 shows a key that the commit does enforce, among the records one entity holds.
 - **Nothing stops a book from being lent twice.** The model states one rule about a loan, its length, and no rule
   across loans. A book whose two loans are both out is stored. The rule could be declared, as a count of the book's
-  loans that are out and an invariant over that count (chapters 3 and 4); until it is, the database does not know it.
-- **`sensitivity="personal"` withholds the name from the agent interface only.** A program holding a session reads
-  the member's name (chapter 1 shows both side by side). The sensitivity is not access control: who may open the
-  database is decided outside the model.
-- **The loan's states are described, not enforced.** `Enum("out", "returned")` lists them, and `diagnose` warns
-  about another value, but a write of `"lent"` is stored. Chapter 13 shows a named enumeration that is a rule.
+  loans that are out and a rule over that count (chapters 3 and 4); until it is, the database does not know it. That
+  rule reads only the book's own count, so it is not the kind of rule over another entity that chapter 4 refuses.
+- **`sensitivity="personal"` withholds the name from the agent interface only.** There it is thorough: an agent's
+  query that filters, groups, sorts, sums or counts by the name is refused, so the name cannot be inferred through a
+  condition, and a selected name is left out of the rows. A program holding a session reads the member's name
+  (chapter 1 shows both side by side). The sensitivity is not access control: who may open the database is decided
+  outside the model, no rule restricts which members an agent sees, and what leaves through other channels (the
+  queries the agent server's usage log keeps when it is started with `--log-trees`, chapter 15a) is not screened.
+- **A personal value is never erased.** Nothing old is deleted (chapter 7), so a member's name, once committed, stays
+  readable in the database's past even after an update changes it. There is no purge. Data that must be erasable on
+  request (a data-protection law's right to erasure) needs another mechanism: keep it outside `proto_db` and store a
+  reference, or store it encrypted with a key kept outside, which can be destroyed.
+- **The loan's states are listed, not enforced.** `Enum("out", "returned")` lists them, and `diagnose` warns about
+  another value, but a write of `"lent"` is stored. Chapter 13 shows a named enumeration that is a rule.
 - **A plain read does not check the name.** As "A checked read" says, `version.some_name` answers `None` for a typo;
-  the `read` helper is the recipe until `proto_db` has a strict reader.
+  the `read` helper is the recipe. The plain read cannot refuse by design; an opt-in strict reader is what is
+  missing.
 
 ## Exercises
 
@@ -529,7 +546,7 @@ refused: library.Loan.days.value_type
 ```
 
 Every field declared with a type is enforced: the text `"14"` is refused for its kind, before the rule on its value
-is even evaluated. Chapter 1 shows the one conversion the model makes for you (an `int` into a `decimal` field).
+is even evaluated. Chapter 1 shows the one change of type the model makes for you (an `int` into a `decimal` field).
 
 </details>
 
@@ -571,10 +588,10 @@ what should a program that needs fines do until it is there?
 <summary>Solution</summary>
 
 Into the model, as a declaration (a field for the return date, a `Computed` fine over it, perhaps a rule), so that
-every consumer reads one definition. Until then, `check_answerable` keeps saying "fine" is unknown, which is the
-honest answer: a program that computes fines on its own is the copy that drifts of the box above, before it has even
-been written down once. The rest of the tutorial shows how a model grows (chapters 5, 6 and 9) without rewriting what
-is stored.
+every consumer reads the same declaration. Until then, `check_answerable` keeps saying "fine" is unknown, which is
+the honest answer: a program that computes fines on its own is the copy that drifts of the box above, before it has
+even been written down once. The rest of the tutorial shows how a model grows (chapters 5, 6 and 9) without rewriting
+what is stored.
 
 ```python
 print(operations.check_answerable(db, ["fine"])["unmatched"])

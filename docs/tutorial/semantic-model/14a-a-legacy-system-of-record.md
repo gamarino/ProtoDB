@@ -130,8 +130,9 @@ Output:
 positive_amount: a write found 1 violator(s) at version 5
 ```
 
-**Audits and caveats.** An audit checks every copied deal at one version, and an agent's answer over the copy
-carries what the model knows about its figures, with its version and its [trust](glossary.md#trust):
+**Audits and caveats.** An audit checks every copied deal at one version, and an agent's answer over the copy carries
+what the model knows about its figures, with its version and a `trust` that says how the answer was produced (chapter
+15):
 
 ```python
 db.run(lambda tr: semantic(tr).audit("erp.Opportunity.positive_amount"), attribution={"agent": "dana"})
@@ -259,12 +260,22 @@ The list above is about any copy. These limits are of this job, and of the appro
 - **`proto_db` ships no connector to the legacy database.** The job is your code: how often it runs, and what it does
   when the legacy system is down, is yours to decide.
 - **A deleted legacy row stays in the copy.** The job creates and updates; a deal removed from the CRM is still in
-  `proto_db` until a job that compares both sides removes it.
+  `proto_db`. No entity is deleted (chapter 2), so a job that compares both sides can only mark it: unlink it, or
+  set a state the model declares for it. It stays an entity, and every earlier version keeps it.
 - **The mapping is a copy the model does not check.** The job matches a contact by name, so two people with one name
   become one `erp.Person`; it converts text to decimals and copies stages as the CRM spells them, so a stage outside the
   model's list is refused (exercise 1). The model checks what the job writes, not whether it was mapped right.
 - **A sync is many commits, not one state.** Each row is its own commit, so a reader during a sync sees some rows
   new and others old. One commit for the whole sync would be atomic, and one refused row would then refuse all of it.
+  A middle way is batches of rows, each a commit, with a refused batch retried row by row so that only the refused
+  rows are left for a person; a reader who needs one state reads the version the last batch produced.
+- **An answer from the copy names a `proto_db` version, not the legacy state.** Nothing in it says when the last
+  sync ran or what the CRM held then, unless the job records it: the attribution of its commits (`activity`,
+  `source`) and the history's `committed_at` say when each row was copied, which is also the only time the copy
+  knows. "When the database learned it" (chapter 7) becomes "when the job copied it".
+- **The copy is not written back.** A correction made in `proto_db` to a copied field is overwritten by the next
+  sync, which writes every field that differs from the CRM's, so corrections belong in the CRM while it is the
+  system of record.
 - **A refused row is recorded only by the job.** The refused commit writes nothing, so `proto_db` keeps no trace of
   deal 4; the list `sync()` returns is the only record, and the job must keep it.
 

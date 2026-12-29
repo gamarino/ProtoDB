@@ -1,10 +1,10 @@
 # 10. Rules and reports
 
 A rule in the model is a sentence the business holds true: "a probability is between 0 and 1", "a deal above 50000
-needs a second approval". For the model to be the source of truth about rules, two things must hold. Every rule
-must be *in* the model, not in a form validator or a reviewer's checklist, so that every consumer sees it. And the
-model must say, for each rule, **how strongly it holds**, because a reader who trusts a rule more than the database
-does is as wrong as a reader who does not know it exists.
+needs a second approval". For the model to be the source of truth about rules, two things must hold. Every rule must
+be *in* the model, not in a form validator or a reviewer's checklist, so that every consumer sees it. And the model
+must say, for each rule, **how strongly it holds**, because a reader who relies on a rule more than the database does
+is as wrong as a reader who does not know it exists.
 
 Chapter 4 made rules the thing a commit can refuse: an [invariant](glossary.md#invariant) that every committed
 version satisfies. That is the right tool for "a probability is between 0 and 1". It is the wrong tool for "a deal
@@ -62,8 +62,8 @@ write today and be switched off tomorrow, then "the stored entities satisfy the 
 *when you looked*, and so is every conclusion that relied on it: an index built because the field is never
 empty, a report that divides by a field that is never zero, an agent that skips a check.
 
-Add exceptions and it gets worse. A rule with `enforced=True` and a list of entities it does not apply to
-would make "every stored entity satisfies this" false by construction, in a way no query can see without
+Add exceptions and it gets worse. A rule with `enforced=True` and a list of entities it does not apply to would make
+"every entity written through the model satisfies this" false by construction, in a way no query can see without
 reading the list.
 
 The design draws one line, and draws it by what the commit can honestly guarantee:
@@ -85,10 +85,10 @@ has stored entities is a claim about those entities, so the install evaluates th
 refused while one violates it (chapter 4 shows the refusal). The way there is the one this chapter builds: install
 the rule as an operational one (`warned` or `audited`), which takes effect over any data because it refuses
 nothing; fix the violators the audit names; then promote it. The same holds for a structural invariant of a
-relationship (a positive quantity on an order line): it is checked on the relationship's atoms when they are
+relationship (a positive quantity on an order line): it is checked on the relationship's records when they are
 related, at commit and at install. A database written by an earlier release of `proto_db`, which did not check such
-an invariant on atoms, is never made stricter by an upgrade: the rule reads as described (`not_enforced`) until a
-promotion audits the stored atoms (chapter 13).
+an invariant on those records, is never made stricter by an upgrade: the rule reads as described (`not_enforced`)
+until a promotion audits the stored records (chapter 13).
 
 ## Levels: described, warned, audited
 
@@ -98,18 +98,18 @@ Two words of the declaration carry this line, and they are one idea, not two kno
   `level` on it is refused.
 * **`enforced=False` is operational**, and `level` says how: `described` (the default when no level is given),
   `warned` or `audited`. Every operational rule spells `enforced=False`, in a module (`erp_rules` above) and in a
-  data module's rule alike (chapter 12), so that crossing the line is always written out where a reader sees it.
+  rule declared as data alike (chapter 12), so that crossing the line is always written out where a reader sees it.
 
 So `enforced=False` alone, as chapter 4 put it, is a rule at the level `described`: catalogued and spoken, never
 evaluated on a write. A rule crosses the line only through the migrations named above: a `tighten` (a promotion)
 makes it structural, a `relax` makes a structural rule operational at the level it names.
 
-An operational rule has a level, and each one costs something different:
+An operational rule has a **rule level**, and each one costs something different:
 
 | Level | What it does | What it costs |
 |---|---|---|
 | `described` | catalogued, and spoken in the verbalization of the model | nothing at write time |
-| `warned` | checked on each write of an entity it concerns; a violation is recorded in that commit's report; the commit proceeds | one evaluation per touched entity |
+| `warned` | checked on each write of an entity it concerns; a violation is recorded in that commit's report; the commit proceeds | one check per touched entity |
 | `audited` | as `warned`, and also checked over *all* stored entities when an audit is run | a scan, when someone asks |
 
 The level `warned` is checked in the commit that makes the write, on the entities that commit touched. A
@@ -201,8 +201,8 @@ rule along the road again.
 
 ## Exceptions
 
-A legitimate exception to an operational rule is a statement, like the others of chapter 9: it names the rule,
-the one entity exempted and the reason, and it has an author and a date because it is a commit.
+A legitimate exception to an operational rule is a statement (`rule_exception`), like the others of chapter 9: it
+names the rule, the one entity exempted and the reason, and it has an author and a date because it is a commit.
 
 ```python
 def accepted(kind, subject, value):
@@ -227,11 +227,11 @@ Output:
 [(True, 'approved by the board, 2026-11-20')]
 ```
 
-The deal still holds 60000, and the commit that touched it reports nothing: the rule skips an exempted entity,
-and a commit report lists only the rules that something in the commit violated. When one commit touches an
-exempted deal and another deal that breaks the cap, the report of `amount_cap` counts the first under `exempted`
-and names the second among its violators. The exception itself is a note of the rule, so `describe` shows it,
-with its reason, to whoever reads the model.
+The deal still holds 60000, and the commit that touched it reports nothing: the rule skips an exempted entity, and a
+commit report lists only the rules that something in the commit violated. When one commit touches an exempted deal
+and another deal that breaks the cap, the report of `amount_cap` counts the first under `exempted` and names the
+second among its violators. The exception itself is recorded with the rule, so `describe` shows it, with its reason,
+to whoever reads the model.
 
 An exemption names an *entity*, not a pattern, on purpose. A pattern ("deals over 50000 from Globex") is a
 rule of its own, and it should be written and reviewed as one. A structural rule admits no exception at all;
@@ -454,7 +454,7 @@ commit touches, whatever field it changed.)
 > **The copy that drifts.** The tempting home for "a deal above 50000 needs a second approval" is the form that
 > creates deals: a validator that refuses the input. The import script, a correction made from a console and the
 > intent written next year never pass through the form, so the rule holds for one door and is believed of the
-> whole database. In the model, the rule is checked on every write path, and a write that breaks a warned or audited
+> whole database. In the model, the rule is checked on every semantic write, and a write that breaks a warned or audited
 > rule is let in *and reported*, so nothing breaks it silently:
 
 ```python
@@ -490,9 +490,13 @@ reported: [('erp.Opportunity.amount_cap', 1)]
 
 - **An operational rule never blocks, and nothing audits on its own.** A `warned` rule looks only at the entities
   a commit touches; a violator nobody touches is found by an audit, and an audit runs when someone calls
-  `audit(rule)`. The database schedules nothing: a regular audit is an operator's job.
+  `audit(rule)`. The database schedules nothing: a regular audit is an operator's job, for example a scheduled
+  job that opens the database and calls `audit` for each rule. "Audit" means this check of one rule over one
+  version, and an install's check of a stricter declaration (chapter 6); the record of who changed what, which a
+  governance reader may call an audit trail, is attribution and history (chapters 7 and 9).
 - **A report names a sample, not every violator.** It lists at most 20 violators. The count is `checked` minus
-  `conforming`, and `checked` leaves out the exempted entities.
+  `conforming`, and `checked` leaves out the exempted entities. Every violator, exempted ones included, is found
+  by a query whose `where` is the opposite of the rule's condition (chapter 4 shows one).
 - **A caveat does not say which rows break the rule.** The answer still includes the violators: a sum over
   `amount` adds the zero deals in. The caveat names the rule, its level and its latest reports; filtering them out
   is a question the asker writes.

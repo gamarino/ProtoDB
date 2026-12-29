@@ -75,12 +75,13 @@ title       before ('Title', ['erp_model'])           after ('Subject', ['erp_mo
 close_date  before None                               after (None, ['erp_forecast'])
 ```
 
-The installation wrote a new catalog into the database, composed from both modules. `title` keeps the type
-and the requirement `erp_model` declared, takes the label `erp_forecast` gives it, and lists both modules in
-its provenance; `close_date` is new. A module later in the load order (normally one that names the other in
-`depends=`) may change an element's presentation and meaning, and add elements; it may not change what an element
-*is* (its kind, its value type, a relation's target or cardinality): a module that redeclares `title` as an `int` is refused at installation with
-`ProtoValidationError` ("a structural field is refused without a declared migration").
+The installation wrote a new catalog into the database, composed from both modules. `title` keeps the type and the
+requirement `erp_model` declared, takes the label `erp_forecast` gives it, and lists both modules in its provenance;
+`close_date` is new. A module later in the load order (normally one that names the other in `depends=`) may change an
+element's presentation and meaning, and add elements; it may not change what an element *is* (its kind, its value
+type, a relation's target or cardinality): a module that redeclares `title` as an `int` is refused at installation
+with `ProtoValidationError`, whose message says that such a change needs a declared change of shape (chapters 6 and
+11).
 
 The entities created before the installation are not rewritten. Reading the new field on one of them gives its
 default:
@@ -104,8 +105,8 @@ after: 2026-12-15
 
 ## A subtype from another module
 
-`erp.KeyContact` declares `erp.Person` as its supertype. It inherits every element of the person, including
-the relation to opportunities, and an opportunity's `contact`, declared as a person, accepts one:
+`erp.KeyContact` declares `erp.Person` as its supertype. It inherits every element of the person, including the
+relation to opportunities, and an opportunity's `contact`, declared as a person, takes one:
 
 ```python
 def key_contact(tr):
@@ -163,11 +164,11 @@ Output:
 ```
 
 Notice what `currency` is, and what it is not. It is a *data default of the behaviour module*, a plain class
-attribute that the registry resolves; it is not a field of the model: `describe` does not list it, no rule checks
-it, and the model's own statement about money is the unit of `amount`, `currency:company` (chapter 1). The two can
-disagree, and below they do: `erp_crm` replaces the default with `USD`. A value that matters to the meaning of
-the data belongs in the model, as a declared field (the sales module's payments have one, chapter 13); a default in
-a behaviour module is code, with the same standing as a constant in a report.
+attribute that the registry resolves; it is not a field of the model: `describe` does not list it, no rule checks it,
+and what the model itself says about money is the unit of `amount`, `currency:company` (chapter 1). The two can
+disagree, and below they do: `erp_crm` overrides the default with `USD`. A value that matters to the meaning of the
+data belongs in the model, as a declared field (the sales module's payments have one, chapter 13); a default in a
+behaviour module is code, with the same standing as a constant in a report.
 
 > **The copy that drifts.** Behaviour can be copied too. A report that formats a deal's label itself, with
 > `f"#{number} {title} ({stage})"`, matches `label()` today. Then the CRM team installs `erp_crm`, which refines
@@ -222,50 +223,58 @@ erp.Opportunity  type from ['erp_model', 'erp_forecast'], erp_forecast elements:
 
 ## The rules of composition
 
-* A module names the modules it builds on (`depends=`), and installing it installs those first when they are
-  not installed yet. The database stores the module names in installation order; the code lives in the
-  Python modules.
+* A module names the modules it builds on (`depends=`), and installing it installs those first when they are not
+  installed yet. The database stores the module names in installation order; the code lives in the Python modules.
 * The composed catalog depends on the set of modules, not on the order they were installed in
   (`tests/unit/test_semantic_compose.py` checks it). When two modules both set a free field of one element (its
   label, its meaning), the module later in the **load order** wins, and the load order comes from the modules
   themselves: a module comes after the modules it depends on, and two modules that do not depend on each other are
   ordered by name. That is how `erp_forecast`'s label of `title` wins over `erp_model`'s. Two *unrelated* modules
-  that label one field differently are therefore not a conflict to be reported, as two statements are in chapter 9:
-  the name order decides, which is rarely what anyone meant. Avoid it: let one module depend on the other, or let
-  only one of them state the label.
-* Every process that opens the database must be able to import the modules it lists, and their code must
-  match the stored catalog: a process whose code declares an element differently is refused with
-  `ProtoValidationError`, naming the module and the element (chapter 6 explains what follows for a deployment).
-  "Differently" means the *shape*: names, kinds, value types, targets, expressions. How *strongly* the model holds
-  an element (required or optional, a rule's level, a bound) is stored state that an audited promotion changes;
-  after one, the unchanged file still opens, and the stored catalog is the source of truth for the level (chapter
-  6, "After the promotion: the module file and a restart").
-* The parents of a registry name, their C3 linearization, `_super()` and the errors the registry raises are
-  the subject of [extensible models](../../source/tutorials/extensible-models.rst), sections 5 to 8; the
-  design and its trade-offs are in [the registry chapter of the design
-  guide](../../source/design-guide/registry.rst).
+  that label one field differently are therefore not reported as a disagreement, as two disagreeing records of
+  meaning are in chapter 9: the name order decides, which is rarely what anyone meant. Avoid it: let one module
+  depend on the other, or let only one of them state the label.
+* Every process that opens the database must be able to import the modules it lists, and their code must match the
+  stored catalog: a process whose code declares an element differently is refused with `ProtoValidationError`, naming
+  the module and the element (chapter 6 explains what follows for a deployment). "Differently" means the *shape*:
+  names, kinds, value types, targets, expressions. How *strongly* the model holds an element (required or optional, a
+  rule's level, a bound) is stored state that changes only after the stored data is checked against it; after such a
+  change, the unchanged file still opens, and the stored catalog is the source of truth for the level (chapter 6
+  shows the module file and a restart after one).
+* The parents of a registry name, their C3 linearization, `_super()` and the errors the registry raises are the
+  subject of [extensible models](../../source/tutorials/extensible-models.rst), sections 5 to 8; the design and its
+  trade-offs are in [the registry chapter of the design guide](../../source/design-guide/registry.rst).
 
 ## What this does not do
 
-- **A module is never uninstalled.** Installing is permanent, and composition deletes nothing: a module cannot
-  remove an element another module declared. A module evolves through a new version of its code or through a
-  module that extends it; decision D70 ([`decisions.md`](../../decisions.md)) gives the reason (the database is
-  perennial, and its history would name a module that no longer exists).
-- **Provenance names modules, not people.** It says which modules declared an element, in load order. It does not
-  say who wrote the module, when it was installed or why; the version that installed it is in the database's
-  history (chapter 7), and a change of meaning that carries its author and reason is chapter 9's subject.
+- **A module is never uninstalled.** Installing is permanent, and composition deletes nothing: a module cannot remove
+  an element another module declared; decision D70 ([`decisions.md`](../../decisions.md)) gives the reason (the
+  database is perennial, and its past versions would name a module that no longer exists).
+- **An installed module's declarations cannot change.** A model evolves through a module that extends it, a change of
+  meaning stated in the database (chapter 9) or a declared change of shape (chapter 11). A new version of an
+  installed module's declarations is designed, not built: a process whose code declares it differently from the
+  stored catalog, even by one meaning or one added field, is refused with `ProtoValidationError` when it opens the
+  database ("module evolution is designed, not built", ruling R263 in [`decisions.md`](../../decisions.md)). Its
+  behaviour (a method's body) is not stored, so it is not compared.
+- **Provenance names modules, not people.** It says which modules declared an element, in load order. It does not say
+  who wrote the module, when it was installed or why; the version that installed it is among the database's past
+  versions (chapter 7), and a change of meaning that carries its author and reason is chapter 9's subject.
 - **A later module may change what a computed attribute computes, with no reason recorded.** A computed attribute's
-  expression is free to redefine, like a label: an extension that declares `expected` as
-  `Computed("amount * probability * 2")` installs, and the only trace is a second module in the element's
-  provenance. A maintained aggregate's expression is structural and refused. Two unrelated modules that set the
-  same free field are not reported either: the load order picks one, as the rules above say.
-- **The database does not hold the code.** It stores module names and the composed catalog. Every process imports
-  the modules itself. In a process that cannot import a listed module, the first semantic read or write raises
+  expression is free to redefine, like a label: an extension that declares `expected` as `Computed("amount *
+  probability * 2")` installs, and the only trace is a second module in the element's provenance. A maintained
+  aggregate's expression is structural and refused. Two unrelated modules that set the same free field are not
+  reported either: the load order picks one, as the rules above say. To find such a change after an install, query
+  the attribute with `since` set to the version before it: the answer then names what differs, in a
+  `definition_changed` entry of its `caveats` ([2a](02a-query-reference.md), "A series across versions"). A formula
+  the business owns and changes belongs in a change of meaning with an author and a reason (chapter 9), not in a
+  later module.
+- **The database does not hold the code.** It stores module names and the composed catalog. Every process imports the
+  modules itself. In a process that cannot import a listed module, the first semantic read or write raises
   `ProtoNotSupportedError` naming it; one whose code declares an element differently is refused with
   `ProtoValidationError` (chapter 6).
 - **Behaviour is not part of the model.** A method or a data default from a plain registry module, like `erp_labels`'
-  `label()` or its `currency`, is not described, typed or checked by the model. It can disagree with the
-  model, as `currency` disagrees with the unit of `amount`, and nothing reports it.
+  `label()` or its `currency`, is not documented, typed or checked by the model. It can disagree with the model, as
+  `currency` disagrees with the unit of `amount`, and nothing reports it. A value the model must know is a declared
+  field.
 
 ## Exercises
 
@@ -301,7 +310,7 @@ has no tier. What does the query do with it?
 <summary>Solution</summary>
 
 `tier` is declared on the subtype, and a `contact` may hold one, so the path is a term of the model and the query
-accepts it. A contact that is not a key contact has no tier, and its row simply has no value for that term:
+takes it. A contact that is not a key contact has no tier, and its row simply has no value for that term:
 
 ```python
 tr = db.new_transaction()
@@ -322,7 +331,7 @@ model also knows (`type(version.record).__type_name__`).
 
 </details>
 
-**3.** Find, from the model, which label a form should show for `title` today, and which module set it.
+**3.** Find, from the model, which label a form should show for `title` today, and which module gave it.
 
 <details>
 <summary>Solution</summary>

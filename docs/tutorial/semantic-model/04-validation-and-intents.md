@@ -6,11 +6,14 @@ import writes probabilities from the CRM, a support engineer corrects one with a
 deal through an API. None of them goes through the form. The rule was never the database's; it was the form's
 copy of it, and the other writers never saw the copy.
 
-A rule that is part of the truth belongs in the model, where it is checked on **every** path that writes. The
+A rule that is part of the truth belongs in the model, where it is checked on **every** path that writes through
+the semantic session: a form, an import, a script and an agent alike ("What is not checked" names the one way
+around it). The
 semantic session checks the model at two moments: an **operation** (`create`, `update`, `link`, `relate`,
 `invoke`) is refused at once when its result would break a declaration, and a **commit** is refused when the
 transaction's final state leaves an entity incomplete. Such a rule is
-**[structural](glossary.md#structural-rule)**: what is stored satisfies it, whoever wrote it. An
+**[structural](glossary.md#structural-rule)**: what a semantic write stores satisfies it, whoever wrote the program.
+An
 **[intent](glossary.md#intent)** goes one step further: it names an operation of the domain, says what it means,
 and states when it applies, so that "how is a deal moved forward?" is also answered by the model.
 
@@ -125,7 +128,7 @@ Two exception types appear in this chapter, and the line between them is the mod
 | Refused because | Exception | Examples in this chapter | What it carries |
 |---|---|---|---|
 | **a rule the model states does not hold** | `ProtoConstraintError` | a required field missing or cleared, an invariant (`probability_range`), a field's value type, a relation end's cardinality, an intent's `requires` | `.constraint` (the rule's name), `.meaning`, `.entity`, `.values`, and `.describe()` with all of it as data |
-| **the request does not fit the model**: a name it does not declare, a computed attribute written, a role changed with `update`, a change of the model itself refused (an install, a promotion, a migration) | `ProtoValidationError` | the second and third cases above; chapters 6, 11 and 13 | the message |
+| **the request does not fit the model**: a name it does not declare, a computed attribute written, a role changed with `update`, a change of the model itself refused (an install, or a later change that makes the model stricter) | `ProtoValidationError` | the second and third cases above; chapters 6, 11 and 13 | the message |
 
 `ProtoConstraintError` is a subclass of `ProtoValidationError`, so `except ProtoValidationError` catches both, and
 code that only needs "refused, do not retry" catches that one. Catch `ProtoConstraintError` when you want to know
@@ -133,11 +136,11 @@ code that only needs "refused, do not retry" catches that one. Catch `ProtoConst
 only a `ProtoConflictError` (a concurrent commit got there first), because only that one can succeed the second
 time.
 
-A **required field missing** is a rule of the model like the others: `required` is a level the model holds and a
-promotion changes (chapter 6), and it holds on every write (`create`, `update`, an intent), so the refusal is a
-`ProtoConstraintError` named `erp.Opportunity.title.required`
-(the first missing field's rule when several are missing; `.describe()["missing"]` lists them all), and its
-message names the fields:
+A **required field missing** is a rule of the model like the others: `required` is a level the model holds and
+changes only through a step that first checks the stored data (chapter 6), and it holds on every semantic write
+(`create`, `update`, an intent), so the refusal is a `ProtoConstraintError` named `erp.Opportunity.title.required`
+(the first missing field's rule when several are missing; `.describe()["missing"]` lists them all), and its message
+names the fields:
 
 ```python
 try:
@@ -155,7 +158,9 @@ erp.Opportunity.title.required ['title']
 ## Intents
 
 `move_to` is an **intent**: a method of the model with a meaning and a precondition, catalogued like the
-fields.
+fields. The words have their domain sense here: an intent's precondition is the condition under which the operation
+applies. It is neither the complete tutorial's *intention* (a write a transaction records) nor the precondition a
+read leaves for the commit to check (chapter 3), and nothing is locked, as an intent lock would.
 
 ```text
 @intent(meaning="Move the opportunity to another stage; a won or lost opportunity is closed",
@@ -191,7 +196,7 @@ no such intent: ProtoValidationError: The intent 'close' of 'erp.Opportunity#...
 more than return a new version; the [semantic-model kit](../../kit/semantic/README.md) has an order whose
 `add_line` intent relates a product to it.
 
-An intent is the model's statement of how an entity should change, not a lock on its fields: `update` remains
+An intent is the model's declaration of how an entity should change, not a lock on its fields: `update` remains
 available to code that holds the session.
 
 ```python
@@ -204,7 +209,7 @@ Output:
 a direct update: accepted
 ```
 
-Route the application's changes through intents, and keep `update` for corrections and migrations: the
+Route the application's changes through intents, and keep `update` for corrections and bulk fixes of stored data: the
 catalog then tells an agent or another program which operations exist and when each applies.
 ## Ask the model: which deals can move forward?
 
@@ -246,7 +251,8 @@ held the condition, follows.
 
 > **The copy that drifts.** The tempting home for a rule is the code in front of the database: a form's
 > validator, an API handler. The rule then holds for that path only. Below, the form's check is correct and is
-> simply not on the path a script takes; the invariant in the model is on every path:
+> simply not on the path a script takes; the invariant in the model is on every path that writes through the
+> semantic session:
 
 ```python
 def form_save(s, deal, probability):                 # the form's copy of the rule
@@ -310,20 +316,20 @@ The install adds to the stored type 'erp.Opportunity' the structural invariant '
 installed: False
 ```
 
-The refusal counts the violators and names the first one; the rest of its message (not printed here) gives the way
-to get there. That is all this chapter needs: **a structural rule never takes effect over stored data that breaks
-it.** The way, in one sentence, is to install the rule as an *operational* rule first (one that reports instead of
-refusing), fix the data, then *promote* it to structural, which audits the stored entities again. Chapter 10 teaches
-each of those words; the box below runs the three steps for readers who want to see them now.
+The refusal counts the violators and names the first one; the rest of its message (not printed here) gives the way to
+get there. That is all this chapter needs: **a structural rule never takes effect over stored data that breaks it.**
+The way, in one sentence, is to install the rule as an *operational* rule first (one that reports instead of
+refusing), fix the data, then make it structural through a step that first checks every stored entity again. Chapter
+10 teaches each of those steps; the box below runs the three steps for readers who want to see them now.
 
 <details>
 <summary>The three steps, run (taught in chapters 10 and 11)</summary>
 
 `examples/tutorial/erp_positive_warned.py` declares the same rule, with the same name, at the level `warned`; it
 installs over any data, because it reports instead of refusing. `audit` lists the violators; `promote` is refused
-while one remains, and records the change of level as an attributed statement once none does. (`erp_rules` of
-chapter 10 states the same rule at the level `audited`: three modules, one rule, three strengths, of which a model
-installs one.)
+while one remains, and records the change of level as an attributed record once none does. (`erp_rules` of chapter 10
+states the same rule at the level `audited`: three modules, one rule, three strengths, of which a model installs
+one.)
 
 ```python
 db.run(lambda tr: tr.install_module("erp_positive_warned"))
@@ -358,21 +364,36 @@ a new zero: ProtoConstraintError: The amount 0 is not positive
 </details>
 
 The same holds for the other requirements a module can add to a type with data: a required field, a `one` end or a
-bound is audited at install the same way (chapter 6), and making a stored type abstract or an enumeration enforced
-is only a promotion (chapter 13).
+bound is checked against the stored data at install the same way (chapter 6), and a stored type is made abstract, or
+an enumeration enforced, only through the checked step that makes a rule structural (chapter 13).
 
 ## What is not checked
 
-The model checks what it states as a structural rule, and nothing else. Two things in this chapter's
-neighbourhood are **not** checked, and the tutorial says so rather than let a reader assume otherwise:
+The model checks what it states as a structural rule, on the writes made through the semantic session, and nothing
+else. These are **not** checked, and the tutorial says so rather than let a reader assume otherwise:
+
+* **A raw write of a stored record.** The semantic session is what checks. Beneath it, any program that
+  holds a transaction can rewrite an entity's stored record with the plain cell calls of the complete tutorial's
+  chapter 3 (`tr.get_mutable` and `tr.set_mutable`), and that commit checks no rule of the model: not an invariant,
+  not a value type, not a required field. The database cannot tell afterwards that it happened, and `audit` (chapter
+  6) refuses a structural rule, because a semantic write cannot break one. What is left is found by a query that asks
+  for the opposite of the rule, and repaired by an ordinary `update`. Keep raw writes out by convention: the plain
+  calls stay open to every program that opens the database.
+* **A rule that reads another entity.** An invariant reads only its own entity's attributes. A rule through a
+  relation into another entity (`customer.active`) is refused when its module is installed, as chapter 3 refuses
+  such an aggregate: a change of that other entity would not check it again. It can be stated only as a description
+  for readers (chapter 10), which nothing checks.
+* **A rule declared to report, not to refuse.** An operational rule (chapter 10) lets the write in and records the
+  violation.
 
 * **An unnamed `Enum`'s values** are catalogued, not enforced (chapter 1). A named, enforced enumeration is a rule
   (chapter 13). A field's value type, in contrast, is a structural rule (shown below), unless the catalog was stored
-  before value types were enforced and no promotion has audited it yet (chapter 1).
-* **An intent is not a lock.** `update` remains available, as the "direct update" above showed: a won deal was
-  set back to `lead`. A rule about *which changes* are allowed is a lifecycle (chapter 13), checked on every write.
+  before value types were enforced and no later checked step has made it strict yet (chapter 1).
+* **An intent is not a lock.** `update` remains available, as the "direct update" above showed: a won deal was set
+  back to `lead`. A rule about *which changes* are allowed is a list of allowed transitions (chapter 13), checked on
+  every semantic write.
 
-The value type is checked on every write path, like an invariant. A probability given as a word never reaches the
+The value type is checked on every semantic write, like an invariant. A probability given as a word never reaches the
 `probability_range` invariant, because the field's kind is checked first:
 
 ```python
@@ -389,8 +410,43 @@ a decimal: accepted
 
 Everything else in this chapter is checked on every operation and commit, under concurrency too: an invariant over
 a maintained aggregate (a credit limit over the total of a customer's orders) is checked on the state the
-transaction would commit, and two concurrent orders that each fit but not together end with one refused; the
-kit's step 4 runs it on seven threads.
+transaction would commit, and two concurrent orders that each fit but not together end with one refused; step 4
+of the [semantic-model kit](../../kit/semantic/README.md) (the same ideas on a sales domain) runs it on seven
+threads.
+
+The raw write, run. It sets deal 1's probability to 2, which `probability_range` refuses through the session; the
+commit stores it. A query with the opposite of the rule's condition finds it, and an `update` repairs it:
+
+```python
+def raw_write(tr):                       # beneath the semantic session: the stored record
+    record = tr.get_mutable(deal.name)
+    tr.set_mutable(deal.name, record.with_(probability=Decimal("2")))
+
+OUT_OF_RANGE = ["not", ["and", [">=", ["attr", "probability"], ["const", 0]],
+                        ["<=", ["attr", "probability"], ["const", 1]]]]
+
+tr = db.new_transaction()
+before = semantic(tr).get(deal).probability
+tr.abort()
+db.run(raw_write)
+tr = db.new_transaction()
+s = semantic(tr)
+print("stored:", s.get(deal).probability)
+print("found:", [row["number"] for row in s.query({"from": ["extent", "erp.Opportunity"], "where": OUT_OF_RANGE,
+                                                    "select": ["number"]})["rows"]])
+tr.abort()
+print("audit:", refused(lambda s: s.audit("erp.Opportunity.probability_range")))
+print("repair:", refused(lambda s: s.update(deal, probability=before)))
+```
+
+Output:
+
+```text
+stored: 2
+found: [1]
+audit: ProtoValidationError: 'erp.Opportunity.probability_range' is a structural rule: the commit refuses what violates it, so there is nothing to audit
+repair: accepted
+```
 
 ## Exercises
 
@@ -449,11 +505,13 @@ Deal 4 is lost, and the model says a lost opportunity is closed.
 
 </details>
 
+<!-- glossary-ok: conflict -->
 **3.** An edge case: `Database.run` retries a conflict. Does it retry a broken rule?
 
 <details>
 <summary>Solution</summary>
 
+<!-- glossary-ok: conflict -->
 No. A conflict means the world changed and the function may succeed on the new version; a broken rule means the
 function asks for something the model forbids, and running it again would ask for it again:
 

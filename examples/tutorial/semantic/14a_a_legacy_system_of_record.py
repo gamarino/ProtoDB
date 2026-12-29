@@ -136,7 +136,7 @@ _expect("""
 positive_amount: a write found 1 violator(s) at version 5
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 136 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 137 ----------------------------------------
 db.run(lambda tr: semantic(tr).audit("erp.Opportunity.positive_amount"), attribution={"agent": "dana"})
 answer = operations.query(db, {"from": ["extent", "erp.Opportunity"], "aggregate": ["sum", ["attr", "amount"]]},
                           checked=True)
@@ -151,7 +151,7 @@ _expect("""
   erp.Opportunity.positive_amount audited | audit: version 5, 1 violator(s)
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 159 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 160 ----------------------------------------
 legacy.execute("UPDATE deals SET amount = '14000' WHERE number = 1")
 legacy.execute("UPDATE deals SET amount = '15000' WHERE number = 1")
 legacy.execute("UPDATE deals SET probability = '0.5' WHERE number = 4")
@@ -168,7 +168,7 @@ refused: []
 deal 1 now: 15000 | as of the first sync: 12000
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 192 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 193 ----------------------------------------
 def amounts_of_deal_1():
     """Each amount deal 1 held in proto_db's history, oldest first, with the version that first held it."""
     held = []
@@ -203,7 +203,7 @@ deal 2's probability: legacy 2 | proto_db 1
 the next sync refuses it: [(2, 'probability_range')]
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 282 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 293 ----------------------------------------
 legacy.execute("UPDATE deals SET probability = '1' WHERE number = 2")            # the legacy row fixed first
 legacy.execute("INSERT INTO deals VALUES (5, 'Audit', '900', 'closed', '1', 'bob', 'Lou Kim')")
 print("refused:", sync())
@@ -217,7 +217,7 @@ refused: [(5, 'erp.Opportunity.stage.enumeration')]
 deal 5 in the copy: [{'count': 0}]
 """)
 
-# -- 14a-a-legacy-system-of-record.md, line 317 ----------------------------------------
+# -- 14a-a-legacy-system-of-record.md, line 328 ----------------------------------------
 [(copied_at, _)] = [(entry, amount) for entry, amount in amounts_of_deal_1() if amount == Decimal("15000")]
 print("version", copied_at.version, "|", copied_at.attribution)
 space.close()

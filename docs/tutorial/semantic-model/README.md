@@ -1,12 +1,13 @@
 # The semantic model tutorial
 
-`proto_db` aims to *derive the data from the ontology*: the ontology is the schema of record, and the facts are
-stored as instances of the model and checked by it (at commit, with history and attributed changes of meaning), not
-described by a layer over another schema. Keeping a separate ontology over a system of record in a legacy database
-(PostgreSQL, Snowflake and the like) is possible, for example by loading or syncing facts into `proto_db`, but it is
-not the main objective. The model's guarantees apply to the facts stored in `proto_db`; data that stays in another
-system is governed by that system. [14a](14a-a-legacy-system-of-record.md) works that path through, with code: what
-a sync keeps and what it loses.
+`proto_db` aims to *derive the data from the ontology* (here, a closed schema of record with meanings, checked by the
+database; not an OWL ontology, with no open world and no inference): the ontology is the schema of record, and the
+facts are stored as instances of the model and checked by it (at commit, with history and attributed changes of
+meaning), not described by a layer over another schema. Keeping a separate ontology over a system of record in a
+legacy database (PostgreSQL, Snowflake and the like) is possible, for example by loading or syncing facts into
+`proto_db`, but it is not the main objective. The model's guarantees apply to the facts stored in `proto_db`; data
+that stays in another system is governed by that system. [14a](14a-a-legacy-system-of-record.md) works that path
+through, with code: what a sync keeps and what it loses.
 
 The truth about a business (what "pipeline" means, who counts as a key account, which rules hold) usually lives
 in copies: in the application's code, in a report's SQL, in a wiki, in an AI agent's prompt, in people's heads.
@@ -15,9 +16,12 @@ The copies drift, and nobody can tell from any one of them that it has become wr
 `proto_db` keeps that truth in one place: a **semantic model** stored in the database, next to the data it
 describes. A registry module declares what each entity is, its fields with their meanings and units, its
 relations in both directions, what is computed and which rules hold, and how strongly. Installing it writes that
-description, the catalog, into the database, where any program, tool or agent reads it, and where every change
-of meaning is attributed and kept. The model is the **source of truth**: code, queries, reports and agents read
-it instead of keeping their own copy, and the database checks data against its structural rules at every commit.
+description, the catalog, into the database, where any program, tool or agent reads it. A change of meaning
+stated in the database (chapter 9) is attributed and kept; an installed module records only which module declared
+what (chapter 5). The model is the **source of truth**: code, queries, reports and agents read it instead of keeping
+their own copy, and the database checks data against its structural rules at every commit of a write made through
+the semantic session. A raw write of a stored record (`tr.set_mutable`, from the complete tutorial) is not checked;
+chapter 4 shows it and how to find what it left.
 
 This tutorial teaches the model as that source of truth, and trains one habit throughout: **to answer a question
 about the business, ask the model first** (`describe`, the verbalization, `check_answerable`, `coverage`, history
@@ -116,7 +120,8 @@ stated, and models that change without a rewrite.
     * 14a. [A model over a legacy system of record](14a-a-legacy-system-of-record.md): the secondary path, an
       ontology over facts that stay in another database, synced by a job from a small SQLite CRM; what the copy
       keeps (rules at write, audits, history, checked reads, an agent held to the model) and what it loses (writes
-      that bypass `proto_db`, history between syncs, who wrote a fact upstream).
+      that bypass `proto_db`, history between syncs, who wrote a fact upstream, and a mapping the model does not
+      check).
 
 ### The agent
 

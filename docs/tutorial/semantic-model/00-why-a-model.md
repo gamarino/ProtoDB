@@ -1,15 +1,17 @@
 # 0. Why a model: one truth, many readers
 
 **Where `proto_db` stands, plainly.** `proto_db` aims to *derive the data from the ontology*: the ontology is the
-schema of record. Facts are stored as instances of the model and checked by it, not described by a layer over
-another schema. The model is the source of truth, and it governs the facts `proto_db` stores: they are checked
-against the model's rules at commit, their history is kept, and every change of meaning is an attributed
-statement. Keeping a separate ontology over a system of record that lives in a legacy database (PostgreSQL,
-Snowflake and the like) is possible, for example by loading or syncing the facts into `proto_db`, but it is not the
-main objective, and it is not the only way to evaluate `proto_db`. The honest consequence: the model's guarantees
-(rules at commit, history, reads as of a version) apply to the facts stored in `proto_db`; data that stays in
-another system is governed by that system. [Chapter 14a](14a-a-legacy-system-of-record.md) works that path through,
-with a sync from a small legacy database, and says what it keeps and what it loses.
+schema of record. (An ontology here is a closed schema with meanings that the database checks, not an OWL ontology:
+there is no open world and no inference; "Where this sits" below compares the two.) Facts are stored as instances of
+the model and checked by it, not described by a layer over another schema. The model is the source of truth, and it
+governs the facts `proto_db` stores: they are checked against the model's rules at commit, their history is kept, and
+every change of meaning stated in the database is an attributed statement. Keeping a separate ontology over a system
+of record that lives in a legacy database (PostgreSQL, Snowflake and the like) is possible, for example by loading or
+syncing the facts into `proto_db`, but it is not the main objective, and it is not the only way to evaluate
+`proto_db`. The honest consequence: the model's guarantees (rules at commit, history, reads as of a version) apply to
+the facts stored in `proto_db`; data that stays in another system is governed by that system. [Chapter
+14a](14a-a-legacy-system-of-record.md) works that path through, with a sync from a small legacy database, and says
+what it keeps and what it loses.
 
 This chapter has no API to learn. It states the problem the semantic model of `proto_db` exists to solve, says what
 the model is in plain terms, and says precisely what "the model is the [source of truth](glossary.md#source-of-truth)"
@@ -170,7 +172,9 @@ something the database does, not something it hopes for:
    prompt; a report records the version of the model it read (chapter 7). When the model changes, they follow,
    because they read it rather than copy it (chapter 14 shows every consumer following one change).
 3. **Data are facts, checked by the model's structural rules at commit.** A write that breaks a structural rule
-   is refused, on every path that writes, whoever wrote the program:
+   is refused, on every path that writes through the semantic session (a form, an import, a script, an agent),
+   whoever wrote the program. A raw write of a stored record, beneath the semantic session, is not checked; chapter 4
+   shows it and how to find what it left:
 
 ```python
 from proto_db import ProtoConstraintError
@@ -188,7 +192,9 @@ refused: The probability 2 is not between 0 and 1
 ```
 
 4. **Changes of meaning are attributed and kept.** Who changed a definition, when and why is recorded with the
-   change, and the old definition stays readable (chapters 7 and 9).
+   change, and the old definition stays readable (chapters 7 and 9). This holds for a change stated in the
+   database. A module installed with new code records only which module declared what (chapter 5), and a commit
+   may carry no attribution at all (chapter 9).
 
 Just as precisely, there are three things the model is **not** authoritative for, and a tutorial that hid them
 would teach a false sense of safety:
@@ -382,17 +388,18 @@ know where `proto_db`'s model overlaps, where it differs, and where the other to
 
 | | What it is for | How `proto_db`'s model differs | Where the other is the better choice |
 |---|---|---|---|
-| **Semantic layer, metrics store** (dbt Semantic Layer/MetricFlow, Cube, LookML) | metrics and dimensions defined once in files, compiled to SQL over a warehouse, served to BI tools | the model lives in the database with the data it describes; rules are checked at commit over the stored facts, not only when a metric is read; every version of model and data stays readable together; changes of meaning are attributed statements in the database, not commits to a repository | a SQL warehouse already holds the data; BI tools and SQL clients must read it; analytical scale; metrics the query language here cannot state in one query: a ratio of two aggregates (a conversion rate, a margin, a share), a time grain (a sum per month or per quarter: the expression language has no date functions), a join on values ([2a](02a-query-reference.md#what-the-language-does-not-have)). `proto_db` has no SQL endpoint and no BI connector |
-| **Knowledge graph, ontology** (RDF, OWL, SKOS) | sharing vocabularies and facts across systems and organisations, open-world reasoning, standard query (SPARQL) and publication | a closed, operational model of one database: a rule is a check that refuses or reports, not an inference; no reasoner, no RDF export. It borrows the vocabulary words (labels, synonyms, scope notes follow SKOS) and the provenance model (attribution follows W3C PROV) | linking data across organisations, inference over class hierarchies, standards-based publishing |
-| **Data catalog** (governance tools) | documenting many datasets in many systems: owners, lineage, glossary | describes only its own data, and its descriptions are checked against that data at commit | many systems to govern, none of which can hold its own model |
-| **Semantic layers with an agent interface** (dbt MCP, Cube, AtScale, Looker, Snowflake Cortex Analyst, Databricks Genie) | governed metrics compiled to SQL; synonyms and sample values; verified or certified queries; row and column security as the authenticated user; evaluation sets and feedback in some products | checked units and typed diagnostics before a query runs; caveats from unaudited or broken rules, returned with the rows; answers that name the version they are true of, and reads of data as of an earlier version with the definitions of that time; the attributed history of meaning | authentication of the agent's user; built-in evaluation and answer feedback; search over stored values; SQL and BI access at warehouse scale; published accuracy figures, where `proto_db` has none |
+| **Semantic layer, metrics store** (dbt Semantic Layer/MetricFlow, Cube, LookML) | metrics and dimensions defined once in files, compiled to SQL over a warehouse, served to BI tools | the model lives in the database with the data it describes; rules are checked at commit over the stored facts, not only when a metric is read; every version of model and data stays readable together; a change of meaning is a statement stored with the data and read as of a version, not a commit to a repository. Its author is declared, not authenticated: a reviewed and signed commit to a repository is the stronger record of who made a change | a SQL warehouse already holds the data; BI tools and SQL clients must read it; analytical scale; metrics the query language here cannot state in one query: a ratio of two aggregates (a conversion rate, a margin, a share), a time grain (a sum per month or per quarter: the expression language has no date functions), a join on values ([2a](02a-query-reference.md#what-the-language-does-not-have)). `proto_db` has no SQL endpoint and no BI connector |
+| **Knowledge graph, ontology** (RDF, OWL, SKOS) | sharing vocabularies and facts across systems and organisations, open-world reasoning, standard query (SPARQL) and publication | a closed, operational model of one database: a rule is a check that refuses or reports, not an inference; no reasoner, no RDF export, and no global identifiers (IRIs), so the model cannot be linked to an outside vocabulary. The closest standard is SHACL, closed-world validation of a graph against shapes, with severities and validation reports: structural and operational rules, levels and reports (chapter 10) play those parts. It borrows the vocabulary words (labels, synonyms, scope notes follow SKOS) and the provenance model (attribution follows W3C PROV) | linking data across organisations, inference over class hierarchies, standards-based publishing |
+| **Data catalog** (governance tools) | documenting many datasets in many systems: owners, lineage, glossary | describes only its own data, and its structural rules are checked against that data at commit; most of a description (meanings, units, a list of values that is not a rule) is not checked | many systems to govern, none of which can hold its own model |
+| **Semantic layers with an agent interface** (dbt MCP, Cube, AtScale, Looker, Snowflake Cortex Analyst, Databricks Genie) | governed metrics compiled to SQL; synonyms and sample values; verified or certified queries; row and column security as the authenticated user; evaluation sets and feedback in some products | checked units and typed diagnostics before a query runs; caveats from unaudited or broken rules, returned with the rows; answers that name the version they are true of, and reads of data as of an earlier version with the definitions of that time (those stated in the model's expression language; Python code runs as it is today, chapter 7); the attributed history of meaning | authentication of the agent's user; built-in evaluation and answer feedback; search over stored values; SQL and BI access at warehouse scale; published accuracy figures, where `proto_db` has none |
 
 What the model does that the others do not combine: **rules checked at commit over the stored facts**, a **history**
-in which every version of the data is read with the model of its time, **attributed statements** of meaning
-(who said what, on whose behalf, why), and **agents that propose** while people accept (chapter 15). What it does not
-do: serve SQL, scale as a warehouse, reason like an OWL engine, or compute a ratio of aggregates, a sum per month, or
-a join on values in one query. A company can use both: the model as the source of
-truth of an operational database, a semantic layer over the warehouse it feeds.
+in which every version of the data is read with the model of its time, **attributed statements** of meaning (who said
+what, on whose behalf, why), and **agents that propose** while people accept (chapter 15: the agent server offers no
+tool to accept, but any program that opens the database can accept, under the name it declares). What it does not do:
+serve SQL, scale as a warehouse, reason like an OWL engine, or compute a ratio of aggregates, a sum per month, or a
+join on values in one query. A company can use both: the model as the source of truth of an operational database, a
+semantic layer over the warehouse it feeds.
 
 Three facts decide whether it fits, and they belong here, before fifteen chapters:
 
@@ -439,15 +446,16 @@ have limits of their own:
 
 - **The database does not find the copies.** The check in "the copy that drifts" works because somebody wrote one
   line per copy. The database does not know that a report, a wiki page or a prompt exists; it can only answer the
-  consumer that asks it.
+  consumer that asks it. Keep a list of the copies and run such a check for each, as a scheduled job.
 - **`check_answerable` matches whole terms, not language.** A term matches when it equals, ignoring case, a name, a
   label or a synonym of the model, or a value an attribute declares. "Deal" matches; "deals" and "sales pipeline" do
   not. Splitting a question into terms is the asker's work ([chapter 15](15-agent-over-the-model.md) shows an
   agent doing it).
 - **`coverage` gives the source of an entity's newest version, not of each value.** A deal whose amount the import
   wrote and whose stage a later commit changed counts, for every attribute, under the later commit's source: that is
-  why the three rows of the sample are equal. It walks the history of every entity, so it is a report to run on
-  demand, not a check on a busy path.
+  why the three rows of the `coverage` sample above (amount, stage, probability) are equal. It walks the history of
+  every entity, so it is a report to run on demand, not a check on a busy path. The source of one value is found
+  in the history, version by version, as chapter 14a's `amounts_of_deal_1` reads it.
 - **The verbalization says what the roles and rules state, nothing more.** It is derived from the catalog on every
   call. A rule kept only in application code, or a list of values with no rule over it (exercise 2), produces no
   sentence, and the database does not warn that one is missing.
@@ -531,7 +539,8 @@ above 1." (b) "No stored opportunity is above 50000." (c) "The import wrote deal
 <details>
 <summary>Solution</summary>
 
-(a) Yes, without exception: `probability_range` is structural, so every committed version satisfies it. (b) No:
+(a) Yes, for every write made through the semantic session: `probability_range` is structural, so such a write never
+leaves a probability above 1. Only a raw write of a stored record could (chapter 4 shows how to find one). (b) No:
 `amount_cap` is `warned`; it reports violations and refuses nothing, and deal 1 holds 60000. (c) Only as a
 declaration: the commit that wrote deal 2 says its source was `crm-import`, and the database recorded that
 without checking it. In code:

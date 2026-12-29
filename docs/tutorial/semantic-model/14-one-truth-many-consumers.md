@@ -452,7 +452,19 @@ the data without an audit.
 
 The three limits of chapter 0 hold here as everywhere: the attribution above is what each writer declared, not a
 proof of who they are; an operational rule reports what breaks it and stores it anyway; and a stage typed wrong is
-a fact no rule covers.
+a fact no rule covers. The capstone has limits of its own:
+
+- **A defined concept costs a read.** It is evaluated at each read, as the table below says; a figure read
+  constantly is cheaper as a maintained aggregate.
+- **A replacement changes every consumer at once.** There is no deprecation window and no versioned name: the old
+  definition is read as of a version before the change, and a verified query that uses the concept gives the new
+  figure from that commit on.
+- **The words of a code-declared figure can change while its condition cannot.** A statement may replace
+  `pipeline`'s meaning, not its expression (the table below), so whoever accepts new words keeps them true to the
+  expression; an agent reads the words.
+- **Consumers outside the database are not reached.** A dashboard that cached last week's figure, an export already
+  sent, a BI tool that reads no model: none follows the change. Each such copy is checked as chapter 0 checks one,
+  or not at all.
 
 ## Where should a metric live?
 
@@ -481,30 +493,30 @@ Each question can be answered by asking the model, which is the point.
    keep the version reference their answer carried (chapters 7 and 8).
 4. **Does every consumer read instead of copy?** Forms read `describe_enumeration`, agents read `describe` and the
    verbalization, the weekly questions are verified queries (chapters 9 and 13).
-5. **Does every rule say how strongly it holds?** Each rule has a level; nothing is believed structural that is
-   not; a stricter rule, or a changed concept a structural rule reads, took effect only after an audit (chapters
-   4, 6, 10, 13 and this one).
+5. **Does every rule say how strongly it holds?** Each rule has a level; nothing is believed structural that is not;
+   a stricter rule, or a changed concept a structural rule reads, took effect only after an audit (chapters 4, 6, 10,
+   13 and this one).
 6. **Is every change of meaning attributed, with a reason?** Statements, never edits; renames are migrations that
    keep the old names as aliases (chapters 9 and 11).
-7. **Do agents propose and people accept?** The acceptance policy is in force, and no agent's attribution is
-   accepted as a person's (chapter 9).
+7. **Do agents propose and people accept?** The acceptance policy is in force, and no agent's attribution is accepted
+   as a person's (chapter 9).
 8. **Do values without a home have one?** Undeclared values are notes or a data module, not a side spreadsheet
    (chapter 12).
 9. **Do you know what the model is not authoritative for?** Declared attribution, operational rules that report,
    facts no rule covers (chapter 0).
-10. **Do the words agree with the expressions?** A meaning is words for people, and nothing checks them against
-    what is computed; whoever accepts a definition reads both (chapter 0).
+10. **Do the words agree with the expressions?** A meaning is words for people, and nothing checks them against what
+    is computed; whoever accepts a definition reads both (chapter 0).
 11. **Does every program read and ask only what the model declares?** A query refuses an unknown name; a read of a
     version answers `None`, the evolution signal ("no previous value"), so code takes its names from `describe` or
-    reads names that come from outside through the checked read of [1a](01a-your-first-model.md), `read`. A query
-    is asked of the model before it runs (`diagnose`, as `checked_query` of 1a does), so a value the model does not
-    list is a finding, not an empty answer.
-12. **Do consumers outside your process reach the model?** Everything in this chapter ran in one Python process.
-    An AI agent or a service in another language reaches the same model through the tool server of [chapter
-    15](15-agent-over-the-model.md), which speaks JSON over stdio. There is no SQL endpoint and no BI connector: a
-    BI tool reads exports or a service built on the agent interface, and that copy is then one more consumer to
-    check against the model. If the system of record is another database, [14a](14a-a-legacy-system-of-record.md)
-    says what a sync into `proto_db` keeps and what it loses.
+    reads names that come from outside through the checked read of [1a](01a-your-first-model.md), `read`. A query is
+    asked of the model before it runs (`diagnose`, as `checked_query` of 1a does), so a value the model does not list
+    is a finding, not an empty answer.
+12. **Do consumers outside your process reach the model?** Everything in this chapter ran in one Python process. An
+    AI agent or a service in another language reaches the same model through the server of [chapter
+    15](15-agent-over-the-model.md), which speaks JSON over stdio. There is no SQL endpoint and no BI connector: a BI
+    tool reads exports or a service built on the agent interface, and that copy is then one more consumer to check
+    against the model. If the system of record is another database, [14a](14a-a-legacy-system-of-record.md) says what
+    a sync into `proto_db` keeps and what it loses.
 
 If a question gets "no", the fix is the same each time: put that truth into the model, once, and make the copy
 read it.
@@ -599,5 +611,5 @@ new statements: 0
 </details>
 
 Next: [15. An agent over the model](15-agent-over-the-model.md), the same model seen from outside the process,
-through the real tool server an AI agent uses; or, if your facts live in another database,
-[14a. A model over a legacy system of record](14a-a-legacy-system-of-record.md).
+through the real server an AI agent uses; or, if your facts live in another database, [14a. A model over a legacy
+system of record](14a-a-legacy-system-of-record.md).

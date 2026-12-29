@@ -171,7 +171,7 @@ _expect("""
 20 at 24.67 valid from 2026-01-01
 """)
 
-# -- 13a-identity-and-valid-time.md, line 221 ----------------------------------------
+# -- 13a-identity-and-valid-time.md, line 222 ----------------------------------------
 tr = db.new_transaction()
 for day in (date(2026, 3, 15), date(2026, 7, 1)):
     s = semantic(tr, valid_at=day)
