@@ -450,13 +450,13 @@ def test_the_semantic_model_chapters_are_numbered_00_to_17():
     """The semantic model tutorial is chapter 0 (why a model), 1 to 7 (building it), 8 to 13 (evolving it), the
     capstone, 14, the agent over the model, 15, who may see what, 16, and an agent that acts, 17, with no gap and no
     duplicate number: the
-    README and the glossary cite them by number.  A lettered page (``01a``, ``02a``, ``13a``, ``14a``, ``15a``, ``16a``) is a companion of the numbered chapter
+    README and the glossary cite them by number.  A lettered page (``01a``, ``02a``, ``13a``, ``14a``, ``15a``, ``16a``, ``17a``) is a companion of the numbered chapter
     it follows."""
     names = sorted(n for n in os.listdir(os.path.join(REPO, "docs", "tutorial", "semantic-model")) if CHAPTER.match(n))
     numbers = [CHAPTER.match(n).group(1) for n in names]
     assert [n for n in numbers if n.isdigit()] == [f"{number:02d}" for number in range(18)]
     companions = [n for n in numbers if not n.isdigit()]
-    assert companions == ["01a", "02a", "13a", "14a", "15a", "16a"], companions
+    assert companions == ["01a", "02a", "13a", "14a", "15a", "16a", "17a"], companions
 
 
 #: The marks of a pending sample (a sample of an API not yet built), removed with their machinery by 2cb2901.

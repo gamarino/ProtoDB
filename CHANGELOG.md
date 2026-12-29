@@ -185,6 +185,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the median of 2,000 calls, the best of five rounds), run four times each, interleaved with the code before the
     change, in microseconds per call: before 414.8, 422.9, 422.1, 426.3; after 393.4, 418.6, 402.2, 412.8. The path
     gained one test of the session's principal; every difference is within the run-to-run noise.
+- An impact report on every proposal (decisions D143 to D148; agent-ready system of record, step 2, W10; tutorial page
+  17a).
+  - `proto_db.semantic.impact.impact_report(db, change, *, attribution=None, records=None, seconds=None,
+    principal=None)` says what a proposed change would move on the current data. `change` is the id of an open
+    proposal (its acceptance is evaluated, without the acceptance policy, in a dry run that is never committed) or a
+    function of a transaction (a replacement, a retraction, an install, a change of a role or a binding), evaluated as
+    written. The report lists the verified queries that answer differently, with their figures before and after
+    (`unchanged` names the others); the operational rules that gain offenders, with how many; the types whose scope
+    changes (`became_shared`, `lost_keys`, `widens`); the principals whose visible slice widens (a type they may now
+    read, or read more of) or who may apply an intent they could not; the intents whose agent mode changes (`opens`);
+    the migrations it accepts, with the stored records each converts and fails on (D106's audit,
+    `migrations.conversion_impact`); and `acceptance`, the commit's refusal, audits and whether it commits, from the
+    dry run.
+  - It is computed by one unscoped dry run on the current version, names the version it read, writes nothing and is
+    never stored: asking again recomputes it.
+  - It runs within the evaluation budget (`records`, `seconds`, or the budget the call holds). A figure the budget
+    stops is never shown: `not_run` names each query, rule or migration it did not compute, with the reason
+    (`budget` and the limit spent, `parameters`, `relationship`), and `complete` is false. The scopes, principals and
+    intents read only the model and the principals, are charged nothing and are computed first, so a widening and an
+    opened intent are always listed.
+  - With `principal`, the report is that caller's part: figures computed in its slice under today's declarations, its
+    own principal only, and no `acceptance`, `rules` or `migrations` (named in `withheld`).
+  - The agent interface gains the tool `impact(statement)` (the report of an open proposal; a statement that is not an
+    open proposal the caller reads is refused with the new code `proposal.unknown`) and `propose(..., impact=True)`
+    (the report attached to the answer; with `dry_run`, of the proposal as given). Both are classified in the surface
+    table, which withholds the three unscoped sections from a scoped caller. A verified query reaches an agent's
+    report only when `verified_queries` would offer it, and a listing's figure only as a count. The MCP server offers
+    `impact` where it offers `propose`.
+  - The records an audit scans (`migrations.family_records`: promotions, installs, the conversion audit, D128's
+    recomputation) are now charged to the evaluation budget of the call, when there is one (amends D123). Nothing
+    changes without a budget.
+  - `propose` without `impact` costs what it cost before (`benchmarks/semantic/propose_overhead.py`, 20 calls on an
+    in-memory database, best of five, three interleaved runs each, in milliseconds): before 1167.8, 1080.6, 1390.2;
+    after 1029.2, 1150.8, 1169.7. An acceptance: before 4304.2, 4366.9, 5044.9; after 3919.6, 4420.3, 4735.5.
 
 ### Fixed
 

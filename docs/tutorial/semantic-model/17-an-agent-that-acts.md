@@ -11,8 +11,9 @@ The next step lets an agent change business data, under three conditions:
 * the person who accepts a change of the model can see what that change would do before accepting it.
 
 This chapter covers the three in two parts. The first is the one the others build on: a
-[dry run of a write](glossary.md#dry-run-of-a-write), which also answers the third condition, since the acceptance
-of a change of the model is a write like any other. You will see a simple example (a deal over its cap), a realistic
+[dry run of a write](glossary.md#dry-run-of-a-write), which also answers the third condition in part, since the
+acceptance of a change of the model is a write like any other: it says whether the acceptance would be refused.
+[Page 17a](17a-reviewing-a-proposal.md) completes it with what the acceptance would change. You will see a simple example (a deal over its cap), a realistic
 one (what only the commit can say), an agent's proposal tried first, and the edges where a dry run's answer is easy
 to misread.
 

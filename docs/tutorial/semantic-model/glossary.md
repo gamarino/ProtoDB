@@ -375,6 +375,15 @@ A relationship declared `__identified__ = True`: each of its atoms lives in a ce
 place, read as of any version, carries notes and may be the target of another relationship's role. Taught in
 [13a](13a-identity-and-valid-time.md).
 
+### impact report, impact_report
+What a proposed change of the model would move, on the current data: the verified queries that answer differently,
+with their figures before and after, the rules that gain offenders, the types whose scope changes, the *principals*
+whose visible slice widens, the intents whose agent mode changes, what a migration converts or fails on, and what
+the commit would say. `impact_report(db, change)` computes it by one *dry run of a write*, names the version it read
+and stores nothing; it runs within a budget, lists in `not_run` what it did not compute, and never shows a partial
+figure. An agent asks for it with `propose(impact=True)` or the `impact` tool and reads its part only. Taught in
+[17a](17a-reviewing-a-proposal.md).
+
 ### install
 `tr.install_module(name)`: a commit that composes the module (and those it depends on) into the *catalog*. An
 install that would make stored data violate the model is refused by its *audit*. Taught in

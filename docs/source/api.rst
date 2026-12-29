@@ -365,6 +365,17 @@ semantic model chapter 17.
              accept_request, refuse_request, record_request, key_cell, decision_cell, call_digest, read_key,
              check_key, record_key
 
+proto_db.semantic.impact
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The impact report of a proposed change (W10, decisions D143 to D148): what accepting a proposal, or any change of the
+model or of who may read and act, would move on the current data, computed by one dry run within the evaluation
+budget. The agent tool is :func:`proto_db.agent.operations.impact`, and :func:`proto_db.agent.operations.propose`
+takes ``impact=True``. Tutorial: semantic model page 17a.
+
+.. automodule:: proto_db.semantic.impact
+   :members: impact_report, SECTIONS, WITHHELD_FROM_SCOPED, REASONS
+
 proto_db.agent
 --------------
 

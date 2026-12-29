@@ -390,7 +390,12 @@ def _restriction(principal, view, model: Mapping, type_name: str, depth: int = 0
         parent = None if role is None or depth > 64 else _restriction(principal, view, model, role["target"],
                                                                       depth + 1)
         return ("through", through, parent)
-    bound = {dimension: (field, principal.keys[dimension], scope.get("absent") == "shared")
+    # A binding value can only match a key of its own kind: a cell handle a role key, any other value an attribute key
+    # (binding_key), so a value of the other kind reads nothing of the type and is left out of what is compared.
+    attributes = _scopes.attribute_keys(model["entities"][type_name])
+    bound = {dimension: (field, frozenset(key for key in principal.keys[dimension]
+                                          if (key[0] == "value") == (dimension in attributes)),
+                         scope.get("absent") == "shared")
              for dimension, field in scope.get("keys", {}).items() if dimension in principal.keys}
     return "all" if not bound else bound
 
@@ -472,7 +477,7 @@ def _principal_changes(snapshot, tr, before: Mapping, after: Mapping, viewer) ->
             if widened or gained:
                 out.append({"principal": handle, "name": new.name, "kind": new.kind, "widened": widened,
                             "intents": gained})
-        return out
+        return sorted(out, key=lambda entry: (str(entry["name"]), entry["principal"].name))
     finally:
         _BUDGET.reset(token)
 

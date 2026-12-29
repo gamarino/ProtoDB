@@ -149,6 +149,10 @@ stated, and models that change without a rewrite.
     `dry_run=True`; why an abort is not a dry run. Then the agent's one write: the intents its roles open, each with
     its agent mode (`never`, `propose`, `allowed`), `intents` and `apply_intent`, a request a person accepts or
     refuses, an idempotency key that makes a retry safe, and refusals that say nothing of another slice.
+    * 17a. [Reviewing a proposal](17a-reviewing-a-proposal.md): the impact report of a proposed change, computed on
+      the current data by one dry run: the verified queries whose figures move (before and after), the rules that
+      gain offenders, the scopes, principals and intents it widens or opens, what a migration converts or fails on;
+      bounded by a budget that says what it did not run; the part an agent reads; what this does not do.
 
 ## Reading paths
 
@@ -159,7 +163,8 @@ stated, and models that change without a rewrite.
   top of 15, which points to the four sections that show the whole agent picture (the server, one round trip, the
   answer policy, the boundary); then 0 (with its comparison with semantic layers and knowledge graphs), 1, 1a, 2a,
   3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports, caveats), 14, 14a if your facts live in
-  another database, 15 and 15a; 16 and 16a to serve it to callers you do not know; 17 to let it try a write first, and act.
+  another database, 15 and 15a; 16 and 16a to serve it to callers you do not know; 17 to let it try a write first, and act; 17a
+  to review what a proposal would change before accepting it.
 * **A course:** every chapter in order; each ends with exercises and worked solutions.
 
 ## Reference

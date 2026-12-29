@@ -3,8 +3,9 @@
     python benchmarks/semantic/propose_overhead.py [--rounds N] [--repeat N]
 
 Prints one JSON line: per workload, the best and the median time in milliseconds of ``--repeat`` runs in each of
-``--rounds`` rounds.  The workloads: 50 proposals through the agent's ``operations.propose`` (each its own commit),
-and 50 proposals accepted through ``SemanticSession.accept`` (one commit each).  To compare with the code before D148,
+``--rounds`` rounds.  The workloads, each on a fresh database (so the statements do not accumulate across runs): 20
+proposals through the agent's ``operations.propose`` (each its own commit), and 20 proposals accepted through
+``SemanticSession.accept`` (one commit each).  To compare with the code before D148,
 run this script with that checkout named by ``IMPACT_BENCH_REPO`` (``git archive`` of the earlier commit), alternating
 the two runs so that a drift of the machine reaches both alike.
 """
@@ -38,13 +39,13 @@ def _database():
 
 
 def _proposals(db, start: int) -> None:
-    for n in range(start, start + 50):
+    for n in range(start, start + 20):
         operations.propose(db, {"kind": "example", "subject": "erp.SalesOrder", "value": {"en": f"order {n}"}},
                            attribution=AGENT, max_open=10 ** 6)
 
 
 def _acceptances(db, start: int) -> None:
-    for n in range(start, start + 50):
+    for n in range(start, start + 20):
         db.run(lambda tr, n=n: semantic(tr).accept(semantic(tr).propose("example", "erp.SalesOrder",
                                                                         {"en": f"line {n}"})), attribution=PERSON)
 
@@ -54,19 +55,17 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--repeat", type=int, default=5)
     args = parser.parse_args()
-    space, db = _database()
     times: dict = {"propose": [], "accept": []}
-    counter = 0
-    try:
-        for _ in range(args.rounds):
-            for name, work in (("propose", _proposals), ("accept", _acceptances)):
-                for _ in range(args.repeat):
+    for _ in range(args.rounds):
+        for name, work in (("propose", _proposals), ("accept", _acceptances)):
+            for _ in range(args.repeat):
+                space, db = _database()
+                try:
                     started = time.perf_counter()
-                    work(db, counter)
+                    work(db, 0)
                     times[name].append((time.perf_counter() - started) * 1000)
-                    counter += 50
-    finally:
-        space.close()
+                finally:
+                    space.close()
     print(json.dumps({"repo": REPO, **{name: {"best_ms": round(min(found), 2),
                                               "median_ms": round(statistics.median(found), 2)}
                                        for name, found in times.items()}}))

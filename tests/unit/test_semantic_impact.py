@@ -184,6 +184,9 @@ def test_a_binding_that_gains_a_value_is_listed(db):
     [entry] = report["principals"]
     assert entry["name"] == "north-analyst" and entry["principal"] == north
     assert {"type_name": UNIT, "reason": "wider"} in entry["widened"]
+    # A code matches only an attribute key (the unit's own code); the types keyed by the unit's handle read nothing
+    # more, so they are not listed as wider.
+    assert [w["type_name"] for w in entry["widened"]] == [UNIT]
 
 
 def test_a_change_that_widens_is_listed_even_when_the_budget_is_spent(db):

@@ -251,7 +251,8 @@ The capstone and the agents:
     [evaluating an agent](docs/tutorial/semantic-model/15a-evaluating-an-agent.md).
 16. [Who may see what, and who answers for it](docs/tutorial/semantic-model/16-who-may-see-what.md).
 17. [An agent that acts](docs/tutorial/semantic-model/17-an-agent-that-acts.md): a dry run of any write, and the
-    intents an agent applies.
+    intents an agent applies, with
+    [reviewing a proposal](docs/tutorial/semantic-model/17a-reviewing-a-proposal.md): its impact report.
 
 ## Design principles
 
@@ -380,6 +381,11 @@ reference: [docs/source/semantic-evolution.rst](docs/source/semantic-evolution.r
   reports, the principal), and stops before anything is saved: it answers what the commit would refuse or report, as
   of the version it read, and writes nothing. An agent's proposal can be tried the same way
   ([chapter 17](docs/tutorial/semantic-model/17-an-agent-that-acts.md)).
+- **An impact report on every proposal.** Before a person accepts a change of the model, `impact_report(db, change)`
+  lists what it would move on the current data: the verified queries whose figures change (before and after), the
+  rules that gain offenders, the principals who would read more, the intents opened to agents and what a migration
+  converts or fails on. It is one dry run within a budget, says what it did not compute, and an agent reads only its
+  part ([chapter 17a](docs/tutorial/semantic-model/17a-reviewing-a-proposal.md)).
 - **Agents act through intents.** An intent declares whether an agent may apply it (`allowed`), only ask a person
   for it (`propose`) or neither (`never`, the default); a role lists the intents it opens, and the scope says on
   which records. An agent asks `intents` what applies, `apply_intent` checks everything before the intent runs and
