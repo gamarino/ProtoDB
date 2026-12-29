@@ -2919,9 +2919,13 @@ For every record of a type that declares attribute keys, a semantic write keeps,
 present and not nil, one mutable cell named ``~scope#`` + dimension + ``#`` + the first 32 hexadecimal digits of the
 SHA-256 of the MessagePack bytes of the value's wire form (`Canonical values`_) + ``#`` + the record's cell name,
 holding the record's handle. A creation writes them, a change of the key moves them, a removal removes them. A
-database whose catalog declares no attribute key writes none. A record whose marker is missing (stored before the
-key was declared, or written outside the semantic layer) is missing from a scoped extent, never shown out of its
-slice; ``proto_db.semantic.scopes.rebuild_scope_index`` writes the missing markers.
+database whose catalog declares no attribute key writes none. The index keeps itself (D119): the commit of an install
+whose catalog changes the attribute keys of a type writes the markers of every stored record and removes those no
+record has; the commit of a transaction that wrote cells outside a semantic operation makes the markers of each such
+cell (a marker cell included) match the record it holds. A writer of another implementation keeps the same names
+the same way. A record whose marker is missing (written by code that bypasses the transaction) is missing from a
+scoped extent, never shown out of its slice; ``proto_db.semantic.scopes.rebuild_scope_index`` writes the missing
+markers.
 
 .. _Authenticated attribution:
 

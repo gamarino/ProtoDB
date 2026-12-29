@@ -68,7 +68,8 @@ TOOLS: dict = {
     },
     "history": {
         "arguments": {"subject": MODEL, "raw": REFUSED},
-        "answer": {"subject": MODEL, "version": MODEL, "statements": MODEL},
+        # A rule exception names an exempted record, and an authenticated attribution a principal (D118).
+        "answer": {"subject": MODEL, "version": MODEL, "statements": SCOPED},
     },
     "verified_queries": {
         "arguments": {"type_name": MODEL, "raw": REFUSED},
@@ -80,8 +81,9 @@ TOOLS: dict = {
     },
     "check_answerable": {
         "arguments": {"terms": MODEL, "raw": REFUSED, "baseline": MODEL},
-        "answer": {"answerable": MODEL, "matches": MODEL, "unmatched": MODEL, "suggestions": MODEL,
-                   "grounded": MODEL, "not_to_confuse_with": MODEL},
+        # Matched against the vocabulary of the types the caller may read (D118).
+        "answer": {"answerable": SCOPED, "matches": SCOPED, "unmatched": SCOPED, "suggestions": SCOPED,
+                   "grounded": SCOPED, "not_to_confuse_with": MODEL},
     },
     "query": {
         # A tree names cells and roots (its origins) and constants a caller compares stored values with.

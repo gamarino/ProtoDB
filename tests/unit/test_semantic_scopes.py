@@ -473,17 +473,23 @@ def test_whoami_says_who_a_session_reads_as(db, cells):
 
 # -- records stored before a scope was declared, and as_of reads ---------------------------------------------------
 
-def test_records_stored_before_an_attribute_key_are_hidden_until_the_index_is_rebuilt(space):
+def test_records_stored_before_an_attribute_key_are_indexed_by_the_install(space, caplog):
+    """The install that declares a scope key builds the index over the stored records and reports those without a
+    value (D119): no step is left for somebody who knew to run it."""
     db = _database(space, "acme_sales")
 
     def before(tr):
         s = semantic(tr)
         north = s.create(COMPANY, name="North")
         ana = s.create(CUSTOMER, name="Ana", company=north, credit_limit=Decimal(1000))
-        return s.create(ORDER, number=1, company=north, customer=ana)
-    order = db.run(before)
-    db.run(lambda tr: tr.install_module("acme_scoped"))
-    db.run(lambda tr: semantic(tr).update(order, owner="bruno"))          # a write after the install: indexed
+        return s.create(ORDER, number=1, company=north, customer=ana), s.create(ORDER, number=2, company=north,
+                                                                              customer=ana)
+    order, _ = db.run(before)
+    # The owner a writer gave before the key existed (a field of the extension, so written raw here).
+    db.run(lambda tr: tr.set_mutable(order.name, tr.get_mutable(order.name).with_(owner="bruno")))
+    with caplog.at_level("WARNING", logger="proto_db.semantic.scopes"):
+        db.run(lambda tr: tr.install_module("acme_scoped"))
+    assert any("1 of 2 stored records have no value" in record.getMessage() for record in caplog.records)
 
     def principal(tr):
         s = semantic(tr)
@@ -493,23 +499,10 @@ def test_records_stored_before_an_attribute_key_are_hidden_until_the_index_is_re
     tr, s = _as(db, bruno)
     try:
         assert _numbers(s, {"from": ["extent", ORDER]}) == [1]
+        assert s.query({"from": ["extent", ORDER]})["explain"]["scope"][0]["served_by"] == "scope_index"
     finally:
         tr.abort()
-    # A marker removed (a write outside the semantic layer): the record is missing from the scoped extent, never
-    # shown out of its slice; rebuilding the index brings it back.
-    marker = next(name for name in db.new_transaction().mutable_names() if name.startswith(scopes.MARKER_PREFIX))
-    db.run(lambda tr: tr.remove_mutable(marker))
-    tr, s = _as(db, bruno)
-    try:
-        assert _numbers(s, {"from": ["extent", ORDER]}) == []
-    finally:
-        tr.abort()
-    assert db.run(lambda tr: scopes.rebuild_scope_index(tr, semantic(tr).catalog())) == 1
-    tr, s = _as(db, bruno)
-    try:
-        assert _numbers(s, {"from": ["extent", ORDER]}) == [1]
-    finally:
-        tr.abort()
+    assert db.run(lambda tr: scopes.rebuild_scope_index(tr, semantic(tr).catalog())) == 0     # nothing left to do
 
 
 def test_todays_declarations_and_bindings_govern_an_as_of_read(space):

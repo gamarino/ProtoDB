@@ -67,6 +67,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The enforcement boundary: scopes hold in a session opened with a principal and in the agent interface that opens
     one. Code that opens the storage, or an unscoped session, is trusted and sees everything; nothing is refused at
     commit.
+- Everything a scoped answer says is computed inside the slice (decisions D118 to D121; W1b; tutorial chapter 16).
+  - A scoped read's `explain` keeps the shape of a planner query over a stored collection and drops its counts and
+    estimates, which counted every slice; the check of the members a query reaches (and the agent's check of a
+    planned comparison) sees only the members in scope, so a refusal never says that a hidden member exists.
+  - `history`, `SemanticSession.statements()` and the notes of `describe` leave out, for a principal, the
+    `rule_exception` statements that exempt a record out of its scope and every statement of their chains; a
+    statement id of such a chain is refused as unknown. A history entry made by another principal shows that
+    principal's cell, not its name, its credential or the mismatch with it.
+  - `check_answerable` matches, for a principal, the vocabulary of the types it may read: a question about another
+    type is not answerable for that caller. A `list_entities` page is served as the scoped extents are (an inverse
+    or the scope index), so its cost follows the slice; its cursor only points at a cell the caller was shown. A
+    verified query (a stored question and tree, never an answer) runs in the caller's scope. The agent surface now
+    classifies `history.statements` and `check_answerable`'s matches as `scoped`.
+  - A `shared` type is read by every principal, without a role that lists it (D121, amending D116).
+  - The scope index keeps itself (D119). The commit of an install that changes a type's field scope keys builds the
+    index over every stored record and logs, per key, how many records have no value and the first of them; the
+    commit of a transaction that wrote cells outside a semantic operation (`set_mutable`, `new_mutable`,
+    `remove_mutable`, markers included) makes their markers match their records. `rebuild_scope_index` is needed
+    only for code that writes the storage without a transaction. Nothing changes for a database whose catalog
+    declares no field scope key.
+  - `Transaction.mutable_names_with_prefix(prefix)` reads the cell names in a prefix's range in O(log n + k), with
+    its own precondition, `Unit(CELL_PREFIX, key=prefix)`: a concurrent creation or removal in the range conflicts,
+    one elsewhere does not (D120). A scoped extent served by the scope index reads through it, instead of listing
+    every cell name of the transaction (at 100,000 other cells: 4,056 ms before, 2.6 ms now).
 
 ## [2.0.0rc6] - 2026-12-13
 

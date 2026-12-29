@@ -61,6 +61,7 @@ class UnitKind(enum.Enum):
     ROOT_NAMES = "root_names"        # the set of root names
     CELL = "cell"                    # a mutable cell, by name (R3)
     CELL_NAMES = "cell_names"        # the set of mutable cell names
+    CELL_PREFIX = "cell_prefix"      # the mutable cell names that start with a prefix (D120)
     KEY = "key"                      # a Dictionary / HashDictionary key
     ELEMENT = "element"              # the presence of a Set element
     COUNT = "count"                  # the count of a CountedSet element
@@ -80,8 +81,8 @@ _FINE_KINDS = frozenset({UnitKind.KEY, UnitKind.ELEMENT, UnitKind.COUNT, UnitKin
 @dataclass(frozen=True)
 class Unit:
     """A conflict unit.  ``root`` names the root (``None`` for cells and the name sets); for
-    ``CELL`` ``key`` is the cell name; for ``INDEX_GROUP`` ``index`` names the index and ``key``
-    is the index key."""
+    ``CELL`` ``key`` is the cell name, for ``CELL_PREFIX`` the prefix; for ``INDEX_GROUP`` ``index``
+    names the index and ``key`` is the index key."""
 
     kind: UnitKind
     root: str | None = None

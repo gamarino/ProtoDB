@@ -2797,11 +2797,15 @@ class Operations:
                 # Under the agent-query rules a comparison across kinds is refused (spec section 11, R283), but the
                 # planner answers a planned comparison without the evaluator: it is checked here on every element
                 # of the end, by the stored value the planner reads.  Agent queries only.
-                _tagged(_WHERE, _check_planned_kinds, elements, kinds)
+                checked = elements if self.scope is None else \
+                    [e for e in elements if self.scope.holds(unwrap_entry(e) if entries else e, "via")]
+                _tagged(_WHERE, _check_planned_kinds, checked, kinds)     # in the slice only (D118)
         query = from_collection(collection)
         if planned:
             query = query.where(planned[0] if len(planned) == 1 else And(*planned))
         plan = query.explain()
+        if self.scope is not None:
+            plan = _plan_shape(plan)        # its counts and estimates are of every slice the end holds (D118)
         listed = _tagged(_WHERE if planned else _FROM, query.to_list)
         reached = _tagged(_FROM, self._reached, [unwrap_entry(element) if entries else element for element in listed])
         members = _tagged(_WHERE, self._satisfying, reached, residual)
@@ -2882,6 +2886,24 @@ def _check_planned_kinds(elements, kinds) -> None:
             stored, rank = ranks[name]
             if rank is not None and rank != value_rank:
                 check_kinds(op, stored, value) if attr_left else check_kinds(op, value, stored)
+
+
+def _plan_shape(plan):
+    """The explain ``plan`` of a planner query over a stored collection without what it says about the collection's
+    content: only its text and boolean fields (the plan's kind, the collection's kind, the index names), its lists of
+    text and its children, so a scoped read never learns from a plan how many members the end holds in every slice
+    (D118).  Fail closed: a number, an estimate or any other value is left out."""
+    if not isinstance(plan, Mapping):
+        return None
+    out = {}
+    for key, value in plan.items():
+        if key == "children" and isinstance(value, (list, tuple)):
+            out[key] = [_plan_shape(child) for child in value]
+        elif value is None or isinstance(value, (str, bool)):
+            out[key] = value
+        elif isinstance(value, (list, tuple)) and all(isinstance(item, str) for item in value):
+            out[key] = list(value)
+    return out
 
 
 def _linked(value, role: str | None) -> list:

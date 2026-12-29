@@ -290,7 +290,7 @@ class _DeltaPlan:
     finds the preconditions it covers by dictionary lookups, in time independent of the read set."""
 
     __slots__ = ("expected", "rank", "by_root", "root_level", "keyed", "unkeyed", "root_names", "cells",
-                 "cell_names", "ranges", "ranges_by_root", "group_indexes", "fine_roots")
+                 "cell_names", "cell_prefixes", "ranges", "ranges_by_root", "group_indexes", "fine_roots")
 
     def __init__(self, preconditions: dict, ranges: tuple):
         self.expected = preconditions
@@ -302,6 +302,7 @@ class _DeltaPlan:
         self.root_names: Optional[Unit] = None
         self.cells: dict = {}           # cell name -> Unit(CELL)
         self.cell_names: Optional[Unit] = None
+        self.cell_prefixes: list = []   # the CELL_PREFIX units (D120)
         self.ranges: dict = {}          # (root, index) -> [(rank, KeyRange)]
         self.ranges_by_root: dict = {}  # root -> [(rank, KeyRange)]
         self.group_indexes: dict = {}   # root -> {index name}: the indexes whose groups or ranges were read
@@ -315,6 +316,10 @@ class _DeltaPlan:
             if kind is UnitKind.CELL_NAMES:
                 self.rank[unit] = (_RANK_CELLS, i)
                 self.cell_names = unit
+                continue
+            if kind is UnitKind.CELL_PREFIX:
+                self.rank[unit] = (_RANK_CELLS, i)
+                self.cell_prefixes.append(unit)
                 continue
             self.rank[unit] = (_RANK_ROOTS, i)
             if kind is UnitKind.ROOT_NAMES:
@@ -453,6 +458,17 @@ def _check_name(name, what: str = "root") -> str:
 def _names_after(table, after: str | None):
     """The keys of a version's name table (roots or mutables), in order, strictly after ``after`` if given."""
     return table.keys() if after is None else table.keys(after=_check_name(after))
+
+
+def _names_with_prefix(table, prefix: str) -> tuple:
+    """The keys of a version's name table that start with ``prefix``, in order: a range of the ordered keys,
+    O(log n + k), never a pass over every name (D120)."""
+    out = [prefix] if table.has(prefix) else []
+    for name in table.keys(after=prefix):
+        if not name.startswith(prefix):
+            break
+        out.append(name)
+    return tuple(out)
 
 
 def _modules_mapping(mapping) -> Mapping:
@@ -3134,6 +3150,9 @@ class Transaction:
         # (proto_db.semantic.constraints).  Both under the lock.
         self._semantic_undo: Optional[_SemanticUndo] = None
         self._semantic_touched: dict = {}
+        # The cells written outside a semantic operation (raw writes), in order: the commit keeps their scope index
+        # markers (D119).  Under the lock.
+        self._raw_cells: dict = {}
         # The statements this transaction writes (proto_db.semantic.statements), in order, without their
         # commit order: the commit stores them under the root lock with transaction = the version it
         # produces and sequence = their position here.  _statements_change: one of them changes the
@@ -3503,6 +3522,8 @@ class Transaction:
                 raise ProtoValidationError(f"Mutable {name!r} already exists")
             if self._semantic_depth:
                 self._note_undo(name)
+            else:
+                self._raw_cells[name] = None      # written outside the semantic layer (D119)
             self._mwrites[name] = value
         return MutableObject(name)
 
@@ -3652,6 +3673,27 @@ class Transaction:
                                  f"{verb} after the operation returns")
         self._check_active()
 
+    def _keep_scope_index(self) -> None:
+        """Under the lock, before the commit leaves the active state and outside the root lock: keep the scope index
+        of the version this commit produces (D119; :mod:`proto_db.semantic.scopes`).  An install that changes the
+        attribute scope keys of the catalog builds the index over every stored record and reports the records that
+        have no value for a key (:func:`~proto_db.semantic.scopes.index_install`); a cell written outside a semantic
+        operation (a raw ``set_mutable``, ``new_mutable`` or ``remove_mutable``, a marker included) has its markers
+        made to match its record (:func:`~proto_db.semantic.scopes.heal_index`).  What it reads is recorded as
+        preconditions.  Nothing happens in a database whose catalog declares no attribute scope key, nor in one
+        without a semantic catalog (S5).  A failure aborts the transaction."""
+        raw = list(self._raw_cells)
+        if not raw and not self._semantic_pending:
+            return
+        if not self._semantic_pending and self._objects.get_at(SEMANTIC_CATALOG_ROOT, None) is None:
+            return
+        from .semantic import scopes
+        try:
+            scopes.keep_index(self, raw, installing=self._semantic_pending)
+        except BaseException:
+            self._state = _ABORTED
+            raise
+
     def _check_semantic_commit(self) -> None:
         """Under the lock, before the commit leaves the active state and outside the root lock (preflight
         F28): the cardinality of every entity the transaction's semantic operations wrote
@@ -3718,6 +3760,8 @@ class Transaction:
                 raise ProtoValidationError(f"Mutable {name!r} does not exist; create it with new_mutable")
             if self._semantic_depth:
                 self._note_undo(name)
+            else:
+                self._raw_cells[name] = None      # written outside the semantic layer (D119)
             self._mwrites[name] = value
 
     def remove_mutable(self, name: str) -> None:
@@ -3737,6 +3781,8 @@ class Transaction:
                 raise ProtoValidationError(f"Mutable {name!r} does not exist")
             if self._semantic_depth:
                 self._note_undo(name)
+            else:
+                self._raw_cells[name] = None      # written outside the semantic layer (D119)
             self._mwrites[name] = _REMOVED
 
     def mutable_names(self) -> list:
@@ -3758,6 +3804,36 @@ class Transaction:
                 self._read_log.record(unit, _token(base_names))
             names = set(base_names)
             for name, value in self._mwrites.items():
+                if value is _REMOVED:
+                    names.discard(name)
+                else:
+                    names.add(name)
+            return sorted(names)
+
+    def mutable_names_with_prefix(self, prefix: str) -> list:
+        """Sorted names of the mutable cells as this transaction sees them that start with ``prefix``: a range of
+        the base's ordered names, O(log n + k), with this transaction's own creations and removals in it (D120).
+
+        Records ``Unit(CELL_PREFIX, key=prefix)`` with the token of the base's names in the range: a concurrent
+        creation or removal of a cell whose name starts with ``prefix`` makes the commit raise
+        ``ProtoConflictError``; one of any other cell, and a change of a cell's value, do not.
+        """
+        check_not_extracting("mutable_names_with_prefix")
+        if type(prefix) is not str or not prefix:
+            raise ProtoValidationError(f"A prefix of cell names is a non-empty str, not {prefix!r}")
+        if self._state != _ACTIVE:      # fails before the lock (see "Locks" in the class docstring)
+            self._check_active()
+        with self._lock:
+            if self._state != _ACTIVE:
+                self._check_active()
+            base = _names_with_prefix(self._mutables, prefix)
+            unit = Unit(UnitKind.CELL_PREFIX, key=prefix)
+            if unit not in self._read_log:
+                self._read_log.record(unit, _token(base))
+            names = set(base)
+            for name, value in self._mwrites.items():
+                if not name.startswith(prefix):
+                    continue
                 if value is _REMOVED:
                     names.discard(name)
                 else:
@@ -4378,6 +4454,8 @@ class Transaction:
         this thread.
         """
         with self._lock:
+            if (self._raw_cells or self._semantic_pending) and not self._semantic_depth and self._state == _ACTIVE:
+                self._keep_scope_index()
             if self._semantic_touched or self._statements_change:
                 self._check_semantic_commit()
             if self._principal_given is not None:
@@ -5019,6 +5097,13 @@ class Transaction:
                 return ProtoConflictError(
                     f"The mutable cell names of database {database!r} were changed by a concurrent commit "
                     f"(unit {unit.kind.name})", unit=unit, database=database)
+        elif unit.kind is UnitKind.CELL_PREFIX:
+            if names_changed is None:
+                names_changed = not _same_token(expected, _token(_names_with_prefix(current, unit.key)))
+            if names_changed:
+                return ProtoConflictError(
+                    f"The mutable cell names of database {database!r} that start with {unit.key!r} were changed by "
+                    f"a concurrent commit (unit {unit.kind.name})", unit=unit, database=database)
         return None
 
     def _delta_check(self, candidate: _Candidate, db_root: "DatabaseRoot") -> None:
@@ -5074,8 +5159,12 @@ class Transaction:
             unit = plan.cells.get(name)
             if unit is not None:
                 check(unit)
-            if plan.cell_names is not None and (old_stored is ABSENT) != (new_stored is ABSENT):
-                check(plan.cell_names, names_changed=True)
+            if (old_stored is ABSENT) != (new_stored is ABSENT):
+                if plan.cell_names is not None:
+                    check(plan.cell_names, names_changed=True)
+                for prefixed in plan.cell_prefixes:
+                    if name.startswith(prefixed.key):
+                        check(prefixed, names_changed=True)
         delta = min(found, key=lambda item: item[0])[1] if found else None
         if _VERIFY_DELTA:
             self._verify_delta(delta, db_root)

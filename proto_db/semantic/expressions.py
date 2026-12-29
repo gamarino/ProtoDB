@@ -191,8 +191,8 @@ def checking() -> bool:
 def reached(holder, step: str, member) -> None:
     """Report ``member``, reached through ``step`` of ``holder``, to the check :func:`checking_reached` holds."""
     check = _REACHED.get()
-    if check is not None and member is not MISSING:
-        check(holder, step, member)
+    if check is not None and member is not MISSING and (scope_active() is None or in_scope(member, "reached")):
+        check(holder, step, member)         # a member out of scope is never read, so never checked either (D118)
 
 
 # -- valid time (D109) -------------------------------------------------------------------------------------------

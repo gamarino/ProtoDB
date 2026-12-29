@@ -15,7 +15,8 @@ The one rule
     A record is visible to a caller when its type is readable by one of the caller's roles, and, for every dimension
     the caller is bound on that the type declares, the record's own stored key value is in the caller's binding.  A
     record whose key is absent (or nil) is hidden, unless the type declares ``absent="shared"``.  A type declared
-    ``through`` a role asks the same of the parent the role designates; a type declared ``shared`` asks nothing more.
+    ``through`` a role asks the same of the parent the role designates; a type declared ``shared`` is read by every
+    caller, whatever its roles list (D121: "a type every caller may read").
     A type that declares no scope is not readable by a scoped caller (deny by default, for scoped callers only), and
     the system module's types (``proto.*``) are never readable through a scoped session.  Today's declarations and
     today's bindings govern every read, ``as_of`` included; the value tested is the record's own value in the version
@@ -26,7 +27,12 @@ Where it is applied (:func:`reading_scope`, :func:`in_scope`)
     of each role a ``via`` crosses (:meth:`proto_db.semantic.entities.Operations._reached`), of the ``via`` and the
     aggregates of an expression, and the target each path step follows; a target out of scope reads as absent.  A
     maintained aggregate is computed by the scoped query, never read as stored (the stored figure counts every slice).
-    ``get`` and navigation read a record out of scope as absent, the same answer as a missing one.
+    ``get``, navigation and the notes of an entity read a record out of scope as absent, the same answer as a missing
+    one.  What a scoped read answers besides its rows is computed inside the slice too (D118): a plan's ``explain``
+    keeps no count or estimate of a stored collection, the check of the members a query reaches sees only those in
+    scope (so a refusal never says that a hidden member exists), the statements leave out the rule exceptions that
+    name a hidden record and their chains, ``check_answerable`` matches the vocabulary of the types the caller may
+    read, and a ``list_entities`` page is served as the scoped extents are.
 
 How an extent is served (:meth:`ScopeView.served`)
     A scoped extent is served from an index, so its cost does not grow with the slices the caller cannot see:
@@ -35,7 +41,7 @@ How an extent is served (:meth:`ScopeView.served`)
     - an attribute key, by the **scope index**: one marker cell per record and key, named
       ``~scope#<dimension>#<digest of the value>#<cell name>`` and holding the record's handle, written by every
       semantic write of a record of a type that declares the key (:func:`markers`), so the records of one value are a
-      range of the ordered names of the cells;
+      range of the ordered names of the cells (through a transaction, a range read with its own precondition, D120);
     - a caller not bound on any dimension the type declares, a ``shared`` type and a ``through`` type, by the scan of
       the extent, with the rule as a membership test on each record.
 
@@ -44,8 +50,14 @@ How an extent is served (:meth:`ScopeView.served`)
 The enforcement boundary
     The rule holds in a session opened with a principal (``semantic(tr, principal=...)``) and in the agent interface
     that opens one.  Code that opens the storage, or an unscoped session, is trusted and sees everything; nothing is
-    refused at commit, and a scope adds no rule to it (E2).  A write outside the semantic layer does not maintain the
-    scope index: a record it writes may be missing from a scoped extent (never shown out of its slice).
+    refused at commit, and a scope adds no rule to it (E2).
+
+The index keeps itself (D119; :func:`keep_index`)
+    The commit of an install that changes the attribute keys builds the index over every stored record and logs, per
+    key, how many records have no value (they are hidden from a caller bound on the dimension).  The commit of a
+    transaction that wrote cells outside a semantic operation makes their markers match their records
+    (:func:`heal_index`).  So no step depends on somebody who knew to run :func:`rebuild_scope_index`; it stays for
+    a database whose cells were written by code that opens the storage, which nothing polices.
 
 Principals and credentials
     :func:`resolve_principal` reads a principal's record, its roles and its bindings; :func:`issue_credential` stores a
@@ -61,6 +73,7 @@ import contextvars
 import datetime
 import hashlib
 import hmac
+import logging
 import secrets
 from collections.abc import Mapping
 from typing import NamedTuple
@@ -69,7 +82,7 @@ import msgpack
 
 from ..core.codec import encode_value
 from ..core.dbobject import DBObject
-from ..errors import ProtoValidationError
+from ..errors import ProtoNotSupportedError, ProtoValidationError
 from ..indexing.keyspec import _step as _stored_step
 from ..refusals import refused
 from ..values import MISSING, MutableObject, is_atom, is_orderable, order_key
@@ -77,7 +90,9 @@ from ..values import MISSING, MutableObject, is_atom, is_orderable, order_key
 __all__ = ["SYSTEM_PREFIX", "PRINCIPAL_TYPE", "ROLE_TYPE", "CREDENTIAL_TYPE", "MARKER_PREFIX",
            "WITHHELD_SENSITIVITIES", "Authenticated", "Principal", "ScopeView", "ScopedMembers", "resolve_principal",
            "create_role", "create_principal", "issue_credential", "authenticate", "reading_scope", "in_scope",
-           "scope_active", "markers", "marker_name", "rebuild_scope_index", "is_system_type"]
+           "scope_active", "markers", "marker_name", "rebuild_scope_index", "heal_index", "keep_index", "is_system_type"]
+
+_LOG = logging.getLogger(__name__)
 
 #: The namespace of the system module ``proto``: its types are never readable through a scoped session.
 SYSTEM_PREFIX = "proto."
@@ -178,31 +193,115 @@ def write_markers(store, model: Mapping, cell: str, old, new) -> None:
             store.new_mutable(name, handle)
 
 
-def rebuild_scope_index(tr, model: Mapping) -> int:
+def rebuild_scope_index(tr, model: Mapping, *, report: dict | None = None) -> int:
     """Write in the transaction ``tr`` every marker the scope index lacks, and remove every marker no record has, for
-    the records of the types of ``model`` (the session's verified catalog) that declare attribute keys: what a scope
-    declared on a type with stored records, or a write outside the semantic layer, needs.  Returns the number of
-    marker cells written or removed."""
+    the records of the types of ``model`` (the session's verified catalog) that declare attribute keys.  The commit of
+    an install that changes the attribute keys runs it (:func:`keep_index`, D119), so nobody needs to; it stays public
+    for a database whose cells were written by code that opens the storage, which nothing polices.  Returns the number
+    of marker cells written or removed.  With ``report`` (a dict), the audit of the keys (D119): it gains, per type
+    with stored records and per dimension, ``{"records", "absent", "first"}``, the records read, those with no value
+    for the key (hidden from every caller bound on the dimension, unless the type declares ``absent="shared"``) and
+    the first of them in name order (``None``: none)."""
     from .migrations import _family, family_cells
     names = tr.mutable_names()
     wanted: set = set()
     for type_name, entity in model["entities"].items():
-        if not attribute_keys(entity):
+        keys = attribute_keys(entity)
+        if not keys:
             continue
         prefixes, kinds = _family(model, type_name)
         for name in family_cells(names, prefixes):
             record = tr.get_mutable(name)
-            if record is not None and getattr(type(record), "__type_name__", None) in kinds:
-                wanted |= markers(model, record, name)
+            if record is None or getattr(type(record), "__type_name__", None) != type_name:
+                continue                    # each record once, under its own type
+            found = markers(model, record, name)
+            wanted |= found
+            if report is not None:
+                for dimension, key in keys.items():
+                    entry = report.setdefault(type_name, {}).setdefault(
+                        dimension, {"key": key, "records": 0, "absent": 0, "first": None})
+                    entry["records"] += 1
+                    value = _stored_step(record, key)
+                    if value is MISSING or value is None:
+                        entry["absent"] += 1
+                        entry["first"] = entry["first"] or name
     present = {name for name in names if name.startswith(MARKER_PREFIX)}
     changed = 0
     for name in sorted(present - wanted):
         tr.remove_mutable(name)
         changed += 1
     for name in sorted(wanted - present):
-        tr.new_mutable(name, MutableObject(name[len(MARKER_PREFIX):].split("#", 2)[2]))
+        tr.new_mutable(name, MutableObject(_marker_cell(name)))
         changed += 1
     return changed
+
+
+def _marker_cell(name: str) -> str:
+    """The cell name a marker's name ends with (``~scope#<dimension>#<digest>#<cell name>``)."""
+    return name[len(MARKER_PREFIX):].split("#", 2)[2]
+
+
+def _keyed(model) -> dict:
+    """``{type name: {dimension: field name}}`` of the types of ``model`` that declare attribute keys."""
+    if not model:
+        return {}
+    return {name: keys for name, keys in ((name, attribute_keys(entity)) for name, entity in model["entities"].items())
+            if keys}
+
+
+def heal_index(tr, model: Mapping, names) -> int:
+    """Make the markers of every cell of ``names`` (cells written outside a semantic operation) match its record in
+    the transaction ``tr``: a record cell gets the markers its record has and loses those its base record had and it
+    has not; a marker cell is kept only when the record it names has it.  Returns the number of cells written or
+    removed (D119)."""
+    changed = 0
+    for name in names:
+        if name.startswith(MARKER_PREFIX):
+            cell = _marker_cell(name)
+            record = tr.get_mutable(cell)
+            wanted = {name} if record is not None and name in markers(model, record, cell) else set()
+            stale = {name} - wanted
+        else:
+            record, base = tr.get_mutable(name), tr.snapshot_mutable(name)
+            wanted = set() if record is None else markers(model, record, name)
+            stale = (set() if base is None else markers(model, base, name)) - wanted
+        for marker in sorted(stale):
+            if tr.get_mutable(marker) is not None:
+                tr.remove_mutable(marker)
+                changed += 1
+        for marker in sorted(wanted):
+            if tr.get_mutable(marker) is None:
+                tr.new_mutable(marker, MutableObject(_marker_cell(marker)))
+                changed += 1
+    return changed
+
+
+def keep_index(tr, raw, *, installing: bool) -> None:
+    """What the commit of the transaction ``tr`` does to keep the scope index (D119; ``Transaction._keep_scope_index``):
+    when it installs modules whose catalog changes the attribute keys of a type, :func:`rebuild_scope_index` over
+    every stored record, with the audit of the keys logged as a warning for each key some record has no value for;
+    else :func:`heal_index` over ``raw``, the cells it wrote outside a semantic operation.  Nothing when the catalog
+    declares no attribute key."""
+    from . import semantic
+    from .store import read_stored
+    try:
+        model = semantic(tr)._verified()
+    except ProtoNotSupportedError:
+        return                              # no semantic catalog to read: no scope is declared
+    keyed = _keyed(model)
+    if installing and keyed != _keyed(read_stored(tr._objects)[0]):
+        report: dict = {}
+        rebuild_scope_index(tr, model, report=report)
+        for type_name, dimensions in sorted(report.items()):
+            for dimension, entry in sorted(dimensions.items()):
+                if entry["absent"]:
+                    _LOG.warning("The scope key %r of %s (dimension %r): %d of %d stored records have no value, so "
+                                 "a caller bound on %r does not read them (first: %s); give them a value, or declare "
+                                 "absent='shared'", entry["key"], type_name, dimension, entry["absent"],
+                                 entry["records"], dimension, entry["first"])
+        return
+    if keyed and raw:
+        heal_index(tr, model, raw)
 
 
 # -- principals --------------------------------------------------------------------------------------------------------
@@ -285,7 +384,7 @@ def resolve_principal(source, given, *, model: Mapping | None = None) -> Princip
         from .compose import linearization
         scopes = {name: entity["scope"] for name, entity in model["entities"].items() if entity.get("scope")}
         opened = frozenset(name for name in scopes if not is_system_type(name)
-                           and any(n in readable for n in linearization(model, name)))
+                           and (scopes[name].get("shared") or any(n in readable for n in linearization(model, name))))
     return Principal(given, _stored_step(record, "name"), None if kind is MISSING else kind, tuple(roles),
                      frozenset(readable), bindings, keys,
                      answerable if isinstance(answerable, MutableObject) else None, credential, scopes, opened)
@@ -393,12 +492,16 @@ class ScopeView:
 
     def readable(self, type_name) -> bool:
         """Whether a record of ``type_name`` may be read at all: a catalogued type, not of the system module, that
-        declares a scope and that a role of the principal lists (the type or one of its supertypes)."""
+        declares a scope and that is ``shared`` (every caller reads it, D121) or that a role of the principal lists
+        (the type or one of its supertypes)."""
         found = self._readable.get(type_name)
         if found is None:
             entity = self.model["entities"].get(type_name)
-            if entity is None or is_system_type(type_name) or self.scope_of(type_name) is None:
+            scope = None if entity is None or is_system_type(type_name) else self.scope_of(type_name)
+            if scope is None:
                 found = False
+            elif scope.get("shared"):
+                found = True                # a type every caller may read: no role needs to list it (D121)
             elif self.principal.opened is not None:
                 found = type_name in self.principal.opened
             else:
@@ -527,7 +630,12 @@ class ScopeView:
 
 def _names_from(source, start: str):
     """The cell names of ``source`` that start with ``start``, in name order: an ordered range of the version's names
-    (a snapshot), or of the names a transaction sees."""
+    (a snapshot), or of the names a transaction sees, read as a range with its own precondition (D120: a concurrent
+    creation or removal of a cell in the range conflicts, one elsewhere does not)."""
+    ranged = getattr(source, "mutable_names_with_prefix", None)
+    if ranged is not None:
+        yield from ranged(start)
+        return
     iterate = getattr(source, "iter_mutable_names", None)
     if iterate is not None:
         for name in iterate(after=start[:-1]):

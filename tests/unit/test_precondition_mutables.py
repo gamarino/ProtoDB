@@ -82,6 +82,47 @@ def test_mutable_names_conflicts_on_concurrent_create(db):
     assert e.value.unit == Unit(UnitKind.CELL_NAMES)
 
 
+def _prefixed(db):
+    """Cells ``a#1``, ``a#2`` and ``b#1``; a transaction that read the names starting with ``a#`` and writes a root."""
+    db.run(lambda tr: [tr.new_mutable(name, 0) for name in ("a#1", "a#2", "b#1")])
+    reader = db.new_transaction()
+    assert reader.mutable_names_with_prefix("a#") == ["a#1", "a#2"]
+    reader.set_root_object("r", 1)
+    return reader
+
+
+@pytest.mark.parametrize("change", [lambda tr: tr.new_mutable("a#3", 1), lambda tr: tr.remove_mutable("a#2")])
+def test_a_prefix_read_conflicts_on_a_creation_or_removal_in_its_range(db, change):
+    reader = _prefixed(db)
+    db.run(change)
+    with pytest.raises(ProtoConflictError) as e:
+        reader.commit()
+    assert e.value.unit == Unit(UnitKind.CELL_PREFIX, key="a#")
+
+
+@pytest.mark.parametrize("change", [lambda tr: tr.new_mutable("b#2", 1), lambda tr: tr.new_mutable("a", 1),
+                                    lambda tr: tr.new_mutable("a$", 1), lambda tr: tr.set_mutable("a#1", 5),
+                                    lambda tr: tr.remove_mutable("b#1")])
+def test_a_prefix_read_does_not_conflict_outside_its_range_nor_on_a_value(db, change):
+    """D120: the range of a prefix read is its own unit; ``mutable_names`` would conflict on every creation."""
+    reader = _prefixed(db)
+    db.run(change)
+    reader.commit()
+    assert db.run(lambda tr: tr.get_root_object("r")) == 1
+
+
+def test_a_prefix_read_sees_the_transactions_own_writes(db):
+    db.run(lambda tr: [tr.new_mutable(name, 0) for name in ("a#1", "a#2")])
+    tr = db.new_transaction()
+    try:
+        tr.new_mutable("a#0", 1)
+        tr.remove_mutable("a#2")
+        assert tr.mutable_names_with_prefix("a#") == ["a#0", "a#1"]
+        assert tr.mutable_names_with_prefix("a#1") == ["a#1"]          # the prefix itself is a name
+    finally:
+        tr.abort()
+
+
 def test_mutable_names_no_conflict_on_value_change(db):
     db.run(lambda tr: tr.new_mutable("c", 0))
     a, b = db.new_transaction(), db.new_transaction()

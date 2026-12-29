@@ -613,6 +613,7 @@ class SemanticSession:
         none) and what the statements say in it (:func:`~proto_db.semantic.statements.view`)."""
         model = self._verified()
         stored, own = self._statement_items()
+        stored, own = self._in_slice(stored, own)
         if qualifiers is None or (isinstance(qualifiers, Mapping) and not qualifiers):
             return model, _statements.view(stored + own)
         if not isinstance(qualifiers, Mapping) or any(type(key) is not str or not key for key in qualifiers):
@@ -1078,6 +1079,39 @@ class SemanticSession:
         root, own = self._statements_source()
         return _statements.statement_items(root), own
 
+    def _in_slice(self, stored: list, own: list) -> tuple:
+        """``(stored, own)`` (the stored and the pending statement items) as a scoped session reads them (D118): without the ``rule_exception`` statements
+        that exempt a record out of the principal's scope, and without every statement of their supersession chains
+        (a proposal, its acceptance, a replacement, a retraction), so neither an exemption nor its trace says that a
+        record of another slice exists.  Unchanged in an unscoped session, and when no exception names a hidden
+        record."""
+        items = stored + own
+        if self._principal is None or not any(item["kind"] == "rule_exception" for item in items):
+            return stored, own
+        view = self._scope_view(self._verified())
+        hidden = set()
+        for item in items:
+            if item["kind"] != "rule_exception" or item.get("value") is None:
+                continue
+            value = _statements.plain(item["value"])
+            if not (isinstance(value, (list, tuple)) and value and isinstance(value[0], str)
+                    and view.visible_cell(value[0])):
+                hidden.add(item["id"])
+        if not hidden:
+            return stored, own
+        neighbours: dict = {}
+        for item in items:
+            if item.get("supersedes") is not None:
+                neighbours.setdefault(item["id"], []).append(item["supersedes"])
+                neighbours.setdefault(item["supersedes"], []).append(item["id"])
+        pending = list(hidden)
+        while pending:          # the whole chain of each hidden exemption, each edge followed once
+            for other in neighbours.get(pending.pop(), ()):
+                if other not in hidden:
+                    hidden.add(other)
+                    pending.append(other)
+        return [item for item in stored if item["id"] not in hidden], [item for item in own if item["id"] not in hidden]
+
     def _statements_source(self) -> tuple:
         """``(the __semanticStatements value or None, this transaction's pending items)`` of the source's version,
         read without entering a read set; a snapshot has no pending ones."""
@@ -1298,6 +1332,7 @@ class SemanticSession:
         but ``ext`` (an absent field is ``None``, ``qualifiers`` an empty dict, ``evidence`` an empty list).
         ``subject``, ``kind`` and ``status`` keep only the statements with those values."""
         stored, own = self._statement_items()
+        stored, own = self._in_slice(stored, own)
         out = []
         for item in sorted(stored, key=_statements._order) + own:
             if ((subject is None or item["subject"] == subject) and (kind is None or item["kind"] == kind)

@@ -149,11 +149,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import bisect
 import contextlib
 import contextvars
 import datetime
 import functools
+import heapq
 import inspect
+import itertools
 import json
 import logging
 import uuid
@@ -840,9 +843,11 @@ def _names(snapshot, kind: str, after):
     return names() if after is None else names(after=after)
 
 
-def _page(snapshot, kinds, start, keep, limit: int) -> tuple:
+def _page(snapshot, kinds, start, keep, limit: int, names=None) -> tuple:
     """``({kind: names}, continuation or None)``: the next names after ``start`` that ``keep(kind, name)``
-    accepts, at most ``limit`` in all, roots before cells."""
+    accepts, at most ``limit`` in all, roots before cells.  ``names(kind, after)`` gives the candidates in name order
+    (default: every name of the version, :func:`_names`)."""
+    names = (lambda kind, after: _names(snapshot, kind, after)) if names is None else names
     out, last, given = {kind: [] for kind in kinds}, None, 0
     started = start is None
     for kind in kinds:
@@ -850,7 +855,7 @@ def _page(snapshot, kinds, start, keep, limit: int) -> tuple:
             continue
         after = None if started else start[1]
         started = True
-        for name in _names(snapshot, kind, after):
+        for name in names(kind, after):
             if not keep(kind, name):
                 continue
             if given == limit:
@@ -899,19 +904,47 @@ def list_entities(db, filter: str | None = None, *, limit: int = LIST_LIMIT, aft
     listed = session.list_entities(filter)
     types = {entity["type_name"] for entity in listed}
 
-    view = session._scope_view(session._verified())
+    model = session._verified()
+    view = session._scope_view(model)
 
     def keep(kind: str, name: str) -> bool:
         return _cell_type(name) in types and (view is None or view.visible_cell(name))
 
     def cells() -> dict:
-        page, token = _page(snapshot, ("cell",), start, keep, limit)
+        names = None if view is None else (lambda kind, after: _scoped_names(snapshot, model, view, types, after))
+        page, token = _page(snapshot, ("cell",), start, keep, limit, names)
         by_type: dict = {}
         for name in page["cell"]:
             by_type.setdefault(_cell_type(name), []).append(name)
         return {"entities": [{**to_json(entity), "cells": by_type.get(entity["type_name"], [])} for entity in listed],
                 "next": token}
     return scrubbed("list_entities", cells, log=_LOG)
+
+
+def _scoped_names(snapshot, model: Mapping, view, types, after):
+    """The candidate cell names of a scoped listing of ``types`` after ``after``, in name order (D118): each type's
+    cells as its scoped extent is served (:meth:`~proto_db.semantic.scopes.ScopeView.served`: the inverse of a role
+    key or the scope index), or the range of the type's own cell names when its extent is served by a scan.  So a page
+    costs what the caller may see, never a pass over every cell of the version; the caller still keeps each name only
+    when its record is visible (``keep``)."""
+    from ..semantic.migrations import _family
+    streams = []
+    for type_name in sorted(types):
+        prefix = f"{type_name}#"
+        _, kinds = _family(model, type_name)
+        served, _ = view.served(type_name, kinds, (type_name,))
+        if served is not None:
+            streams.append(served[bisect.bisect_right(served, after):] if after is not None else served)
+        elif after is not None and after >= prefix:
+            streams.append(itertools.takewhile(lambda name, prefix=prefix: name.startswith(prefix),
+                                               snapshot.iter_mutable_names(after=after)))
+        else:
+            streams.append(_scopes._names_from(snapshot, prefix))
+    seen = None
+    for name in heapq.merge(*streams):
+        if name != seen:
+            seen = name
+            yield name
 
 
 @_boundary("describe")
@@ -1335,13 +1368,20 @@ def _authenticated_entry(snapshot, item: Mapping, attribution):
     found = item.get("authenticated")
     if not found:
         return None
-    record = snapshot.get_mutable(found["principal"])
-    name = getattr(record, "name", None) if record is not None else None
-    declared = (attribution or {}).get("agent")
+    caller = _caller()
+    if caller is not None and caller.handle.name != found["principal"]:
+        # A scoped caller reads no principal but itself (the system module, D116): the cells the statement stores
+        # are shown; the name, the comparison with it and the credential's identifier are not (D118).
+        name = mismatch = credential = None
+    else:
+        credential = found.get("credential")
+        record = snapshot.get_mutable(found["principal"])
+        name = getattr(record, "name", None) if record is not None else None
+        declared = (attribution or {}).get("agent")
+        mismatch = declared is not None and declared != name
     return {"principal": {"cell": found["principal"]}, "name": name,
             "answerable": {"cell": found["answerable"]} if found.get("answerable") else None,
-            "credential": found.get("credential"),
-            "agent_mismatch": declared is not None and declared != name}
+            "credential": credential, "agent_mismatch": mismatch}
 
 
 def _history_entry(item: Mapping, by_id: Mapping, closers: Mapping, current: set, attribution,
@@ -1596,6 +1636,12 @@ def check_answerable(db, terms: list, *, raw: bool = False, baseline: bool = Fal
         return scrubbed("check_answerable", _answerable, snapshot, None, None, terms, log=_LOG)
     session = _semantic(snapshot)
     model = _verified_catalog(session, "check_answerable")
+    view = session._scope_view(model)
+    if view is not None:
+        # A scoped caller's vocabulary is the types it may read (D118): a question about a type no role of it opens is
+        # not answerable for this caller, and is said so.
+        model = {**model, "entities": {name: entity for name, entity in model["entities"].items()
+                                       if view.readable(name)}}
     return scrubbed("check_answerable", lambda: _answerable(snapshot, model, session.statement_view(), terms,
                                                             grounding=not baseline), log=_LOG)
 

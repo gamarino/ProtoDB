@@ -120,8 +120,8 @@ def test_units_are_frozen_values():
     with pytest.raises(AttributeError):
         u.key = 4
     assert {k.name for k in UnitKind} == {
-        "ROOT", "ROOT_PRESENCE", "ROOT_NAMES", "CELL", "CELL_NAMES", "KEY", "ELEMENT", "COUNT", "RECORDS",
-        "POSITION", "WHOLE", "INDEX_DEFS", "INDEX_GROUP", "RANGE"}
+        "ROOT", "ROOT_PRESENCE", "ROOT_NAMES", "CELL", "CELL_NAMES", "CELL_PREFIX", "KEY", "ELEMENT", "COUNT",
+        "RECORDS", "POSITION", "WHOLE", "INDEX_DEFS", "INDEX_GROUP", "RANGE"}
 
 
 def test_concurrent_records_lose_nothing():
