@@ -224,7 +224,7 @@ class _Planner:
                            for reason in (getattr(index, "unsupported_reason", lambda t: None)(term),) if reason]
                 if reasons:
                     raise ProtoNotSupportedError(
-                        f"No index supports the 'near[]' term in {conjuncts[i]!r}: {'; '.join(reasons)} (D156)")
+                        f"No index supports the 'near[]' term in {conjuncts[i]!r}: {'; '.join(reasons)}")
                 raise ProtoNotSupportedError(
                     f"No index supports the 'near[]' term in {conjuncts[i]!r}, and a 'near[]' term cannot be "
                     f"evaluated by a filter; add a vector index on its path")

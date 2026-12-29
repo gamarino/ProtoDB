@@ -142,7 +142,7 @@ except ProtoValidationError as error:
 _expect("""
 603 deals | 600 valid vectors | 3 invalid
 ever returned: set()
-ProtoNotSupportedError: the vector index 'by_meaning' on vec holds vectors of dimension 8, and the query vector has 2 numbers (D156)
+ProtoNotSupportedError: the vector index 'by_meaning' on vec holds vectors of dimension 8, and the query vector has 2 numbers
 ProtoValidationError: The query vector of the 'near[]' term on vec is all zeros
 """)
 
