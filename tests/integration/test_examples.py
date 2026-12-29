@@ -110,6 +110,8 @@ def test_a_script_that_leaves_its_directory_is_seen(tmp_path):
         os.rmdir(others)
 
 
+# Every tutorial script, twice: longer than the suite's default of 300 s per test since page 17a (W10).
+@pytest.mark.timeout(900)
 def test_tutorial_scripts_share_one_directory(tmp_path):
     """All the scripts, run twice from ONE directory, as a reader runs them from a checkout: none may depend on
     a fresh directory, collide with another's files, or leave anything behind, neither in the directory it ran
