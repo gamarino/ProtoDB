@@ -222,9 +222,11 @@ def check_commit(tr) -> list:
     ``audited`` rules those entities violate (:func:`proto_db.semantic.rules.commit_reports`, without the version),
     which never refuse the commit and record no precondition beyond what the cardinality check reads (D77)."""
     from . import rules
-    from .migrations import audit_transaction, check_installed, check_reaudited, check_tightened
+    from .migrations import (audit_transaction, check_installed, check_reaudited, check_tightened,
+                             recompute_converted_aggregates)
     from .session import SemanticSession
     reaudited = audit_transaction(SemanticSession(tr))
+    recompute_converted_aggregates(SemanticSession(tr))    # D152: its writes are checked below with the others
     names = tr.semantic_touched()
     touched = {}
     for name in names:

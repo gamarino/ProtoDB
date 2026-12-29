@@ -669,11 +669,13 @@ other way round.
   records by is refused at declaration. A backfill batch is a commit like any other, so a writer, or a second
   backfill, that changes an entity the batch read makes one of them conflict and run again. Completing it never
   rewrites history: an old snapshot still holds the old shape.
-- **A maintained aggregate does not follow a conversion.** Its stored total was summed from the old values, and
-  neither the conversion nor the backfill recomputes it. A `change_type` whose conversion changes the value, not
-  only its kind (cents to units, say), leaves every maintained total over the field wrong; a query of the same sum
-  shows the difference (chapter 3). For such a field, convert only the kind, or declare a new field and a new
-  aggregate, which its install computes from the stored entities (chapter 6).
+- **Accepting a conversion rewrites the maintained totals over it.** A maintained aggregate (chapter 3) is moved by
+  deltas, and a conversion changes every member's value at once without writing one. So the commit that accepts a
+  `change_type` (or another migration that converts records) recomputes, from the members, every maintained
+  aggregate over the converted type, and writes each owner whose total changed (decision D152): a conversion from
+  cents to units leaves no total in cents. Like the audit of the conversion, it reads the type's entities in that
+  commit, so on a large type the acceptance costs a scan of the owners and their members, and conflicts with a
+  writer that changes one of them meanwhile; the retry recomputes.
 - **Retiring is not erasing.** A retired value disappears from current reads, and stays in every earlier version,
   where the as-of reads of chapter 7 find it.
 - **A dry run previews a proposed migration, nothing else.** The other writes of this chapter (a reclassification, a

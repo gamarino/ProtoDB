@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every version refused to open. It now forces the segment data and the new root file before the rename, and leaves
   only the rename unforced: a power loss can lose the latest commits, and the space opens at the commit before them.
   It still costs two syncs per commit. `"fsync"` and `"none"` are unchanged.
+- Accepting a `change_type` (or another migration that converts records) recomputes the maintained aggregates over
+  the converted type (decision D152). A conversion that changed the values (grams to kilograms) left every
+  maintained total over the field summed from the old values, the backfill included, and later deltas moved it in
+  the new unit. The accepting commit now computes each such aggregate from its members under the new composition and
+  writes the owners whose total changed, reading them through the transaction, so a concurrent change conflicts and
+  the retry recomputes.
 - A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
   number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
   for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,

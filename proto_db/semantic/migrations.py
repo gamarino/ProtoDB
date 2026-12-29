@@ -2461,6 +2461,83 @@ def conversion_failures(session, target: Mapping, records, model: Mapping) -> li
     return failures
 
 
+def recompute_converted_aggregates(session) -> None:
+    """At commit (:func:`proto_db.semantic.constraints.check_commit`, after :func:`audit_transaction`; D152): the
+    stored maintained aggregates over the members of a type whose conversion this transaction accepts for the first
+    time (:func:`_converts_fallibly`: a ``change_type``, ``attribute_to_role``, ``relation_to_relationship`` or
+    ``promote_note``) are recomputed from their members under the final composition, and every owner whose stored
+    value differs is written with the recomputed one.
+
+    A maintained aggregate is moved by deltas, each the difference of a member's contribution read through the
+    composition of its writer (spec section 10), so a total summed from the old values would otherwise stay what it
+    was: a conversion changes every member's contribution at once and writes none of them, and a backfill, which
+    converts a record to the value it already read as, moves nothing.  As in the audit, the owners are found in a
+    snapshot of the version read, then their cell names and cells, and the members each computation reads, are read
+    through the transaction, so a concurrent change of an owner or a member conflicts the commit and the retry
+    recomputes (P5); a write after the commit holds ``__semanticCatalog``, which this commit rewrites.  An owner that
+    stores no value of the aggregate (one a later module added) already reads as computed, and is left so.  Each
+    write is an ordinary write of the owner: the aggregates the owner contributes to move along its inverses."""
+    from .compose import subtypes
+    from .entities import _number, _stored_step
+    from .rules import _read_through, _unrecorded
+    transaction = session._transaction()
+    if not transaction._statements_change:
+        return
+    final = session._verified()
+    if final is None:
+        return
+    _, own = session._statement_items()
+    entities = final["entities"]
+    converted = set()
+    for item in own:
+        if _converts_fallibly(item):
+            type_name = subject_type(entities, item["subject"])
+            if type_name is not None:
+                converted |= subtypes(final, type_name) | {type_name}
+    if not converted:
+        return
+    owners = {}                         # owner type -> names of its maintained aggregates over a converted member
+    for type_name, entity in entities.items():
+        for element in entity.get("attributes", ()):
+            if element.get("kind") != "computed_stored":
+                continue
+            over = next((e for e in [*entity.get("attributes", ()), *entity.get("roles", ())]
+                         if e.get("name") == element["expression"]["ast"][1]), None)
+            target = None if over is None else over.get("target")
+            if target is not None and converted & (subtypes(final, target) | {target}):
+                owners.setdefault(type_name, set()).add(element["name"])
+    if not owners:
+        return
+    snapshot = _unrecorded(session)._source
+    cells, names = {}, set()
+    for type_name in owners:
+        found_names, records = family_records(final, type_name, snapshot)
+        names.update(found_names)
+        for name, record in records:
+            cells.setdefault(name, type(record).__type_name__)
+    _read_through(transaction, sorted(names))
+    operations = session._operations()
+    with transaction.semantic_operation():
+        for name in sorted(cells):
+            if transaction.get_mutable(name) is None:
+                continue                # removed by this transaction
+            handle = MutableObject(name)
+            record, type_name = operations.record(handle, "The recomputation of a converted aggregate")
+            wanted = owners.get(type_name, ())
+            changes = {}
+            for aggregate in sorted(wanted):
+                tree = operations.schema.element(type_name, aggregate)["expression"]["ast"]
+                stored = _stored_step(record, aggregate)
+                if stored is MISSING:
+                    continue            # absent: it reads as computed from the members
+                fresh = _number(tree[0], operations._evaluate(tree, record))
+                fresh = 0 if fresh is MISSING else fresh
+                if fresh != stored:         # 2000 and Decimal("2000") read alike: in the aggregate's kind
+                    changes[aggregate] = fresh
+            if changes:
+                operations._write(handle, record, record.with_(**changes))
+
+
 class Reaudited(NamedTuple):
     """What :func:`audit_transaction` audited over the stored data, for the commit to check on the transaction's own
     writes (:func:`check_reaudited`): ``rules`` (``(type name, constraint)``) and ``value_types`` (``(type name,
