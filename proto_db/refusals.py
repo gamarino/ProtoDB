@@ -16,8 +16,8 @@ Every refusal that can reach an agent carries, beside its prose message and its 
 "values", "retry"}``.  A declared rule's refusal (``ProtoConstraintError``) fills ``rule`` with the rule's name and
 ``entity`` and ``values`` with what it read; any other refusal fills them only where its raise gave them.
 
-The prefix ``intent.`` is kept for the intents agents apply (a later step of the agent-ready work); no code here uses it
-yet.  ``scope.`` is the scope rule's (W1a, D116), ``budget.`` what one call may cost (W7, D123).
+``scope.`` is the scope rule's (W1a, D116), ``budget.`` what one call may cost (W7, D123) and ``intent.`` the intents
+applied as a principal, the requests a person decides and the idempotency keys (step 2, W4; D139 to D141).
 """
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ __all__ = ["Refusal", "REFUSALS", "RETRIES", "RESERVED_PREFIXES", "REFUSAL_ATTRI
 
 #: What a caller may do after a refusal.
 RETRIES = ("never", "after_change", "later")
-#: The code prefixes kept for the later steps (intents applied by agents); ``budget.`` is in use since D123.
-RESERVED_PREFIXES = ("intent.",)
+#: The code prefixes kept for later steps: none since W4 took ``intent.`` (D139); ``budget.`` is in use since D123.
+RESERVED_PREFIXES = ()
 #: The attribute of an exception that holds what :func:`refused` marked on it.
 REFUSAL_ATTRIBUTE = "proto_refusal"
 
@@ -144,6 +144,10 @@ REFUSALS: dict = {
         _CHANGE),
     "rule.requires": Refusal(
         "The intent's precondition does not hold on this record now; describe states what it requires.", _CHANGE),
+    "rule.promotion_refused": Refusal(
+        "Stored entities break what the promotion would make structural (an audit names them): give them conforming "
+        "values, or resolve the exceptions in force in an earlier commit, then promote again; a dry run says whether "
+        "it would commit.", _CHANGE),
     "rule.violated": Refusal(
         "A declared rule refused the change; describe states the rule named in 'rule'.", _CHANGE),
     # -- the agent server -------------------------------------------------------------------------------------------
@@ -189,6 +193,34 @@ REFUSALS: dict = {
     "attribution.authenticated_field": Refusal(
         "Leave out principal, answerable and credential: the engine sets them from the principal of the session.",
         _CHANGE),
+    # -- intents applied as a principal, requests and idempotency keys (step 2, W4; D139 to D141) ------------------
+    "intent.unavailable": Refusal(
+        "intents lists, for an entity this caller reads, the intents it may apply there; list_entities and query give "
+        "the entities it reads.", _CHANGE),
+    "intent.unknown": Refusal(
+        "describe lists the intents the type declares, and intents those this caller may apply.", _CHANGE),
+    "intent.reserved_to_people": Refusal(
+        "This intent is applied by people only: ask the person you answer to, or propose another way.", _NEVER),
+    "intent.propose_only": Refusal(
+        "Request the intent instead (apply_intent records a request for an intent declared propose); a person "
+        "accepts or refuses it.", _CHANGE),
+    "intent.arguments": Refusal(
+        "Pass every parameter the intent declares (intents and describe list them), and no other, each a value of "
+        "its kind.", _CHANGE),
+    "intent.idempotency_mismatch": Refusal(
+        "An idempotency key names one call: use a new key for another target, intent or arguments, or repeat the "
+        "first call unchanged to read its answer.", _CHANGE),
+    "intent.principal_required": Refusal(
+        "Intents are applied as an authenticated principal: connect with a key whose principal's roles open the "
+        "intent.", _NEVER),
+    "intent.request_unknown": Refusal(
+        "Name a request that exists: the list of requests gives them (intent_requests for an agent, "
+        "proto_db.semantic.intents.requests in Python).", _CHANGE),
+    "intent.request_closed": Refusal(
+        "A request is decided once: it was already accepted or refused, and the list of requests shows the "
+        "decision.", _NEVER),
+    "intent.person_required": Refusal(
+        "A request is accepted or refused by a person: decide it as a principal of kind person.", _NEVER),
     # -- what one call may cost (W7; D123) ------------------------------------------------------------------------
     "budget.exceeded": Refusal(
         "The call reached more records, or ran longer, than one call may: narrow it (a 'where', a 'limit', a smaller "

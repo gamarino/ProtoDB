@@ -16,6 +16,7 @@ from decimal import Decimal
 import pytest
 
 from proto_db.errors import ProtoConstraintError, ProtoValidationError
+from proto_db.refusals import REFUSALS, refusal
 from proto_db.semantic import rules, semantic
 from proto_db.storage.memory import MemoryStorage
 from proto_db.transactions import ObjectSpace
@@ -71,14 +72,18 @@ def constraint(db, type_name: str, name: str) -> dict:
 
 def test_promotion_is_refused_while_a_violation_exists(db, cells):
     zero_priced(db, 1)
-    with pytest.raises(ProtoValidationError, match="1 violator"):
+    with pytest.raises(ProtoValidationError, match="1 violator") as caught:
         db.run(lambda tr: semantic(tr).promote("acme.catalog.Product.positive_price", reason="clean"), attribution=ann)
+    assert refusal(caught.value)["code"] == "rule.promotion_refused"          # its own code and hint (D142)
+    assert refusal(caught.value)["rule"] == "acme.catalog.Product.positive_price"
+    assert refusal(caught.value)["hint"] == REFUSALS["rule.promotion_refused"].hint
 
 
 def test_promotion_is_refused_while_an_exception_is_in_force(db, cells):
     accepted(db, "rule_exception", "acme.catalog.Product.positive_price", (cells["widget"].name, "legacy"))
-    with pytest.raises(ProtoValidationError, match="1 exception"):
+    with pytest.raises(ProtoValidationError, match="1 exception") as caught:
         db.run(lambda tr: semantic(tr).promote("acme.catalog.Product.positive_price", reason="clean"), attribution=ann)
+    assert refusal(caught.value)["code"] == "rule.promotion_refused"
 
 
 def test_after_promotion_the_rule_refuses_commits(db, cells):

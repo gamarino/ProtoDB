@@ -329,6 +329,10 @@ class Principal(NamedTuple):
     #: they then govern a read of any version, ``as_of`` included.  ``None``: the catalog of the version read governs.
     scopes: Mapping | None = None
     opened: frozenset | None = None
+    #: Every intent its roles list (``Type.intent``; D139), and per role, in the order of ``roles``, the intents it
+    #: lists.
+    intents: frozenset = frozenset()
+    role_intents: tuple = ()
 
 
 def _handles(value) -> list:
@@ -361,7 +365,7 @@ def resolve_principal(source, given, *, model: Mapping | None = None) -> Princip
     if record is None or getattr(type(record), "__type_name__", None) != PRINCIPAL_TYPE:
         raise _refuse("scope.unknown_principal", "The handle given as a principal names no proto.Principal in the "
                                                  "version read")
-    roles, readable = [], set()
+    roles, readable, role_intents, intents = [], set(), [], set()
     for handle in _handles(_stored_step(record, "roles")):
         role = source.get_mutable(handle.name)
         if role is None:
@@ -370,6 +374,10 @@ def resolve_principal(source, given, *, model: Mapping | None = None) -> Princip
         listed = tuple(name for name in (() if listed in (MISSING, None) else listed) if isinstance(name, str))
         roles.append((_stored_step(role, "name"), listed))
         readable.update(listed)
+        opened = _stored_step(role, "intents")
+        opened = tuple(name for name in (() if opened in (MISSING, None) else opened) if isinstance(name, str))
+        role_intents.append(opened)
+        intents.update(opened)
     stored = _stored_step(record, "bindings")
     bindings, keys = {}, {}
     if isinstance(stored, Mapping):
@@ -387,13 +395,18 @@ def resolve_principal(source, given, *, model: Mapping | None = None) -> Princip
                            and (scopes[name].get("shared") or any(n in readable for n in linearization(model, name))))
     return Principal(given, _stored_step(record, "name"), None if kind is MISSING else kind, tuple(roles),
                      frozenset(readable), bindings, keys,
-                     answerable if isinstance(answerable, MutableObject) else None, credential, scopes, opened)
+                     answerable if isinstance(answerable, MutableObject) else None, credential, scopes, opened,
+                     frozenset(intents), tuple(role_intents))
 
 
-def create_role(session, name: str, readable) -> MutableObject:
+def create_role(session, name: str, readable, *, intents=()) -> MutableObject:
     """Create, through the unscoped ``session`` over a transaction, the role ``name`` that reads the types
-    ``readable`` (type names; each with its subtypes), and return its handle."""
-    return session.create(ROLE_TYPE, name=name, readable=list(readable))
+    ``readable`` (type names; each with its subtypes) and applies the intents ``intents`` (``Type.intent``, each
+    with the subtypes of ``Type``; D139), and return its handle."""
+    fields = {"name": name, "readable": list(readable)}
+    if intents:
+        fields["intents"] = list(intents)
+    return session.create(ROLE_TYPE, **fields)
 
 
 def create_principal(session, name: str, *, kind: str, roles=(), bindings: Mapping | None = None,
@@ -509,6 +522,15 @@ class ScopeView:
                 found = any(name in self.principal.readable for name in linearization(self.model, type_name))
             self._readable[type_name] = found
         return found
+
+    def granted(self, type_name: str, intent: str) -> bool:
+        """Whether a role of the principal opens the intent ``intent`` on records of ``type_name``: it lists
+        ``T.intent`` for ``type_name`` or one of its supertypes (D139).  Opening an intent never opens the type: the
+        target must also be visible (:meth:`visible`)."""
+        if not self.principal.intents:
+            return False
+        from .compose import linearization
+        return any(f"{name}.{intent}" in self.principal.intents for name in linearization(self.model, type_name))
 
     def scope_of(self, type_name):
         """The scope that governs records of ``type_name``: today's declaration when the principal carries it, else the

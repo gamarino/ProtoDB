@@ -3208,6 +3208,9 @@ class Transaction:
         # changes with their index keys, R24), computed at commit before the space root is taken.
         self._prepared: dict = {}
         self._mwrites: dict = {}        # mutable name -> value or REMOVED
+        # Mutable name -> the field of its written record that the build sets to the version the commit produces
+        # (stamp_version; D141: an idempotency key, an intent request and its decision record their version).
+        self._stamped: dict = {}
         # The runtime registry (proto_db.registry): modules to add at commit (name -> depends, in
         # install order), catalog objects to add (registry name -> DBObject), the names whose new
         # catalog object was handed to the application, and the module list the installs were
@@ -4561,6 +4564,25 @@ class Transaction:
         if self._principal_given is not None:
             _ = self.principal      # resolved while the transaction reads (W5, D117): its record is a precondition
 
+    def stamp_version(self, name: str, field: str = "version") -> None:
+        """Make the build write the record this transaction writes in the cell ``name`` with ``field`` set to the
+        version the commit produces (D141): what a record of the version that committed it needs, since that version
+        is decided only under the space root, after the transaction's own code ran (a merged commit lands on a later
+        root than it read).  The record is a ``DBObject`` written in this transaction; the stamp is applied in the
+        build (``with_``), never seen by the transaction's own reads, and a dry run's in-memory build applies it too
+        (nothing is saved).  The cell's other preconditions are unchanged: a concurrent creation of the same name
+        still conflicts."""
+        _check_name(name, "mutable")
+        if not isinstance(field, str) or not field:
+            raise ProtoValidationError("stamp_version takes the name of the field to stamp, a non-empty str")
+        with self._lock:
+            self._check_active()
+            value = self._mwrites.get(name)
+            if value is None or value is _REMOVED or not isinstance(value, DBObject):
+                raise ProtoValidationError(f"stamp_version stamps a record this transaction writes in {name!r}; it "
+                                           f"writes none there")
+            self._stamped[name] = field
+
     @property
     def dry_run(self) -> bool:
         """Whether this is the transaction of a dry run (:meth:`Database.dry_run`): it is never committed, and its
@@ -5046,8 +5068,11 @@ class Transaction:
         elif COMMIT_REPORT_ROOT not in self._writes and current_objects.has(COMMIT_REPORT_ROOT):
             # D77: the commit report describes the commit that wrote the version; a commit without one drops it.
             objects = objects.remove_at(COMMIT_REPORT_ROOT)
+        stamped = self._stamped
         for name, value in self._mwrites.items():
             if value is not _REMOVED:
+                if stamped and name in stamped and isinstance(value, DBObject):
+                    value = value.with_(**{stamped[name]: db_root.version + 1})    # D141
                 mutables = mutables.set_at(name, value)
             elif mutables.has(name):
                 mutables = mutables.remove_at(name)

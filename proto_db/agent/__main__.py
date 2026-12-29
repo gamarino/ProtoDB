@@ -11,8 +11,10 @@ UTF-8 bytes of the JSON arguments and of the answer): the agent experiment's cos
 ``trust`` its answer stated and the ``version`` it read, which ``python -m proto_db.agent.evaluate`` re-runs and
 reports.
 
-The only write is ``propose``; the server attributes every proposal to ``--agent-name`` acting ``--on-behalf-of``
-someone (defaults ``mcp-agent`` and ``operator``), which the agent cannot change: it never accepts.
+The model write is ``propose``; the server attributes every proposal to ``--agent-name`` acting ``--on-behalf-of``
+someone (defaults ``mcp-agent`` and ``operator``), which the agent cannot change: it never accepts.  A server that
+reads as a principal also offers ``intents`` and ``intent_requests`` and, unless read-only, ``apply_intent``, the one
+business write: an intent the principal's roles open, applied in its slice (D139 to D141).
 ``--max-open-proposals N`` bounds the open proposals that attribution may hold (default 100,
 ``proto_db.agent.operations.OPEN_PROPOSALS_LIMIT``): one more is refused until a person accepts or withdraws one.
 
@@ -85,7 +87,7 @@ def main(argv=None) -> int:
                         "key reads as (its roles and bindings decide what it reads); without it such a request is "
                         "refused")
     parser.add_argument("--allow-propose", action="store_true", help="with --http, open the space writable and offer "
-                        "propose to a principal's key (refused with --anonymous)")
+                        "propose and apply_intent to a principal's key (refused with --anonymous)")
     parser.add_argument("--budget-records", type=int, metavar="N", help="the records the evaluation of one call may "
                         "visit (0: unlimited)")
     parser.add_argument("--budget-seconds", type=float, metavar="S", help="the seconds the evaluation of one call may "

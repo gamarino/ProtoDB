@@ -22,6 +22,10 @@ Every answer is JSON-ready (:func:`to_json`).  This module imports no third-part
   planner where it can answer it exactly and is a residual otherwise, and ``version`` is the version read,
   ``{"number", "ref"}`` (F23; ``as_of`` takes that ``ref``).  The tree's shape is checked by the engine's
   own check (:func:`~proto_db.semantic.entities.check_query`).
+- :func:`intents`, :func:`apply_intent` and :func:`intent_requests` (W4, D139 to D141), for a caller with a
+  principal: the intents of an entity it reads and whether each applies now, the one business write (an intent its
+  roles open, applied in its slice, or requested from a person; with ``dry_run`` and an idempotency key), and its own
+  requests.
 - :func:`history` gives the statements about an element over time (what each did, its content, who proposed and who
   decided, the version of each), screened as ``describe`` and ``query`` screen; ``describe`` takes ``as_of`` to read
   the model as an earlier version declared it (Task 22i, D95).
@@ -186,7 +190,8 @@ from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
 __all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
-           "history", "whoami", "to_json", "from_json", "snapshot_of", "version_of", "refusal"]
+           "history", "whoami", "intents", "apply_intent", "intent_requests", "to_json", "from_json", "snapshot_of",
+           "version_of", "refusal"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -334,7 +339,8 @@ def _scoped_refusal(shape: dict, db, principal) -> dict:
         # A record out of the slice: neither its cell, nor what the rule read of it, nor the message built from
         # those values is shown (the same answer as a refusal that names no record).
         return {**shape, "entity": None, "values": None,
-                "message": "A rule refused the call over a record this caller does not read"}
+                "message": "A rule refused the call over a record this caller does not read" if shape.get("rule")
+                else "The call was refused over a record this caller does not read"}
 
     def shown(value):
         if isinstance(value, MutableObject):
@@ -1251,6 +1257,232 @@ def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
             f"(a server's --max-open-proposals): a person makes room by accepting a proposal "
             f"or withdrawing it (semantic(tr).withdraw(id, reason=...)); history lists them.  Propose again after "
             f"that, or ask the person to review the queue.")
+
+
+# -- intents (W4; D139 to D141) ------------------------------------------------------------------------------
+
+def _entity_argument(entity, field: str = "entity") -> str:
+    """The cell name an ``entity`` argument names: the name, or ``{"cell": name}`` as answers spell it."""
+    if isinstance(entity, MutableObject):
+        return entity.name
+    if isinstance(entity, Mapping) and set(entity) == {"cell"}:
+        entity = entity["cell"]
+    if not isinstance(entity, str) or not entity:
+        raise _refuse("argument.invalid", f"An entity is named by its cell, as {{\"cell\": name}} or the name, not "
+                                          f"{entity!r}", field=field)
+    return entity
+
+
+def _acting_caller(what: str):
+    """The caller's principal; refused (``intent.principal_required``) for a caller with none."""
+    caller = _caller()
+    if caller is None:
+        raise _refuse("intent.principal_required", f"{what} acts as an authenticated principal, and this caller has "
+                                                   f"none")
+    return caller
+
+
+@_boundary("intents")
+def intents(db, entity) -> dict:
+    """The intents of the type of ``entity`` (a cell, ``{"cell": name}`` or the name) and whether the caller may apply
+    each one there now (W4, D139): ``{"entity": {"cell"}, "type_name", "version", "intents": [{"name", "intent":
+    "Type.name", "meaning", "parameters": [[name, kind]], "agent": "never" | "propose" | "allowed", "applicable",
+    "refusal"}]}``.  ``applicable`` is evaluated on the current record under the caller's roles and scope, in the order
+    ``apply_intent`` checks: a role must open the intent, its ``agent`` mode must not be ``never`` (``propose``:
+    applying it records a request a person decides), and its ``requires`` must hold.  For one that is not applicable,
+    ``refusal`` is the refusal ``apply_intent`` would meet, in the shape of every refusal (the failed ``requires`` with
+    the values it read, inside the caller's slice), so an agent never has to try an intent to learn that it does not
+    apply.  An entity that does not exist and one the caller does not read are refused alike (``intent.unavailable``).
+    Only a caller with a principal applies intents (``intent.principal_required``)."""
+    from ..semantic import intents as _intents
+    cell = _entity_argument(entity)
+    caller = _acting_caller("intents")
+    snapshot = _snapshot(db)
+    session = _semantic(snapshot)
+    _verified_catalog(session, "intents")
+
+    def read() -> dict:
+        type_name, found = _intents.applicability(session, MutableObject(cell))
+        listed = []
+        for element, error in found:
+            listed.append({"name": element["name"], "intent": _intents.intent_name(type_name, element["name"]),
+                           "meaning": element.get("meaning"),
+                           "parameters": [list(pair) for pair in element.get("parameters", ())],
+                           "agent": _intents.mode(element), "applicable": error is None,
+                           "refusal": None if error is None else refusal(error, db=db, principal=caller)})
+        return {"entity": {"cell": cell}, "type_name": type_name, "version": _version(snapshot), "intents": listed}
+    return scrubbed("intents", read, log=_LOG)
+
+
+def _check_apply(intent, arguments, dry_run, idempotency_key) -> dict:
+    if not isinstance(intent, str) or not intent:
+        raise _refuse("argument.invalid", f"An intent is named by a non-empty str, not {intent!r}", field="intent")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, Mapping) or not all(isinstance(key, str) for key in arguments):
+        raise _refuse("argument.invalid", "The arguments of an intent are a map from parameter name to value",
+                      field="arguments")
+    if type(dry_run) is not bool:
+        raise _refuse("argument.invalid", f"dry_run is true or false, not {dry_run!r}", field="dry_run")
+    if idempotency_key is not None and (not isinstance(idempotency_key, str) or not idempotency_key
+                                        or len(idempotency_key) > 256):
+        raise _refuse("argument.invalid", "An idempotency key is a non-empty str of at most 256 characters",
+                      field="idempotency_key")
+    return dict(arguments)
+
+
+def _scope_reader(db, caller):
+    """Whether the caller reads a cell, in the current version (a function of the cell name)."""
+    session = semantic(_snapshot(db), principal=caller)
+    view = session._scope_view(session._verified())
+    return view.visible_cell
+
+
+def _reports(reports: list, visible) -> list:
+    """The commit report ``reports`` as a caller with a principal is served it: each rule's counts (of what the
+    commit wrote, which is in the caller's slice) and the violators it reads."""
+    return [{"rule": report["rule"], "checked": report["checked"], "conforming": report["conforming"],
+             "violators": [{"cell": name} for name in report.get("violators", ()) if visible(name)]}
+            for report in reports]
+
+
+def _replayed(db, found, visible) -> dict:
+    """The answer of a call recorded under an idempotency key (``found``, a ``proto.IdempotencyKey``)."""
+    stored = getattr(found, "answer", None)
+    answer = dict(stored.items()) if stored is not None else {}
+    number = getattr(found, "version", None)
+    snapshot = _numbered(db, number)
+    return {**{key: to_json(value) for key, value in answer.items()}, "version": _version(snapshot),
+            "reports": _reports(semantic(snapshot).commit_report(), visible), "replayed": True}
+
+
+@_boundary("apply_intent")
+def apply_intent(db, entity, intent: str, arguments: Mapping | None = None, *, dry_run: bool = False,
+                 idempotency_key: str | None = None, attribution: Mapping | None = None) -> dict:
+    """Apply the intent ``intent`` to ``entity`` (a cell, ``{"cell": name}`` or the name) with ``arguments`` (by
+    parameter name; typed values as :func:`from_json` reads them), as the caller's principal (W4, D139 to D141), through
+    :meth:`~proto_db.semantic.session.SemanticSession.invoke` of a session opened with it: under its roles, its scope
+    and its authenticated attribution (W5), ``attribution`` (the server's) declared beside it.
+
+    Refused before the intent runs: an entity that does not exist, one the caller does not read, and an intent its
+    roles do not open, alike (``intent.unavailable``); an intent the type does not declare (``intent.unknown``); one
+    declared ``agent="never"`` (``intent.reserved_to_people``); arguments it does not take (``intent.arguments``) or that
+    name an entity the caller does not read (``intent.unavailable``); a ``requires`` that does not hold (``rule.requires``).
+    An intent declared ``propose`` is not applied: a request is recorded (``proto.IntentRequest``) for a person to
+    accept or refuse, and the answer names it.
+
+    Answers ``{"applied", "requested", "intent", "entity", "request", "version", "reports", "idempotency_key",
+    "replayed"}``: ``version`` the version whose commit holds the effect, ``reports`` its commit report (the warned and
+    audited rules the write violated, violators inside the caller's slice).
+
+    With ``idempotency_key`` the call is applied at most once for the caller's principal and that key: the first answer
+    is recorded with the version that committed it (``proto.IdempotencyKey``), a repeated call answers it with
+    ``replayed`` true and applies nothing, two concurrent calls collide as an ordinary conflict whose loser reads the
+    first answer, and a key reused for another call is refused (``intent.idempotency_mismatch``).
+
+    With ``dry_run`` nothing is written and no key is recorded (D136): the answer is ``{"dry_run": true, "version",
+    "refusal", "applied", "requested", "reports", "replayed"}``, what the real call would do on the version read; a key
+    already used answers its first answer."""
+    from ..semantic import intents as _intents
+    cell = _entity_argument(entity)
+    arguments = _check_apply(intent, arguments, dry_run, idempotency_key)
+    caller = _acting_caller("apply_intent")
+    holder: dict = {}
+
+    def act(tr):
+        holder["tr"] = tr
+        holder.pop("replayed", None)
+        session = semantic(tr, principal=caller)
+        digest = _intents.call_digest(cell, intent, arguments)
+        if idempotency_key is not None:
+            found = _intents.read_key(tr, caller.handle.name, idempotency_key)
+            if found is not None:
+                _intents.check_key(found, digest, idempotency_key)
+                holder["replayed"] = found
+                return None
+        outcome, value = _intents.act(session, MutableObject(cell), intent, arguments, attribution=attribution,
+                                      idempotency_key=idempotency_key)
+        answer = {"applied": outcome == "applied", "requested": outcome == "requested",
+                  "intent": _intents.intent_name(type(tr.get_mutable(cell)).__type_name__, intent),
+                  "entity": {"cell": cell},
+                  "request": {"cell": value.name} if outcome == "requested" else None,
+                  "idempotency_key": idempotency_key}
+        if idempotency_key is not None:
+            _intents.record_key(tr, caller.handle.name, idempotency_key, intent=answer["intent"], target=cell,
+                                digest=digest, answer=answer)
+        return answer
+
+    if dry_run:
+        return _dry_application(db, act, holder, caller, attribution)
+    answer = db.run(act, attribution=attribution, principal=caller)
+    visible = _scope_reader(db, caller)
+    if "replayed" in holder:
+        return _replayed(db, holder["replayed"], visible)
+    tr = holder["tr"]
+    number = tr.committed_version
+    snapshot = _snapshot(db) if number is None else _numbered(db, number)
+    reports = [] if number is None else _reports(semantic(snapshot).commit_report(), visible)
+    return {**answer, "version": _version(snapshot), "reports": reports, "replayed": False}
+
+
+def _dry_application(db, act, holder: dict, caller, attribution) -> dict:
+    """The dry run of :func:`apply_intent` (W3, D136, D137): the same function, evaluated by
+    :meth:`~proto_db.transactions.Database.dry_run`.  A failure that is not a refusal is the call's, content-free."""
+    try:
+        answer = db.dry_run(act, attribution=attribution, principal=caller)
+    except Exception as failure:     # noqa: BLE001 -- a refusal is the answer's; anything else is the call's
+        if not is_evaluation_failure(failure):
+            raise
+        error, answer = failure, None
+    else:
+        error = answer.error
+    visible = _scope_reader(db, caller)
+    version = _version(_snapshot(db)) if answer is None else {
+        "number": answer.version, "ref": base64.b64encode(answer.ref).decode("ascii")}
+    out = {"dry_run": True, "version": version, "refusal": None, "applied": False, "requested": False,
+           "reports": [], "replayed": False}
+    if error is not None:
+        out["refusal"] = refusal(error, db=db, principal=caller)
+        return out
+    if "replayed" in holder:
+        replayed = _replayed(db, holder["replayed"], visible)
+        return {**out, "applied": replayed.get("applied", False), "requested": replayed.get("requested", False),
+                "reports": replayed["reports"], "replayed": True}
+    result = answer.result or {}
+    return {**out, "applied": bool(result.get("applied")), "requested": bool(result.get("requested")),
+            "reports": _reports(answer.reports, visible)}
+
+
+@_boundary("intent_requests")
+def intent_requests(db, status: str | None = None) -> dict:
+    """The intent requests the caller made (W4, D140), oldest first: ``{"version", "requests": [{"request": {"cell"},
+    "target": {"cell"} | None, "intent", "arguments", "status": "open" | "accepted" | "refused", "decided": None |
+    {"decision", "reason", "by": {"cell"}, "version"}, "version", "idempotency_key"}]}``.  ``status`` keeps the requests
+    of that status.  A target, and an argument naming an entity, that the caller no longer reads is ``None``."""
+    from ..semantic import intents as _intents
+    caller = _acting_caller("intent_requests")
+    snapshot = _snapshot(db)
+    visible = _scope_reader(db, caller)
+
+    def shown(value):
+        if isinstance(value, MutableObject):
+            return {"cell": value.name} if visible(value.name) else None
+        if isinstance(value, Mapping):
+            return {key: shown(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [shown(item) for item in value]
+        return to_json(value)
+
+    def read() -> dict:
+        found = _intents.requests(snapshot, principal=caller.handle, status=status)
+        return {"version": _version(snapshot), "requests": [{
+            "request": {"cell": item["request"].name}, "target": shown(item["target"]), "intent": item["intent"],
+            "arguments": shown(item["arguments"]), "status": item["status"],
+            "decided": None if item["decision"] is None else {
+                "decision": item["decision"]["decision"], "reason": item["decision"]["reason"],
+                "by": {"cell": item["decision"]["principal"].name}, "version": item["decision"]["version"]},
+            "version": item["version"], "idempotency_key": item["idempotency_key"]} for item in found]}
+    return scrubbed("intent_requests", read, log=_LOG)
 
 
 # -- history -------------------------------------------------------------------------------------------------

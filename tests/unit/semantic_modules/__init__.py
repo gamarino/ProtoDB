@@ -12,6 +12,7 @@ MAPPING = {
     "acme_delivery": "docs.kit.semantic.acme_delivery",
     "acme_rush": f"{_PACKAGE}.acme_rush",
     "acme_scoped": f"{_PACKAGE}.acme_scoped",
+    "acme_acting": f"{_PACKAGE}.acme_acting",
     "acme_scoped_open": f"{_PACKAGE}.acme_scoped_open",
     **{name: f"{_PACKAGE}.acme_scope_refused" for name in ("acme_scope_unindexed", "acme_scope_no_inverse",
                                                            "acme_scope_many_through", "acme_scope_open_key",

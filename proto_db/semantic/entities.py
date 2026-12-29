@@ -1622,7 +1622,7 @@ class Operations:
         return out
 
     @_atomic
-    def create(self, type_name: str, given: Mapping) -> MutableObject:
+    def create(self, type_name: str, given: Mapping, cell: str | None = None) -> MutableObject:
         tr = self.session._store()
         where = f"create({type_name!r})"
         entity = self.schema.entity(type_name)
@@ -1644,7 +1644,7 @@ class Operations:
                                 where=f"{where}, {element['name']}")
         with self.reading():
             record = cls(**self.schema.keys(type_name, fields), **self._initial_aggregates(type_name, where))
-        handle = tr.new_mutable(self.session._new_cell(type_name), record)
+        handle = tr.new_mutable(self.session._new_cell(type_name) if cell is None else cell, record)
         self._index_scope(handle.name, None, record)
         for element, (target, _, _) in links:
             self._apply_link(handle, element, target)

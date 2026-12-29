@@ -132,8 +132,31 @@ def _every_answer(db) -> dict:
     return out
 
 
+def _acting_answers() -> dict:
+    """One answer of each intent tool (W4), over the acting fixture of ``test_semantic_acting``: applied, requested,
+    replayed, refused and dry runs, as a scoped agent."""
+    from tests.unit.test_semantic_acting import acting_database
+    space = ObjectSpace(MemoryStorage(), modules_mapping=MAPPING)
+    try:
+        db, w = acting_database(space)
+        agent, order, confirmed = w["agent"], w["orders"][0].name, w["orders"][2].name
+        applied = operations.apply_intent(db, order, "bump", principal=agent, idempotency_key="k")
+        return {
+            "intents": [operations.intents(db, order, principal=agent),
+                        operations.intents(db, {"cell": confirmed}, principal=agent)],
+            "apply_intent": [applied,
+                             operations.apply_intent(db, order, "bump", principal=agent, idempotency_key="k"),
+                             operations.apply_intent(db, order, "cancel", {"reason": "r"}, principal=agent),
+                             operations.apply_intent(db, order, "bump", principal=agent, dry_run=True),
+                             operations.apply_intent(db, confirmed, "bump", principal=agent, dry_run=True)],
+            "intent_requests": [operations.intent_requests(db, principal=agent)],
+        }
+    finally:
+        space.close()
+
+
 def test_every_answer_field_of_every_tool_is_classified(db):
-    answers = _every_answer(db)
+    answers = {**_every_answer(db), **_acting_answers()}
     assert set(answers) == set(surface.TOOLS)
     for tool, found in answers.items():
         for answer in found:

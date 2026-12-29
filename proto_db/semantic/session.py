@@ -58,6 +58,7 @@ from ..values import canonical
 from ..refusals import refused
 from . import compose as _compose
 from . import scopes as _scopes
+from . import intents as _intents
 from . import migrations as _migrations
 from . import notes as _notes
 from . import rules as _rules
@@ -202,7 +203,8 @@ class SemanticSession:
 
     def whoami(self) -> dict:
         """Who a scoped session reads as (D116): ``{"principal": handle, "name", "kind", "answerable": handle or None,
-        "credential": identifier or None, "roles": [{"name", "readable": [type names]}], "readable": [every type its
+        "credential": identifier or None, "roles": [{"name", "readable": [type names], "intents": [Type.intent] (only
+        when the role opens any, D139)}], "readable": [every type its
         roles open, subtypes included, that the catalog declares a scope for], "bindings": {dimension: [values]},
         "unbound": [the dimensions it is unrestricted on], "withheld": [the sensitivities never served to agents]}``.
         The one read of the system module a scoped session makes.  An unscoped session is ``ProtoUserError``."""
@@ -214,24 +216,33 @@ class SemanticSession:
         opened = sorted(name for name in model["entities"] if view.readable(name))
         return {"principal": principal.handle, "name": principal.name, "kind": principal.kind,
                 "answerable": principal.answerable, "credential": principal.credential,
-                "roles": [{"name": name, "readable": list(listed)} for name, listed in principal.roles],
+                "roles": [{"name": name, "readable": list(listed),
+                           **({"intents": list(principal.role_intents[i])}
+                              if i < len(principal.role_intents) and principal.role_intents[i] else {})}
+                          for i, (name, listed) in enumerate(principal.roles)],
                 "readable": opened, "bindings": {d: list(v) for d, v in principal.bindings.items()},
                 "unbound": [d for d in _scopes_dimensions() if d not in principal.bindings],
                 "withheld": list(_scopes.WITHHELD_SENSITIVITIES)}
 
     def _transaction(self):
         """The transaction a write operation writes in; a session over a snapshot is read-only, and so is a scoped
-        session (D116: every write through it is refused with ``scope.read_only``)."""
+        session (D116: every write through it is refused with ``scope.read_only``), except the intents its roles open
+        (:meth:`invoke`, D139), which run outside this path."""
         if self._principal is not None:
-            raise refused(ProtoValidationError("A session opened with a principal reads only: in this release a "
-                                               "scoped session writes nothing (an agent proposes through the agent "
-                                               "interface; a trusted application writes through an unscoped session "
-                                               "of a transaction opened with the principal)"), "scope.read_only")
+            raise refused(ProtoValidationError("A session opened with a principal writes only by applying an intent "
+                                               "its roles open (invoke): every other write through it is refused (an "
+                                               "agent proposes or applies intents through the agent interface; a "
+                                               "trusted application writes through an unscoped session of a "
+                                               "transaction opened with the principal)"), "scope.read_only")
+        self._writable()
+        return self._source
+
+    def _writable(self) -> None:
+        """Refuse a write through a session over a snapshot (``ProtoUserError``): it is read-only."""
         from ..transactions import Snapshot
         if isinstance(self._source, Snapshot):
             raise ProtoUserError(f"A semantic session over {self._source!r} is read-only; write in a transaction "
                                  f"(Database.new_transaction)")
-        return self._source
 
     def _store(self):
         """What a write operation writes in: the transaction; a session over a snapshot is read-only
@@ -245,6 +256,14 @@ class SemanticSession:
         if isinstance(self._source, Snapshot):
             return contextlib.nullcontext()
         return self._source.semantic_operation()
+
+    def _create_at(self, cell: str, type_name: str, **fields):
+        """:meth:`create` in the cell ``cell``, a name the caller derives (the system module's idempotency keys and
+        decisions, D140, D141: a cell per key, so two writers of one key create one cell and conflict)."""
+        self._writing()
+        if not isinstance(cell, str) or not cell.startswith(type_name + "#"):
+            raise ProtoUserError(f"A cell of {type_name!r} is named {type_name}#<name>, not {cell!r}")
+        return self._operations().create(type_name, fields, cell)
 
     def _new_cell(self, type_name: str) -> str:
         """The name of the cell a creation makes, ``f"{type_name}#{uuid4().hex}"`` (R260)."""
@@ -838,8 +857,18 @@ class SemanticSession:
         price)``; spec sections 4 and 9).  Its ``requires`` is checked on the target, its implementation runs
         through D62 resolution with ``intent_context()`` bound (R278), and a result that is a new version of
         the receiver updates the target (the target's current version is returned), applied at once.  Called
-        while an intent runs, it runs as part of that intent."""
+        while an intent runs, it runs as part of that intent.
+
+        In a session opened with a principal (D139) it is the one write allowed: the target must be a record the
+        principal reads, its type must declare the intent, a role of the principal must open it (``proto.Role``'s
+        ``intents``), a principal of kind ``agent`` may apply only an intent declared ``agent="allowed"``, and every
+        entity the arguments name must be one it reads, and its ``requires`` must hold on what the principal reads; a
+        target that does not exist, one out of scope and an intent no role opens are refused alike
+        (``intent.unavailable``).  The intent then runs with every record in view, so every structural check reads all
+        the data, and the commit is made as the principal (W5).  See :mod:`proto_db.semantic.intents`."""
         if _RUNNING.get() is None:
+            if self._principal is not None:
+                return _intents.invoke_as(self, target, intent, arguments)
             self._writing()
         return self._operations().invoke(target, intent, arguments)
 

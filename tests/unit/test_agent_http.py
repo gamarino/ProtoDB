@@ -38,9 +38,10 @@ pytestmark = [pytest.mark.timeout(300)]
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 #: The tools a read-only server offers a principal: every read, and whoami.
-READ_TOOLS = ["check_answerable", "describe", "history", "list_entities", "query", "verified_queries", "whoami"]
+READ_TOOLS = ["check_answerable", "describe", "history", "intent_requests", "intents", "list_entities", "query",
+              "verified_queries", "whoami"]
 #: The tools that write.
-WRITE_TOOLS = ["propose"]
+WRITE_TOOLS = ["apply_intent", "propose"]
 
 
 @pytest.fixture(scope="module")
@@ -149,17 +150,22 @@ def test_a_read_only_server_offers_no_write_tool_and_none_of_its_tools_commits(o
     monkeypatch.setattr("proto_db.transactions.Transaction.commit", no_commit)
     calls = {"list_entities": {}, "describe": {"type_name": "erp.PriceAgreement"},
              "history": {"subject": "erp.BusinessUnit.booked_sales"}, "verified_queries": {"type_name": "erp.SalesOrder"},
-             "check_answerable": {"terms": ["price", "booked sales"]}, "whoami": {},
+             "check_answerable": {"terms": ["price", "booked sales"]}, "whoami": {}, "intent_requests": {},
              "query": {"tree": {"from": ["extent", "erp.SalesOrder"], "aggregate": ["count"]}}}
-    assert sorted(calls) == READ_TOOLS
+    assert sorted(calls) == sorted(set(READ_TOOLS) - {"intents"})
     for key in (None, facts["keys"]["north-analyst"]):
         for tool, arguments in calls.items():
             _call(server, tool, key, **arguments)
+        with pytest.raises(ToolFailed) as caught:       # intents reads; an entity no caller reads is refused
+            _call(server, "intents", key, entity="erp.SalesOrder#" + "0" * 32)
+        assert caught.value.refusal["code"] == "intent.unavailable"
     for key in (None, facts["keys"]["north-analyst"]):
-        with pytest.raises(ToolFailed) as caught:
-            _call(server, "propose", key, statement={"kind": "example", "subject": "erp.SalesOrder",
-                                                     "value": {"en": "x"}})
-        assert "Unknown tool" in caught.value.text
+        for tool, arguments in (("propose", {"statement": {"kind": "example", "subject": "erp.SalesOrder",
+                                                           "value": {"en": "x"}}}),
+                                ("apply_intent", {"entity": "erp.SalesOrder#" + "0" * 32, "intent": "confirm"})):
+            with pytest.raises(ToolFailed) as caught:
+                _call(server, tool, key, **arguments)
+            assert "Unknown tool" in caught.value.text
 
 
 def test_a_writable_server_records_the_presenting_principal(demo, tmp_path):

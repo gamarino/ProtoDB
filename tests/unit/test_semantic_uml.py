@@ -24,6 +24,7 @@ from proto_db.catalog.atoms import SEMANTIC_CATALOG_ROOT
 from proto_db.collections.lists import List
 from proto_db.errors import (ProtoConflictError, ProtoConstraintError, ProtoNotSupportedError,
                              ProtoValidationError)
+from proto_db.refusals import coded
 from proto_db.semantic import Enum, Field, Relation, semantic
 from proto_db.semantic.verbalize import verbalize
 from proto_db.storage import format as fmt
@@ -584,8 +585,9 @@ def promote(db, subject, to):
 
 def test_a_type_becomes_abstract_only_without_direct_instances(uml):
     vehicle = uml.run(lambda tr: semantic(tr).create("acme.uml.Vehicle", name="v"))
-    with pytest.raises(ProtoValidationError, match="1 violator"):
+    with pytest.raises(ProtoValidationError, match="1 violator") as caught:
         promote(uml, "acme.uml.Vehicle", {"abstract": True})
+    assert coded(caught.value) == "rule.promotion_refused"         # a tighten has the promotion's code (D142)
     uml.run(lambda tr: semantic(tr).reclassify(vehicle, "acme.uml.Car"))
     promote(uml, "acme.uml.Vehicle", {"abstract": True})
     assert catalog(uml)["entities"]["acme.uml.Vehicle"]["abstract"] is True

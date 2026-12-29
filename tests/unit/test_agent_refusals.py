@@ -287,6 +287,7 @@ SCENARIOS = {
         db, ORDER, principal=MutableObject("proto.Principal#" + "0" * 32)),
     "scope.unauthenticated": lambda db, mp: scopes.authenticate(db, "key-0", "not the secret"),
     "budget.exceeded": lambda db, mp: _over_budget(db),
+    "intent.principal_required": lambda db, mp: operations.apply_intent(db, ORDER + "#" + "0" * 32, "confirm"),
     "evaluation.failed": lambda db, mp: (
         mp.setattr("proto_db.semantic.session.SemanticSession.describe",
                    lambda self, *a, **k: (_ for _ in ()).throw(TypeError("Ann is 42"))),
@@ -309,7 +310,11 @@ SHOWN_ELSEWHERE = {"query.undeclared_value": "test_semantic_diagnostics.py (an e
                    # What the server limits beside the evaluation (D123), and the read-only storage (D124).
                    "budget.request_too_large": "test_agent_http.py (arguments over the server's size)",
                    "budget.rate_exceeded": "test_agent_http.py (calls over a key's rate)",
-                   "store.read_only": "test_file_storage_read_only.py (every write path of a read-only storage)"}
+                   "store.read_only": "test_file_storage_read_only.py (every write path of a read-only storage)",
+                   # Intents applied as a principal, requests and idempotency keys (W4; D139 to D141): they need a
+                   # scoped principal whose roles open intents, and a module that declares agent modes.
+                   **{code: "test_semantic_acting.py (intents, requests and idempotency keys)"
+                      for code in REFUSALS if code.startswith("intent.") and code != "intent.principal_required"}}
 
 
 def test_every_code_is_reached_by_an_agent_call_or_said_why_not():

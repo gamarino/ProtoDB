@@ -16,7 +16,8 @@ Who reads (D122)
 Read-only (D124)
     With ``read_only`` the space is opened with ``FileStorage(path, read_only=True)``, which never writes (the write
     path refuses, and its file-system adapter refuses every write), and the server offers no write tool
-    (``propose``); without it, a principal's ``propose`` commits as that principal (D117).
+    (``propose``, ``apply_intent``); without it, a principal's ``propose`` and ``apply_intent`` commit as that
+    principal (D117, D139).
 
 What a call may cost (D123)
     Each call has an evaluation budget, records visited and wall time, enforced inside the evaluation

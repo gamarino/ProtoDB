@@ -102,6 +102,28 @@ TOOLS: dict = {
         "arguments": {"tree": SCOPED, "raw": REFUSED},
         "answer": {"ok": MODEL, "diagnostics": MODEL, "version": MODEL},
     },
+    # The intents a caller may apply to an entity it reads (W4, D139): the type's intents are the model's; whether each
+    # applies, and the refusal it would meet, are computed on the record inside the caller's slice.
+    "intents": {
+        "arguments": {"entity": SCOPED},
+        "answer": {"entity": SCOPED, "type_name": SCOPED, "version": MODEL,
+                   "intents": {"[]": {"name": MODEL, "intent": MODEL, "meaning": MODEL, "parameters": MODEL,
+                                      "agent": MODEL, "applicable": SCOPED, "refusal": REFUSAL}}},
+    },
+    # The one business write of the agent interface (W4, D139 to D141): an intent the caller's roles open, applied in
+    # its slice, or requested from a person.  What it answers is about records the caller reads.
+    "apply_intent": {
+        "arguments": {"entity": SCOPED, "intent": MODEL, "arguments": SCOPED, "dry_run": MODEL,
+                      "idempotency_key": SCOPED, "attribution": MODEL},
+        "answer": {"applied": SCOPED, "requested": SCOPED, "intent": MODEL, "entity": SCOPED, "request": SCOPED,
+                   "version": MODEL, "reports": SCOPED, "idempotency_key": SCOPED, "replayed": SCOPED,
+                   "dry_run": MODEL, "refusal": REFUSAL},
+    },
+    # The caller's own requests (W4, D140): records of the system module it made, its targets inside its slice.
+    "intent_requests": {
+        "arguments": {"status": MODEL},
+        "answer": {"version": MODEL, "requests": SCOPED},
+    },
     # Who the caller reads as (D116): its own principal, roles and bindings, served to itself.
     "whoami": {
         "arguments": {},

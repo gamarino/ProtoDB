@@ -2034,10 +2034,10 @@ def check_promotable(session, subject: str, to: Mapping, model: Mapping) -> dict
         what = "field"
     violators = report["checked"] - report["conforming"]
     if violators:
-        raise ProtoValidationError(
+        raise refused(ProtoValidationError(
             f"The {what} {subject!r} cannot be promoted: at version {report['version']}, {violators} violator(s) "
             f"and 0 exception(s) in force; a promotion needs none of either, so that every stored entity satisfies "
-            f"what becomes structural{hint}")
+            f"what becomes structural{hint}"), "rule.promotion_refused", rule=subject)
     return report
 
 
@@ -2405,11 +2405,11 @@ def audit_transaction(session) -> list:
                 f"stored data without an audit.  Give those entities conforming values first, or add the rule without "
                 f"the statement changes that it does not hold under.")
         if rule in promoted:
-            raise ProtoValidationError(
+            raise refused(ProtoValidationError(
                 f"The rule {rule!r} cannot be promoted: at version {report['version']}, {violators} violator(s) and "
                 f"{exceptions} exception(s) in force; a promotion needs none of either (an exempted entity counts as a "
                 f"violator, and an exception is resolved first, in an earlier committed transaction), so that every "
-                f"stored entity satisfies what becomes structural")
+                f"stored entity satisfies what becomes structural"), "rule.promotion_refused", rule=rule)
         raise ProtoValidationError(
             f"The statements this transaction changes alter what the structural rule {rule!r}{meaning} evaluates, "
             f"which {violators} stored entit{'y does' if violators == 1 else 'ies do'} not satisfy under the new "

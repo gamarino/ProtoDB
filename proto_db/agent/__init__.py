@@ -11,7 +11,8 @@
 - :mod:`proto_db.agent.evaluate` is the operator's evaluation of an agent against the model's verified queries
   (``python -m proto_db.agent.evaluate``); it is no agent tool, and is not imported here (D98).
 
-Agents write only proposals (``propose``, which a person accepts): the interface reads one version of the database at a time.
+Agents write proposals of the model (``propose``, which a person accepts) and, as a principal, apply the intents
+their roles open (``apply_intent``; D139): the interface reads one version of the database at a time.
 """
 from .operations import (check_answerable, describe, from_json, list_entities, propose, query, to_json,
                          verified_queries)

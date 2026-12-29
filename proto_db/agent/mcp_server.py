@@ -71,6 +71,13 @@ _READ_ONLY_INSTRUCTIONS = _INSTRUCTIONS.replace(
     "This server is read-only: nothing you do changes the database; ")
 assert _READ_ONLY_INSTRUCTIONS != _INSTRUCTIONS
 
+#: :data:`_INSTRUCTIONS` of a server that reads as a principal and writes (W4, D139): it also offers apply_intent.
+_ACTING_INSTRUCTIONS = _INSTRUCTIONS + (
+    "  You also change business data, only through intents: intents lists, for an entity you read, the intents your "
+    "roles open and whether each applies now (and why not), and apply_intent applies one, or records a request a "
+    "person decides for an intent declared propose.  Try one first with dry_run true, and give an idempotency_key when "
+    "you may retry.")
+
 #: The instructions of the 2026-11-18 interface, which the experiment's baseline serves (spec section 9).
 _BASELINE_INSTRUCTIONS = (
     "A proto_db database that describes itself.  Start with list_entities and describe to learn its entities, "
@@ -549,7 +556,8 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     # told nothing about its arm (Task 12A ruling).
     server = _refusing(FastMCP, structured=not baseline, text=text, presented_from=presented_from)(
         "proto_db", instructions=_BASELINE_INSTRUCTIONS if baseline else
-        _READ_ONLY_INSTRUCTIONS if read_only else _INSTRUCTIONS, log_level="WARNING", **settings)
+        _READ_ONLY_INSTRUCTIONS if read_only else _ACTING_INSTRUCTIONS if caller is not None else _INSTRUCTIONS,
+        log_level="WARNING", **settings)
 
     @server.tool(name="list_entities", description="Where to start: the entity types of the database, with label "
                  "and meaning, and per type the names of the cells holding its entities (a query starts at "
@@ -625,6 +633,45 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
         @recorded_limited
         def whoami() -> str:
             return _dump(follow(lambda: scoped(operations.whoami)(db)))
+
+    if caller is not None:
+        @server.tool(name="intents", description="The intents of an entity you read (entity: its cell, as "
+                     "{\"cell\": name} or the name) and whether you may apply each one there now: name, intent "
+                     "(Type.name), meaning, parameters ([[name, kind]]), agent (never: people only; propose: applying "
+                     "it records a request a person decides; allowed: you apply it), applicable, and for one that is "
+                     "not, the refusal apply_intent would meet (its code, hint and, for a requires that does not hold, "
+                     "the values it read).  Ask this before apply_intent: you never need to try an intent to learn it "
+                     "does not apply.")
+        @recorded_limited
+        def intents(entity: str | dict) -> str:
+            return _dump(follow(lambda: scoped(operations.intents)(db, entity)))
+
+        @server.tool(name="intent_requests", description="The requests you made for intents declared propose, "
+                     "oldest first, each with its target, intent, arguments, status (open, accepted or refused) and, "
+                     "once decided, who decided, why and in which version.  status keeps those of one status.")
+        @recorded_limited
+        def intent_requests(status: str | None = None) -> str:
+            return _dump(follow(lambda: scoped(operations.intent_requests)(db, status)))
+
+    if caller is not None and not read_only:
+        @server.tool(name="apply_intent", description="Change business data: apply an intent your roles open to an "
+                     "entity you read, {\"entity\": its cell, \"intent\": its name, \"arguments\": {parameter: "
+                     "value} (typed values as in a query's constants)}.  It is refused before it runs when the entity "
+                     "does not exist or you do not read it, or your roles do not open the intent (intent.unavailable, "
+                     "one answer for all three), when the intent is for people only, or when its requires does not "
+                     "hold.  An intent declared propose is not applied: a request is recorded for a person, and the "
+                     "answer names it (intent_requests follows it).  Answers {applied, requested, intent, entity, "
+                     "request, version, reports, idempotency_key, replayed}.  Give an idempotency_key when you may "
+                     "retry: the call then applies at most once, and a repeated call answers the first answer with "
+                     "replayed true.  With dry_run true nothing is written: the answer says what the call would do, "
+                     "or the refusal it would meet, on the version read.")
+        @recorded_limited
+        def apply_intent(entity: str | dict, intent: str, arguments: dict | None = None, dry_run: bool = False,
+                         idempotency_key: str | None = None) -> str:
+            return _dump(follow(lambda: scoped(operations.apply_intent)(
+                db, entity, intent, operations.from_json(arguments or {}), dry_run=dry_run,
+                idempotency_key=idempotency_key,
+                attribution={"agent": agent_name, "on_behalf_of": on_behalf_of, "activity": "apply_intent"})))
 
     if checked:
         @server.tool(name="check_query", description=_BASELINE_CHECK_QUERY_HELP if baseline else _CHECK_QUERY_HELP)
