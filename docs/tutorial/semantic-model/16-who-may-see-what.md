@@ -478,13 +478,13 @@ while True:
     token = page["next"]
     if token is None:
         break
-print(pages)
+print(len(pages), sorted(number for page in pages for number in page))  # pages come in cell-name order
 ```
 
 Output:
 
 ```text
-[[1], [2]]
+2 [1, 2]
 ```
 
 A [verified query](glossary.md#verified_query) follows the same rule. It stores a question and a query tree, never an

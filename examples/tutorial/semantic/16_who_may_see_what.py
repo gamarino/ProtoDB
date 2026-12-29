@@ -304,9 +304,9 @@ while True:
     token = page["next"]
     if token is None:
         break
-print(pages)
+print(len(pages), sorted(number for page in pages for number in page))  # pages come in cell-name order
 _expect("""
-[[1], [2]]
+2 [1, 2]
 """)
 
 # -- 16-who-may-see-what.md, line 505 ----------------------------------------
