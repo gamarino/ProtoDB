@@ -63,7 +63,7 @@ workdir = tempfile.TemporaryDirectory(prefix="proto_db-tutorial-")   # this chap
 home = os.getcwd()
 os.chdir(workdir.name)                                # its files stay out of yours
 
-space = ObjectSpace(FileStorage("perf-space"))
+space = ObjectSpace(FileStorage("perf-space", create=True))
 erp_app.seed(space.new_database("erp"), opportunities=5000)
 space.close()
 
@@ -109,7 +109,7 @@ for label, (_, _, elapsed) in measured.items():
 _sample()
 
 # -- 07-performance-pitfalls.md, line 138 ----------------------------------------
-small = ObjectSpace(FileStorage("small-space"))
+small = ObjectSpace(FileStorage("small-space", create=True))
 erp_app.seed(small.new_database("erp"), opportunities=1000)
 small.close()
 for label in ("amount == 9991 (range index)", "title == ... (no index: a scan)"):
@@ -146,7 +146,7 @@ len of the lookup, listed     1667,   1676 atoms decoded
 # -- 07-performance-pitfalls.md, line 212 ----------------------------------------
 def update_cost(indexes, **change):
     path = f"writes-{indexes}-{'-'.join(change)}"
-    store = ObjectSpace(FileStorage(path, durability="none"))
+    store = ObjectSpace(FileStorage(path, durability="none", create=True))
     db = store.new_database("erp")
     erp_app.seed(db, opportunities=5000, indexes=indexes)
     size, start = sum(os.path.getsize(os.path.join(path, n)) for n in os.listdir(path)), time.perf_counter()

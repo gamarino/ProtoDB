@@ -550,7 +550,7 @@ import erp_rules
 from proto_db import FileStorage
 
 promoted = tempfile.TemporaryDirectory(prefix="promoted-")
-files_space = ObjectSpace(FileStorage(promoted.name))
+files_space = ObjectSpace(FileStorage(promoted.name, create=True))
 files_db = files_space.new_database("erp")
 files_db.run(lambda tr: tr.install_module("erp_model"))
 files_db.run(lambda tr: tr.install_module("erp_rules"))

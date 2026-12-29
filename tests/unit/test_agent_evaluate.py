@@ -353,7 +353,7 @@ def test_evaluation_is_no_agent_tool(db):
 # -- the report, its self-check and the command line --------------------------------------------------------------
 
 def _file_space(tmp_path):
-    space = ObjectSpace(FileStorage(str(tmp_path / "space")), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True), modules_mapping=MAPPING)
     db = space.new_database("db")
     db.run(lambda tr: tr.install_module("acme_sales"))
     loaded = _load(db)

@@ -61,7 +61,7 @@ workdir = tempfile.TemporaryDirectory(prefix="proto_db-tutorial-")   # this chap
 home = os.getcwd()
 os.chdir(workdir.name)                                # its files stay out of yours
 
-space = ObjectSpace(FileStorage("perf-space"))
+space = ObjectSpace(FileStorage("perf-space", create=True))
 erp_app.seed(space.new_database("erp"), opportunities=5000)
 space.close()
 
@@ -136,7 +136,7 @@ That is how a count predicts: a space with a fifth of the opportunities gives a 
 lookup:
 
 ```python
-small = ObjectSpace(FileStorage("small-space"))
+small = ObjectSpace(FileStorage("small-space", create=True))
 erp_app.seed(small.new_database("erp"), opportunities=1000)
 small.close()
 for label in ("amount == 9991 (range index)", "title == ... (no index: a scan)"):
@@ -212,7 +212,7 @@ no index uses:
 ```python
 def update_cost(indexes, **change):
     path = f"writes-{indexes}-{'-'.join(change)}"
-    store = ObjectSpace(FileStorage(path, durability="none"))
+    store = ObjectSpace(FileStorage(path, durability="none", create=True))
     db = store.new_database("erp")
     erp_app.seed(db, opportunities=5000, indexes=indexes)
     size, start = sum(os.path.getsize(os.path.join(path, n)) for n in os.listdir(path)), time.perf_counter()

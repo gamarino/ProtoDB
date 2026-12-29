@@ -704,7 +704,7 @@ def _write_space(directory: str, fills: list, segments_expected: int = 1, **spac
     those three, in the order they were written (by format version, then name)."""
     target = VECTORS / directory
     shutil.rmtree(target, ignore_errors=True)
-    space = ObjectSpace(FileStorage(str(target)), **space_kw)
+    space = ObjectSpace(FileStorage(str(target), create=True), **space_kw)
     db = space.new_database("db")
     for fill in fills:
         fill, attribution = fill if isinstance(fill, tuple) else (fill, None)
@@ -1731,7 +1731,7 @@ def _contents(target: Path) -> dict:
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(target, work)
     try:
-        space = ObjectSpace(FileStorage(str(work)))
+        space = ObjectSpace(FileStorage(str(work), create=True))
         try:
             db = space.open_database("db")
             return db.run(lambda tx: describe_database(tx))
@@ -1810,7 +1810,7 @@ def _cluster_commit(directory: Path):
     shutil.rmtree(directory, ignore_errors=True)
     shutil.copytree(db_dir, directory)
     with _Deterministic(0x2000):
-        storage = FileStorage(str(directory))
+        storage = FileStorage(str(directory), create=True)
         try:
             ctx = DirectContext(storage)
             previous = ctx.load(base.pointer, SpaceRoot.__type_name__)

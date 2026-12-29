@@ -26,7 +26,7 @@ WRITER = textwrap.dedent("""
     from proto_db.storage.file import FileStorage
     from proto_db.transactions import ObjectSpace
 
-    space = ObjectSpace(FileStorage(sys.argv[1]))
+    space = ObjectSpace(FileStorage(sys.argv[1], create=True))
     db = space.new_database("CrashDB")
     tr = db.new_transaction()
     tr.set_root_object("first", tr.new_list().append_last(1).append_last(2))
@@ -39,7 +39,7 @@ WRITER = textwrap.dedent("""
 
 
 def open_space(path, **kwargs):
-    return ObjectSpace(FileStorage(path, **kwargs))
+    return ObjectSpace(FileStorage(path, **{"create": True, **kwargs}))
 
 
 # -- F0 WAL durability tests, ported ---------------------------------------------------------
@@ -118,7 +118,7 @@ class _RecordingFS(FaultyFS):
 @pytest.mark.parametrize("durability", ["fsync", "flush", "none"])
 def test_commit_honours_the_durability_mode(tmp_path, durability):
     fs = _RecordingFS()
-    space = ObjectSpace(FileStorage(str(tmp_path / "space"), durability=durability, _fs=fs))
+    space = ObjectSpace(FileStorage(str(tmp_path / "space"), durability=durability, _fs=fs, create=True))
     try:
         db = space.new_database("db")
         fs.events.clear()
@@ -127,7 +127,7 @@ def test_commit_honours_the_durability_mode(tmp_path, durability):
         renames = [i for i, e in enumerate(fs.events) if e == ("rename", "space.root")]
         assert len(renames) == 1
         seg_syncs = [i for i, e in enumerate(fs.events) if e[0] == "fsync" and e[1].endswith(".seg")]
-        if durability == "fsync":
+        if durability in ("fsync", "flush"):        # D151: "flush" forces the data before the root too
             assert seg_syncs and max(seg_syncs) < renames[0], fs.events
         else:
             assert not seg_syncs
@@ -138,7 +138,7 @@ def test_commit_honours_the_durability_mode(tmp_path, durability):
 def test_default_durability_survives_power_loss(tmp_path):
     fs = FaultyFS(FaultPlan(0, "write"))
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path, _fs=fs))
+    space = ObjectSpace(FileStorage(path, _fs=fs, create=True))
     db = space.new_database("db")
     with db.new_transaction() as tr:
         tr.set_root_object("d", tr.new_dictionary().set_at("k", "v"))
@@ -207,7 +207,7 @@ def test_fresh_interpreter_opens_a_space(tmp_path):
         import sys
         from proto_db.storage.file import FileStorage
         from proto_db.transactions import ObjectSpace
-        space = ObjectSpace(FileStorage(sys.argv[1]))
+        space = ObjectSpace(FileStorage(sys.argv[1], create=True))
         tr = space.open_database("db").new_transaction()
         print(list(tr.get_root_object("l")))
         space.close()
@@ -231,7 +231,7 @@ def test_two_processes_conflict_on_the_same_root(tmp_path):
         import sys
         from proto_db.storage.file import FileStorage
         from proto_db.transactions import ObjectSpace
-        space = ObjectSpace(FileStorage(sys.argv[1]))
+        space = ObjectSpace(FileStorage(sys.argv[1], create=True))
         space.open_database("db").run(lambda tr: tr.set_root_object("n", tr.get_root_object("n") + 10))
         space.close()
     """)

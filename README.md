@@ -404,7 +404,8 @@ tr.abort()
 space.close()
 ```
 
-Use `FileStorage("/path/to/space")` instead of `MemoryStorage()` to persist the space;
+Use `FileStorage("/path/to/space", create=True)` instead of `MemoryStorage()` to persist the space
+(`create=True` starts a new space; without it, a path that holds no space is refused);
 `durability="fsync"` (the default), `"flush"` or `"none"` selects what a returned commit survives.
 
 ## Indexes and queries

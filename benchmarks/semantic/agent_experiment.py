@@ -189,7 +189,7 @@ def build_database(workdir: str, schema: str = "acme") -> str:
     from proto_db import FileStorage, ObjectSpace
     path = os.path.join(workdir, "space")
     if os.path.isdir(path):
-        space = ObjectSpace(FileStorage(path), modules_mapping=_mapping(schema))
+        space = ObjectSpace(FileStorage(path, create=True), modules_mapping=_mapping(schema))
         try:
             space.open_database(_database_name(schema))
             return path
@@ -225,7 +225,7 @@ def ground_truth(space_path: str, questions: list, schema: str = "acme") -> dict
     after."""
     _check_schema(schema)
     from proto_db import FileStorage, ObjectSpace
-    space = ObjectSpace(FileStorage(space_path), modules_mapping=_mapping(schema))
+    space = ObjectSpace(FileStorage(space_path, create=True), modules_mapping=_mapping(schema))
     try:
         db = space.open_database(_database_name(schema))
         if schema == "erp":
@@ -263,7 +263,7 @@ def database_version(space_path: str, schema: str = "acme") -> int:
     _check_schema(schema)
     from proto_db import FileStorage, ObjectSpace
     from proto_db.semantic import semantic
-    space = ObjectSpace(FileStorage(space_path), modules_mapping=_mapping(schema))
+    space = ObjectSpace(FileStorage(space_path, create=True), modules_mapping=_mapping(schema))
     try:
         tr = space.open_database(_database_name(schema)).new_transaction()
         try:

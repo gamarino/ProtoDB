@@ -172,7 +172,7 @@ def test_a_version_7_reader_refuses_each_kind_cleanly(tmp_path, value):
     """A record holding either value opens a format-8 segment and the roots after it are version 8: a reader of
     format 7 refuses the space with ProtoNotSupportedError, never ProtoCorruptionError and never a None."""
     directory = tmp_path / "space"
-    space = ObjectSpace(FileStorage(str(directory)))
+    space = ObjectSpace(FileStorage(str(directory), create=True))
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.set_root_object("plain", DBObject(n=1)))
@@ -184,12 +184,12 @@ def test_a_version_7_reader_refuses_each_kind_cleanly(tmp_path, value):
     assert fmt.decode_root(data).version == 8
     segment = next(f for f in directory.glob("*.seg") if int.from_bytes(f.read_bytes()[8:10], "little") == 8)
     with mock.patch.object(fmt, "READABLE_FORMAT_VERSIONS", frozenset({2, 3, 4, 5, 6, 7})):
-        for read in (lambda: fmt.decode_root(data), lambda: FileStorage(str(directory)).read_root(),
+        for read in (lambda: fmt.decode_root(data), lambda: FileStorage(str(directory), create=True).read_root(),
                      lambda: fmt.decode_segment_header(segment.read_bytes())):
             with pytest.raises(ProtoNotSupportedError) as raised:
                 read()
             assert not isinstance(raised.value, ProtoCorruptionError)
-    space = ObjectSpace(FileStorage(str(directory)))
+    space = ObjectSpace(FileStorage(str(directory), create=True))
     try:
         assert space.open_database("db").new_transaction().get_root_object("held").v is value
     finally:
@@ -198,7 +198,7 @@ def test_a_version_7_reader_refuses_each_kind_cleanly(tmp_path, value):
 
 def test_a_space_without_them_stays_below_version_8(tmp_path):
     directory = tmp_path / "space"
-    space = ObjectSpace(FileStorage(str(directory)))
+    space = ObjectSpace(FileStorage(str(directory), create=True))
     try:
         space.new_database("db").run(lambda tr: tr.set_root_object("plain", DBObject(n=1, v=None)))
     finally:

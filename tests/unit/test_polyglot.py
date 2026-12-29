@@ -90,13 +90,13 @@ def test_a_class_registered_later_does_not_clash_with_its_opaque_stand_in():
 
 def test_an_opaque_atom_survives_a_rewrite_of_what_references_it(tmp_path):
     path = str(tmp_path / "db")
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.new_database("d")
     with db.new_transaction() as tr:
         tr.set_root_object("holder", DBObject(name="h"))
     space.close()
     # Another implementation adds an Order and makes the holder reference it.
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.open_database("d")
     with db.new_transaction() as tr:
         holder = tr.get_root_object("holder")
@@ -106,14 +106,14 @@ def test_an_opaque_atom_survives_a_rewrite_of_what_references_it(tmp_path):
         tr.set_root_object("holder", holder.with_(order=order))
     space.close()
     # This implementation changes the holder; the Order is kept as written.
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.open_database("d")
     with db.new_transaction() as tr:
         holder = tr.get_root_object("holder")
         before = holder.order.atom_pointer
         tr.set_root_object("holder", holder.with_(name="changed"))
     space.close()
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     try:
         holder = space.open_database("d").new_transaction().get_root_object("holder")
         assert holder.name == "changed"
@@ -148,7 +148,7 @@ def test_python_refuses_a_class_attribute_named_like_a_persisted_field_even_an_a
 
 @pytest.mark.parametrize("name", ["__currentModules", "__currentSymbols", "__x"])
 def test_root_names_starting_with_two_underscores_are_reserved(tmp_path, name):
-    space = ObjectSpace(FileStorage(str(tmp_path / "db")))
+    space = ObjectSpace(FileStorage(str(tmp_path / "db"), create=True))
     try:
         db = space.new_database("d")
         with pytest.raises(ProtoValidationError, match="reserved"):
@@ -218,7 +218,7 @@ def test_a_writer_that_reads_a_newer_version_still_writes_the_lowest_sufficient_
     from proto_db.storage import format as fmt
     assert fmt.FORMAT_VERSION == 8 and {5, 6, 7, 8} <= fmt.READABLE_FORMAT_VERSIONS
     path = tmp_path / "db"
-    space = ObjectSpace(FileStorage(str(path)))
+    space = ObjectSpace(FileStorage(str(path), create=True))
     with space.new_database("d").new_transaction() as tr:
         tr.set_root_object("x", DBObject(n=1))
     space.close()

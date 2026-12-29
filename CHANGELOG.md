@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the new unit. The accepting commit now computes each such aggregate from its members under the new composition and
   writes the owners whose total changed, reading them through the transaction, so a concurrent change conflicts and
   the retry recomputes.
+- **Changed:** `FileStorage(path)` refuses a path that holds no space (decision D153). A missing directory, or a
+  directory without `space.root` (a mistyped path, an unrelated directory, a copy that lost its root file), opened
+  silently as an empty space, while `verify` refused it. It now raises `ProtoValidationError` naming the path and
+  the way out, and creates nothing; `FileStorage(path, create=True)` opens the space or starts a new one there, as
+  the constructor did before. Code that relied on the constructor to create a space must pass `create=True`.
+  `FileStorage.open_existing` is now the same as the default open.
 - A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
   number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
   for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,

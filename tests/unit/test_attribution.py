@@ -138,11 +138,11 @@ def test_each_version_keeps_its_own_attribution(db):
 
 def test_an_attribution_survives_reopening(tmp_path):
     from proto_db.storage.file import FileStorage
-    space = ObjectSpace(FileStorage(str(tmp_path / "space")))
+    space = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True))
     space.new_database("db").run(lambda tr: tr.set_root_object("x", 1),
                                  attribution={"agent": "ann", "source": "crm:lead/1"})
     space.close()
-    space = ObjectSpace(FileStorage(str(tmp_path / "space")))
+    space = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True))
     try:
         assert space.open_database("db").history()[0].attribution == {"agent": "ann", "source": "crm:lead/1"}
     finally:
@@ -163,7 +163,7 @@ def test_the_alias_of_attribution_is_35():
 
 
 def _attributed_space(directory, attribution):
-    space = ObjectSpace(FileStorage(str(directory)))
+    space = ObjectSpace(FileStorage(str(directory), create=True))
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.set_root_object("x", 1))
@@ -190,12 +190,12 @@ def test_a_version_7_reader_refuses_an_attributed_root_cleanly(tmp_path):
             fmt.decode_root(data)
         assert not isinstance(raised.value, ProtoCorruptionError)
         with pytest.raises(ProtoNotSupportedError):
-            FileStorage(str(directory)).read_root()
+            FileStorage(str(directory), create=True).read_root()
 
 
 def test_a_space_without_attribution_stays_below_version_8(tmp_path):
     directory = tmp_path / "space"
-    space = ObjectSpace(FileStorage(str(directory)))
+    space = ObjectSpace(FileStorage(str(directory), create=True))
     try:
         space.new_database("db").run(lambda tr: tr.set_root_object("x", 1))
     finally:

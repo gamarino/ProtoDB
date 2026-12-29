@@ -63,7 +63,7 @@ from proto_db.semantic import semantic
 home = tempfile.TemporaryDirectory(prefix="evaluating-an-agent-")
 PATH = os.path.join(home.name, "space")
 
-space = ObjectSpace(FileStorage(PATH))
+space = ObjectSpace(FileStorage(PATH, create=True))
 db = space.new_database("erp")
 db.run(lambda tr: tr.install_module("erp_model"), attribution={"agent": "carla"})
 

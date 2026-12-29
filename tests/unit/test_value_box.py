@@ -70,7 +70,7 @@ def _nodes(root):
 
 @pytest.mark.parametrize("make", ["dictionary", "list"])
 def test_a_large_value_round_trips_through_storage(tmp_path, make):
-    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="none"))
+    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="none", create=True))
     space.new_database("db")
     db = space.open_database("db")
 
@@ -81,7 +81,7 @@ def test_a_large_value_round_trips_through_storage(tmp_path, make):
             tr.set_root_object("c", tr.new_list().append_last(BIG).append_last(TEXT).append_last(5))
     db.run(write)
     space.close()
-    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="none"))
+    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="none", create=True))
     with space.open_database("db").new_transaction() as tr:
         c = tr.get_root_object("c")
         values = [c.get_at("k"), c.get_at("t"), c.get_at("n")] if make == "dictionary" else list(c)

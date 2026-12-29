@@ -27,7 +27,7 @@ pytestmark = [pytest.mark.freethreaded, pytest.mark.timeout(240)]
 
 
 def test_orders_of_one_company_all_commit_through_run(tmp_path):
-    space = ObjectSpace(FileStorage(str(tmp_path / "space")), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -77,7 +77,7 @@ def test_orders_of_one_company_all_commit_through_run(tmp_path):
     finally:
         space.close()
     # What the commits built was saved with them: a reopened space reads it from the storage.
-    reopened = ObjectSpace(FileStorage(str(tmp_path / "space")), modules_mapping=MAPPING)
+    reopened = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True), modules_mapping=MAPPING)
     try:
         tr = reopened.open_database("db").new_transaction()
         s = semantic(tr)

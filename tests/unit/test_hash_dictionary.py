@@ -131,7 +131,7 @@ from proto_db.storage.file import FileStorage
 from proto_db.core.atom import AtomPointer
 from tests.support.persistence import DirectContext
 import uuid
-storage = FileStorage(sys.argv[2], durability="none")
+storage = FileStorage(sys.argv[2], durability="none", create=True)
 context = DirectContext(storage)
 keys = ["alpha", b"beta", ("t", 1), 2**60, 1.5]
 if sys.argv[3] == "write":

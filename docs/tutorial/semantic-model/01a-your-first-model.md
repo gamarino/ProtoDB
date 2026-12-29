@@ -366,8 +366,10 @@ semantic session, whoever wrote the program.
 This page keeps its database in memory, so that it runs anywhere. Your `app.py` keeps it in files, and it starts
 many times. Four facts are all it needs on day one:
 
-* **`FileStorage(directory)`** keeps the database in a directory (chapter 7 of the [complete
-  tutorial](../07-durability-and-operations.md) covers durability and operations).
+* **`FileStorage(directory, create=True)`** keeps the database in a directory, and starts a new space there the
+  first time; without `create=True` a directory that holds no space is refused, so a program that only reads a
+  space made elsewhere leaves it out (chapter 7 of the [complete tutorial](../07-durability-and-operations.md) covers
+  durability and operations).
 * **`new_database` on the first run, `open_database` afterwards.** `new_database` refuses a name that exists, and
   `open_database` refuses one that does not; `list_databases()` says which case you are in.
 * **`install_module` on every start is safe.** Installing a module that is installed, unchanged, adds nothing and
@@ -387,7 +389,7 @@ data = tempfile.TemporaryDirectory(prefix="library-data-")  # in production, a f
 
 def start(path):
     """What app.py does at every start: open the database (create it the first time) and install the model."""
-    app_space = ObjectSpace(FileStorage(path))
+    app_space = ObjectSpace(FileStorage(path, create=True))  # the application's own directory: start it if new
     if "library" in app_space.list_databases():
         app_db = app_space.open_database("library")
     else:

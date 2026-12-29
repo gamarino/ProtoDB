@@ -301,7 +301,7 @@ What is stored is the class's ``__type_name__`` and the public attributes. That 
 
    from proto_db import FileStorage, Term
 
-   disk = ObjectSpace(FileStorage("catalogue-space"))
+   disk = ObjectSpace(FileStorage("catalogue-space", create=True))
    catalogue = disk.new_database("catalogue")
    with catalogue.new_transaction() as tr:
        tr.set_root_object("words", tr.new_list().add_index(TrigramIndex("by_text", KeySpec.element()))

@@ -245,7 +245,7 @@ _expect("""
 refused: loan_length | A loan of 60 days is not between 1 and 28
 """)
 
-# -- 01a-your-first-model.md, line 381 ----------------------------------------
+# -- 01a-your-first-model.md, line 383 ----------------------------------------
 import tempfile
 
 from proto_db import FileStorage
@@ -254,7 +254,7 @@ data = tempfile.TemporaryDirectory(prefix="library-data-")  # in production, a f
 
 def start(path):
     """What app.py does at every start: open the database (create it the first time) and install the model."""
-    app_space = ObjectSpace(FileStorage(path))
+    app_space = ObjectSpace(FileStorage(path, create=True))  # the application's own directory: start it if new
     if "library" in app_space.list_databases():
         app_db = app_space.open_database("library")
     else:
@@ -278,7 +278,7 @@ first run | members: [{'count': 1}] | versions written: 2
 restart   | members: [{'count': 1}] | versions written: 2
 """)
 
-# -- 01a-your-first-model.md, line 435 ----------------------------------------
+# -- 01a-your-first-model.md, line 437 ----------------------------------------
 from proto_db.agent import operations
 
 known = operations.check_answerable(db, ["patron", "loan", "fine"])
@@ -295,7 +295,7 @@ out:  [{'book.title': 'Dune', 'days': 14}, {'book.title': 'Ulysses', 'days': 21}
 members: [{'card': 1, 'on_loan': 1}, {'card': 2, 'on_loan': 1}]
 """)
 
-# -- 01a-your-first-model.md, line 467 ----------------------------------------
+# -- 01a-your-first-model.md, line 469 ----------------------------------------
 FORM_LIMIT_TEXT = "Loans last up to 30 days."            # typed into the form's help text, once
 
 tr = db.new_transaction()
@@ -308,7 +308,7 @@ the form says:  Loans last up to 30 days.
 the model says: A loan lasts from 1 to 28 days | the form agrees: False
 """)
 
-# -- 01a-your-first-model.md, line 528 ----------------------------------------
+# -- 01a-your-first-model.md, line 530 ----------------------------------------
 tr = db.new_transaction()
 for attribute in semantic(tr).describe("library.Loan")["attributes"]:
     if "value_type" in attribute:
@@ -324,7 +324,7 @@ state  str  enforced: True
 refused: library.Loan.days.value_type
 """)
 
-# -- 01a-your-first-model.md, line 561 ----------------------------------------
+# -- 01a-your-first-model.md, line 563 ----------------------------------------
 def give_back(tr):
     s = semantic(tr)
     [loan] = [loan for loan in s.get(ada).loans if loan.state == "out"]
@@ -339,7 +339,7 @@ _expect("""
 Ada: 0 | out: [{'book.title': 'Ulysses', 'days': 21}]
 """)
 
-# -- 01a-your-first-model.md, line 596 ----------------------------------------
+# -- 01a-your-first-model.md, line 598 ----------------------------------------
 print(operations.check_answerable(db, ["fine"])["unmatched"])
 space.close()
 sys.path.remove(project.name)

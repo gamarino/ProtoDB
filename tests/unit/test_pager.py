@@ -207,7 +207,7 @@ def test_snapshot_references_are_validated():
 
 def test_a_token_resumes_in_another_process(tmp_path):
     path = str(tmp_path / "store")
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.new_database("db")
     _seed(db, 400)
     with db.new_transaction() as tx:
@@ -222,7 +222,7 @@ def test_a_token_resumes_in_another_process(tmp_path):
         from proto_db.indexing import RangeIndex
         from proto_db.storage.file import FileStorage
         from proto_db.transactions import ObjectSpace
-        space = ObjectSpace(FileStorage({path!r}))
+        space = ObjectSpace(FileStorage({path!r}, create=True))
         p = space.open_database("db").resume_pager(bytes.fromhex(sys.argv[1]))
         print(repr([[e["v"] for e in p.page(k)] for k in (0, 5, 11)]), p.rows, p.by_rank)
         space.close()
@@ -407,7 +407,7 @@ def test_extractor_tokens_resume_in_processes_with_other_hash_seeds(tmp_path):
     write = _XPROC_EXTRACTORS + textwrap.dedent(f"""
         from proto_db.storage.file import FileStorage
         from proto_db.transactions import ObjectSpace
-        space = ObjectSpace(FileStorage({path!r}))
+        space = ObjectSpace(FileStorage({path!r}, create=True))
         db = space.new_database("db")
         words = ["alpha", "beta", "gamma", "omega", "zeta", "iota", "kappa"]
         db.run(lambda tx: tx.set_root_object("items", tx.new_list().extend(
@@ -421,7 +421,7 @@ def test_extractor_tokens_resume_in_processes_with_other_hash_seeds(tmp_path):
     resume = _XPROC_EXTRACTORS + textwrap.dedent(f"""
         from proto_db.storage.file import FileStorage
         from proto_db.transactions import ObjectSpace
-        space = ObjectSpace(FileStorage({path!r}))
+        space = ObjectSpace(FileStorage({path!r}, create=True))
         db = space.open_database("db")
         for line in sys.stdin:
             n, tok, page = line.split()

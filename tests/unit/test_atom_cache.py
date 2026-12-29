@@ -17,7 +17,7 @@ from proto_db.storage.file import FileStorage
 
 
 def _space(tmp_path=None, **kw):
-    storage = MemoryStorage() if tmp_path is None else FileStorage(str(tmp_path / "s"), durability="none")
+    storage = MemoryStorage() if tmp_path is None else FileStorage(str(tmp_path / "s"), durability="none", create=True)
     space = ObjectSpace(storage, **kw)
     space.new_database("db")
     return space

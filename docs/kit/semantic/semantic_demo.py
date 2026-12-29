@@ -534,7 +534,7 @@ def step_6(workdir: str, path: str) -> None:
 
 
 def _space(workdir: str) -> ObjectSpace:
-    return ObjectSpace(FileStorage(os.path.join(workdir, "space")), modules_mapping=MAPPING)
+    return ObjectSpace(FileStorage(os.path.join(workdir, "space"), create=True), modules_mapping=MAPPING)
 
 
 def _in_space(workdir: str, work):

@@ -62,7 +62,7 @@ def _space_arg(space_dir, node_id):
 
 def _run_cluster(space_dir, mode, threads, amount, peers=PEERS):
     if not isinstance(space_dir, tuple):
-        space = ObjectSpace(FileStorage(space_dir, durability="none"))
+        space = ObjectSpace(FileStorage(space_dir, durability="none", create=True))
         space.new_database("db")            # the tiered peers create it themselves (n0)
         space.close()
     ids = [f"n{i}" for i in range(peers)]
@@ -105,7 +105,7 @@ def _final(space_dir):
     if isinstance(space_dir, tuple):
         reader = TieredStorage(os.path.join(space_dir[0], "reader"), DirObjectStore(space_dir[1]))
     else:
-        reader = FileStorage(space_dir, durability="none")
+        reader = FileStorage(space_dir, durability="none", create=True)
     space = ObjectSpace(reader)
     try:
         tr = space.open_database("db").new_transaction()

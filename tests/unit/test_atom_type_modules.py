@@ -119,7 +119,7 @@ def test_fresh_interpreter_loads_collections_and_indexes(tmp_path):
         coll = coll.set_at(key, person)
     coll = coll.set_at("items", List.from_iterable([1, "two", 3.0]))
     path = str(tmp_path / "space")
-    storage = FileStorage(path)
+    storage = FileStorage(path, create=True)
     ptr = DirectContext(storage).save(coll)
     storage.flush()
     storage.publish_root(ptr, None)

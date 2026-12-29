@@ -227,7 +227,7 @@ def write_space(path: str, data: dict) -> None:
     """Write the data set the way an ERP would: partners and products imported in batches of 100
     per transaction, then one transaction per sales order (the order and its lines)."""
     from proto_db import DBObject, FileStorage, ObjectSpace
-    space = ObjectSpace(FileStorage(path, durability="flush"))
+    space = ObjectSpace(FileStorage(path, durability="flush", create=True))
     db = space.new_database("erp")
     for kind, key in (("partners", "ref"), ("products", "default_code")):
         rows = data[kind]
@@ -255,7 +255,7 @@ def write_space(path: str, data: dict) -> None:
 def verify_space(path: str, data: dict, rnd: random.Random) -> dict:
     """Reopen the space; check the counts and that a sample reads back equal to the model."""
     from proto_db import FileStorage, ObjectSpace
-    space = ObjectSpace(FileStorage(path, durability="flush"))
+    space = ObjectSpace(FileStorage(path, durability="flush", create=True))
     db = space.open_database("erp")
     tr = db.new_transaction()
     counts = {}

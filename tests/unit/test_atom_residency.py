@@ -41,7 +41,7 @@ _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 
 
 def _space(entries, tmp_path=None):
-    storage = MemoryStorage() if tmp_path is None else FileStorage(str(tmp_path / "s"), durability="none")
+    storage = MemoryStorage() if tmp_path is None else FileStorage(str(tmp_path / "s"), durability="none", create=True)
     return ObjectSpace(storage, atom_cache_entries=entries)
 
 

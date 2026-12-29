@@ -256,7 +256,9 @@ two transactions that change different things both commit.
 
 `FileStorage` keeps a space in a directory. The code is the same; only the storage changes. The edge is the
 program's end: a space is closed, and another run of the program, or another program, opens the directory
-again and finds the commits there. Opening a database that does not exist, and creating one twice, are refused.
+again and finds the commits there. The first open says `create=True`, because the space does not exist yet; a
+later open leaves it out, so a mistyped path is refused instead of starting an empty space. Opening a database
+that does not exist, and creating one twice, are refused.
 
 ```python
 import os
@@ -268,7 +270,7 @@ workdir = tempfile.TemporaryDirectory(prefix="proto_db-tutorial-")   # this chap
 home = os.getcwd()
 os.chdir(workdir.name)                                # its files stay out of yours
 
-disk = ObjectSpace(FileStorage("erp-space"))
+disk = ObjectSpace(FileStorage("erp-space", create=True))
 erp = disk.new_database("erp")
 with erp.new_transaction() as tr:
     tr.set_root_object("company", tr.new_object(name="ACME", currency="ARS"))

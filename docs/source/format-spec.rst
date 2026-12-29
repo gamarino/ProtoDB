@@ -424,8 +424,9 @@ body is the map, in this key order::
 field types (``ProtoCorruptionError`` otherwise) and accepts ``version`` 2 to 7, reading
 each as the current version (the shape did not change); writers write 7 (the root mark,
 `Format stability`_); another version is
-``ProtoNotSupportedError``. Extra keys are ignored by the file storage's decoder. A missing
-``space.root`` file means the space is empty.
+``ProtoNotSupportedError``. Extra keys are ignored by the file storage's decoder. A directory
+without a ``space.root`` file holds no space: the file storage refuses to open it unless asked to create a
+space there, which it opens empty (D153).
 
 The cloud storage's root object adds ``"recent"`` after ``epoch``: an array of ``[segment 16
 bytes, offset, epoch]`` for up to ``root_history`` previously published roots, newest first.

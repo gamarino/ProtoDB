@@ -34,7 +34,7 @@ The model
        return sum(os.path.getsize(os.path.join(path, name)) for name in os.listdir(path))
 
    STAGES = ["lead", "qualified", "proposal", "won", "lost"]
-   space = ObjectSpace(FileStorage("erp-space"))
+   space = ObjectSpace(FileStorage("erp-space", create=True))
    db = space.new_database("erp")
 
    with db.new_transaction() as tr:

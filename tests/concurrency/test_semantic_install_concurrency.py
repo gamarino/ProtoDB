@@ -43,7 +43,7 @@ def _resolve(db) -> None:
 
 
 def _round(directory, modules: tuple) -> None:
-    space = ObjectSpace(FileStorage(str(directory)), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(directory), create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.install_module("acme_sales"))

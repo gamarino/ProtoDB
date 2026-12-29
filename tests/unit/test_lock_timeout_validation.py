@@ -29,7 +29,7 @@ BAD_IDS = ["True", "False", "nan", "inf", "-inf", "0", "0.0", "-1", "-0.5", "abo
 def _makers(tmp_path):
     return {
         "MemoryStorage": lambda v: MemoryStorage(lock_timeout=v),
-        "FileStorage": lambda v: FileStorage(str(tmp_path / "f"), lock_timeout=v),
+        "FileStorage": lambda v: FileStorage(str(tmp_path / "f"), lock_timeout=v, create=True),
         "CloudStorage": lambda v: CloudStorage(FakeObjectStore(), lock_timeout=v),
         "TieredStorage": lambda v: TieredStorage(str(tmp_path / "t"), FakeObjectStore(), lock_timeout=v,
                                                  ship_interval=3600.0, backoff=(0.0, 0.0), retries=0),

@@ -144,7 +144,7 @@ logins now: 3
 ACME SA BRL ['ann', 'bob', 'cy']
 """)
 
-# -- 01-first-database.md, line 261 ----------------------------------------
+# -- 01-first-database.md, line 263 ----------------------------------------
 import os
 import tempfile
 
@@ -154,7 +154,7 @@ workdir = tempfile.TemporaryDirectory(prefix="proto_db-tutorial-")   # this chap
 home = os.getcwd()
 os.chdir(workdir.name)                                # its files stay out of yours
 
-disk = ObjectSpace(FileStorage("erp-space"))
+disk = ObjectSpace(FileStorage("erp-space", create=True))
 erp = disk.new_database("erp")
 with erp.new_transaction() as tr:
     tr.set_root_object("company", tr.new_object(name="ACME", currency="ARS"))
@@ -178,7 +178,7 @@ refused: Database 'crm' does not exist
 refused: Database 'erp' already exists
 """)
 
-# -- 01-first-database.md, line 315 ----------------------------------------
+# -- 01-first-database.md, line 317 ----------------------------------------
 print("databases:", space.list_databases())
 print("versions, newest first:", [entry.version for entry in db.history()])
 newest = db.history()[0]
@@ -209,7 +209,7 @@ that commit published version 6
 a transaction that only read published: None
 """)
 
-# -- 01-first-database.md, line 368 ----------------------------------------
+# -- 01-first-database.md, line 370 ----------------------------------------
 import json
 
 def save(state):
@@ -241,7 +241,7 @@ after both saves: {'company': {'name': 'ACME', 'currency': 'ARS'}, 'logins': ['a
 after the crash: the file cannot be read, and the old state is gone
 """)
 
-# -- 01-first-database.md, line 408 ----------------------------------------
+# -- 01-first-database.md, line 410 ----------------------------------------
 ann, bob = db.new_transaction(), db.new_transaction()
 ann.set_root_object("company", ann.get_root_object("company").with_(currency="USD"))
 bob.set_root_object("logins", bob.get_root_object("logins").append_last("eve"))
@@ -254,7 +254,7 @@ _expect("""
 USD ['ann', 'bob', 'cy', 'dee', 'eve']
 """)
 
-# -- 01-first-database.md, line 437 ----------------------------------------
+# -- 01-first-database.md, line 439 ----------------------------------------
 db.run(add_login("fay"))
 holding = [entry.version for entry in db.history()
            if "logins" in entry.root_names and "fay" in db.snapshot_at(entry).get_root_object("logins")]
@@ -265,7 +265,7 @@ versions holding fay: [9] | first: 9
 it is the newest: True
 """)
 
-# -- 01-first-database.md, line 460 ----------------------------------------
+# -- 01-first-database.md, line 462 ----------------------------------------
 before = len(db.history())
 tr = db.new_transaction()
 tr.set_root_object("company", tr.new_object(name="Initech", currency="ARS"))
@@ -279,7 +279,7 @@ versions before and after: 10 10 | published: None
 company: ACME SA
 """)
 
-# -- 01-first-database.md, line 484 ----------------------------------------
+# -- 01-first-database.md, line 486 ----------------------------------------
 erp = reopened.open_database("erp")
 for currency in ("USD", "EUR"):
     erp.run(lambda tr, c=currency: tr.set_root_object("company", tr.get_root_object("company").with_(currency=c)))
@@ -296,7 +296,7 @@ _expect("""
 now: EUR | before the changes: ARS
 """)
 
-# -- 01-first-database.md, line 509 ----------------------------------------
+# -- 01-first-database.md, line 511 ----------------------------------------
 again.close()
 space.close()
 

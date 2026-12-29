@@ -7,7 +7,7 @@ from proto_db.transactions import ObjectSpace
 
 if __name__ == "__main__":
     path, name = sys.argv[1], sys.argv[2]
-    space = ObjectSpace(FileStorage(path), modules_mapping={name: f"tests.unit.registry_modules.{name}"})
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping={name: f"tests.unit.registry_modules.{name}"})
     try:
         space.open_database("db").run(lambda tr: tr.install_module(name))
     finally:

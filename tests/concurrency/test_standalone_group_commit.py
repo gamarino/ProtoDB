@@ -23,7 +23,7 @@ THREADS = 8
 
 
 def _space(tmp_path):
-    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="fsync"))
+    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="fsync", create=True))
     space.new_database("db")
     return space
 
@@ -74,7 +74,7 @@ def test_queued_commits_share_one_flush_and_one_publish(tmp_path):
     with db.new_transaction() as tr:
         assert [tr.get_root_object(f"k{i}") for i in range(THREADS)] == list(range(THREADS))
     space.close()
-    reopened = ObjectSpace(FileStorage(str(tmp_path / "s")))
+    reopened = ObjectSpace(FileStorage(str(tmp_path / "s"), create=True))
     with reopened.open_database("db").new_transaction() as tr:
         assert [tr.get_root_object(f"k{i}") for i in range(THREADS)] == list(range(THREADS))
     reopened.close()
@@ -136,7 +136,7 @@ def test_an_unexpected_error_of_one_commit_fails_only_that_commit(tmp_path):
     build failed every undecided commit of the round with a copy of it.  Now only that
     commit gets it; the others are published together."""
     import proto_db.transactions as tx
-    storage = FileStorage(str(tmp_path / "raw"), durability="none")
+    storage = FileStorage(str(tmp_path / "raw"), durability="none", create=True)
     group = tx._Group()
     pointers = []
 

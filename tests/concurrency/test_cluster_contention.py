@@ -66,7 +66,7 @@ def _tiered_storages(tmp_path, n, store=None):
 
 
 def _file_storages(tmp_path, n):
-    return None, [CasCountingStorage(FileStorage(str(tmp_path / "space"), durability="none")) for _ in range(n)]
+    return None, [CasCountingStorage(FileStorage(str(tmp_path / "space"), durability="none", create=True)) for _ in range(n)]
 
 
 BACKENDS = {"tiered": _tiered_storages, "file": _file_storages}

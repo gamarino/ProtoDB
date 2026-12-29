@@ -45,7 +45,7 @@ it walks into it.
                    features += 1
        return features, total
 
-   writer = ObjectSpace(FileStorage("gearbox-space"))
+   writer = ObjectSpace(FileStorage("gearbox-space", create=True))
    with writer.new_database("cad").new_transaction() as tr:
        tr.set_root_object("assembly", build(tr))
    writer.close()

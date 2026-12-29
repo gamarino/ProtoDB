@@ -57,7 +57,7 @@ def test_new_root_is_version_7(tmp_path):
     finally:
         space.close()
     directory = tmp_path / "file"
-    space = ObjectSpace(FileStorage(str(directory)))
+    space = ObjectSpace(FileStorage(str(directory), create=True))
     try:
         db = space.new_database("db")
         assert _root_version(directory) == 7
@@ -91,7 +91,7 @@ def test_space_written_by_rc4_opens_without_migration(tmp_path):
     migration: the persisted content of collections and roots does not change)."""
     work = _v6_copy(tmp_path)
     before = {p.name: p.read_bytes() for p in work.glob("*.seg")}
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         db = space.open_database("db")
         assert db.run(describe_database) == V6["contents"]
@@ -103,7 +103,7 @@ def test_space_written_by_rc4_opens_without_migration(tmp_path):
         space.close()
     for name, data in before.items():
         assert (work / name).read_bytes()[:len(data)] == data, f"segment {name} was rewritten"
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         mark, contents = space.open_database("db").run(
             lambda tr: (tr.get_root_object("v7_mark"), describe_database(tr)))
@@ -123,7 +123,7 @@ def test_writer_without_version_7_rejected(tmp_path):
     """Section 12 item 9: software without the model (a reader of versions 2 to 6) refuses a
     version-7 root, as a decoded record and as a space it opens; a version-6 root still opens there."""
     directory = tmp_path / "space"
-    space = ObjectSpace(FileStorage(str(directory)))
+    space = ObjectSpace(FileStorage(str(directory), create=True))
     try:
         space.new_database("db").run(lambda tr: tr.set_root_object("n", 1))
     finally:
@@ -133,7 +133,7 @@ def test_writer_without_version_7_rejected(tmp_path):
         with pytest.raises(ProtoNotSupportedError):
             fmt.decode_root(data)
         with pytest.raises(ProtoNotSupportedError):
-            FileStorage(str(directory)).read_root()
+            FileStorage(str(directory), create=True).read_root()
         assert fmt.decode_root((FROZEN / "v6-catalog" / "space.root").read_bytes()).version == 6
     assert fmt.decode_root(data).version == 7
 

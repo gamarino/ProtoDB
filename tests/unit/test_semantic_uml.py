@@ -327,7 +327,7 @@ def test_the_record_features_agree_with_the_format(uml):
 
 def test_a_version_7_reader_refuses_a_space_with_an_enumeration(tmp_path):
     directory = tmp_path / "space"
-    space = ObjectSpace(FileStorage(str(directory)), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(directory), create=True), modules_mapping=MAPPING)
     try:
         space.new_database("db").run(lambda tr: tr.install_module("acme_uml"))
     finally:
@@ -335,7 +335,7 @@ def test_a_version_7_reader_refuses_a_space_with_an_enumeration(tmp_path):
     assert fmt.decode_root((directory / "space.root").read_bytes()).version == 8
     with mock.patch.object(fmt, "READABLE_FORMAT_VERSIONS", frozenset({2, 3, 4, 5, 6, 7})):
         with pytest.raises(ProtoNotSupportedError):
-            FileStorage(str(directory)).read_root()
+            FileStorage(str(directory), create=True).read_root()
 
 
 # -- stricter on stored data: only through an audited tighten --------------------------------------------------------

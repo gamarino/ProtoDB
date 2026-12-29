@@ -94,7 +94,7 @@ def test_the_parents_space_verifies_and_walks_parents(tmp_path, capsys):
 
 def test_a_space_this_repository_writes_verifies(tmp_path, capsys):
     path = tmp_path / "own"
-    space = ObjectSpace(FileStorage(str(path)))
+    space = ObjectSpace(FileStorage(str(path), create=True))
     db = space.new_database("d")
     with db.new_transaction() as tr:
         tr.set_root_object("d", tr.new_dictionary().set_at("a", DBObject(x=1)).set_at("b", 2))
@@ -169,7 +169,7 @@ def _space_with_raw_record(path, state_bytes: bytes):
     import msgpack
     from proto_db.core.atom import type_tag
     from proto_db.storage.format import RecordKind
-    space = ObjectSpace(FileStorage(str(path)))
+    space = ObjectSpace(FileStorage(str(path), create=True))
     db = space.new_database("d")
     with db.new_transaction() as tr:
         tr.set_root_object("h", 0)
@@ -225,7 +225,7 @@ def test_data_written_before_a_supported_rename_verifies(tmp_path, capsys):
         "from proto_db.transactions import ObjectSpace\n"
         "class OldT(DBObject):\n"
         "    __type_name__ = 'probe.Old'\n"
-        "space = ObjectSpace(FileStorage(sys.argv[1]))\n"
+        "space = ObjectSpace(FileStorage(sys.argv[1], create=True))\n"
         "with space.new_database('d').new_transaction() as tr:\n"
         "    tr.set_root_object('h', DBObject(name='h', t=OldT(v=1)))\n"
         "space.close()\n")
@@ -249,7 +249,7 @@ def test_an_alias_less_built_in_name_is_still_non_canonical(tmp_path, capsys):
     import msgpack
     from proto_db.storage.format import RecordKind
     path = tmp_path / "db"
-    space = ObjectSpace(FileStorage(str(path)))
+    space = ObjectSpace(FileStorage(str(path), create=True))
     db = space.new_database("d")
     with db.new_transaction() as tr:
         payload = msgpack.packb({"t": "proto_db.core.dbobject.DBObject", "oid": _uuid.uuid4().bytes,
@@ -285,7 +285,7 @@ DEEP = 10_000
 
 
 def _deep_space(path):
-    space = ObjectSpace(FileStorage(str(path)))
+    space = ObjectSpace(FileStorage(str(path), create=True))
     with space.new_database("d").new_transaction() as tr:
         obj = DBObject(v=0, previous=None)
         for i in range(1, DEEP):

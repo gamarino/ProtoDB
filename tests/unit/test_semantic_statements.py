@@ -100,7 +100,7 @@ def tmp_space_with_policy():
 @pytest.fixture
 def file_db_with_statement(tmp_path):
     path = str(tmp_path / "space")
-    with ObjectSpace(FileStorage(path), modules_mapping=MAPPING) as space:
+    with ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING) as space:
         db = space.new_database("db")
         db.run(lambda tr: tr.install_module("acme_sales"))
         accepted(db, "definition", CUSTOMER, {"en": MEANING})
@@ -188,7 +188,7 @@ def test_withdraw_closes_only_a_proposal_and_needs_no_policy(db):
 
 def test_loading_verifies_the_code_layer_only(file_db_with_statement):
     path = file_db_with_statement
-    with ObjectSpace(FileStorage(path), modules_mapping=MAPPING) as space:
+    with ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING) as space:
         assert describe(space.open_database("db"))["meaning"] == MEANING
 
 

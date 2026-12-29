@@ -28,7 +28,7 @@ from tests.support.persistence import DirectContext
 
 
 def _space(kind, tmp_path, cache):
-    storage = MemoryStorage() if kind == "memory" else FileStorage(str(tmp_path / "s"), durability="none")
+    storage = MemoryStorage() if kind == "memory" else FileStorage(str(tmp_path / "s"), durability="none", create=True)
     space = ObjectSpace(storage, atom_cache_entries=cache)
     space.new_database("db")
     space.open_database("db").run(lambda tr: tr.new_mutable("m", 0))

@@ -55,7 +55,8 @@ The chapter works in a temporary directory of its own, removed at its end. To lo
 of afterwards, run it with `PROTO_DB_TUTORIAL_KEEP=1` in the environment: the directory is then kept, and
 `workdir.name` is its path.
 
-`FileStorage(path)` opens the directory `path` as a space, creating it when it does not exist.
+`FileStorage(path)` opens the space in the directory `path`, and refuses a path that holds none;
+`FileStorage(path, create=True)` starts a new space there when there is none, creating the directory if needed.
 `storage.read_root()` answers the root record the directory holds now: its format version, the segment file and
 the offset at which the newest version starts, and its [**epoch**](glossary.md), a counter of the space that every
 published root raises by one:
@@ -75,7 +76,7 @@ workdir = tempfile.TemporaryDirectory(prefix="proto_db-tutorial-", delete=not ke
 home = os.getcwd()
 os.chdir(workdir.name)                                # its files stay out of yours
 
-storage = FileStorage("first-space")
+storage = FileStorage("first-space", create=True)
 space = ObjectSpace(storage)
 db = space.new_database("erp")
 before = storage.read_root()
@@ -168,7 +169,7 @@ Windows):
 WRITER = """
 import sys
 from proto_db import FileStorage, ObjectSpace
-space = ObjectSpace(FileStorage("crash-space"))
+space = ObjectSpace(FileStorage("crash-space", create=True))
 db = space.new_database("erp")
 i = 0
 while True:
@@ -218,7 +219,7 @@ the root record of a copy of the crashed space:
 ```python
 import shutil
 
-from proto_db import ProtoCorruptionError
+from proto_db import ProtoCorruptionError, ProtoValidationError
 
 shutil.copytree("crash-space", "erp-damaged")
 with open(os.path.join("erp-damaged", "space.root"), "r+b") as f:
@@ -230,17 +231,30 @@ try:
     FileStorage("erp-damaged")
 except ProtoCorruptionError as error:
     print("refused:", type(error).__name__)
+
+shutil.copytree("crash-space", "erp-rootless")
+os.remove(os.path.join("erp-rootless", "space.root"))    # a copy that lost its root record
+for path in ("erp-rootless", "erp-damgaed"):             # and a mistyped path
+    try:
+        FileStorage(path)
+    except ProtoValidationError as error:
+        print("refused:", type(error).__name__, "|", str(error).split(" (")[0].split(": ", 1)[1])
+print("erp-damgaed created:", os.path.exists("erp-damgaed"))
 ```
 
 Output:
 
 ```text
 refused: ProtoCorruptionError
+refused: ProtoValidationError | it holds no space.root
+refused: ProtoValidationError | it does not exist
+erp-damgaed created: False
 ```
 
 Opening checks the checksum of the root record and of the record it points at, and refuses a damaged or
-truncated one. A *missing* `space.root` is another matter: it opens as an empty space, which is a trap
-("What this does not do"). A record damaged inside a segment is found when it is read, by its checksum, and
+truncated one. A *missing* `space.root` is refused too, as no space at all: a copy that lost its root record, or
+a mistyped path, never opens as an empty database, and nothing is created (decision D153). Only
+`FileStorage(path, create=True)` starts a new space where there is none. A record damaged inside a segment is found when it is read, by its checksum, and
 raises `ProtoCorruptionError` naming the record. Opening does not read every record, so a space
 can open and still hold a damaged record that no one has read yet: the next section shows how to look for one.
 There is no repair tool: restore the backup.
@@ -260,7 +274,7 @@ from proto_db.tools.verify import verify
 
 import erp_app
 
-space = ObjectSpace(FileStorage("erp-space"))
+space = ObjectSpace(FileStorage("erp-space", create=True))
 db = space.new_database("erp")
 erp_app.seed(db, opportunities=300)
 erp_app.advance(db, 7, "won", "bob")
@@ -443,13 +457,11 @@ open it in `"flush"` mode and print its mode.
 Solution.
 
 ```python
-from proto_db import ProtoValidationError
-
 try:
-    FileStorage("scratch", durability="sync")
+    FileStorage("scratch", durability="sync", create=True)
 except ProtoValidationError as error:
     print("refused:", error)
-quick = FileStorage("scratch", durability="flush")
+quick = FileStorage("scratch", durability="flush", create=True)
 print("mode:", quick.durability)
 quick.close()
 ```
@@ -496,20 +508,18 @@ least `newest_version`, the version the live database had when the copy was due;
 other case, and never creates anything. Apply it to the four copies this chapter made, and to a path with a
 typo.
 
-Solution. `FileStorage(path)` creates a missing directory, and a directory without `space.root` opens as an
-empty space, so the function looks for `space.root` before it opens anything. The version check catches the copy
-job that stopped running: an old copy verifies perfectly.
+Solution. `verify` and `FileStorage(path)` both refuse a path that holds no space, and neither creates anything, so
+the function needs no check of its own for that. The version check catches the copy job that stopped running: an
+old copy verifies perfectly.
 
 ```python
 from proto_db import ProtoDBError
 
 def backup_is_good(path, newest_version):
     """A backup is good when it verifies, the application's data reads from it, and it is recent enough."""
-    if not os.path.isfile(os.path.join(path, "space.root")):
-        return False                                  # no space here: never open, never create
     try:
         report, failures = verify(path)
-    except Exception:                                 # a root record that cannot be read at all
+    except Exception:                                 # no space here, or a root record that cannot be read
         return False
     if failures:
         return False
@@ -549,12 +559,14 @@ erp-bakcup created: False
 
 * **No repair tool.** A damaged record or root is reported, never repaired. The answer to damage is a backup;
   `verify` tells you which copy to trust.
-* **A missing root file opens as an empty space.** `FileStorage` opens a directory without `space.root` as a
-  space with no database, and creates a directory that does not exist. A backup whose root file was lost, or a
-  path with a typo, therefore does not refuse: it looks empty, and a program that then creates its database
-  there writes a new space beside the old segments, which `verify` reports as sound. (`verify` itself refuses a
-  directory without `space.root`.) Check that `space.root` exists before you open a space you expect to hold
-  data, as exercise 3 does.
+* **`create=True` trusts the caller.** A space exists from its first published root. A directory whose root file
+  was lost holds segments and no `space.root`: it is refused, unless the program passes `create=True`, which
+  starts a new, empty space there, beside the old segments, and `verify` then reports the new space as sound.
+  Pass it where the program means to start a space when there is none, as an application does with its own data
+  directory at start-up; a program that reads a space made elsewhere (a backup check, a report, a tool) leaves it
+  out, and is told when the path holds no space. A space whose first
+  commit never reached the disk (a crash or, in `flush` mode, a power loss before it) is refused alike: it holds
+  no commit, and `create=True` starts it again.
 * **No backup tool, no point-in-time restore.** A backup is a copy of the directory, made in the order above;
   nothing schedules it, copies it or checks it for you, and there is no incremental or continuous procedure:
   what a restore can bring back is the last copy. An old version can be read from any copy (exercise 2), but
@@ -595,7 +607,8 @@ erp-bakcup created: False
 * The durability mode decides what a returned commit survives: `fsync` survives a power loss; `flush` a
   process crash, and a power loss loses only its latest commits: the space opens at an earlier one.
 * Every record carries a checksum: damaged bytes are refused when they are read. Opening checks the root record
-  and the record it points at; `verify` checks everything. A missing root file is not refused: it opens empty.
+  and the record it points at; `verify` checks everything. A path without a root file is refused: only
+  `create=True` starts a new space.
 * A copy is a backup only once it has been restored, verified and read.
 * The format version only goes up; back up before the first commit of a newer release.
 

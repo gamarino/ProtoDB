@@ -1251,7 +1251,7 @@ def test_serve_restores_the_operator_log_after_it_returns(tmp_path, monkeypatch,
     from proto_db import FileStorage
     from proto_db.agent import mcp_server
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     space.new_database("acme")
     space.close()
     logger = logging.getLogger("proto_db.agent")
@@ -1453,7 +1453,7 @@ from proto_db import FileStorage, ObjectSpace
 from proto_db.agent import operations
 from proto_db.core.atom import OpaqueAtom
 # The raw server's process: the space opened with the mapping, the model's code never imported.
-space = ObjectSpace(FileStorage(sys.argv[1]), modules_mapping=json.loads(sys.argv[2]))
+space = ObjectSpace(FileStorage(sys.argv[1], create=True), modules_mapping=json.loads(sys.argv[2]))
 try:
     db = space.open_database(sys.argv[3])
     cells = operations.list_entities(db, raw=True)["cells"]
@@ -1509,7 +1509,7 @@ import json, sys
 from proto_db import FileStorage, ObjectSpace
 from proto_db.agent import operations
 from proto_db.core.atom import OpaqueAtom
-space = ObjectSpace(FileStorage(sys.argv[1]), modules_mapping={})      # no code: records load opaque
+space = ObjectSpace(FileStorage(sys.argv[1], create=True), modules_mapping={})      # no code: records load opaque
 try:
     db = space.open_database("db")
     company = sys.argv[2]
@@ -1532,7 +1532,7 @@ def test_a_record_inside_a_plain_container_is_summarized_in_a_process_without_th
     import sys
     from proto_db.storage.file import FileStorage
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -1733,7 +1733,7 @@ import json, sys
 from proto_db import FileStorage, ObjectSpace
 from proto_db.agent import operations
 from proto_db.core.atom import OpaqueAtom
-space = ObjectSpace(FileStorage(sys.argv[1]), modules_mapping=json.loads(sys.argv[2]))
+space = ObjectSpace(FileStorage(sys.argv[1], create=True), modules_mapping=json.loads(sys.argv[2]))
 try:
     db = space.open_database(sys.argv[3])
     cells = operations.list_entities(db, raw=True)["cells"]

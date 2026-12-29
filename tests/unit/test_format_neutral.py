@@ -131,18 +131,18 @@ def test_validate_reports_a_member_under_another_token():
 
 def test_the_reviewers_end_to_end_repro(tmp_path):
     path = str(tmp_path / "db")
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.new_database("d")
     with db.new_transaction() as tr:
         tr.set_root_object("l", tr.new_list().add_index(EqualityIndex("e", KeySpec.element()))
                            .append_last(UTC_NAMED).append_last(MINUS_3))
     space.close()
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.open_database("d")
     with db.new_transaction() as tr:
         tr.set_root_object("l", tr.get_root_object("l").remove_at(0))
     space.close()
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     try:
         tr = space.open_database("d").new_transaction()
         lst = tr.get_root_object("l")
@@ -406,7 +406,7 @@ def test_a_dict_whose_subclass_keys_collapse_to_one_base_value_is_refused():
 
 def test_a_str_enum_survives_a_reopen_in_every_keyed_structure(tmp_path):
     path = str(tmp_path / "db")
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.new_database("d")
     with db.new_transaction() as tr:
         tr.set_root_object("h", tr.new_hash_dictionary().set_at(Color.RED, 1))
@@ -415,7 +415,7 @@ def test_a_str_enum_survives_a_reopen_in_every_keyed_structure(tmp_path):
         tr.set_root_object("l", tr.new_list().add_index(EqualityIndex("e", KeySpec.element()))
                            .append_last(Color.RED))
     space.close()
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     try:
         tr = space.open_database("d").new_transaction()
         h, s, d, lst = (tr.get_root_object(n) for n in "hsdl")

@@ -106,7 +106,7 @@ def test_distinct_logs_and_directories_do_not_conflict(tmp_path):
 def test_two_plain_tiers_with_one_node_id_on_a_shared_file_storage_are_refused(tmp_path):
     """Two processes (here: two tiers) using the same ``node_id`` on a shared ``FileStorage``
     would both write ``cluster/<node>.roots``; the second is refused, other node ids are not."""
-    storage = FileStorage(str(tmp_path / "shared"))
+    storage = FileStorage(str(tmp_path / "shared"), create=True)
     try:
         a = PlainTier(storage, "n1")
         try:

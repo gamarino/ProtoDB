@@ -387,7 +387,7 @@ def run(args) -> dict:
     plan, limits = make_plan(orders=args.orders, customers=args.customers, products=args.products, seed=args.seed,
                              limit_fraction=args.limit_fraction)
     storage = MemoryStorage() if args.storage == "memory" else \
-        FileStorage(os.path.join(args.workdir, "space"), durability=args.durability)
+        FileStorage(os.path.join(args.workdir, "space"), durability=args.durability, create=True)
     space = ObjectSpace(storage, modules_mapping=MAPPING)
     credit = invariant_name(parse(CREDIT_RULE))
     try:

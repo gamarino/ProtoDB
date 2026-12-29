@@ -40,7 +40,7 @@ PERSON = {"agent": "carla"}
 
 
 def _space(path):
-    return ObjectSpace(FileStorage(str(path)), modules_mapping=MAPPING)
+    return ObjectSpace(FileStorage(str(path), create=True), modules_mapping=MAPPING)
 
 
 def _written(tmp_path, *, promoted: bool) -> Path:
@@ -95,7 +95,7 @@ from proto_db.semantic import semantic
 from proto_db.storage.file import FileStorage
 from proto_db.transactions import ObjectSpace
 from tests.unit.semantic_modules import MAPPING
-space = ObjectSpace(FileStorage(sys.argv[1]), modules_mapping={**MAPPING, "acme_promo": sys.argv[2]})
+space = ObjectSpace(FileStorage(sys.argv[1], create=True), modules_mapping={**MAPPING, "acme_promo": sys.argv[2]})
 out = {}
 try:
     db = space.open_database("db")

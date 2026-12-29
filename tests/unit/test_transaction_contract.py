@@ -19,7 +19,7 @@ from proto_db.storage.file import FileStorage
 
 @pytest.fixture(params=["memory", "file"])
 def db(request, tmp_path):
-    storage = MemoryStorage() if request.param == "memory" else FileStorage(str(tmp_path / "s"), durability="none")
+    storage = MemoryStorage() if request.param == "memory" else FileStorage(str(tmp_path / "s"), durability="none", create=True)
     space = ObjectSpace(storage)
     database = space.new_database("db")
     yield database

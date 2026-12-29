@@ -14,7 +14,7 @@ def erp_db(tmp_path):
     """The ERP database, built afresh in ``tmp_path``; the space is closed after the test."""
     path = str(tmp_path / "erp-space")
     erp_experiment.build(path)
-    space = ObjectSpace(FileStorage(path), modules_mapping=erp_experiment.MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=erp_experiment.MAPPING)
     try:
         yield space.open_database(erp_experiment.DATABASE)
     finally:

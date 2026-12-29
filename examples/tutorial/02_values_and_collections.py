@@ -194,7 +194,7 @@ os.chdir(workdir.name)                                # its files stay out of yo
 def directory_bytes(path):
     return sum(os.path.getsize(os.path.join(path, name)) for name in os.listdir(path))
 
-disk = ObjectSpace(FileStorage("persons-space"))
+disk = ObjectSpace(FileStorage("persons-space", create=True))
 people_db = disk.new_database("erp")
 with people_db.new_transaction() as tr:
     persons = tr.new_dictionary()

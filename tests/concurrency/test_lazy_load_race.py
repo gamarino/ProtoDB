@@ -82,7 +82,7 @@ def check_snapshot(items, meta, where: str) -> int:
 
 def test_readers_share_lazy_stubs_while_writers_commit(tmp_path, request):
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path, durability="flush"))
+    space = ObjectSpace(FileStorage(path, durability="flush", create=True))
     db = space.new_database("db")
     with db.new_transaction() as tr:
         recs = [record(k, 0) for k in range(INITIAL)]
@@ -91,7 +91,7 @@ def test_readers_share_lazy_stubs_while_writers_commit(tmp_path, request):
         tr.set_root_object("meta", (0, INITIAL, sum(record_sum(r) for r in recs) % MOD))
     space.close()
 
-    space = ObjectSpace(FileStorage(path, durability="flush"))
+    space = ObjectSpace(FileStorage(path, durability="flush", create=True))
     try:
         db = space.open_database("db")
         tr0 = db.new_transaction()

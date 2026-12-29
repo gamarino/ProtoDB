@@ -283,11 +283,11 @@ def test_ivf_flat_round_trip_through_file_storage_keeps_centroids(tmp_path):
     rng = random.Random(9)
     elements = records(rng, 120, 5)
     index = VectorIndex("v", "vec", 5, metric="cosine", backend="ivf_flat", nlist=6, nprobe=2).build(elements)
-    storage = FileStorage(str(tmp_path / "s"))
+    storage = FileStorage(str(tmp_path / "s"), create=True)
     ptr = DirectContext(storage).save(index)
     storage.flush()
     storage.close()
-    storage = FileStorage(str(tmp_path / "s"))
+    storage = FileStorage(str(tmp_path / "s"), create=True)
     try:
         loaded = DirectContext(storage).load(ptr, VectorIndex.__type_name__)
         assert loaded.centroids == index.centroids and len(loaded.centroids) == 6
@@ -400,7 +400,7 @@ def test_commit_through_a_transaction_and_query_after_reopen(tmp_path):
     rng = random.Random(12)
     path = str(tmp_path / "space")
     vectors = [random_vector(rng, 4) for _ in range(60)]
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.new_database("vecs")
     with db.new_transaction() as tr:
         coll = tr.new_list().add_index(VectorIndex("by_vec", "vec", 4, metric="l2")) \
@@ -415,7 +415,7 @@ def test_commit_through_a_transaction_and_query_after_reopen(tmp_path):
         tr.set_root_object("docs", coll)
     space.close()
 
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     try:
         tr = space.open_database("vecs").new_transaction()
         coll = tr.get_root_object("docs")

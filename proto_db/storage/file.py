@@ -217,8 +217,10 @@ class FileStorage(SharedStorage):
     """Durable :class:`SharedStorage` over a directory of segments (see module docstring).
 
     Args:
-        path: space directory; created if missing.
+        path: space directory.
         durability: ``"fsync"``, ``"flush"`` or ``"none"``.
+        create: open the space at ``path``, or start a new one there when ``path`` is not a space (a missing
+            directory is created).  Without it, a path that is not a space is refused (D153).
         cache_bytes: capacity of the page cache serving reads of written segments.
         lock_timeout: default seconds ``root_lock`` (and ``publish_root``) wait; finite and
             positive (:func:`~proto_db.storage.base.check_lock_timeout`).
@@ -229,14 +231,21 @@ class FileStorage(SharedStorage):
             (without fsync) to bound memory; durability still comes from ``flush``.
         _fs: testing seam; a file-system adapter with the :class:`OsFileSystem` methods.
 
-    Opening validates the published root: a corrupt or truncated ``space.root``, a
-    missing segment or a damaged record at the root pointer raises
-    ``ProtoCorruptionError``.  A missing ``space.root`` is an empty space.
+    A space is a directory holding ``space.root``: a space exists from its first published root.
+    Opening anything else (a missing directory, a directory without ``space.root``: a mistyped
+    path, an unrelated directory, a copy that lost its root file, a space whose first commit was
+    never published) raises ``ProtoValidationError`` unless ``create`` is true, which opens it as
+    an empty space whose first publish creates it (D153); ``proto_db.tools.verify`` refuses the
+    same directories.  Opening validates the published root: a corrupt or truncated
+    ``space.root``, a missing segment or a damaged record at the root pointer raises
+    ``ProtoCorruptionError``.
     """
 
     def __init__(self, path: str, durability: str = "fsync", cache_bytes: int = 64 * MIB,
-                 lock_timeout: float = 30.0, *, segment_max_bytes: int = 256 * MIB,
+                 lock_timeout: float = 30.0, *, create: bool = False, segment_max_bytes: int = 256 * MIB,
                  page_size: int = 16 * 1024, write_buffer_bytes: int = 8 * MIB, _fs=None):
+        if type(create) is not bool:
+            raise ProtoValidationError("create must be a bool")
         if durability not in DURABILITY_MODES:
             raise ProtoValidationError(f"durability must be one of {DURABILITY_MODES}")
         if type(cache_bytes) is not int or cache_bytes < 0:
@@ -258,6 +267,11 @@ class FileStorage(SharedStorage):
         path = os.path.abspath(os.fspath(path))
         if os.path.exists(path) and not os.path.isdir(path):
             raise ProtoValidationError(f"{path} exists and is not a directory")
+        if not create and not os.path.isfile(os.path.join(path, ROOT_FILE)):
+            found = "does not exist" if not os.path.exists(path) else f"holds no {ROOT_FILE}"
+            raise ProtoValidationError(
+                f"{path} is not a space: it {found} (a space is a directory holding {ROOT_FILE}, which its first "
+                f"commit writes).  Check the path; FileStorage(path, create=True) starts a new space there")
         try:
             os.makedirs(path, exist_ok=True)
         except OSError as e:
@@ -306,9 +320,10 @@ class FileStorage(SharedStorage):
 
     @classmethod
     def open_existing(cls, path: str, **kwargs) -> "FileStorage":
-        """Open the space at ``path``, which must already exist (``ProtoValidationError`` otherwise)."""
-        if not os.path.isdir(path):
-            raise ProtoValidationError(f"No space directory at {path}")
+        """Open the space at ``path``, which must already be a space (``ProtoValidationError`` otherwise): what
+        ``FileStorage(path)`` does since D153, kept for the callers that name the intent."""
+        if kwargs.get("create"):
+            raise ProtoValidationError("open_existing never creates; use FileStorage(path, create=True)")
         return cls(path, **kwargs)
 
     @property

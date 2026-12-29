@@ -74,7 +74,7 @@ class _Data:
                     shutil.rmtree(full)
                 else:
                     os.remove(full)
-        self.space = ObjectSpace(FileStorage(self.path))
+        self.space = ObjectSpace(FileStorage(self.path, create=True))
         if fresh:
             db = self.space.new_database("bench")
             rows = [{"id": i, "k": self.perm[i], "g": i % 100} for i in range(n)]

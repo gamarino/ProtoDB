@@ -227,7 +227,7 @@ from proto_db import FileStorage
 
 files_home = tempfile.TemporaryDirectory()
 folder = files_home.name
-with ObjectSpace(FileStorage(folder)) as before:
+with ObjectSpace(FileStorage(folder, create=True)) as before:
     files = before.new_database("erp")
     files.run(lambda tr: tr.install_module("erp_model"))
     files.run(lambda tr: tr.install_module("erp_regions"))

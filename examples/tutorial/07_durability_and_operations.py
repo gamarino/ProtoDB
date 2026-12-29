@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 07-durability-and-operations.md, line 63 ----------------------------------------
+# -- 07-durability-and-operations.md, line 64 ----------------------------------------
 import os
 import signal
 import subprocess
@@ -64,7 +64,7 @@ workdir = tempfile.TemporaryDirectory(prefix="proto_db-tutorial-", delete=not ke
 home = os.getcwd()
 os.chdir(workdir.name)                                # its files stay out of yours
 
-storage = FileStorage("first-space")
+storage = FileStorage("first-space", create=True)
 space = ObjectSpace(storage)
 db = space.new_database("erp")
 before = storage.read_root()
@@ -81,11 +81,11 @@ files: ['<uuid>.seg', 'space.lock', 'space.root']
 durability: fsync | format version: 7 | epoch: 1 -> 2 | same segment: True | starts further on: True
 """)
 
-# -- 07-durability-and-operations.md, line 167 ----------------------------------------
+# -- 07-durability-and-operations.md, line 168 ----------------------------------------
 WRITER = """
 import sys
 from proto_db import FileStorage, ObjectSpace
-space = ObjectSpace(FileStorage("crash-space"))
+space = ObjectSpace(FileStorage("crash-space", create=True))
 db = space.new_database("erp")
 i = 0
 while True:
@@ -114,10 +114,10 @@ _expect("""
 killed by SIGKILL | the two roots agree: True | at least 21 commits: True
 """)
 
-# -- 07-durability-and-operations.md, line 218 ----------------------------------------
+# -- 07-durability-and-operations.md, line 219 ----------------------------------------
 import shutil
 
-from proto_db import ProtoCorruptionError
+from proto_db import ProtoCorruptionError, ProtoValidationError
 
 shutil.copytree("crash-space", "erp-damaged")
 with open(os.path.join("erp-damaged", "space.root"), "r+b") as f:
@@ -129,16 +129,28 @@ try:
     FileStorage("erp-damaged")
 except ProtoCorruptionError as error:
     print("refused:", type(error).__name__)
+
+shutil.copytree("crash-space", "erp-rootless")
+os.remove(os.path.join("erp-rootless", "space.root"))    # a copy that lost its root record
+for path in ("erp-rootless", "erp-damgaed"):             # and a mistyped path
+    try:
+        FileStorage(path)
+    except ProtoValidationError as error:
+        print("refused:", type(error).__name__, "|", str(error).split(" (")[0].split(": ", 1)[1])
+print("erp-damgaed created:", os.path.exists("erp-damgaed"))
 _expect("""
 refused: ProtoCorruptionError
+refused: ProtoValidationError | it holds no space.root
+refused: ProtoValidationError | it does not exist
+erp-damgaed created: False
 """)
 
-# -- 07-durability-and-operations.md, line 258 ----------------------------------------
+# -- 07-durability-and-operations.md, line 272 ----------------------------------------
 from proto_db.tools.verify import verify
 
 import erp_app
 
-space = ObjectSpace(FileStorage("erp-space"))
+space = ObjectSpace(FileStorage("erp-space", create=True))
 db = space.new_database("erp")
 erp_app.seed(db, opportunities=300)
 erp_app.advance(db, 7, "won", "bob")
@@ -155,7 +167,7 @@ root record version: 7 | collections: 13 | failures: []
 roots: ['groups', 'opportunities', 'persons']
 """)
 
-# -- 07-durability-and-operations.md, line 293 ----------------------------------------
+# -- 07-durability-and-operations.md, line 307 ----------------------------------------
 shutil.copytree("erp-space", "erp-rotten")
 segment = next(os.path.join("erp-rotten", name) for name in os.listdir("erp-rotten") if name.endswith(".seg"))
 middle = os.path.getsize(segment) // 2
@@ -173,7 +185,7 @@ _expect("""
 opened: True | verify found damage: True | reported as: ['ProtoCorruptionError']
 """)
 
-# -- 07-durability-and-operations.md, line 326 ----------------------------------------
+# -- 07-durability-and-operations.md, line 340 ----------------------------------------
 from proto_db.storage import format as fmt
 
 print("reads:", sorted(fmt.READABLE_FORMAT_VERSIONS), "| highest:", fmt.FORMAT_VERSION)
@@ -188,7 +200,7 @@ a root record is written at 7 at least
 this space's segment: 4
 """)
 
-# -- 07-durability-and-operations.md, line 393 ----------------------------------------
+# -- 07-durability-and-operations.md, line 407 ----------------------------------------
 shutil.copytree("erp-space", "erp-backup")
 report, failures = verify("erp-backup")
 restored = ObjectSpace(FileStorage("erp-backup"))
@@ -202,7 +214,7 @@ _expect("""
 verified: True | deal 7: won | versions: 3
 """)
 
-# -- 07-durability-and-operations.md, line 413 ----------------------------------------
+# -- 07-durability-and-operations.md, line 427 ----------------------------------------
 shutil.copytree("erp-space", "erp-half-copied")
 segment = next(os.path.join("erp-half-copied", n) for n in os.listdir("erp-half-copied") if n.endswith(".seg"))
 with open(segment, "r+b") as f:
@@ -213,14 +225,12 @@ _expect("""
 verified: False | ProtoCorruptionError
 """)
 
-# -- 07-durability-and-operations.md, line 445 ----------------------------------------
-from proto_db import ProtoValidationError
-
+# -- 07-durability-and-operations.md, line 459 ----------------------------------------
 try:
-    FileStorage("scratch", durability="sync")
+    FileStorage("scratch", durability="sync", create=True)
 except ProtoValidationError as error:
     print("refused:", error)
-quick = FileStorage("scratch", durability="flush")
+quick = FileStorage("scratch", durability="flush", create=True)
 print("mode:", quick.durability)
 quick.close()
 _expect("""
@@ -228,7 +238,7 @@ refused: durability must be one of ('fsync', 'flush', 'none')
 mode: flush
 """)
 
-# -- 07-durability-and-operations.md, line 472 ----------------------------------------
+# -- 07-durability-and-operations.md, line 484 ----------------------------------------
 restored = ObjectSpace(FileStorage("erp-backup"))
 db = restored.open_database("erp")
 for entry in reversed(db.history()):
@@ -241,16 +251,14 @@ _expect("""
 2 won
 """)
 
-# -- 07-durability-and-operations.md, line 503 ----------------------------------------
+# -- 07-durability-and-operations.md, line 515 ----------------------------------------
 from proto_db import ProtoDBError
 
 def backup_is_good(path, newest_version):
     """A backup is good when it verifies, the application's data reads from it, and it is recent enough."""
-    if not os.path.isfile(os.path.join(path, "space.root")):
-        return False                                  # no space here: never open, never create
     try:
         report, failures = verify(path)
-    except Exception:                                 # a root record that cannot be read at all
+    except Exception:                                 # no space here, or a root record that cannot be read
         return False
     if failures:
         return False

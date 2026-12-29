@@ -308,7 +308,7 @@ def test_parents_database_contents_through_the_public_api(tmp_path):
     db = MANIFEST["parents_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         assert space.open_database("db").run(describe_database) == db["contents"]
 
@@ -351,7 +351,7 @@ def test_registry_database_contents_through_the_public_api(tmp_path):
     db = MANIFEST["registry_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(work), create=True), modules_mapping=MAPPING)
     try:
         assert space.open_database("db").run(describe_database) == db["contents"]
 
@@ -392,7 +392,7 @@ def test_catalog_database_contents_through_the_public_api(tmp_path):
     db = MANIFEST["catalog_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         assert space.open_database("db").run(describe_database) == db["contents"]
 
@@ -433,7 +433,7 @@ def test_attribution_database_contents_through_the_public_api(tmp_path):
     db = MANIFEST["attribution_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         assert space.open_database("db").run(describe_database) == db["contents"]
         attributed = db["attribution"]
@@ -469,7 +469,7 @@ def test_unknown_database_contents_through_the_public_api(tmp_path):
     db = MANIFEST["unknown_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         database = space.open_database("db")
         assert database.run(describe_database) == db["contents"]
@@ -490,7 +490,7 @@ def test_catalog_canonical_form_vector(tmp_path):
     assert canonical_form(json.loads((HERE / db["model"]).read_text())) == expected
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         stored = space.open_database("db").run(lambda tx: from_atoms(semantic_catalog_root(tx._objects)))
     finally:
@@ -816,7 +816,7 @@ def test_rules_database_commit_reports_through_the_public_api(tmp_path):
     db = MANIFEST["rules_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         database = space.open_database("db")
         assert database.run(describe_database) == db["contents"]
@@ -874,7 +874,7 @@ def test_reports_database_audit_reports_through_the_public_api(tmp_path):
     db = MANIFEST["reports_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         database = space.open_database("db")
         assert database.run(describe_database) == db["contents"]
@@ -986,7 +986,7 @@ def test_database_contents_through_the_public_api(tmp_path, name):
     db = MANIFEST[name]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / db["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         assert space.open_database("db").run(describe_database) == db["contents"]
     finally:
@@ -1000,7 +1000,7 @@ def test_an_opaque_atom_is_kept_as_written_when_what_references_it_changes(tmp_p
     record = next(r for r in vector["records"] if r.get("type") == vector["opaque_type"])
     segment = _bytes(f"{vector['dir']}/{vector['segment']}")
     written = segment[record["offset"]:record["offset"] + record["size"]]
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         db = space.open_database("db")
 
@@ -1026,7 +1026,7 @@ def test_an_opaque_atom_is_kept_as_written_when_what_references_it_changes(tmp_p
 def test_format_3_indexes_validate_before_their_first_change(tmp_path):
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / MANIFEST["legacy_database"]["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         def check(tx):
             for root, name in (("numbers", "e"), ("vectors", "near")):
@@ -1055,7 +1055,7 @@ def test_format_3_subclass_damage_is_detected_and_repaired(tmp_path):
     misfiled = MANIFEST["legacy_database"]["misfiled"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / MANIFEST["legacy_database"]["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         db = space.open_database("db")
 
@@ -1069,7 +1069,7 @@ def test_format_3_subclass_damage_is_detected_and_repaired(tmp_path):
         db.run(detect_and_repair)
     finally:
         space.close()
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         def check(tx):
             for root in misfiled["roots"]:
@@ -1091,7 +1091,7 @@ def test_a_format_3_index_is_rebuilt_at_its_first_change(tmp_path):
     from proto_db.query.terms import EQ, Term
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / MANIFEST["legacy_database"]["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         db = space.open_database("db")
         db.run(lambda tx: tx.set_root_object("numbers", tx.get_root_object("numbers").append_last(2)))

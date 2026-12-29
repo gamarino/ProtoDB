@@ -43,7 +43,7 @@ def concurrent_commits(ctx, p):
     checksum, expected = {}, {}
 
     def setup_space():
-        space = ObjectSpace(FileStorage(ctx.tempdir("concurrent"), durability="none"))
+        space = ObjectSpace(FileStorage(ctx.tempdir("concurrent"), durability="none", create=True))
         db = space.new_database("bench")
         with db.new_transaction() as tr:
             tr.set_root_object("n", 0)
@@ -142,7 +142,7 @@ def concurrent_reads(ctx, p):
     from proto_db import EqualityIndex, F, FileStorage, ObjectSpace, from_collection
     from benchmarks.support import records
     rows = records(p["n"])
-    space = ObjectSpace(FileStorage(ctx.tempdir("reads"), durability="none"))
+    space = ObjectSpace(FileStorage(ctx.tempdir("reads"), durability="none", create=True))
     db = space.new_database("bench")
     with db.new_transaction() as tr:
         coll = tr.new_dictionary().add_index(EqualityIndex("by_city", "city"))

@@ -27,7 +27,7 @@ def intent_log_space(tmp_path):
     entry = json.loads((HERE / "manifest.json").read_text())["catalog_database"]
     work = tmp_path / "db"
     shutil.copytree(HERE / "vectors" / entry["dir"], work)
-    space = ObjectSpace(FileStorage(str(work)))
+    space = ObjectSpace(FileStorage(str(work), create=True))
     try:
         yield space
     finally:

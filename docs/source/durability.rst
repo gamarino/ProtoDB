@@ -68,8 +68,10 @@ Recovery on open
 ----------------
 
 Opening a ``FileStorage`` reads and CRC-checks ``space.root``, and checks that the root record exists and
-passes its checksum. A missing ``space.root`` is an empty space; a **corrupt or truncated one raises**
-``ProtoCorruptionError``, so damage never looks like an empty database. A leftover ``space.root.tmp`` is
+passes its checksum. A directory without ``space.root``, or a path that does not exist, is not a space:
+opening it raises ``ProtoValidationError`` unless ``create=True`` asks for a new space there (D153), so a
+mistyped path or a copy that lost its root never looks like an empty database, and ``verify`` refuses the same
+directories. A **corrupt or truncated** ``space.root`` raises ``ProtoCorruptionError``. A leftover ``space.root.tmp`` is
 ignored, never deleted at open, because another process may be writing it. Segments are not trimmed at open
 (a directory shared between processes may hold a segment another live process is writing). Records after
 the last published root are ignored and never reused. Every record read is checked against its CRC32, so

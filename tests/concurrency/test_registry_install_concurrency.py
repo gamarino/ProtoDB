@@ -50,7 +50,7 @@ def _check_final(db, prefix: str):
 
 def test_concurrent_installs_land_without_conflicts(tmp_path):
     for round_number in range(ROUNDS):
-        space = ObjectSpace(FileStorage(str(tmp_path / f"space{round_number}")), modules_mapping=MAPPING)
+        space = ObjectSpace(FileStorage(str(tmp_path / f"space{round_number}"), create=True), modules_mapping=MAPPING)
         db = space.new_database("db")
         transactions = [db.new_transaction() for _ in range(THREADS)]    # one base for all
         conflicts = []
