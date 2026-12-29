@@ -255,7 +255,122 @@ _expect("""
    A rule refused the call over a record this caller does not read
 """)
 
-# -- 16-who-may-see-what.md, line 417 ----------------------------------------
+# -- 16-who-may-see-what.md, line 401 ----------------------------------------
+tree = {"from": ["via", ["cell", erp["bob"].name], "opportunities"], "aggregate": ["count"]}
+tr = db.new_transaction()
+unscoped = semantic(tr).query(tree)
+scoped = semantic(tr, principal=who["assistant"]).query(tree)
+print(unscoped["rows"], unscoped["explain"]["plan"]["rows"])
+print(scoped["rows"], scoped["explain"]["plan"])
+tr.abort()
+_expect("""
+[{'count': 2}] 2
+[{'count': 0}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
+""")
+
+# -- 16-who-may-see-what.md, line 423 ----------------------------------------
+db.run(lambda tr: tr.install_module("erp_rules"))
+
+def exempt(deal, reason):
+    proposal = db.run(lambda tr: semantic(tr).propose("rule_exception", "erp.Opportunity.amount_cap",
+                                                       (deal.name, reason)), attribution={"agent": "dana"})
+    db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "dana"})
+
+exempt(erp["deals"][1], "Ann's framework agreement")
+exempt(erp["deals"][3], "Bob's framework agreement")
+for reader in (None, who["assistant"]):
+    entries = operations.history(db, "erp.Opportunity.amount_cap", principal=reader)["statements"]
+    print([(entry["status"], entry["value"][1]) for entry in entries])
+_expect("""
+[('proposed', "Ann's framework agreement"), ('accepted', "Ann's framework agreement"), ('proposed', "Bob's framework agreement"), ('accepted', "Bob's framework agreement")]
+[('proposed', "Ann's framework agreement"), ('accepted', "Ann's framework agreement")]
+""")
+
+# -- 16-who-may-see-what.md, line 455 ----------------------------------------
+for reader in (None, caller):
+    found = operations.check_answerable(db, ["order", "invoice"], principal=reader)
+    print(found["answerable"], found["unmatched"])
+_expect("""
+True []
+False ['invoice']
+""")
+
+# -- 16-who-may-see-what.md, line 472 ----------------------------------------
+numbers = {deal.name: number for number, deal in erp["deals"].items()}
+token, pages = None, []
+while True:
+    page = operations.list_entities(db, "opportunity", limit=1, after=token, principal=who["assistant"])
+    pages.append([numbers[name] for entity in page["entities"] for name in entity["cells"]])
+    token = page["next"]
+    if token is None:
+        break
+print(pages)
+_expect("""
+[[1], [2]]
+""")
+
+# -- 16-who-may-see-what.md, line 505 ----------------------------------------
+import logging
+
+db.run(lambda tr: tr.install_module("erp_collectors"))
+
+def bill(tr):
+    s = semantic(tr)
+    unit = {101: erp["north"], 201: erp["south"]}
+    return {number: s.create("erp.Invoice", number=number, amount=Decimal(amount), order=erp["orders"][order],
+                             business_unit=unit[order], **({"collector": collector} if collector else {}))
+            for number, amount, order, collector in ((1, "250", 101, "ann"), (2, "900", 201, "bob"),
+                                                     (3, "100", 101, None))}
+
+invoices = db.run(bill, attribution={"agent": "loader"})
+
+# -- 16-who-may-see-what.md, line 525 ----------------------------------------
+class Shown(logging.Handler):
+    def emit(self, record):
+        print(record.getMessage().replace(invoices[3].name, "<invoice 3>"))
+
+logging.getLogger("proto_db.semantic.scopes").addHandler(Shown())
+db.run(lambda tr: tr.install_module("erp_collector_scope"))
+logging.getLogger("proto_db.semantic.scopes").handlers.clear()
+_expect("""
+The scope key 'collector' of erp.Invoice (dimension 'owner'): 1 of 3 stored records have no value, so a caller bound on 'owner' does not read them (first: <invoice 3>); give them a value, or declare absent='shared'
+""")
+
+# -- 16-who-may-see-what.md, line 545 ----------------------------------------
+def collections(tr):
+    s = semantic(tr)
+    role = scopes.create_role(s, "collections", ["erp.Invoice"])
+    return scopes.create_principal(s, "ann-collections", kind="agent", roles=[role], bindings={"owner": ["ann"]})
+
+collector = db.run(collections, attribution={"agent": "dana"})
+
+def collected():
+    tr = db.new_transaction()
+    try:
+        answer = semantic(tr, principal=collector).query({"from": ["extent", "erp.Invoice"], "select": ["number"]})
+        return sorted(row["number"] for row in answer["rows"]), answer["explain"]["scope"][0]["served_by"]
+    finally:
+        tr.abort()
+
+print(collected())
+_expect("""
+([1], 'scope_index')
+""")
+
+# -- 16-who-may-see-what.md, line 573 ----------------------------------------
+def import_tool(tr):
+    record = tr.get_mutable(invoices[3].name)
+    tr.set_mutable(invoices[3].name, record.with_(collector="ann"))
+
+db.run(import_tool)
+print(collected())
+print(db.run(lambda tr: scopes.rebuild_scope_index(tr, semantic(tr).catalog())))
+_expect("""
+([1, 3], 'scope_index')
+0
+""")
+
+# -- 16-who-may-see-what.md, line 627 ----------------------------------------
 def bob_assistant(tr):
     s = semantic(tr)
     return scopes.create_principal(s, "bob-assistant", kind="agent", roles=[who["sales"]],
@@ -280,11 +395,22 @@ try:
     operations.query(db, {"from": ["via", ["cell", north_order], "lines"]}, principal=caller)
 except Exception as error:
     print(operations.refusal(error)["code"])
+
+entries = operations.history(db, "erp.Opportunity.amount_cap", principal=bobs)["statements"]
+print(sorted({entry["value"][1] for entry in entries}))
+
+db.run(lambda tr: tr.remove_mutable(invoices[1].name))
+tr = db.new_transaction()
+print(collected(), [name for name in tr.mutable_names()
+                    if name.startswith(scopes.MARKER_PREFIX) and name.endswith(invoices[1].name)])
+tr.abort()
 _expect("""
 [3, 4]
 [{'sum': Decimal('15000')}] [{'sum': Decimal('23500')}]
 []
 query.unknown_origin
+["Bob's framework agreement"]
+([3], 'scope_index') []
 """)
 
 print("16_who_may_see_what: OK")

@@ -535,14 +535,17 @@ Taught in [10](10-rules-and-reports.md).
 ### scope
 A type's declaration (`__scope__ = Scope(...)`) of which stored value puts a record in a slice: a key per
 dimension (`Scope(owner="owner")`), a parent (`Scope(through="order")`) or `shared`. A record is visible to a
-*principal* when one of its roles reads the type and, for every dimension the principal is bound on that the type
-keys, the record's value is among its bindings; anything else reads as absent. A type with no scope is closed to
-principals. Taught in [16](16-who-may-see-what.md).
+*principal* when one of its roles reads the type (a `shared` type needs no role) and, for every dimension the
+principal is bound on that the type keys, the record's value is among its bindings; anything else reads as absent.
+A type with no scope is closed to principals. Everything else a scoped answer says (counts, plans, history,
+listings, the vocabulary of `check_answerable`) is computed inside the slice. Taught in [16](16-who-may-see-what.md).
 
 ### scope index
-The marker cells (`~scope#<dimension>#<digest>#<cell>`) that serve a scoped *extent* by a field key, written with
-every semantic write. A role key needs none: its inverse is the index. `scopes.rebuild_scope_index` writes the
-entries of records stored before the key was declared. Taught in [16](16-who-may-see-what.md).
+The marker cells (`~scope#<dimension>#<digest>#<cell>`) that serve a scoped *extent* by a field key: a range of
+cell names, read through a transaction with a precondition on that range only. It keeps itself: every semantic
+write maintains it, the install that adds a field key builds it and reports the records without a value, and a
+commit heals the cells written outside the semantic layer. A role key needs none: its inverse is the index.
+Taught in [16](16-who-may-see-what.md).
 
 ### semantic session
 `semantic(tr)` or `semantic(snapshot)`: the object through which a program creates, reads, changes and asks

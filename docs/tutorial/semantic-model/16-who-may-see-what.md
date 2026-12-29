@@ -386,6 +386,210 @@ Output:
    A rule refused the call over a record this caller does not read
 ```
 
+## Everything else an answer says
+
+So far the rule decided which **rows** a principal reads. An answer says more than its rows. A count, the plan
+`explain` shows, the statements of a history, the cursor of a listing, the words a question may use: each of them is
+computed from stored data, and each could say something about a slice the principal cannot see. Picture Ann's
+assistant asking "how many deals does Bob have?" and getting `0`, while `explain` says the collection it scanned
+holds two. The rows kept the secret; the plan told it.
+
+The idea is the one rule again, applied to everything an answer carries: **what a scoped answer says is computed
+inside the slice, or not said**. Counts and aggregates are computed over the records in scope (you saw it with
+`bob.pipeline`). A plan keeps its shape and loses its counts:
+
+```python
+tree = {"from": ["via", ["cell", erp["bob"].name], "opportunities"], "aggregate": ["count"]}
+tr = db.new_transaction()
+unscoped = semantic(tr).query(tree)
+scoped = semantic(tr, principal=who["assistant"]).query(tree)
+print(unscoped["rows"], unscoped["explain"]["plan"]["rows"])
+print(scoped["rows"], scoped["explain"]["plan"])
+tr.abort()
+```
+
+Output:
+
+```text
+[{'count': 2}] 2
+[{'count': 0}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
+```
+
+**History is served inside the slice too.** Most statements are about the model (a definition, a rule), and every
+caller reads them. One kind names a record: a [rule exception](glossary.md#rule_exception) exempts one entity from an
+operational rule. Install the rules of [chapter 10](10-rules-and-reports.md) and exempt one deal of each salesperson
+from the cap on large deals:
+
+```python
+db.run(lambda tr: tr.install_module("erp_rules"))
+
+def exempt(deal, reason):
+    proposal = db.run(lambda tr: semantic(tr).propose("rule_exception", "erp.Opportunity.amount_cap",
+                                                       (deal.name, reason)), attribution={"agent": "dana"})
+    db.run(lambda tr: semantic(tr).accept(proposal), attribution={"agent": "dana"})
+
+exempt(erp["deals"][1], "Ann's framework agreement")
+exempt(erp["deals"][3], "Bob's framework agreement")
+for reader in (None, who["assistant"]):
+    entries = operations.history(db, "erp.Opportunity.amount_cap", principal=reader)["statements"]
+    print([(entry["status"], entry["value"][1]) for entry in entries])
+```
+
+Output:
+
+```text
+[('proposed', "Ann's framework agreement"), ('accepted', "Ann's framework agreement"), ('proposed', "Bob's framework agreement"), ('accepted', "Bob's framework agreement")]
+[('proposed', "Ann's framework agreement"), ('accepted', "Ann's framework agreement")]
+```
+
+Ann's assistant does not see a redacted entry for Bob's exception: it sees no entry at all, and none of the
+statements of its chain (the proposal, the acceptance, a later replacement or retraction). A redacted entry would
+still say "some deal you cannot see is exempted". For the same reason, a history entry made by another principal
+shows that principal's cell but not its name: principals live in the system module, which a scoped session reads
+only through `whoami`.
+
+**A question is answerable only in the caller's vocabulary.** `check_answerable` ([chapter 15](15-agent-over-the-model.md))
+matches the words of a question with the model. For a principal it matches the types the principal may read, so the
+honest answer to "how much did we invoice on each order?" is *not answerable for this caller*:
+
+```python
+for reader in (None, caller):
+    found = operations.check_answerable(db, ["order", "invoice"], principal=reader)
+    print(found["answerable"], found["unmatched"])
+```
+
+Output:
+
+```text
+True []
+False ['invoice']
+```
+
+**A listing pages inside the slice.** `list_entities` gives cell names a page at a time, with a cursor for the next
+page. Each page is served the way a scoped extent is (from Ann's `opportunities` here), so a page never walks the
+cells of another slice, and a cursor only ever points at a cell the principal was shown:
+
+```python
+numbers = {deal.name: number for number, deal in erp["deals"].items()}
+token, pages = None, []
+while True:
+    page = operations.list_entities(db, "opportunity", limit=1, after=token, principal=who["assistant"])
+    pages.append([numbers[name] for entity in page["entities"] for name in entity["cells"]])
+    token = page["next"]
+    if token is None:
+        break
+print(pages)
+```
+
+Output:
+
+```text
+[[1], [2]]
+```
+
+A [verified query](glossary.md#verified_query) follows the same rule. It stores a question and a query tree, never an
+answer, so a principal that runs one by reference runs it in its own scope, like any query it wrote.
+
+## The index keeps itself
+
+Ann's deals were served from an inverse, `erp.User.opportunities`. A scope key that is a field has no inverse: it is
+served by the [scope index](glossary.md#scope-index), one small marker cell per record and key, so that "the invoices
+Ann collects" is a range of names, never a scan. An index is only as good as its upkeep, and two things threaten it:
+
+* the scope may be declared **after** the records were stored, as every real migration does;
+* a tool may write records **outside the semantic layer**, with `tr.set_mutable`, as an import script does.
+
+The index takes care of both, so that nobody has to remember a step. Invoices get a collector first (`erp_collectors`,
+a plain indexed field) and are billed:
+
+```python
+import logging
+
+db.run(lambda tr: tr.install_module("erp_collectors"))
+
+def bill(tr):
+    s = semantic(tr)
+    unit = {101: erp["north"], 201: erp["south"]}
+    return {number: s.create("erp.Invoice", number=number, amount=Decimal(amount), order=erp["orders"][order],
+                             business_unit=unit[order], **({"collector": collector} if collector else {}))
+            for number, amount, order, collector in ((1, "250", 101, "ann"), (2, "900", 201, "bob"),
+                                                     (3, "100", 101, None))}
+
+invoices = db.run(bill, attribution={"agent": "loader"})
+```
+
+Then a later module makes the collector a scope key (`erp_collector_scope`: `Scope(owner="collector")`). Adding a key
+to a stored type is a migration: its install audits every stored invoice, builds the index entries of those that have
+a collector, and reports the ones that have none, which a principal bound on `owner` will not read:
+
+```python
+class Shown(logging.Handler):
+    def emit(self, record):
+        print(record.getMessage().replace(invoices[3].name, "<invoice 3>"))
+
+logging.getLogger("proto_db.semantic.scopes").addHandler(Shown())
+db.run(lambda tr: tr.install_module("erp_collector_scope"))
+logging.getLogger("proto_db.semantic.scopes").handlers.clear()
+```
+
+Output:
+
+```text
+The scope key 'collector' of erp.Invoice (dimension 'owner'): 1 of 3 stored records have no value, so a caller bound on 'owner' does not read them (first: <invoice 3>); give them a value, or declare absent='shared'
+```
+
+It is a report, not a refusal: an invoice without a collector is hidden from a bound principal (fail closed), and the
+install says so with the first one to look at. Ann's collections agent reads the invoice she collects at once, from
+the index:
+
+```python
+def collections(tr):
+    s = semantic(tr)
+    role = scopes.create_role(s, "collections", ["erp.Invoice"])
+    return scopes.create_principal(s, "ann-collections", kind="agent", roles=[role], bindings={"owner": ["ann"]})
+
+collector = db.run(collections, attribution={"agent": "dana"})
+
+def collected():
+    tr = db.new_transaction()
+    try:
+        answer = semantic(tr, principal=collector).query({"from": ["extent", "erp.Invoice"], "select": ["number"]})
+        return sorted(row["number"] for row in answer["rows"]), answer["explain"]["scope"][0]["served_by"]
+    finally:
+        tr.abort()
+
+print(collected())
+```
+
+Output:
+
+```text
+([1], 'scope_index')
+```
+
+Now the import tool. It fills in invoice 3's collector by writing the record directly, bypassing the semantic layer.
+The commit of any transaction that wrote cells that way brings their index entries in line with what it wrote:
+
+```python
+def import_tool(tr):
+    record = tr.get_mutable(invoices[3].name)
+    tr.set_mutable(invoices[3].name, record.with_(collector="ann"))
+
+db.run(import_tool)
+print(collected())
+print(db.run(lambda tr: scopes.rebuild_scope_index(tr, semantic(tr).catalog())))
+```
+
+Output:
+
+```text
+([1, 3], 'scope_index')
+0
+```
+
+`rebuild_scope_index` found nothing to do. It stays public for one case only: code that writes the storage without a
+transaction, which nothing in the engine sees.
+
 ## What this does not do
 
 * **It does not police trusted code.** The rule holds in a session opened with a principal and in the agent
@@ -399,11 +603,14 @@ Output:
 * **It has two dimensions**, `company` and `owner`. Others (`customer`, `team`) reuse the mechanism later.
 * **It does not hide a value inside a record you may read.** That is [sensitivity](glossary.md#sensitivity)'s job,
   unchanged: a personal attribute is withheld from every agent, scoped or not.
-* **It does not backfill.** A record stored before its type declared a field key has no entry in the [scope index](glossary.md#scope-index) and
-  is missing from a scoped extent (never shown out of its slice) until `scopes.rebuild_scope_index(tr, model)` writes
-  the entries. Role keys need nothing: their index is the inverse.
-* **It does not make every read cost the slice.** An extent is served from an index. A `via` over a `many` end that
-  holds members of several slices tests each member, so its cost follows the end.
+* **It does not see writes that skip the transaction.** The scope index heals what a transaction writes, semantic or
+  not, and what an install declares. Code that writes the storage directly is outside the engine; for it,
+  `scopes.rebuild_scope_index(tr, model)` remains.
+* **It does not make every read cost the slice.** An extent and a listing are served from an index. A `via` over a
+  `many` end that holds members of several slices tests each member, so its cost follows the end, and the time it
+  takes grows with the hidden members of that one end. That is a known, measured disclosure, not an oversight.
+* **It does not decompose a maintained aggregate.** A principal's aggregate is recomputed in its scope: always
+  right, and as costly as the query that computes it.
 
 ## Exercises
 
@@ -411,6 +618,9 @@ Output:
 2. Ann's assistant asks for the total amount of all deals. What does it get, and what does an unscoped session get?
 3. South's assistant asks for the lines of North's order 101 by its cell. What does the library answer, and what does
    the agent interface answer?
+4. Bob's assistant (exercise 1) reads the history of `erp.Opportunity.amount_cap`. Which reasons does it see?
+5. The import tool removes invoice 1's cell directly. What does Ann's collections agent read now, and does any index
+   entry for invoice 1 remain?
 
 ### Solutions
 
@@ -439,6 +649,15 @@ try:
     operations.query(db, {"from": ["via", ["cell", north_order], "lines"]}, principal=caller)
 except Exception as error:
     print(operations.refusal(error)["code"])
+
+entries = operations.history(db, "erp.Opportunity.amount_cap", principal=bobs)["statements"]
+print(sorted({entry["value"][1] for entry in entries}))
+
+db.run(lambda tr: tr.remove_mutable(invoices[1].name))
+tr = db.new_transaction()
+print(collected(), [name for name in tr.mutable_names()
+                    if name.startswith(scopes.MARKER_PREFIX) and name.endswith(invoices[1].name)])
+tr.abort()
 ```
 
 Output:
@@ -448,6 +667,8 @@ Output:
 [{'sum': Decimal('15000')}] [{'sum': Decimal('23500')}]
 []
 query.unknown_origin
+["Bob's framework agreement"]
+([3], 'scope_index') []
 ```
 
 The library reads an origin out of scope as empty, like any absent record. The agent interface goes one step
@@ -466,6 +687,11 @@ cannot learn that a cell exists by trying it.
   states it.
 * A commit made through a principal records the authenticated principal, who answers for it and the credential,
   beside the declared attribution. A mismatch is kept and shown, never refused, and no caller can forge it.
+* Everything a scoped answer says is computed inside the slice, or not said: counts, plans, history, listings and the
+  vocabulary of `check_answerable`. A rule exception about a hidden record is absent, not redacted.
+* A `shared` type is read by every principal, with or without a role that lists it.
+* The scope index keeps itself: an install that adds a field key indexes and audits the stored records, and a commit
+  heals what was written outside the semantic layer.
 * Trusted code sees everything. The boundary is the session and the agent interface, stated once.
 
 Next: back to the [index](README.md), or to the [glossary](glossary.md).
