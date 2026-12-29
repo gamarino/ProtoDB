@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 02-aggregates-and-joins.md, line 7 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 34 ----------------------------------------
 from proto_db import Agg, F, MemoryStorage, ObjectSpace, from_collection
 
 import erp_app
@@ -65,7 +65,7 @@ _expect("""
 1000 opportunities, 200 persons, 3 groups
 """)
 
-# -- 02-aggregates-and-joins.md, line 33 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 60 ----------------------------------------
 by_stage = (from_collection(deals)
             .group_by(F.stage, {"stage": Agg.key(), "n": Agg.count(), "total": Agg.sum(F.amount),
                                 "average": Agg.avg(F.amount), "smallest": Agg.min(F.amount)})
@@ -80,7 +80,7 @@ _expect("""
 Sort <- Project <- GroupBy <- CollectionScan
 """)
 
-# -- 02-aggregates-and-joins.md, line 56 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 83 ----------------------------------------
 big_contacts = (from_collection(deals)
                 .group_by(F.contact, {"contact": Agg.key(), "total": Agg.sum(F.amount), "numbers": Agg.collect(F.number)})
                 .where(F.total >= 32_500).order_by(F.total, descending=True))
@@ -92,7 +92,7 @@ _expect("""
 lead [486, 243]
 """)
 
-# -- 02-aggregates-and-joins.md, line 78 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 105 ----------------------------------------
 large = from_collection(deals).where(F.amount >= 9950).order_by(F.number)
 pairs = large.join(persons, F.contact, F.number).select(lambda pair: (pair[0].number, pair[1].name, pair[1].company))
 print(pairs.to_list())
@@ -106,7 +106,7 @@ Project <- Join <- Sort <- IndexRange
 [(242, 'cy'), (243, 'ann'), (486, 'ann')]
 """)
 
-# -- 02-aggregates-and-joins.md, line 106 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 133 ----------------------------------------
 rows = (from_collection(deals).where(F.amount >= 9960).order_by(F.number)
         .select(lambda d: (d.number, d.owner.get(tr).name, persons.get_at(d.contact).company)))
 print(rows.to_list())
@@ -119,16 +119,40 @@ _expect("""
 [('Ann Lee', 36), ('Bob Ruiz', 36), ('Cy Park', 36)]
 """)
 
-# -- 02-aggregates-and-joins.md, line 133 ----------------------------------------
+# -- 02-aggregates-and-joins.md, line 160 ----------------------------------------
 memberships = (from_collection(groups.items())
                .select_many(lambda item: [(item[0], login) for login in sorted(item[1])]))
 print(memberships.to_list())
 print(from_collection(groups.values()).select_many(F()).distinct().order_by(F()).to_list())
-tr.abort()
-space.close()
 _expect("""
 [('managers', 'ann'), ('sales', 'ann'), ('sales', 'bob'), ('support', 'cy')]
 ['ann', 'bob', 'cy']
+""")
+
+# -- 02-aggregates-and-joins.md, line 181 ----------------------------------------
+per_owner = from_collection(deals).group_by(F.owner, {"owner": Agg.key(), "n": Agg.count(), "total": Agg.sum(F.amount)})
+print(sorted((row["owner"].get(tr).name, row["n"], row["total"]) for row in per_owner.to_list()))
+_expect("""
+[('Ann Lee', 334, 1808821), ('Bob Ruiz', 333, 1783179), ('Cy Park', 333, 1795500)]
+""")
+
+# -- 02-aggregates-and-joins.md, line 196 ----------------------------------------
+rich = (from_collection(deals).group_by(F.stage, {"stage": Agg.key(), "average": Agg.avg(F.amount)})
+        .where(F.average > 5380).order_by(F.stage).select(F.stage))
+print(rich.to_list())
+_expect("""
+['lead', 'proposal']
+""")
+
+# -- 02-aggregates-and-joins.md, line 213 ----------------------------------------
+company_3 = from_collection(persons).where(F.company == "company 3")
+found = (from_collection(deals).where(F.amount >= 9500).join(company_3, F.contact, F.number)
+         .select(lambda pair: (pair[0].number, pair[0].amount, pair[1].name)).order_by(lambda row: row[0]))
+print(plan_of(company_3), "|", found.to_list())
+tr.abort()
+space.close()
+_expect("""
+IndexLookup | [(243, 9991, 'person 43'), (483, 9871, 'person 83'), (723, 9751, 'person 123'), (963, 9631, 'person 163')]
 """)
 
 print("02_aggregates_and_joins: OK")

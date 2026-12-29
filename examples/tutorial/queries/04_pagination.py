@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 04-pagination.md, line 7 ----------------------------------------
+# -- 04-pagination.md, line 30 ----------------------------------------
 from proto_db import F, MemoryStorage, ObjectSpace, from_collection
 
 import erp_app
@@ -59,7 +59,7 @@ space = ObjectSpace(MemoryStorage())
 db = space.new_database("erp")
 erp_app.seed(db)
 
-# -- 04-pagination.md, line 23 ----------------------------------------
+# -- 04-pagination.md, line 46 ----------------------------------------
 def page(k, size=5):
     with db.new_transaction() as tr:
         query = (from_collection(tr.get_root_object("opportunities"))
@@ -74,7 +74,7 @@ _expect("""
 150 Limit <- IndexOrderedScan [(542, 3054), (785, 3045), (55, 3035), (298, 3026), (541, 3017)]
 """)
 
-# -- 04-pagination.md, line 52 ----------------------------------------
+# -- 04-pagination.md, line 75 ----------------------------------------
 with db.new_transaction() as tr:
     pager = tr.pager("opportunities", where=[["stage", "==", "proposal"], ["amount", ">=", 5000]],
                      order_by=[("amount", True), "number"], page_size=50)
@@ -97,7 +97,7 @@ last page: 30 rows
 a new query now finds 179 rows
 """)
 
-# -- 04-pagination.md, line 89 ----------------------------------------
+# -- 04-pagination.md, line 112 ----------------------------------------
 with db.new_transaction() as tr:
     deals = tr.get_root_object("opportunities")
     keys = deals.keys(after=995)
@@ -108,7 +108,45 @@ keys from 995: [996, 997, 998, 999]
 key at position 10: 10 | position of key 500: 500
 """)
 
-# -- 04-pagination.md, line 121 ----------------------------------------
+# -- 04-pagination.md, line 151 ----------------------------------------
+from itertools import islice
+
+with db.new_transaction() as tr:
+    deals, last = tr.get_root_object("opportunities"), 990
+    while page_keys := list(islice(deals.keys(after=last), 4)):
+        print(page_keys)
+        last = page_keys[-1]
+_expect("""
+[991, 992, 993, 994]
+[995, 996, 997, 998]
+[999]
+""")
+
+# -- 04-pagination.md, line 174 ----------------------------------------
+with db.new_transaction() as tr:
+    leads = tr.pager("opportunities", where=[["stage", "==", "lead"], ["amount", ">=", 9000]],
+                     order_by=[("amount", True)], page_size=10)
+    second = [d.number for d in leads.page(1)]
+    print(leads.rows, "rows,", leads.pages, "pages; page 1:", second)
+    lead_token = leads.token()
+print("resumed page 1 is the same:", [d.number for d in db.resume_pager(lead_token).page(1)] == second)
+_expect("""
+36 rows, 4 pages; page 1: [723, 966, 234, 477, 720, 963, 231, 474, 717, 960]
+resumed page 1 is the same: True
+""")
+
+# -- 04-pagination.md, line 197 ----------------------------------------
+first_page = page(0)[1]
+erp_app.advance(db, 7, "qualified", "bob", amount=9999)   # deal 7 (1259) becomes the largest
+second_page = page(1)[1]
+print("page 0:", first_page)
+print("page 1:", second_page)
+print("seen twice:", sorted(set(first_page) & set(second_page)))
 space.close()
+_expect("""
+page 0: [(243, 9991), (486, 9982), (729, 9973), (972, 9964), (242, 9954)]
+page 1: [(242, 9954), (485, 9945), (728, 9936), (971, 9927), (241, 9917)]
+seen twice: [(242, 9954)]
+""")
 
 print("04_pagination: OK")

@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 06-queries-under-concurrency.md, line 14 ----------------------------------------
+# -- 06-queries-under-concurrency.md, line 36 ----------------------------------------
 from proto_db import F, MemoryStorage, ObjectSpace, ProtoConflictError, from_collection
 
 import erp_app
@@ -93,7 +93,7 @@ _expect("""
 lead qualified proposal | amounts of 242 and 7: 9954 1259
 """)
 
-# -- 06-queries-under-concurrency.md, line 67 ----------------------------------------
+# -- 06-queries-under-concurrency.md, line 89 ----------------------------------------
 leads = lambda deals: from_collection(deals).where(F.stage == "lead").count()
 print(plan_of(from_collection(db.new_transaction().get_root_object("opportunities")).where(F.stage == "lead")))
 print("a qualified deal is lost:   ", after(leads, stage_of(4, "lost")))
@@ -108,7 +108,7 @@ a lead is qualified:         conflict on INDEX_GROUP 'lead' of index 'by_stage'
 a deal becomes a lead:       conflict on INDEX_GROUP 'lead' of index 'by_stage'
 """)
 
-# -- 06-queries-under-concurrency.md, line 95 ----------------------------------------
+# -- 06-queries-under-concurrency.md, line 117 ----------------------------------------
 large = lambda deals: from_collection(deals).where(F.amount >= 9900).count()
 print("a small deal changes:         ", after(large, stage_of(7, "won")))
 print("a small deal grows into range:", after(large, amount_of(7, 9950)))
@@ -121,7 +121,7 @@ a large deal is won:           conflict on RANGE of index 'by_amount'
 a new small deal:              committed
 """)
 
-# -- 06-queries-under-concurrency.md, line 120 ----------------------------------------
+# -- 06-queries-under-concurrency.md, line 142 ----------------------------------------
 by_title = lambda deals: from_collection(deals).where(F.title == "opportunity 9").count()
 by_lambda = lambda deals: from_collection(deals).where(lambda d: d.amount % 1000 == 0).count()
 print(plan_of(from_collection(db.new_transaction().get_root_object("opportunities")).where(F.title == "x")))
@@ -135,7 +135,7 @@ a lambda, another deal changes:    conflict on WHOLE
 len(), another deal changes:       conflict on WHOLE
 """)
 
-# -- 06-queries-under-concurrency.md, line 143 ----------------------------------------
+# -- 06-queries-under-concurrency.md, line 165 ----------------------------------------
 from proto_db import EqualityIndex
 
 with db.new_transaction() as tr:
@@ -168,7 +168,7 @@ _expect("""
 != on 1000:    IndexComplement | conflict on WHOLE
 """)
 
-# -- 06-queries-under-concurrency.md, line 191 ----------------------------------------
+# -- 06-queries-under-concurrency.md, line 213 ----------------------------------------
 walk = lambda deals: list(deals.keys(after=990))
 window = lambda deals: from_collection(deals).skip(10).take(5).to_list()
 counted = lambda deals: from_collection(deals).skip(10).take(5).count()
@@ -185,7 +185,7 @@ skip(10).take(5), key 500 changes:    committed
 the same window counted, key 501:     conflict on WHOLE
 """)
 
-# -- 06-queries-under-concurrency.md, line 220 ----------------------------------------
+# -- 06-queries-under-concurrency.md, line 242 ----------------------------------------
 def explain_only(deals):
     from_collection(deals).where(F.title == "opportunity 9").explain()   # a scan's explain shows its row count
 
@@ -205,11 +205,42 @@ with db.new_transaction() as writer:
     writer.set_root_object("opportunities", deals.set_at(13, deals.get_at(13).with_(stage="won")))
 reader.commit()
 print("committed")
-space.close()
 _expect("""
 explain() of a scan:       conflict on WHOLE
 1100 get_at, key 1099 too: conflict on WHOLE
 from a Snapshot:           committed
+""")
+
+# -- 06-queries-under-concurrency.md, line 304 ----------------------------------------
+anns = lambda deals: from_collection(deals).where(F.owner == erp_app.user("ann")).count()
+print("Bob's deal 4 is won:", after(anns, stage_of(4, "won")))
+print("Ann's deal 3 is won:", after(anns, stage_of(3, "won")))
+_expect("""
+Bob's deal 4 is won: committed
+Ann's deal 3 is won: conflict on INDEX_GROUP MutableObject('user:ann') of index 'by_owner'
+""")
+
+# -- 06-queries-under-concurrency.md, line 325 ----------------------------------------
+open_deals = lambda deals: from_collection(deals).where(F.stage.in_(["lead", "proposal"])).count()
+print("qualified deal 1, new amount:", after(open_deals, amount_of(1, 1300)))
+print("proposal 11, new amount:     ", after(open_deals, amount_of(11, 1300)))
+_expect("""
+qualified deal 1, new amount: committed
+proposal 11, new amount:      conflict on INDEX_GROUP 'proposal' of index 'by_stage'
+""")
+
+# -- 06-queries-under-concurrency.md, line 344 ----------------------------------------
+reader = db.new_transaction()
+counted = from_collection(db.snapshot_at(reader.snapshot_ref).get_root_object("opportunities")).where(F.stage == "lead").count()
+reader.set_root_object("report", f"{counted} leads")
+erp_app.advance(db, 6, "qualified", "ann")            # a lead (6 % 3 == 0) is qualified meanwhile
+reader.commit()
+with db.new_transaction() as tr:
+    print("recorded:", tr.get_root_object("report"), "| leads now:",
+          from_collection(tr.get_root_object("opportunities")).where(F.stage == "lead").count())
+space.close()
+_expect("""
+recorded: 332 leads | leads now: 331
 """)
 
 print("06_queries_under_concurrency: OK")

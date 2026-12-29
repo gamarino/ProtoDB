@@ -5,14 +5,33 @@ performance suite, cited with its source. Most of the cost of a query is the num
 decode, so the chapter counts those first: `ObjectSpace.atom_cache_stats()["loads"]` is the number of atoms
 read from storage and decoded, and a freshly opened space starts with an empty cache, which makes the count
 exact and repeatable. Times follow as samples of one run, all taken on one machine: an AMD Ryzen 5
-5500U, CPython 3.14.6 free-threaded, the spaces in a temporary directory on tmpfs, at 2.0.0rc5 (this tutorial's
-branch). The suite figures cited come from another commit and are labelled with it.
+5500U, CPython 3.14.6 free-threaded, the spaces in a temporary directory on tmpfs; the samples were measured at
+2.0.0rc5 and not re-measured since. The suite figures cited come from another commit and are labelled with it.
 
 **About the cited suite figures.** The repository's performance suite was last run at commit `57fd351`
 (2.0.0.dev0, on the same model of machine, spaces on ZFS), **before the precondition model**: none of its
 figures measures the 2.0.0rc5 commit path, and they are to be re-measured before 2.0.0
 ([performance](../../source/performance.rst), "How to read these numbers"). They are cited here for the
 shape of a cost (an index against a scan, a page by rank), not as the cost in this release.
+
+## The problem
+
+The pipeline screen of the ERP takes most of a second to open on 5,000 opportunities, while the screen next to
+it opens in a few milliseconds. The obvious way to find out why is to time each query. Times are a poor guide on
+their own: they change with the machine, with what is already in memory, and from one run to the next, and a
+query that is fast on a developer's hundred records can be slow on a customer's hundred thousand.
+
+**The idea, in plain words.** Most of what a query costs is the number of stored objects it has to read from
+storage and decode. Count those, on a space opened afresh so that nothing is in memory yet: the count is exact,
+the same on every machine, and it grows with the data in a way you can predict. Then time it, to see what the
+count costs here.
+
+**Its name.** A stored object is an *atom*; the count is `ObjectSpace.atom_cache_stats()["loads"]`, and a read
+on a freshly opened space is a *cold* read. Each pitfall below is a query shape whose atom count grows with
+the collection when it need not.
+
+**If you know SQL or an ORM.** The atom count plays the part of the pages read in a SQL `EXPLAIN ANALYZE
+(BUFFERS)`. Where it stops: there is no server and no shared buffer pool to warm; the cache is the process's own.
 
 ## The space
 
@@ -23,7 +42,7 @@ import os
 import tempfile
 import time
 
-from proto_db import F, FileStorage, ObjectSpace, from_collection
+from proto_db import F, FileStorage, ObjectSpace, RangeIndex, from_collection
 
 import erp_app
 from erp_app import plan_of
@@ -209,6 +228,72 @@ whole result for every page.
 _, loads_ordered, _ = cold(lambda d: from_collection(d).order_by(F.amount).skip(4000).take(10).to_list())
 _, loads_sorted, _ = cold(lambda d: from_collection(d).order_by(F.title).skip(4000).take(10).to_list())
 print(f"page at offset 4000: {loads_ordered} atoms over the amount index, {loads_sorted} sorting by title")
+```
+
+Output:
+
+```text
+page at offset 4000: 40 atoms over the amount index, 10007 sorting by title
+```
+
+## Exercises
+
+**1.** Count the proposals two ways, through the stage index and through a lambda. How many atoms does each
+decode?
+
+Solution. `cold` is the helper of "The space":
+
+```python
+for label, read in (("F.stage == 'proposal'", lambda d: from_collection(d).where(F.stage == "proposal").count()),
+                    ("lambda o: o.stage == 'proposal'", lambda d: from_collection(d).where(lambda o: o.stage == "proposal").count())):
+    rows, loads, _ = cold(read)
+    print(f"{label:32} {rows} rows, {loads:6} atoms decoded")
+```
+
+Output:
+
+```text
+F.stage == 'proposal'            1666 rows,      8 atoms decoded
+lambda o: o.stage == 'proposal'  1666 rows,  10007 atoms decoded
+```
+
+The lookup counts from the index's group without reading the proposals, as the count of a lookup did in
+pitfall 3; the lambda decodes every opportunity to evaluate it.
+
+**2.** The pipeline screen shows the five largest opportunities. How many atoms does that decode, and with
+which plan?
+
+Solution. A descending order on the amount walks the range index from its end:
+
+```python
+five, loads, _ = cold(lambda d: [o.amount for o in from_collection(d).order_by(F.amount, descending=True).take(5).to_list()])
+with ObjectSpace(FileStorage("perf-space")) as opened:
+    largest = from_collection(opened.open_database("erp").new_transaction().get_root_object("opportunities"))
+    print(plan_of(largest.order_by(F.amount, descending=True).take(5)), "|", five, "|", loads, "atoms")
+```
+
+Output:
+
+```text
+Limit <- IndexOrderedScan | [9995, 9994, 9993, 9992, 9991] | 30 atoms
+```
+
+The ordered scan starts at the largest amount and stops after five, as "Pitfall 2" did from the smallest.
+
+**3.** Cy's report filters titles by prefix with `startswith`, a scan (pitfall 1). Make it cheap with what
+[chapter 5](05-range-vector-and-custom-indexes.md) taught, and count the atoms.
+
+Solution. A `RangeIndex` on the title, and the prefix written as a range. The last lines leave the chapter's
+directory and remove it:
+
+```python
+with ObjectSpace(FileStorage("perf-space")) as opened:
+    with opened.open_database("erp").new_transaction() as wtr:
+        wtr.set_root_object("opportunities", wtr.get_root_object("opportunities").add_index(RangeIndex("by_title", "title")))
+
+prefix = "opportunity 4242"
+rows, loads, _ = cold(lambda d: from_collection(d).where(F.title.range(prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1), "[)")).count())
+print(f"prefix as a range: {rows} rows, {loads} atoms decoded")
 
 os.chdir(home)
 workdir.cleanup()                                     # removes only the directory this chapter created
@@ -217,8 +302,21 @@ workdir.cleanup()                                     # removes only the directo
 Output:
 
 ```text
-page at offset 4000: 40 atoms over the amount index, 10007 sorting by title
+prefix as a range: 1 rows, 27 atoms decoded
 ```
+
+27 atoms against the 10,007 of the `startswith` scan in "Pitfall 1", for the same row.
+
+## What this does not do
+
+* The atom counts are exact for this data and this layout; they are not times. The times in the Sample outputs
+  are one run on one machine at 2.0.0rc5, and the suite figures cited predate the precondition model
+  ([performance](../../source/performance.rst), "How to read these numbers").
+* Nothing warns at run time that a query scans. `explain()` says so before it runs; reading it is up to you.
+* The atom cache is per process. A cold read in a new process pays the decoding again; nothing is shared between
+  processes but the storage.
+* The pitfalls are the shapes this chapter measures, not a complete list: the costs of a cluster, of history
+  and of the query result cache are on the [performance](../../source/performance.rst) page.
 
 ## Checklist
 

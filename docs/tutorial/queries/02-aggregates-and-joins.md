@@ -4,6 +4,33 @@ This chapter groups and aggregates, joins two collections, follows relations bet
 nested collections. These operators run after the planner's access path: the planner chooses how to read
 (chapter 3), and the operators of this chapter are plan nodes stacked on top of that read.
 
+## The problem
+
+Bob prepares the quarterly review. He needs two tables: for each stage, how many opportunities and how much
+money; and, for the largest opportunities, the company of each one's contact. The obvious way is two loops: one
+that keeps running totals in a dictionary keyed by stage, and one that, for each large opportunity, looks for
+its contact among the persons. Both give the right numbers. But each new table is another accumulator written by
+hand; a search through the persons for every opportunity costs persons times opportunities; and what comes out
+is a plain dictionary, which the operators of chapter 1 can no longer filter, sort or page.
+
+**The idea, in plain words.** Make "put the rows with the same key together and summarise each pile" and "pair
+each row with the rows of another collection that share a key" operators of the query itself. Their output is
+rows again, so a condition, an order or a window can follow them, and they sit on top of whatever read the
+planner chose for the rows below.
+
+**Its name.** The first is *grouping* with *aggregations* (`group_by` and `Agg`), the second a *join* (`join`);
+following a reference from one record to another, and *flattening* a collection held by each row
+(`select_many`), complete the chapter.
+
+**If you know SQL or an ORM.** `group_by` with `Agg` is `GROUP BY` with `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`; a
+`where` after it is `HAVING`; `join` is an inner or left equi-join. Where it stops: a relation in the plain model
+is an attribute you follow yourself, not a foreign key the database knows, and nothing keeps the two sides in
+step (the semantic model tutorial does).
+
+## The data
+
+The ERP of chapter 1, with its persons and groups:
+
 ```python
 from proto_db import Agg, F, MemoryStorage, ObjectSpace, from_collection
 
@@ -135,8 +162,6 @@ memberships = (from_collection(groups.items())
                .select_many(lambda item: [(item[0], login) for login in sorted(item[1])]))
 print(memberships.to_list())
 print(from_collection(groups.values()).select_many(F()).distinct().order_by(F()).to_list())
-tr.abort()
-space.close()
 ```
 
 Output:
@@ -145,5 +170,72 @@ Output:
 [('managers', 'ann'), ('sales', 'ann'), ('sales', 'bob'), ('support', 'cy')]
 ['ann', 'bob', 'cy']
 ```
+
+## Exercises
+
+**1.** For each owner, how many opportunities and what total amount? Name each owner by the current name of
+the user.
+
+Solution. Group by the owner's handle, then read each handle's current record:
+
+```python
+per_owner = from_collection(deals).group_by(F.owner, {"owner": Agg.key(), "n": Agg.count(), "total": Agg.sum(F.amount)})
+print(sorted((row["owner"].get(tr).name, row["n"], row["total"]) for row in per_owner.to_list()))
+```
+
+Output:
+
+```text
+[('Ann Lee', 334, 1808821), ('Bob Ruiz', 333, 1783179), ('Cy Park', 333, 1795500)]
+```
+
+**2.** Which stages have an average amount above 5,380?
+
+Solution. A `where` after `group_by` filters the groups, SQL's `HAVING`:
+
+```python
+rich = (from_collection(deals).group_by(F.stage, {"stage": Agg.key(), "average": Agg.avg(F.amount)})
+        .where(F.average > 5380).order_by(F.stage).select(F.stage))
+print(rich.to_list())
+```
+
+Output:
+
+```text
+['lead', 'proposal']
+```
+
+**3.** Which opportunities of 9,500 or more have a contact who works at company 3?
+
+Solution. Filter the right side first, as "Joins" advises: only the persons of company 3 go into the join's
+table, read through the persons' `by_company` index. The last lines close what the chapter opened:
+
+```python
+company_3 = from_collection(persons).where(F.company == "company 3")
+found = (from_collection(deals).where(F.amount >= 9500).join(company_3, F.contact, F.number)
+         .select(lambda pair: (pair[0].number, pair[0].amount, pair[1].name)).order_by(lambda row: row[0]))
+print(plan_of(company_3), "|", found.to_list())
+tr.abort()
+space.close()
+```
+
+Output:
+
+```text
+IndexLookup | [(243, 9991, 'person 43'), (483, 9871, 'person 83'), (723, 9751, 'person 123'), (963, 9631, 'person 163')]
+```
+
+## What this does not do
+
+* A join is an equi-join: keys equal, nothing else. Its kinds are `"inner"` and `"left"`; for a right join, swap
+  the sides. It reads its right side whole into a table on every run and does not use that side's indexes.
+* `group_by` and the aggregations compute their result each time the query runs, in memory, from the rows the
+  plan below them reads. Nothing keeps a total up to date between runs.
+* A relation in the plain model is a value (a key, a handle) the application follows. Nothing checks that the
+  person a `contact` names exists, and nothing finds the opportunities of a person unless an index or a query
+  says so. Declared, checked relations with their inverses are the
+  [semantic model tutorial](../semantic-model/02-entities-and-relations.md).
+* A `select` or a key given as a lambda (as in the joins above) is a Python callable: its query is not cached
+  ([the query planner](../../source/query-planner.rst), "Results, caching and pages").
 
 Next: [3. Indexes and the planner](03-indexes-and-the-planner.md)

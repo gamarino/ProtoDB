@@ -5,6 +5,29 @@ indexes offer for each condition, estimates the cost of each, takes the cheapest
 did not use as a residual `Filter`; it never drops one. This chapter shows how it chooses, how to read
 `explain()` field by field, and the indexes it can choose from.
 
+## The problem
+
+Cy's screen lists the proposals of 9,000 or more, by amount. The opportunities have an index on the stage and
+one on the amount. Which does the query use? The obvious answers are "both" or "whichever exists", and both are
+wrong: here only the amount index is read and the stage is checked afterwards, and on a small collection no
+index is read at all. When the screen is slow, guessing which path the database took does not tell you what to
+change.
+
+**The idea, in plain words.** For each condition the collection's indexes can answer, the database works out
+how many rows that way of reading would produce and what it would cost, compares those ways with reading
+everything, and takes the cheapest. It keeps every condition the chosen way does not answer, and checks it on
+each row afterwards. And it can show its choice, with its estimates, before it runs.
+
+**Its name.** Each way of reading is an *access path*; the part that chooses is the *planner*; its numbers are
+*estimates* of rows and of cost; a condition checked afterwards is a *residual filter*; and `explain()` shows
+the *plan*, the tree of steps that will run.
+
+**If you know SQL or an ORM.** `explain()` is SQL's `EXPLAIN`, and the residual filter is its "Filter" line.
+Where it stops: the estimates come from what each index knows exactly (the size of a group or a range), not
+from sampled statistics, and there are no hints to force an index.
+
+## The ERP's indexes
+
 ```python
 from proto_db import EqualityIndex, F, MemoryStorage, ObjectSpace, RangeIndex, from_collection
 
@@ -214,8 +237,6 @@ try:
 except ProtoValidationError:
     print("a second 'ann' is refused: ProtoValidationError")
 wtr.abort()
-tr.abort()
-space.close()
 ```
 
 Output:
@@ -236,5 +257,88 @@ order across types, `1 == 1.0 == Decimal(1)`, `True != 1`), so an index and a sc
 of two values is smaller. The test suite checks the invariant on generated data
 (`tests/property/test_index_equals_scan.py`); the rules are on [the query planner](../../source/query-planner.rst)
 and [the index framework](../../source/indexing-framework.rst) pages.
+
+## Exercises
+
+**1.** How does the planner read `(F.stage == "qualified") & (F.amount < 1100)`? Which condition is the
+residual filter, and how far is its estimate from the count?
+
+Solution. `show` is the helper of "Reading `explain()`":
+
+```python
+cheap_qualified = from_collection(deals).where((F.stage == "qualified") & (F.amount < 1100))
+show(cheap_qualified)
+print("actual rows:", cheap_qualified.count())
+```
+
+Output:
+
+```text
+Filter  rows~7  {'predicate': {'path': 'stage', 'op': '==', 'value': 'qualified'}}
+  IndexRange  rows~14  {'index': 'by_amount', 'term': {'path': 'amount', 'op': '<', 'value': 1100}}
+actual rows: 5
+```
+
+The amount index answers `< 1100` with the 14 smallest amounts, an exact figure; the stage is the residual
+filter. Its estimate, 7, is half of its input, as the 54 of 108 above was: a guess. Five rows pass.
+
+**2.** Cy's colleagues sort a report by title, and "Ordered reads" showed that it sorts all thousand
+opportunities. Add a `RangeIndex` on the title and compare the plan and the rows.
+
+Solution. Adding an index is a write: a new version of the collection, with the index, assigned to its root.
+The reading transaction is then renewed to see it:
+
+```python
+first_titles = lambda source: from_collection(source).order_by(F.title).take(5)
+before = [d.number for d in first_titles(deals).to_list()]
+with db.new_transaction() as wtr:
+    wtr.set_root_object("opportunities", wtr.get_root_object("opportunities").add_index(RangeIndex("by_title", "title")))
+tr.abort()
+tr = db.new_transaction()
+deals = tr.get_root_object("opportunities")
+print(plan_of(first_titles(deals)), "| same rows:", [d.number for d in first_titles(deals).to_list()] == before)
+```
+
+Output:
+
+```text
+Limit <- IndexOrderedScan | same rows: True
+```
+
+The plan now walks the new index in title order and stops after five; the answer is the one the sort gave,
+as "The invariant" requires.
+
+**3.** Check every index of the opportunities against the collection itself.
+
+Solution. `validate(elements)` compares an index with a full scan and raises `ProtoCorruptionError` on a
+mismatch, so silence is the answer. The last lines close what the chapter opened:
+
+```python
+for name in deals.index_names():
+    deals.get_index(name).validate(deals.elements())
+print("valid:", deals.index_names())
+tr.abort()
+space.close()
+```
+
+Output:
+
+```text
+valid: ['by_amount', 'by_band', 'by_owner', 'by_stage', 'by_title']
+```
+
+## What this does not do
+
+* The estimates are exact only where an index knows the size (a group, a range). Above a residual filter they
+  are a guess, and the cost model is deliberately simple: a `Limit` is charged its whole source, so a top-k
+  query may sort where an ordered index would have stopped early
+  ([the query planner](../../source/query-planner.rst), "The invariant and the cost of a wrong estimate").
+* A conjunction uses at most one index; the planner never intersects two index reads. An `or` uses indexes only
+  when every branch has one; otherwise it scans.
+* There are no hints and no statistics to tune. To change a plan, change the indexes or the condition.
+* An index is not created by a query. Nothing suggests one; `explain()` shows where one is missing.
+* An extractor is not stored with the database, only its name and version: a process that opens it without
+  registering the function cannot use the index ([the index framework](../../source/indexing-framework.rst),
+  "Keys: `KeySpec`").
 
 Next: [4. Pagination](04-pagination.md)

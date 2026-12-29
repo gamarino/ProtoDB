@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 03-indexes-and-the-planner.md, line 8 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 31 ----------------------------------------
 from proto_db import EqualityIndex, F, MemoryStorage, ObjectSpace, RangeIndex, from_collection
 
 import erp_app
@@ -70,7 +70,7 @@ _expect("""
 {'index': 'by_stage', 'kind': 'EqualityIndex', 'key': 'stage', 'entries': 1000, 'keys': 3, 'unorderable': 0}
 """)
 
-# -- 03-indexes-and-the-planner.md, line 42 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 65 ----------------------------------------
 with db.new_transaction() as small_tr:
     small = small_tr.new_dictionary().add_index(EqualityIndex("by_stage", "stage"))
     for n in range(3):
@@ -87,7 +87,7 @@ _expect("""
 1000 opportunities  IndexComplement            estimated rows  666.0, cost  1004.0
 """)
 
-# -- 03-indexes-and-the-planner.md, line 73 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 96 ----------------------------------------
 def show(query):
     def walk(node, depth):
         what = {k: v for k, v in node.items() if k not in ("plan", "children", "estimate")}
@@ -106,7 +106,7 @@ Limit  rows~3  {'limit': 3, 'offset': 0}
       IndexRange  rows~108  {'index': 'by_amount', 'term': {'path': 'amount', 'op': '>=', 'value': 9000}}
 """)
 
-# -- 03-indexes-and-the-planner.md, line 106 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 129 ----------------------------------------
 for label, condition in (("stage == proposal", F.stage == "proposal"), ("amount >= 9000", F.amount >= 9000),
                          ("stage in (lead, won)", F.stage.in_(["lead", "won"])), ("stage != lead", F.stage != "lead"),
                          ("owner is Ann", F.owner == erp_app.user("ann"))):
@@ -120,7 +120,7 @@ stage != lead          IndexComplement            estimated  666.0, actual 666
 owner is Ann           IndexLookup                estimated  334.0, actual 334
 """)
 
-# -- 03-indexes-and-the-planner.md, line 134 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 157 ----------------------------------------
 for label, query in (("ordered by amount, first 5", from_collection(deals).order_by(F.amount).take(5)),
                      ("ordered by title, first 5", from_collection(deals).order_by(F.title).take(5))):
     print(f"{label:28} {plan_of(query):34} {[d.number for d in query.to_list()]}")
@@ -129,14 +129,14 @@ ordered by amount, first 5   Limit <- IndexOrderedScan          [0, 973, 730, 48
 ordered by title, first 5    Limit <- Sort <- CollectionScan    [0, 1, 10, 100, 101]
 """)
 
-# -- 03-indexes-and-the-planner.md, line 155 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 178 ----------------------------------------
 query = from_collection(deals).where(F.stage == "lead")
 print(query.explain_count()["plan"], "<-", query.explain_count()["children"][0]["plan"], "|", query.count())
 _expect("""
 Count <- IndexLookup | 334
 """)
 
-# -- 03-indexes-and-the-planner.md, line 174 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 197 ----------------------------------------
 from proto_db import KeySpec, register_extractor
 
 register_extractor("amount_band", lambda deal: deal.amount // 1000, version="1")
@@ -155,7 +155,7 @@ _expect("""
 IndexLookup 108 opportunities between 9,000 and 9,999
 """)
 
-# -- 03-indexes-and-the-planner.md, line 205 ----------------------------------------
+# -- 03-indexes-and-the-planner.md, line 228 ----------------------------------------
 from proto_db import ProtoValidationError
 
 with db.new_transaction() as wtr:
@@ -167,10 +167,41 @@ try:
 except ProtoValidationError:
     print("a second 'ann' is refused: ProtoValidationError")
 wtr.abort()
+_expect("""
+a second 'ann' is refused: ProtoValidationError
+""")
+
+# -- 03-indexes-and-the-planner.md, line 268 ----------------------------------------
+cheap_qualified = from_collection(deals).where((F.stage == "qualified") & (F.amount < 1100))
+show(cheap_qualified)
+print("actual rows:", cheap_qualified.count())
+_expect("""
+Filter  rows~7  {'predicate': {'path': 'stage', 'op': '==', 'value': 'qualified'}}
+  IndexRange  rows~14  {'index': 'by_amount', 'term': {'path': 'amount', 'op': '<', 'value': 1100}}
+actual rows: 5
+""")
+
+# -- 03-indexes-and-the-planner.md, line 291 ----------------------------------------
+first_titles = lambda source: from_collection(source).order_by(F.title).take(5)
+before = [d.number for d in first_titles(deals).to_list()]
+with db.new_transaction() as wtr:
+    wtr.set_root_object("opportunities", wtr.get_root_object("opportunities").add_index(RangeIndex("by_title", "title")))
+tr.abort()
+tr = db.new_transaction()
+deals = tr.get_root_object("opportunities")
+print(plan_of(first_titles(deals)), "| same rows:", [d.number for d in first_titles(deals).to_list()] == before)
+_expect("""
+Limit <- IndexOrderedScan | same rows: True
+""")
+
+# -- 03-indexes-and-the-planner.md, line 316 ----------------------------------------
+for name in deals.index_names():
+    deals.get_index(name).validate(deals.elements())
+print("valid:", deals.index_names())
 tr.abort()
 space.close()
 _expect("""
-a second 'ann' is refused: ProtoValidationError
+valid: ['by_amount', 'by_band', 'by_owner', 'by_stage', 'by_title']
 """)
 
 print("03_indexes_and_the_planner: OK")

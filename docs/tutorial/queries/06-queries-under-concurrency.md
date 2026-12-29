@@ -5,6 +5,28 @@ declaration: what the query saw must still be what it was when the transaction c
 declares depends on **the plan that runs**, not on the indexes that exist. This chapter measures it, unit by
 unit, and shows the reads that declare more than they seem to.
 
+## The problem
+
+Every evening Bob's report counts the leads and records in a root that it ran. While it runs, Ann qualifies a
+lead, and Cy changes the amount of a qualified deal. Does Bob's commit fail? Two obvious answers are both wrong.
+"A query only reads, so it cannot conflict" would let Bob record a count that was already false when he
+committed. "Any change to the opportunities invalidates it" would make every report fail on a busy day, Cy's
+unrelated change included.
+
+**The idea, in plain words.** When a transaction commits, the database checks that what it read is still what
+it would read now; if not, the commit fails and nothing is published. For a query, "what it read" is what the
+plan that ran actually looked at: one group of an index, a range of keys, or the whole collection. So Ann's
+change fails Bob's commit, and Cy's does not, when the count goes through the stage index; and a slightly
+different query, or the same query planned differently, can make Cy's change fail it too.
+
+**Its name.** What a read leaves to be checked is a *precondition*, and the part of the state it covers is its
+*unit*: `INDEX_GROUP`, `RANGE` or `WHOLE` in what follows. The complete tutorial's
+[chapter 5](../05-concurrency.md) introduces them; this chapter measures them for queries.
+
+**If you know SQL or an ORM.** This is optimistic concurrency at the level of predicates, close to
+PostgreSQL's `SERIALIZABLE` with its predicate locks: an index read locks less than a scan. Where it stops: a
+transaction that writes nothing never conflicts, and nothing blocks; the loser finds out at commit.
+
 ## The probe
 
 `after(read, change)` runs `read` in one transaction, commits `change` in another, then commits the first.
@@ -237,7 +259,6 @@ with db.new_transaction() as writer:
     writer.set_root_object("opportunities", deals.set_at(13, deals.get_at(13).with_(stage="won")))
 reader.commit()
 print("committed")
-space.close()
 ```
 
 Output:
@@ -272,5 +293,87 @@ Indexes narrow conflicts as well as reads. A transaction that must read a lot an
 less if it reads through indexes, reads only what its decision needs, or reads the rest from a snapshot when a
 slightly stale view is acceptable. The rules are in [the concurrency model](../../source/concurrency-model.rst),
 section "Reads".
+
+## Exercises
+
+**1.** Bob's report counts Ann's opportunities through the owner index. Does it conflict when Bob's deal 4
+changes stage? When Ann's deal 3 does?
+
+Solution. `after` is the probe of the chapter, `stage_of` its change of stage:
+
+```python
+anns = lambda deals: from_collection(deals).where(F.owner == erp_app.user("ann")).count()
+print("Bob's deal 4 is won:", after(anns, stage_of(4, "won")))
+print("Ann's deal 3 is won:", after(anns, stage_of(3, "won")))
+```
+
+Output:
+
+```text
+Bob's deal 4 is won: committed
+Ann's deal 3 is won: conflict on INDEX_GROUP MutableObject('user:ann') of index 'by_owner'
+```
+
+The lookup declared the group of Ann's handle in `by_owner`; deal 4 is not in it.
+
+**2.** A query asks for `F.stage.in_(["lead", "proposal"])`. Does it survive a change of a qualified deal? Of a
+proposal?
+
+Solution. An `in` lookup declares one group per value it looked up. Deals 1 and 11 are untouched by the
+probes above (deal 5, a proposal at first, became a lead in "Equality lookups declare a group"):
+
+```python
+open_deals = lambda deals: from_collection(deals).where(F.stage.in_(["lead", "proposal"])).count()
+print("qualified deal 1, new amount:", after(open_deals, amount_of(1, 1300)))
+print("proposal 11, new amount:     ", after(open_deals, amount_of(11, 1300)))
+```
+
+Output:
+
+```text
+qualified deal 1, new amount: committed
+proposal 11, new amount:      conflict on INDEX_GROUP 'proposal' of index 'by_stage'
+```
+
+**3.** Bob decides that his evening count may be slightly stale. Count the leads from a `Snapshot` of the
+reading transaction's version, let Ann qualify a lead meanwhile, and commit.
+
+Solution. A read through a `Snapshot` records nothing, so the commit has nothing to fail on. The last line
+closes what the chapter opened:
+
+```python
+reader = db.new_transaction()
+counted = from_collection(db.snapshot_at(reader.snapshot_ref).get_root_object("opportunities")).where(F.stage == "lead").count()
+reader.set_root_object("report", f"{counted} leads")
+erp_app.advance(db, 6, "qualified", "ann")            # a lead (6 % 3 == 0) is qualified meanwhile
+reader.commit()
+with db.new_transaction() as tr:
+    print("recorded:", tr.get_root_object("report"), "| leads now:",
+          from_collection(tr.get_root_object("opportunities")).where(F.stage == "lead").count())
+space.close()
+```
+
+Output:
+
+```text
+recorded: 332 leads | leads now: 331
+```
+
+The report committed a count that was right for the version it read, one lead more than there are now: that
+is the price of the snapshot, chosen on purpose.
+
+## What this does not do
+
+* What a query declares follows its plan, and the plan follows the cost model: adding an index, or the data
+  growing, can widen or narrow it. `explain()` shows the plan; nothing else warns you.
+* `!=`, a scan, a `PythonFilter`, `len`, an ordered scan and a counted window declare the whole collection;
+  there is no finer unit for them.
+* Past 1,024 fine reads on one collection root, a transaction escalates to the whole collection
+  (`PRECONDITION_ESCALATION_LIMIT`).
+* A conflict is found at commit, never earlier, and nothing waits or blocks: `Database.run` retries the whole
+  function, which must be safe to run again (complete tutorial, [chapter 5](../05-concurrency.md)).
+* A read from a `Snapshot` is not checked at all: the transaction may commit a decision made on a version that
+  is no longer current. The rules are in [the concurrency model](../../source/concurrency-model.rst), section
+  "Reads".
 
 Next: [7. Performance pitfalls](07-performance-pitfalls.md)

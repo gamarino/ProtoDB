@@ -4,6 +4,30 @@ The three built-in index kinds are equality, range and vector. This chapter goes
 their bounds, vector queries combined with ordinary conditions, and the two ways to go beyond the built-in
 kinds: an index over a **computed key**, and an **`Index` subclass** of your own.
 
+## The problem
+
+Three questions from the sales team. Cy wants the opportunities whose title starts with `"opportunity 99"`.
+Ann wants the notes closest in meaning to one note, but only among the notes of deals worth 8,000 or more. Bob
+wants "the proposals between 9,000 and 9,999" to be answered in one step. The obvious ways each fall short:
+`startswith` reads every title in Python (chapter 1); taking the four nearest notes and then dropping the small
+ones returns fewer than four; and two conditions on two indexes read one index and check the other condition
+row by row (chapter 3).
+
+**The idea, in plain words.** Ask each question in a shape an index can answer. A prefix is the range of strings
+from the prefix up to the next string that no longer starts with it. A similarity search can be restricted
+before it ranks, so that it finds the nearest among the rows that qualify. And when no stored attribute is the
+key you need, index a function of the record that computes it.
+
+**Its name.** The first is a *range* with its *bounds*; the second a *filtered vector search* (`near` combined
+with `&`); the third an index over a *computed key*, given by a registered *extractor*. Beyond these, an `Index`
+subclass adds a new kind of index.
+
+**If you know SQL or an ORM.** A range is `BETWEEN` or `>= ... AND < ...`, and a prefix as a range is what a
+B-tree does for `LIKE 'x%'`; an index over an extractor is an expression index, and a tuple key a composite
+index. Where it stops: the planner does not rewrite `startswith` into a range for you; you write the range.
+
+## The data
+
 ```python
 from proto_db import F, MemoryStorage, ObjectSpace, RangeIndex, from_collection
 
@@ -181,9 +205,82 @@ step by step, and proves it with the repository's index contract (`tests/contrac
 also rejects a deliberately broken variant. Before writing one, check whether a computed key answers the
 question: it usually does.
 
+## Exercises
+
+**1.** Which amounts are above 9,982 and at most 9,991? Write it twice: with a `between` variant and with
+`range`.
+
+Solution. Open on the left, closed on the right: `between_left_open`, or the interval `"(]"`. `amounts` is the
+helper of "Range bounds":
+
 ```python
+for condition in (F.amount.between_left_open(9982, 9991), F.amount.range(9982, 9991, "(]")):
+    query = from_collection(deals).where(condition)
+    print(plan_of(query), amounts(query))
+```
+
+Output:
+
+```text
+IndexRange [9991]
+IndexRange [9991]
+```
+
+**2.** Write a function that turns any prefix into a range condition on the title, and check it against
+`startswith` for `"opportunity 12"`.
+
+Solution. The upper bound is the prefix with its last character replaced by the next one:
+
+```python
+def title_prefix(prefix):
+    return F.title.range(prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1), "[)")
+
+as_range = from_collection(deals).where(title_prefix("opportunity 12"))
+as_filter = from_collection(deals).where(F.title.startswith("opportunity 12"))
+print(plan_of(as_range), sorted(d.number for d in as_range.to_list()),
+      "| same as startswith:", {d.number for d in as_range.to_list()} == {d.number for d in as_filter.to_list()})
+```
+
+Output:
+
+```text
+IndexRange [12, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129] | same as startswith: True
+```
+
+**3.** Which three notes are nearest to note 7 among the notes of topic 0 (another cluster than note 7's)?
+
+Solution. The condition on the topic goes with `&`, so the search ranks only notes of topic 0. The last lines
+close what the chapter opened:
+
+```python
+nearest_other = from_collection(notes).where(F.vec.near(probe, k=3) & (F.topic == 0)).to_list()
+print([d.number for d in nearest_other], "topics", sorted({d.topic for d in nearest_other}))
 tr.abort()
 space.close()
 ```
+
+Output:
+
+```text
+[18, 6, 54] topics [0]
+```
+
+The search still returned three, though none of them is close to note 7: "nearest among" does not mean "near".
+Add a `threshold` when only close matches will do.
+
+## What this does not do
+
+* The planner does not turn `startswith`, `lower()` or any computed condition into a range or an index read;
+  you write the range, or index the computed key.
+* There is no composite index. A tuple key over an extractor is one; its key order is the tuple's.
+* `proto_db` never computes an embedding: the vectors are the application's, and the vector index needs numpy.
+  A negated `near` raises `ProtoNotSupportedError`, and so does `near` with other conditions when no index
+  can restrict its search by them: the planner never quietly filters afterwards
+  ([the query planner](../../source/query-planner.rst), "Vector search").
+* An extractor or a custom index class is code, not data: every process that opens the database must register
+  the same extractor, or import the same class. An extractor is known by its name and version, never by its
+  code: registering another function under the same name and version is a promise, not checked across
+  processes, that it computes the same keys ([the index framework](../../source/indexing-framework.rst)).
+  An impure extractor (one that reads the clock) gives stale results, silently.
 
 Next: [6. Queries under concurrency](06-queries-under-concurrency.md)

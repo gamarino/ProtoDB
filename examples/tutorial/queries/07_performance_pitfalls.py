@@ -49,12 +49,12 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 07-performance-pitfalls.md, line 21 ----------------------------------------
+# -- 07-performance-pitfalls.md, line 40 ----------------------------------------
 import os
 import tempfile
 import time
 
-from proto_db import F, FileStorage, ObjectSpace, from_collection
+from proto_db import F, FileStorage, ObjectSpace, RangeIndex, from_collection
 
 import erp_app
 from erp_app import plan_of
@@ -86,7 +86,7 @@ _expect("""
 5000 opportunities
 """)
 
-# -- 07-performance-pitfalls.md, line 66 ----------------------------------------
+# -- 07-performance-pitfalls.md, line 85 ----------------------------------------
 shapes = {
     "amount == 9991 (range index)":     lambda d: from_collection(d).where(F.amount == 9991).count(),
     "title == ... (no index: a scan)":  lambda d: from_collection(d).where(F.title == "opportunity 4242").count(),
@@ -103,12 +103,12 @@ a lambda (a PythonFilter)              1 rows,  10007 atoms decoded
 title.startswith (a PythonFilter)      1 rows,  10007 atoms decoded
 """)
 
-# -- 07-performance-pitfalls.md, line 87 ----------------------------------------
+# -- 07-performance-pitfalls.md, line 106 ----------------------------------------
 for label, (_, _, elapsed) in measured.items():
     print(f"{label:36} {elapsed * 1000:8.1f} ms (cold)")
 _sample()
 
-# -- 07-performance-pitfalls.md, line 110 ----------------------------------------
+# -- 07-performance-pitfalls.md, line 129 ----------------------------------------
 for label, read in (("order_by(amount).take(10)", lambda d: from_collection(d).order_by(F.amount).take(10).to_list()),
                     ("order_by(title).take(10)", lambda d: from_collection(d).order_by(F.title).take(10).to_list())):
     rows, loads, _ = cold(read)
@@ -118,7 +118,7 @@ order_by(amount).take(10)    10 rows,     35 atoms decoded
 order_by(title).take(10)     10 rows,  10007 atoms decoded
 """)
 
-# -- 07-performance-pitfalls.md, line 130 ----------------------------------------
+# -- 07-performance-pitfalls.md, line 149 ----------------------------------------
 for label, read in (("len(collection)", len), ("query count, no condition", lambda d: from_collection(d).count()),
                     ("count of a lookup", lambda d: from_collection(d).where(F.stage == "lead").count())):
     rows, loads, _ = cold(read)
@@ -129,7 +129,7 @@ query count, no condition     5000,      7 atoms decoded
 count of a lookup             1667,      9 atoms decoded
 """)
 
-# -- 07-performance-pitfalls.md, line 156 ----------------------------------------
+# -- 07-performance-pitfalls.md, line 175 ----------------------------------------
 def update_cost(indexes):
     path = f"writes-{indexes}"
     store = ObjectSpace(FileStorage(path, durability="none"))
@@ -151,15 +151,46 @@ print(f"no index:  {plain[0] * 1e6:6.0f} us and {plain[1]:6.0f} bytes per update
 print(f"3 indexes: {indexed[0] * 1e6:6.0f} us and {indexed[1]:6.0f} bytes per update")
 _sample()
 
-# -- 07-performance-pitfalls.md, line 208 ----------------------------------------
+# -- 07-performance-pitfalls.md, line 227 ----------------------------------------
 _, loads_ordered, _ = cold(lambda d: from_collection(d).order_by(F.amount).skip(4000).take(10).to_list())
 _, loads_sorted, _ = cold(lambda d: from_collection(d).order_by(F.title).skip(4000).take(10).to_list())
 print(f"page at offset 4000: {loads_ordered} atoms over the amount index, {loads_sorted} sorting by title")
+_expect("""
+page at offset 4000: 40 atoms over the amount index, 10007 sorting by title
+""")
+
+# -- 07-performance-pitfalls.md, line 246 ----------------------------------------
+for label, read in (("F.stage == 'proposal'", lambda d: from_collection(d).where(F.stage == "proposal").count()),
+                    ("lambda o: o.stage == 'proposal'", lambda d: from_collection(d).where(lambda o: o.stage == "proposal").count())):
+    rows, loads, _ = cold(read)
+    print(f"{label:32} {rows} rows, {loads:6} atoms decoded")
+_expect("""
+F.stage == 'proposal'            1666 rows,      8 atoms decoded
+lambda o: o.stage == 'proposal'  1666 rows,  10007 atoms decoded
+""")
+
+# -- 07-performance-pitfalls.md, line 268 ----------------------------------------
+five, loads, _ = cold(lambda d: [o.amount for o in from_collection(d).order_by(F.amount, descending=True).take(5).to_list()])
+with ObjectSpace(FileStorage("perf-space")) as opened:
+    largest = from_collection(opened.open_database("erp").new_transaction().get_root_object("opportunities"))
+    print(plan_of(largest.order_by(F.amount, descending=True).take(5)), "|", five, "|", loads, "atoms")
+_expect("""
+Limit <- IndexOrderedScan | [9995, 9994, 9993, 9992, 9991] | 30 atoms
+""")
+
+# -- 07-performance-pitfalls.md, line 289 ----------------------------------------
+with ObjectSpace(FileStorage("perf-space")) as opened:
+    with opened.open_database("erp").new_transaction() as wtr:
+        wtr.set_root_object("opportunities", wtr.get_root_object("opportunities").add_index(RangeIndex("by_title", "title")))
+
+prefix = "opportunity 4242"
+rows, loads, _ = cold(lambda d: from_collection(d).where(F.title.range(prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1), "[)")).count())
+print(f"prefix as a range: {rows} rows, {loads} atoms decoded")
 
 os.chdir(home)
 workdir.cleanup()                                     # removes only the directory this chapter created
 _expect("""
-page at offset 4000: 40 atoms over the amount index, 10007 sorting by title
+prefix as a range: 1 rows, 27 atoms decoded
 """)
 
 print("07_performance_pitfalls: OK")

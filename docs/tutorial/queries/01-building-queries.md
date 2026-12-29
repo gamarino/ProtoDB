@@ -5,6 +5,30 @@ query: a `Queryable` is immutable and lazy, and nothing runs until it is listed,
 its first element. This chapter covers the conditions (`where` and the `F` builder), the projections
 (`select`), the order and the window (`order_by`, `then_by`, `skip`, `take`) and the ways to run a query.
 
+## The problem
+
+Monday's pipeline meeting needs one list: the proposals of 9,000 or more, largest first, with their number and
+amount. The obvious way is a loop over the collection:
+`sorted((d for d in deals.values() if d.stage == "proposal" and d.amount >= 9000), key=lambda d: -d.amount)`.
+It gives the right rows, and it has three costs. It reads all 1,000 opportunities, because nothing can look
+inside the `if` and see that an index on the stage or on the amount could answer it. Nobody can ask it how it
+will read before it runs. And the next question (the same list, ten rows a page, or counted) is another loop,
+written again by hand.
+
+**The idea, in plain words.** Write the question as a description instead of as a loop: which elements to keep,
+how to shape them, in what order, how many. The description is a value. It runs only when you ask for rows, and
+the database, which knows the collection's indexes, decides how to read it. Because the description is data,
+it can be shown (`explain()`, chapter 3), counted, paged (chapter 4) and run again.
+
+**Its name.** That description is a *query*. In `proto_db` it is a `Queryable`, started by
+`from_collection(source)` and refined by *operators* (`where`, `select`, `order_by`, `then_by`, `skip`,
+`take`), each of which returns a new query and leaves the old one as it was.
+
+**If you know SQL or an ORM.** `where` is SQL's `WHERE`, `select` its column list, `order_by` and `then_by` its
+`ORDER BY`, `skip` and `take` its `OFFSET` and `LIMIT`; a `Queryable` is lazy like a Django `QuerySet` or a
+SQLAlchemy `Select`. The likeness stops at the text: there is no SQL string and no parser, the conditions are
+Python expressions built with `F`, and the rows are the stored records themselves, not copies.
+
 ## The data
 
 The ERP of the [complete tutorial](../README.md): 1,000 opportunities with `number`, `title`, `stage`,
@@ -212,8 +236,6 @@ refused: iterate `.items()` or `.values()` explicitly.
 ```python
 rows = [{"login": "ann", "deals": 334}, {"login": "bob", "deals": 333}, {"login": "cy", "deals": 333}]
 print(from_collection(rows).where(F.deals > 333).select(F.login).to_list())
-tr.abort()
-space.close()
 ```
 
 Output:
@@ -221,5 +243,79 @@ Output:
 ```text
 ['ann']
 ```
+
+## Exercises
+
+**1.** How many opportunities have an amount between 2,000 and 2,100, both included, and which are the first
+three by number?
+
+Solution. `between` includes both bounds; `numbers` is the helper of "Conditions" (ordered by number, first
+`limit` rows):
+
+```python
+band = from_collection(deals).where(F.amount.between(2000, 2100))
+print(band.count(), numbers(band, 3))
+```
+
+Output:
+
+```text
+10 [28, 29, 271]
+```
+
+**2.** Monday's list of "The problem": the proposals of 9,000 or more, largest first, as dictionaries with the
+number and the amount. Keep the first three.
+
+Solution. One `where` with `&` and a descending `order_by`, kept without a window so that `count()` counts
+every row; a mapping `select` and a `take` shape only the rows listed:
+
+```python
+monday = (from_collection(deals).where((F.stage == "proposal") & (F.amount >= 9000))
+          .order_by(F.amount, descending=True))
+print(monday.count(), "rows in all; the first three:",
+      monday.select({"number": F.number, "amount": F.amount}).take(3).to_list())
+```
+
+Output:
+
+```text
+36 rows in all; the first three: [{'number': 242, 'amount': 9954}, {'number': 485, 'amount': 9945}, {'number': 728, 'amount': 9936}]
+```
+
+**3.** Which opportunities have a title that ends with `"00"`? Which plan answers the question, and why can no
+index help?
+
+Solution. `endswith` is one of the conditions the planner cannot read: it runs in Python on every element,
+and the plan says so. The last lines close what the chapter opened:
+
+```python
+round_titles = from_collection(deals).where(F.title.endswith("00"))
+print(plan_of(round_titles), "|", numbers(round_titles, 10))
+tr.abort()
+space.close()
+```
+
+Output:
+
+```text
+PythonFilter <- CollectionScan | [100, 200, 300, 400, 500, 600, 700, 800, 900]
+```
+
+No index here is keyed by the end of a title, and an index on the title would not help either: it orders
+titles from their first character. Chapter 5 shows how a prefix becomes a range an index can answer, and how a
+computed key indexes any function of the element.
+
+## What this does not do
+
+* A query only reads. There is no update or delete through it: a change is a new version written back to the
+  collection, as the complete tutorial shows.
+* There is no query text. A condition is a Python expression built with `F` (or the list form of chapter 4);
+  `and`, `or`, `not` and `in` cannot be overloaded, so they are refused instead of answering wrongly.
+* An attribute name is not checked. A misspelled `F.stag == "lead"` is `MISSING` on every record and matches
+  nothing, without an error; there is no schema to check it against in the plain model.
+* A Python callable, `startswith`, `endswith` and the computed values run element by element: they cannot use
+  an index, a pager token cannot describe them, and the query result cache refuses them
+  ([the query planner](../../source/query-planner.rst), "Results, caching and pages").
+* `from_collection` over a plain Python list copies it once and scans it; it is never indexed.
 
 Next: [2. Aggregates, joins and relations](02-aggregates-and-joins.md)

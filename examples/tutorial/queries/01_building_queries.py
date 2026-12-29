@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 01-building-queries.md, line 13 ----------------------------------------
+# -- 01-building-queries.md, line 37 ----------------------------------------
 from proto_db import F, MISSING, MemoryStorage, ObjectSpace, ProtoUserError, from_collection
 
 import erp_app
@@ -65,7 +65,7 @@ _expect("""
 1000 opportunities; one of them: opportunity 7 qualified 1259
 """)
 
-# -- 01-building-queries.md, line 38 ----------------------------------------
+# -- 01-building-queries.md, line 62 ----------------------------------------
 def numbers(query, limit=6):
     return [d.number for d in query.order_by(F.number).take(limit).to_list()]
 
@@ -90,7 +90,7 @@ amount < 1010 or amount > 9990        3  first: [0, 243, 973]
 not a lead, amount < 1100            10  first: [1, 2, 244, 245, 487, 488]
 """)
 
-# -- 01-building-queries.md, line 73 ----------------------------------------
+# -- 01-building-queries.md, line 97 ----------------------------------------
 print("previous is None:", from_collection(deals).where(F.previous.is_none()).count(),
       "| fax is None:", from_collection(deals).where(F.fax.is_none()).count(),
       "| fax > 0:", from_collection(deals).where(F.fax > 0).count())
@@ -98,7 +98,7 @@ _expect("""
 previous is None: 1000 | fax is None: 1000 | fax > 0: 0
 """)
 
-# -- 01-building-queries.md, line 91 ----------------------------------------
+# -- 01-building-queries.md, line 115 ----------------------------------------
 try:
     (F.stage == "lead") and (F.amount > 5000)           # Python would silently keep only one side
 except ProtoUserError as error:
@@ -112,7 +112,7 @@ and: ProtoUserError
 in:  ProtoUserError - write F.stage.in_([...])
 """)
 
-# -- 01-building-queries.md, line 115 ----------------------------------------
+# -- 01-building-queries.md, line 139 ----------------------------------------
 for label, query in [
     ("== a value (index)", from_collection(deals).where(F.amount == 9991)),
     ("startswith", from_collection(deals).where(F.title.startswith("opportunity 99"))),
@@ -127,7 +127,7 @@ a lambda             PythonFilter <- CollectionScan   1 rows
 amount * 2 > 19900   PythonFilter <- CollectionScan   5 rows
 """)
 
-# -- 01-building-queries.md, line 142 ----------------------------------------
+# -- 01-building-queries.md, line 166 ----------------------------------------
 top = from_collection(deals).where(F.amount > 9950).order_by(F.number)
 print(top.select(F.number).to_list())
 print(top.select({"n": F.number, "stage": F.stage}).take(2).to_list())
@@ -140,7 +140,7 @@ _expect("""
 [MISSING] True
 """)
 
-# -- 01-building-queries.md, line 168 ----------------------------------------
+# -- 01-building-queries.md, line 192 ----------------------------------------
 ranked = (from_collection(deals).where(F.stage == "proposal")
           .order_by(F.amount, descending=True).then_by(F.number))
 print([(d.number, d.amount) for d in ranked.take(3).to_list()])
@@ -155,7 +155,7 @@ _expect("""
 then_by must directly follow order_by or then_by
 """)
 
-# -- 01-building-queries.md, line 192 ----------------------------------------
+# -- 01-building-queries.md, line 216 ----------------------------------------
 proposals = from_collection(deals).where(F.stage == "proposal").order_by(F.amount)
 print(proposals.count(), proposals.first().number, proposals.first_or_none(lambda d: d.amount > 99_999))
 print(sum(1 for _ in proposals), proposals.count(lambda d: d.amount >= 9000))
@@ -166,13 +166,36 @@ _expect("""
 Queryable(Dictionary, ['where', 'order'])
 """)
 
-# -- 01-building-queries.md, line 212 ----------------------------------------
+# -- 01-building-queries.md, line 236 ----------------------------------------
 rows = [{"login": "ann", "deals": 334}, {"login": "bob", "deals": 333}, {"login": "cy", "deals": 333}]
 print(from_collection(rows).where(F.deals > 333).select(F.login).to_list())
+_expect("""
+['ann']
+""")
+
+# -- 01-building-queries.md, line 255 ----------------------------------------
+band = from_collection(deals).where(F.amount.between(2000, 2100))
+print(band.count(), numbers(band, 3))
+_expect("""
+10 [28, 29, 271]
+""")
+
+# -- 01-building-queries.md, line 272 ----------------------------------------
+monday = (from_collection(deals).where((F.stage == "proposal") & (F.amount >= 9000))
+          .order_by(F.amount, descending=True))
+print(monday.count(), "rows in all; the first three:",
+      monday.select({"number": F.number, "amount": F.amount}).take(3).to_list())
+_expect("""
+36 rows in all; the first three: [{'number': 242, 'amount': 9954}, {'number': 485, 'amount': 9945}, {'number': 728, 'amount': 9936}]
+""")
+
+# -- 01-building-queries.md, line 291 ----------------------------------------
+round_titles = from_collection(deals).where(F.title.endswith("00"))
+print(plan_of(round_titles), "|", numbers(round_titles, 10))
 tr.abort()
 space.close()
 _expect("""
-['ann']
+PythonFilter <- CollectionScan | [100, 200, 300, 400, 500, 600, 700, 800, 900]
 """)
 
 print("01_building_queries: OK")
