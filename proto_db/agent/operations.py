@@ -140,6 +140,7 @@ import base64
 import binascii
 import datetime
 import functools
+import inspect
 import json
 import logging
 import uuid
@@ -153,6 +154,7 @@ from ..core.dbobject import DBObject
 from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_catalog_value, statements_value
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
 from ..semantic import semantic
+from . import surface as _surface
 from ..semantic import compose as _compose
 from ..semantic.diagnostics import diagnose, refuse_before_reading
 from ..semantic.entities import SINCE_WITHOUT_CATALOG, check_query as check_shape, is_evaluation_failure, \
@@ -181,10 +183,15 @@ def _boundary(operation: str):
     or I/O error, a closed space) keeps its type, but its message names only ``operation`` and the kind; it is
     raised from None, and the original is logged at ERROR (see "Sensitivity")."""
     def wrap(function):
+        signature = inspect.signature(function)
+
         @functools.wraps(function)
         def run(*args, **kwargs):
             try:
-                return function(*args, **kwargs)
+                given = signature.bind(*args, **kwargs).arguments
+                given.pop("db", None)
+                _surface.arguments(operation, given)
+                return _surface.served(operation, function(*args, **kwargs))
             except Exception as error:      # noqa: BLE001 -- every kind is re-raised, with its type
                 if is_evaluation_failure(error):
                     raise
