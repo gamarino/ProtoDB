@@ -299,8 +299,55 @@ valid. The new pages are `docs/tutorial/00-the-ideas.md`, `docs/tutorial/glossar
 
 ## 8. Not done, and why
 
-Recorded at the end of the work, in section 9.
+- **The learner review covers chapters 0 to 5 of the complete tutorial** and the two comparison pages, not chapters 6
+  to 11, the queries tutorial or the semantic chapters' new sections. Those were checked by their writers against the
+  code and by the guards, not by readers; a second review round is the next step.
+- **No concept guide beside chapter 0.** protoBaseST has seven concept pages; chapter 0 states the eight ideas on one
+  page, and the semantic tutorial's chapter 0 does the same for the model. A page per idea was judged more than a
+  newcomer needs before chapter 1.
+- **The semantic glossary is not guarded for order.** The complete tutorial's glossary is; the semantic tutorial's
+  glossary has a different format (headings, not a table) and its chapters were not audited for terms used early.
+  Extending `tests/docs/test_tutorial_glossary.py` to it is a separate task.
+- **The queries tutorial has no "Ask the database" or "The copy that drifts" part.** Its chapters are deep
+  references on one subject each; they gained the problem, exercises and limits (5.3), not the full shape.
+- **Chapter 15 of the semantic tutorial is untouched** (section 6), and so is 15a.
+- **Statements that will change with the parallel branch.** Semantic chapter 9's "What this does not do" says that
+  attribution is declared, not authenticated, and chapter 11's that a dry run previews only a proposed migration:
+  both are true here and will be wrong once authenticated attribution and dry run land. Chapter 7 prints the format
+  versions the code reads and writes, so a new format version changes its `Output` and the test names the line.
+- **A gap in the code found while writing** (semantic chapter 3, "What this does not do"): a maintained aggregate
+  whose condition or term reads through a member's relation (`contact.company`) is accepted, and its stored total does
+  not move when the related entity changes; the unmaintained form of the same aggregate does. The chapter states it;
+  a guard in the code is left to the maintainer.
 
 ## 9. Review of the work
 
-Recorded at the end of the work.
+What was done, against the plan:
+
+- **5.1, 5.2.** Chapters 1 to 10 of the complete tutorial have the shape, checked by
+  `tests/docs/test_tutorial_structure.py`. Every block and figure of the old chapters is kept. Chapter 0
+  (`00-the-ideas.md`), the glossary (69 terms, `tests/docs/test_tutorial_glossary.py`), `coming-from-sql.md`
+  and `coming-from-zodb.md` (sourced, with **(not verified)** marks) are new. Chapter 11 maps the new pages.
+- **5.3.** The queries chapters have "The problem", exercises and "What this does not do"; the README a reader's
+  path.
+- **5.4.** Twelve semantic chapters gained "What this does not do"; seven already had an equivalent section and kept
+  it. Chapters 15 and 15a are untouched. The README groups them under "The agent" (section 6).
+- **5.5.** The tutorials' index, the repository README's tutorial section and `docs/source/tutorials/complete.rst`
+  are rewritten.
+- **5.7.** The learner review of chapters 0 to 5 is in `docs/tutorial/reviews/2026-12-complete-tutorial.md`: two
+  personas, 98 findings, each fixed or answered, the reports verbatim.
+
+Writing against the code corrected statements the old chapters made or the plan assumed: a file space is shared by
+several processes on one machine (the plan had assumed one process at a time); `close()` does not flush pending
+records; a `HashDictionary` refuses list keys like a `Dictionary`; an AVL tree of 10,000 entries is 14 to 18 levels
+deep; the planner uses an index on a collection of one member; a pager's token names its snapshot and query.
+
+Renames: none (section 7).
+
+Verification, at `f661b85`, with the free-threaded CPython 3.14.6 of the maintainer's venv, run serially:
+
+- the documentation tests (`tests/docs`, `tests/unit/test_semantic_tutorial_modules.py`,
+  `tests/integration/test_examples.py`, `tests/static`): 241 passed, 2 skipped (both need a full git checkout, not a
+  worktree);
+- the full suite (`tests/unit tests/property tests/conformance tests/docs tests/contracts tests/static
+  tests/integration/test_examples.py`): 9643 passed, 6 skipped, 6 xfailed, in 34 minutes.

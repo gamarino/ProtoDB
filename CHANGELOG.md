@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- The tutorials are rewritten as an immersion for a reader new to the subject, after the protoBaseST tutorials'
+  example (design: `docs/superpowers/specs/2026-12-29-tutorial-immersion-design.md`). Chapters 1 to 10 of the
+  complete tutorial now share one shape: the problem in the running ERP, the idea in plain words before its name, a
+  simple, a realistic and an edge example, "ask the database", "the copy that drifts", exercises whose worked
+  solutions run, "what this does not do" and "what to take away". No example or figure was removed.
+- New pages: chapter 0, "The ideas, before the code" (eight ideas without code, each mapped to the chapter that runs
+  it); a glossary of the complete tutorial (every term, the chapter that teaches it and the nearest SQL or ORM idea);
+  "Coming from SQL" and "Coming from ZODB", which map another system's concepts to `proto_db`'s, with sources.
+- The queries tutorial's chapters each gain "The problem", exercises with solutions that run, and "What this does not
+  do"; its README a reader's path. The semantic model tutorial's chapters 0 to 14a gain "What this does not do" where
+  they lacked one, and its README groups the agent chapters under their own heading.
+- Two guards: `tests/docs/test_tutorial_structure.py` (the parts of each chapter, in order) and
+  `tests/docs/test_tutorial_glossary.py` (no chapter uses a term before the chapter that teaches it).
+- A learner review of chapters 0 to 5, by two reviewers played by agents (a SQL and ORM programmer, a ZODB
+  programmer), is kept verbatim in `docs/tutorial/reviews/2026-12-complete-tutorial.md` with what was done about
+  each of its 98 findings. Checking them against the code corrected the tutorial in places: the depth of an AVL tree
+  of 10,000 entries (14 to 18 levels), the rule for which values may be keys, who is refused in the conflict-unit
+  table (the later commit), the escalation of bulk writes to the whole collection, and a collection kept from an
+  older transaction and written back, which replaces what was committed meanwhile.
+- The tutorials no longer describe 2.0.0rc5 as the current release.
+
 ## [2.0.0rc6] - 2026-12-13
 
 ### Fixed
