@@ -397,3 +397,24 @@ refusals (D132), and the `Sort` above an index read in key order (D133). Left as
 modules cannot change their declarations (R263), there is no erasure of personal data, and an entity's `__key__`
 is not a uniqueness rule (no decision says it is: the spec and D84 make it the entity's rendering in messages; only
 a relationship's `__key__` is a uniqueness rule).
+
+## 11. Merge into the agent-ready branch (2026-12-29)
+
+This branch was merged into `agent-ready` (decisions D112-D125, chapters 16 and 16a). What the merge decided:
+
+- **Decision numbers.** The tutorial review's decisions, first numbered from D150 to stay clear of the other
+  branch, are D126 to D133, in the same order, so the log is contiguous after D125. Every reference was renumbered.
+- **`create=` and `read_only=`.** `FileStorage(path, read_only=True)` opens an existing space only: a missing
+  directory or one without `space.root` is refused and nothing is created, and `read_only=True` with `create=True`
+  is refused (D124 and D129 state it). The agent-ready callers that start a space pass `create=True`; the HTTP
+  server, and the stdio server with `--read-only`, open the storage read-only.
+- **Section 6, done.** Chapters 16 and 16a are listed under "The agent" in the semantic README, their terms are in
+  the glossary with their "Taught in" links, and the glossary guard covers them. Its chapter-link pattern no longer
+  spans a blank line, which had left part of chapter 15 unchecked. "Scope" is the glossary's "scope declaration,
+  scoped session", since the earlier chapters use "scope" in its ordinary sense and for a qualifier's scope.
+- **Section 8's statements that would change.** Chapters 0 and 9 now say that a commit made with a key records who
+  presented it beside the declared attribution (W5, D117), and chapter 15's limits point to chapter 16. Chapter
+  11's "a dry run previews only a proposed migration" is still true and is unchanged. Complete chapter 7 shows
+  format 9 and protocol 18.
+- **The temporary-directory check** of `tests/integration/test_examples.py` runs each script with a private
+  `TMPDIR`, so a concurrent run elsewhere no longer fails it.
