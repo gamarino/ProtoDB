@@ -77,21 +77,37 @@ def test_tutorial_script_runs(script, tmp_path):
     if script in TUTORIAL_NEEDS_NUMPY:
         pytest.importorskip("numpy")
     # From an unrelated directory and without PYTHONPATH: a script finds the repository and its helpers itself.
-    # It runs with the system temporary directory, as a reader runs it, and must leave nothing of its own there.
+    # It must leave nothing of its own in the temporary directory. That directory is private to this test (TMPDIR,
+    # which tempfile reads, as it reads it for a reader): a before/after look at the shared system directory would
+    # also see the folders of any other run of the scripts on this machine, and fail on them.
+    cwd, temp = tmp_path / "cwd", tmp_path / "temp"
+    cwd.mkdir()
+    temp.mkdir()
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PROTO_DB_TUTORIAL_KEEP")}
-    before = _tutorial_temp_entries()
-    proc = subprocess.run([sys.executable, os.path.join(TUTORIAL, script)], cwd=str(tmp_path), capture_output=True,
+    env["TMPDIR"] = str(temp)
+    proc = subprocess.run([sys.executable, os.path.join(TUTORIAL, script)], cwd=str(cwd), capture_output=True,
                           text=True, timeout=240, env=env)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     name = os.path.basename(script)[:-3]
     assert proc.stdout.splitlines()[-1] == f"{name}: OK", proc.stdout[-2000:]
-    left = _tutorial_temp_entries() - before
-    assert not left, f"{script} left in {tempfile.gettempdir()}: {sorted(left)}"
+    assert os.listdir(temp) == [], f"{script} left in the temporary directory: {sorted(os.listdir(temp))}"
 
 
-def _tutorial_temp_entries() -> set:
-    """The entries of the system temporary directory named like a tutorial chapter's own directory."""
-    return {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("proto_db-tutorial-")}
+def test_a_script_that_leaves_its_directory_is_seen(tmp_path):
+    """Red first for the check above: a script that keeps its ``proto_db-tutorial-`` directory is caught in the
+    private temporary directory, and a folder of another run, in the shared one, is not seen."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    leaky = tmp_path / "leaky.py"
+    leaky.write_text("import tempfile\ntempfile.mkdtemp(prefix='proto_db-tutorial-')\n", encoding="utf-8")
+    others = tempfile.mkdtemp(prefix="proto_db-tutorial-")       # another run's folder, in the shared directory
+    try:
+        env = {**os.environ, "TMPDIR": str(temp)}
+        subprocess.run([sys.executable, str(leaky)], cwd=str(tmp_path), check=True, timeout=60, env=env)
+        assert [name.startswith("proto_db-tutorial-") for name in os.listdir(temp)] == [True]
+        assert os.path.basename(others) not in os.listdir(temp)
+    finally:
+        os.rmdir(others)
 
 
 def test_tutorial_scripts_share_one_directory(tmp_path):
