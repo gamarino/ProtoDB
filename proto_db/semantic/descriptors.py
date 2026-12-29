@@ -768,7 +768,7 @@ def _examples(where: str, value) -> tuple:
 
 
 class Invariant:
-    """An entity-level constraint: ``Invariant(expression, *, meaning, enforced=True, message="",
+    """An entity-level constraint: ``Invariant(expression, *, meaning, enforced=True, message="", hint=None,
     name=None, level=None, examples_conforming=(), examples_violating=())``, declared in ``__constraints__``.  Without ``name`` it is named by
     :func:`invariant_name` (R279).  Its scope is inferred where the declaration is composed:
     ``aggregate`` when the expression reads a maintained aggregate, else ``entity``.
@@ -781,13 +781,19 @@ class Invariant:
 
     ``examples_conforming`` and ``examples_violating`` (D77) are sequences of records, each a map from an attribute
     name to a value, that the rule must accept and must refuse; ``SemanticSession.verify_model`` evaluates them
-    without the database and reports the ones that do not behave as stated.  A rule of any kind may carry them."""
+    without the database and reports the ones that do not behave as stated.  A rule of any kind may carry them.
 
-    __slots__ = ("tree", "meaning", "enforced", "message", "name", "level", "examples_conforming",
+    ``hint`` (a non-empty str, or ``None``: not declared) is one sentence telling a caller how to recover when the rule
+    refuses ("Lower the order, or ask for a higher credit limit"): the refusal shape returns it in place of the generic
+    hint of the code ``rule.invariant`` (``proto_db.refusals.refusal``).  It is neutral catalogued data, the ``hint`` of
+    the rule's Constraint record (format 9, feature ``agent_ready``); a rule without it is catalogued as before."""
+
+    __slots__ = ("tree", "meaning", "enforced", "message", "hint", "name", "level", "examples_conforming",
                  "examples_violating")
 
     def __init__(self, expression, *, meaning: str, enforced: bool = True, message: str = "",
-                 name: str | None = None, level: str | None = None, examples_conforming=(), examples_violating=()):
+                 hint: str | None = None, name: str | None = None, level: str | None = None,
+                 examples_conforming=(), examples_violating=()):
         where = "Invariant" + (f" {name!r}" if name else "")
         self.tree = expression_tree(f"{where}, expression", expression)
         self.meaning = _text(f"{where}, meaning", meaning)
@@ -804,6 +810,7 @@ class Invariant:
         if type(message) is not str:
             raise _invalid(f"{where}, message", f"a str, not {message!r}")
         self.message = message
+        self.hint = None if hint is None else _text(f"{where}, hint", hint)
         self.name = invariant_name(self.tree) if name is None else _text(f"{where}, name", name)
         self.examples_conforming = _examples(f"{where}, examples_conforming", examples_conforming)
         self.examples_violating = _examples(f"{where}, examples_violating", examples_violating)
@@ -818,6 +825,8 @@ class Invariant:
         out["meaning"] = self.meaning
         if self.message:
             out["message"] = self.message
+        if self.hint is not None:
+            out["hint"] = self.hint
         if self.examples_conforming:
             out["examples_conforming"] = [dict(example) for example in self.examples_conforming]
         if self.examples_violating:

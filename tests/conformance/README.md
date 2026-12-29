@@ -28,6 +28,7 @@ ProtoBase's own encoders (`generate.py`) and is checked byte for byte against th
 | `vectors/catalog/migrations-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the migration statements of `migrations_model.json` (D78): a rename, a change of type and a retirement composed into the catalog |
 | `vectors/catalog/identified-relationship-record.msgpack`, `validity-entity-record.msgpack` | The atom envelopes of a `proto_db.catalog.Relationship` that carries `identified` (D108) and of a `proto_db.catalog.Entity` that carries `validity` (D109) |
 | `vectors/catalog/lineage-role-record.msgpack` | The atom envelope of a `proto_db.catalog.Role` whose `binding` is `lineage` (D111) |
+| `vectors/catalog/constraint-hint-record.msgpack` | The atom envelope of a `proto_db.catalog.Constraint` that carries `hint` (agent-ready work, format 9) |
 | `vectors/catalog/migration-record.msgpack` | The atom envelope of a `proto_db.catalog.Migration` (alias 38) whose `from`, `to` and `conversion` are refs to catalog records (field kind `RECORD`) |
 | `migrations_model.json` | The migration statements of the migrations vector over `catalog_model.json` (`catalog`): a rename of `conformance.sales.Order.date` to `placed_on` accepted and later replaced to move it to `complete`, a change of type of `conformance.sales.RushOrder.priority` from `int` to `bool` with its conversion, and a retirement of `conformance.sales.Product.list_price`; and `conversions`, stored record states with the state they convert to |
 | `vectors/catalog/promote-note-canonical.msgpack` | The canonical form of `catalog_model.json` composed with the `promote_note` statements of `promote_note_model.json` (D82): a promotion leaves its field as it is, its statement joining the field's provenance |
@@ -301,6 +302,16 @@ A reader passes when, for every entry of `manifest.json`:
     to the listed `state` and re-encode it byte for byte; a reader of format 7 refuses its version. The lineage links
     of a data record (`~predecessors`, `~successors`) are tuples of handles, existing value kinds, and need no vector
     of their own.
+27. `constraint_hint`: the hint of a rule (format spec, "Agent-ready catalog fields (format 9)", "Rule hints").
+    `constraint_hint` is a `Constraint` atom (alias 32) that carries `hint`, one sentence telling a caller how to
+    recover when the rule refuses: it uses the format-9 feature `agent_ready` beside `catalog`, so its record is
+    version 9. Decode it to the listed `state` and re-encode it byte for byte; a reader of format 8 refuses its
+    version. The same state without the key `hint` is a `catalog` record of version 6, as before format 9.
+    Format 9 renamed two existing vectors and changed nothing else in them: the invalid vectors of the first
+    version this revision does not read, `invalid/root-version-9.bin` and `invalid/segment-version-9.bin`, are now
+    `invalid/root-version-10.bin` and `invalid/segment-version-10.bin` (version 9 became readable, so the first
+    unread version is 10; each still holds a root record or a segment header of that version), and
+    `manifest.json`'s `versions` lists format 9 and readable formats 2 to 9.
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

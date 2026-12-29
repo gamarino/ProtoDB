@@ -36,11 +36,12 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. A section 
      - Value
      - Where it is written
    * - Storage format (``FORMAT_VERSION``)
-     - 8
-     - every segment header and every root record; versions 2 to 8 are read; a segment is written
-       at 4 unless its records use a feature of 5, 6 or 8, and every root record is written at 7
+     - 9
+     - every segment header and every root record; versions 2 to 9 are read; a segment is written
+       at 4 unless its records use a feature of 5, 6, 8 or 9, and every root record is written at 7
        (feature ``preconditions``, `Format stability`_), or at 8 once a record of the feature
-       ``semantic_evolution`` was written
+       ``semantic_evolution`` was written, or at 9 once a record of the feature ``agent_ready`` was
+       written
    * - Framed log format (``LOG_FORMAT_VERSION``)
      - 3
      - the header of every framed log file; versions 2 and 3 are read, and 2 is written unless the
@@ -124,7 +125,9 @@ one of the semantic catalog's built-in types, aliases 24 to 34, `Semantic catalo
 version 6; ``preconditions`` (the commit validation of the precondition concurrency model) is
 version 7 and marks root records only (below); ``semantic_evolution`` (a record of one of the evolving
 semantic model's built-in types, alias 35 and later, `Evolving semantic model (format 8)`_, and a record
-one of whose attribute values is ``@unknown`` or ``@novalue``, `Canonical values`_) is version 8.
+one of whose attribute values is ``@unknown`` or ``@novalue``, `Canonical values`_) is version 8;
+``agent_ready`` (a catalog record that carries a field of the agent-ready work, `Agent-ready catalog fields
+(format 9)`_) is version 9.
 
 **The version-7 root mark (feature ``preconditions``).** Every writer that validates commits by
 the precondition model (each commit's read and write preconditions checked against the root it
@@ -166,7 +169,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``dbba65a25816e0da5a5b462f673868c5b36077fa052ccadaff0733cb28f357dd``. ``test_conformance.py`` checks that the committed files
+of that list file is ``e8b29c47d5d763551e68fe5b5a15b3acb1845672c870d3b1e9ae50e2528d46c9``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -1796,7 +1799,9 @@ parents (no ``p``).
        ``semantic_evolution``, version 8); ``atoms_enforced`` (Task 22c, D84; bool, omitted when false: a
        structural invariant of a relationship enforced on its atoms, composed from a Module item that carries
        ``invariants_enforced`` or by a ``tighten``; one without it is described; the same feature, version 8);
-       ``provenance``. A constraint declared without a name **MUST** be named ``invariant_`` followed by
+       ``hint`` (a text, omitted when not declared: one sentence telling a caller how to recover when the rule
+       refuses; a record that carries it uses the feature ``agent_ready`` beside ``catalog`` and is version 9,
+       `Agent-ready catalog fields (format 9)`_); ``provenance``. A constraint declared without a name **MUST** be named ``invariant_`` followed by
        the first 8 lower-case hex digits of the SHA-256 of the MessagePack bytes of its tree's canonical
        encoding (`Canonical values`_), so that every language gives it the same name (R279).
    * - ``proto_db.catalog.Expression``
@@ -1834,7 +1839,7 @@ every other listed field is **optional**, and absent means its default (below) o
 given, "not declared". The value kinds are those of the format (``str``, ``bool``, ``int``, ``@tup``, ``@map``,
 refs):
 
-- Text fields (``meaning``, ``message``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
+- Text fields (``meaning``, ``message``, ``hint``, ``group``, ``unit``, ``certification``, ``caveats``, ``on_delete``,
   ``sensitivity``, ``scope``, ``kind``, ``binding``, ``value_type``, ``type_name``, ``name``, ``module``, ``extends``,
   ``version``, ``inverse``, ``inherited_from``, ``target``) are ``str``.
 
@@ -1927,7 +1932,8 @@ uninstalled.
 
 A module **MAY** freely redefine ``label``, ``help``, ``group``, ``meaning``, ``synonyms``,
 ``caveats``, ``examples``, ``default``, ``sensitivity``, ``deprecated``, the expression of a
-computed attribute, the ``level`` of a constraint and the implementation of an intent. It
+computed attribute, the ``level``, ``message`` and ``hint`` of a constraint (`Rule hints`_) and the
+implementation of an intent. It
 **MAY** add attributes, roles, intents and constraints. It **MUST NOT** change, without a
 declared migration (which this chapter does not specify, so always), the ``kind`` of an
 attribute, the ``value_type`` of a stored attribute, or the ``cardinality``, ``target`` or
@@ -2435,7 +2441,7 @@ breaks any of these is malformed. ``code_entities`` is layer 1 alone. A ``comput
 starts with ``data:`` is evaluated from its expression, as a defined concept is. Of an element that exists when a
 data extension composes (layer 1 declares it, or an earlier data extension did, on the type or a supertype) a data
 extension changes only the descriptive fields ``label``, ``help``, ``meaning``, ``synonyms``, ``examples``,
-``caveats``, ``group`` and ``order`` (of a constraint, ``meaning`` and ``message``): every other field it states
+``caveats``, ``group`` and ``order`` (of a constraint, ``meaning``, ``message`` and ``hint``): every other field it states
 equals the composed value (a field the element does not state is compared with its default), ``sensitivity``
 included; of a type it states only ``meaning``, ``label``, ``help`` and ``synonyms``. The vector
 ``catalog/data-extensions-canonical.msgpack`` is the canonical form of ``catalog_model.json`` composed with the
@@ -2832,6 +2838,46 @@ The vector space ``unknown/space`` (manifest key ``unknown_database``) holds a f
 without them, then the format-8 segment opened by a record holding both; the root is version 8. The values
 vectors ``unknown`` and ``novalue`` give the two wire forms, and the invalid vectors ``value-unknown-*`` and
 ``value-novalue-*`` a body other than 0 and each form inside a container.
+
+
+Agent-ready catalog fields (format 9)
+-------------------------------------
+
+**Written by the development branch; no release yet.** The agent-ready work (an agent acting on the system of
+record through the semantic model) adds optional fields to records of the catalog's types. It adds no record type
+and no alias: a catalog record that carries one of these fields uses the format-9 feature ``agent_ready`` beside
+``catalog`` (and beside ``semantic_evolution`` when it also carries one of that feature's fields), decided from its
+bytes (one of the field names below as a key of its state). So it is version 9, lands in a segment of version 9 or
+later, and makes every later root of the space version 9 (`Format stability`_); a reader that knows format 8 refuses
+the segment or root with ``ProtoNotSupportedError`` instead of reading the record without the field. A record that
+carries none of them is written exactly as before, byte for byte, with its earlier features and version. The fields
+of this revision, by record type (``proto_db.catalog.atoms.AGENT_READY_FIELDS`` and
+``proto_db.storage.format``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 20 50
+
+   * - Record type
+     - Field
+     - Meaning
+   * - ``proto_db.catalog.Constraint`` (alias 32)
+     - ``hint``
+     - `Rule hints`_
+
+.. _Rule hints:
+
+**Rule hints.** A ``Constraint`` may carry ``hint``, a non-empty text, omitted when not declared: one sentence
+telling a caller how to recover when the rule refuses a write ("Lower the order, or ask for a higher credit limit").
+It is descriptive, like ``message``: it changes no check, read, query or conversion. In the module fold it is a free
+field (a later module may restate it, the newer value wins), and a data module may state it on a rule the code
+declares, as it states ``meaning`` and ``message``. The agent interface's refusal of a write by the rule (code
+``rule.invariant``) gives the declared hint in place of the generic hint of its code; a rule without one gives the
+generic hint. ``describe`` lists it on the rule.
+
+The vector ``catalog/constraint-hint-record.msgpack`` (manifest key ``constraint_hint``) is the envelope of a
+Constraint that carries ``hint``: its features are ``catalog`` and ``agent_ready`` (version 9); without the key ``hint``
+the same state is a ``catalog`` record of version 6.
 
 
 Framed log files
@@ -3269,6 +3315,14 @@ Every change since format 1 and how a reader of this revision treats data writte
        uses none of them is unchanged. The cluster ``PROTOCOL_VERSION`` rises to 17 in the same change
      - Format 2 to 7 segments and roots are read as before. A reader of format 7 refuses a format-8
        segment or root (``ProtoNotSupportedError``), never misreads it
+   * - Format 8 to 9 (agent-ready work; development branch, no release yet)
+     - The feature ``agent_ready``: no new record type; a catalog record that carries a field of the agent-ready
+       work, in this revision a ``Constraint``'s ``hint`` (`Agent-ready catalog fields (format 9)`_), uses it beside
+       its other features. A record that carries one is version 9, and so is every later root of its space; data
+       that uses none of them is unchanged, byte for byte. The invalid vectors of the first unread version are
+       renamed ``root-version-10`` and ``segment-version-10``
+     - Format 2 to 8 segments and roots are read as before. A reader of format 8 refuses a format-9
+       segment or root (``ProtoNotSupportedError``), never misreads it
    * - Format 5 to 6 (D63 to D72; development branch, no release yet)
      - The feature ``catalog``: eleven built-in types, aliases 24 to 34, for the roots
        ``__semanticCatalog`` and ``__intentLog`` (`Semantic catalog (format 6)`_). A record of
@@ -3399,6 +3453,9 @@ JSON description of what every file means, in a language-neutral notation), the 
 - an ``unknown`` space (manifest key ``unknown_database``) using ``@unknown`` and ``@novalue`` (feature
   ``semantic_evolution``, D83): a format-4 segment of records without them, then the format-8 segment opened by
   a record holding both; its root record is version 8 (`Unknown and no value (format 8)`_);
+- the envelope of a Constraint that carries ``hint`` (manifest key ``constraint_hint``,
+  ``catalog/constraint-hint-record.msgpack``): its features are ``catalog`` and ``agent_ready``, version 9
+  (`Agent-ready catalog fields (format 9)`_);
 - statements (manifest key ``statements``): the canonical form of the catalog vector's model composed
   with ``tests/conformance/statements_model.json`` (three statements in force, one replaced, one
   restored by the retraction of its replacement, one on a subtype's copy over its parent's, one

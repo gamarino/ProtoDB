@@ -39,10 +39,10 @@ def _v6_copy(tmp_path) -> Path:
 
 
 def test_constants():
-    assert fmt.FORMAT_VERSION == 8                  # 8: the feature semantic_evolution (D75)
+    assert fmt.FORMAT_VERSION == 9                  # 9: the feature agent_ready (8: semantic_evolution, D75)
     assert fmt.FEATURE_VERSIONS["preconditions"] == 7
     assert fmt.ROOT_WRITE_VERSION == 7
-    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7, 8})
+    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7, 8, 9})
     assert fmt.WRITE_FORMAT_VERSION == 4            # segments keep their lowest sufficient version
 
 

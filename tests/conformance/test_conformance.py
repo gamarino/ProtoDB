@@ -790,6 +790,30 @@ def test_lineage_role_record_vector():
     assert again == data
 
 
+def test_constraint_hint_record_vector():
+    """README step 27 (agent-ready work): a Constraint (alias 32) that carries ``hint`` uses ``agent_ready`` beside
+    ``catalog`` (version 9; a reader of format 8 refuses it instead of reading the rule without its hint), decodes to
+    the listed state and re-encodes byte for byte."""
+    entry = MANIFEST["constraint_hint"]["constraint_hint"]
+    data = _bytes(entry["file"])
+    payload = msgpack.unpackb(data, raw=False)
+    assert payload["t"] == entry["tag"] == 32 and type_name_of(payload["t"]) == entry["type"]
+    assert payload["oid"].hex() == entry["oid"] and "p" not in payload
+    assert sorted(fmt.payload_features(payload)) == entry["features"] == ["agent_ready", "catalog"]
+    assert fmt.atom_version(payload, set(entry["features"])) == entry["version"] == 9
+    with pytest.raises(ProtoValidationError):
+        fmt.atom_version(payload, {"catalog"})
+    state = codec.decode_state(payload["s"], stub)
+    assert [[k, typed.describe(v)] for k, v in state.items()] == entry["state"]
+    assert state["hint"] == "Lower the order, or ask for a higher credit limit"
+    again = msgpack.packb({"t": payload["t"], "oid": payload["oid"], "s": codec.encode_state(state, saved_pointer)},
+                          use_bin_type=True)
+    assert again == data
+    # Without the hint the same record is a ``catalog`` record of version 6, as before format 9.
+    plain = {**payload, "s": {k: v for k, v in payload["s"].items() if k != "hint"}}
+    assert fmt.payload_features(plain) == {"catalog"} and fmt.atom_version(plain, {"catalog"}) == 6
+
+
 def test_rules_database_segments():
     """README step 17 (D77): a format-4 segment, then the format-8 segment the first ValidationReport record (alias
     37, feature ``semantic_evolution``) opened; the root is version 8, so a reader of format 7 refuses it."""

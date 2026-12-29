@@ -59,7 +59,10 @@ SEGMENT_MAGIC = b"PDB2SEG\0"
 #: (:data:`SEMANTIC_EVOLUTION_TYPES`; D75), and records whose state holds the value kinds ``@unknown`` or
 #: ``@novalue`` (D83).  Data that does not use it keeps its version, byte for byte;
 #: a reader of version 7 refuses a segment or root that does (``ProtoNotSupportedError``).
-FORMAT_VERSION = 8
+#: 9: the feature ``agent_ready``, records of the catalog that carry a field of the agent-ready work
+#: (:data:`_AGENT_READY_FIELDS`: a ``Constraint``'s ``hint``).  Data that does not use it keeps its version, byte
+#: for byte; a reader of version 8 refuses a segment or root that does (``ProtoNotSupportedError``).
+FORMAT_VERSION = 9
 #: The version written in every segment header and root record: the lowest version sufficient
 #: for what this revision can write.  It differs from :data:`FORMAT_VERSION` (the highest
 #: version read) once a later revision adds a feature: data that does not use it keeps this
@@ -86,7 +89,11 @@ WRITE_FORMAT_VERSION = 4
 #: an ``Entity`` or a ``Relationship`` or in an ``Extension``'s ``entity``; D111: a ``Role`` whose ``binding`` is
 #: ``lineage``), or a record of any
 #: type one of whose attribute values is ``@unknown`` or ``@novalue`` (D83).
-FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8}
+#: ``agent_ready``: a record of a ``catalog`` type that carries a field of the agent-ready work
+#: (:data:`_AGENT_READY_FIELDS`): the ``hint`` of a ``Constraint`` (how a caller recovers when the rule refuses).
+#: It is used beside ``catalog``, and beside ``semantic_evolution`` when the record also carries one of its fields.
+FEATURE_VERSIONS: dict = {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7, "semantic_evolution": 8,
+                          "agent_ready": 9}
 #: The lowest version of every root record this revision publishes (R63).  The upgrade is one-way:
 #: a root is never lower than the root it replaces (:func:`next_root_version`).
 ROOT_WRITE_VERSION = FEATURE_VERSIONS["preconditions"]
@@ -113,8 +120,9 @@ SEMANTIC_EVOLUTION_TYPES = {"proto_db.catalog.Attribution": 35, "proto_db.catalo
                             "proto_db.catalog.Enumeration": 39}
 #: The type tags (alias and name) of ``proto_db.catalog.Constraint``: a Constraint record whose state carries the
 #: field ``level`` (an operational rule's level, D77) also uses the feature ``semantic_evolution``, so a reader of
-#: format 6 or 7 refuses it instead of reading the rule without its level.  One without it is a ``catalog`` record,
-#: byte for byte as before.
+#: format 6 or 7 refuses it instead of reading the rule without its level; one whose state carries ``hint`` uses the
+#: feature ``agent_ready`` (:data:`_AGENT_READY_FIELDS`), so a reader of format 8 refuses it.  One without them is a
+#: ``catalog`` record, byte for byte as before.
 _CONSTRAINT_TAGS = frozenset({"proto_db.catalog.Constraint", 32})
 #: The Constraint fields that put its record in the feature ``semantic_evolution`` (the same list as
 #: ``proto_db.catalog.atoms.LEVELLED_CONSTRAINT_FIELDS``; a test keeps them in step).
@@ -161,6 +169,12 @@ _LEGACY_CARDINALITIES = frozenset({"one", "many", "0..1", "1..*"})
 #: one of them uses the feature ``semantic_evolution``.  They are valid only as the direct value of an attribute,
 #: so the state's top-level values are all that is read (O(attributes)).
 _ABSENCE_TAGS = ("@unknown", "@novalue")
+#: The fields of the agent-ready work (format 9), by type tag (alias and name): a record of a ``catalog`` type whose
+#: state has one of them uses the feature ``agent_ready`` beside ``catalog`` (and beside ``semantic_evolution`` when
+#: it also uses that), so a reader of format 8 refuses it instead of reading the record without the field.  The same
+#: map as ``proto_db.catalog.atoms.AGENT_READY_FIELDS`` (a test keeps them in step); a later field of that work joins
+#: its type's tuple in both.  ``hint`` of a Constraint: how a caller recovers when the rule refuses.
+_AGENT_READY_FIELDS = {tag: ("hint",) for tag in _CONSTRAINT_TAGS}
 
 
 def write_version(features=()) -> int:
@@ -180,7 +194,8 @@ def payload_features(payload: dict) -> frozenset:
     a record of any type one of whose attribute values is ``{"@unknown": 0}`` or ``{"@novalue": 0}`` uses
     ``semantic_evolution`` (D83); so does a catalog record that carries an ER or UML addition (D84: the fields of
     :data:`_EVOLVED_FIELDS`, a generalization field in an Extension's ``entity`` map, a bound as a Role's
-    cardinality, a ``lineage`` binding of a Role, D111)."""
+    cardinality, a ``lineage`` binding of a Role, D111).  A catalog record whose state has a field of the agent-ready
+    work (:data:`_AGENT_READY_FIELDS`: a Constraint's ``hint``) uses ``agent_ready`` beside its other features."""
     tag = payload.get("t")
     keyed = type(tag) in (int, str)
     used = _TAG_FEATURES.get(tag, _NONE) if keyed else _NONE
@@ -199,6 +214,9 @@ def payload_features(payload: dict) -> frozenset:
         elif any(type(value) is dict and len(value) == 1 and next(iter(value)) in _ABSENCE_TAGS
                  for value in state.values()):
             used = used | _SEMANTIC_EVOLUTION
+        ready = _AGENT_READY_FIELDS.get(tag) if keyed else None
+        if ready is not None and any(name in state for name in ready):
+            used = used | _AGENT_READY
     return used | _PARENTS if "p" in payload else used
 
 
@@ -207,6 +225,7 @@ _PARENTS = frozenset({"parents"})
 _REGISTRY = frozenset({"registry"})
 _CATALOG = frozenset({"catalog"})
 _SEMANTIC_EVOLUTION = frozenset({"semantic_evolution"})
+_AGENT_READY = frozenset({"agent_ready"})
 #: The feature a type tag (alias or name) uses, for the tags of a feature's built-in types.
 _TAG_FEATURES = {tag: feature for types, feature in ((REGISTRY_TYPES, _REGISTRY), (CATALOG_TYPES, _CATALOG),
                                                      (SEMANTIC_EVOLUTION_TYPES, _SEMANTIC_EVOLUTION))
@@ -286,9 +305,9 @@ def framed_version(data, pos: int = 0) -> int:
 #: Versions this code reads: a format-2 segment still decodes (its references are read by the
 #: codec's format-2 branch), a format-3 one too (its zone datetimes by the codec's wall-clock
 #: branch, its indexes rebuilt at their first change); a root record of any of them is read as
-#: the current version.  A format-5, format-6, format-7 or format-8 segment or root is read as such (their
+#: the current version.  A format-5, format-6, format-7, format-8 or format-9 segment or root is read as such (their
 #: features are additive; a version-7 root marks the concurrency model, its shape is unchanged).
-READABLE_FORMAT_VERSIONS = frozenset({2, 3, 4, 5, 6, 7, 8})
+READABLE_FORMAT_VERSIONS = frozenset({2, 3, 4, 5, 6, 7, 8, 9})
 _SEGMENT_HEADER = struct.Struct("<8sH16s")
 #: First two bytes of every record header.  ``0xC1`` is the one byte msgpack never emits as a
 #: type byte, so the magic is rare in msgpack payloads (it only marks candidates: the header

@@ -1302,6 +1302,29 @@ def gen_lineage(manifest):
                                                                  "catalog/lineage-role-record.msgpack")}
 
 
+#: The oid of the catalog record of a rule that declares a hint (agent-ready work), and the offset in
+#: :data:`PTR_SEGMENT` of the Expression record its ``expression`` references.
+CONSTRAINT_HINT_OID = bytes.fromhex("5eed000000004000800000000000a9e1")
+CONSTRAINT_HINT_EXPRESSION_OFFSET = 26
+
+
+def gen_constraint_hint(manifest):
+    """``vectors/catalog/constraint-hint-record.msgpack``: the atom envelope of a ``proto_db.catalog.Constraint`` that
+    carries ``hint`` (agent-ready work: how a caller recovers when the rule refuses).  It uses ``agent_ready`` beside
+    ``catalog``, so the record is version 9; its ``expression`` is a ref to an Expression record of
+    :data:`PTR_SEGMENT`."""
+    from proto_db.catalog.atoms import Constraint
+    from proto_db.core.atom import AtomPointer
+    expression = stub(AtomPointer(PTR_SEGMENT, CONSTRAINT_HINT_EXPRESSION_OFFSET), "proto_db.catalog.Expression")
+    record = Constraint(name="within_credit", scope="aggregate", expression=expression, enforced=True,
+                        meaning="A customer cannot have open orders above its credit limit",
+                        message="The order exceeds the credit limit of {customer} by {excess}",
+                        hint="Lower the order, or ask for a higher credit limit",
+                        provenance=("conformance.catalog_sales",))
+    manifest["constraint_hint"] = {"constraint_hint": _catalog_record_entry(record, CONSTRAINT_HINT_OID,
+                                                                            "catalog/constraint-hint-record.msgpack")}
+
+
 #: The commit report of the rules vector's second commit (D77): what ``__commitReport`` holds at version 2, each a
 #: ``proto_db.catalog.ValidationReport`` (alias 37) of kind ``commit``.
 RULES_REPORTS = [
@@ -1986,6 +2009,7 @@ def main():
     gen_keys_lifecycles(manifest)
     gen_identity_validity(manifest)
     gen_lineage(manifest)
+    gen_constraint_hint(manifest)
     gen_rules_database(manifest)
     gen_reports_database(manifest)
     gen_expressions(manifest)

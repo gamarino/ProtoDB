@@ -105,10 +105,11 @@ def persistent(request, tmp_path):
 def test_the_parents_feature_is_version_5_and_plain_data_stays_4():
     # 7: the root mark of the precondition model (R63, Task 14), a feature of roots only.
     # 8: the feature semantic_evolution (D75).
+    # 9: the feature agent_ready (agent-ready work: a Constraint's hint).
     assert fmt.FEATURE_VERSIONS == {"parents": 5, "registry": 5, "catalog": 6, "preconditions": 7,
-                                    "semantic_evolution": 8}
-    assert fmt.FORMAT_VERSION == 8 and fmt.WRITE_FORMAT_VERSION == 4
-    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7, 8})
+                                    "semantic_evolution": 8, "agent_ready": 9}
+    assert fmt.FORMAT_VERSION == 9 and fmt.WRITE_FORMAT_VERSION == 4
+    assert fmt.READABLE_FORMAT_VERSIONS == frozenset({2, 3, 4, 5, 6, 7, 8, 9})
     assert fmt.write_version() == 4 and fmt.write_version({"parents"}) == 5
     assert fmt.write_version({"registry"}) == 5
     assert fmt.write_version({"catalog"}) == 6 and fmt.write_version({"catalog", "parents"}) == 6

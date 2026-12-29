@@ -577,9 +577,9 @@ class DataLayerRefusal(ProtoValidationError):
 #: code's contract too), ``certification`` (an attestation, not a description), ``deprecated`` (a lifecycle claim),
 #: ``ext`` (another writer's uninterpreted data) and any field a later revision adds.
 _DESCRIPTIVE_FIELDS = frozenset({"label", "help", "meaning", "synonyms", "examples", "caveats", "group", "order"})
-#: The descriptive fields of a rule: its explanation and the message a violation shows (its level changes through a
-#: ``rule_level`` statement, its examples are what ``verify_model`` checks it against).
-_DESCRIPTIVE_CONSTRAINT_FIELDS = frozenset({"meaning", "message"})
+#: The descriptive fields of a rule: its explanation, the message a violation shows and the hint a refusal gives (its
+#: level changes through a ``rule_level`` statement, its examples are what ``verify_model`` checks it against).
+_DESCRIPTIVE_CONSTRAINT_FIELDS = frozenset({"meaning", "message", "hint"})
 #: The entity-level fields a data module may state, of a type the code declares: the descriptive ones (a ``key``,
 #: ``supertypes`` or ``kind`` is the structure of the type; ``certification`` an attestation).
 _DATA_ENTITY_FIELDS = frozenset({"meaning", "label", "help", "synonyms"})

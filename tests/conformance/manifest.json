@@ -1,7 +1,7 @@
 {
  "about": "Conformance vectors of the proto_db storage format; see tests/conformance/README.md and docs/source/format-spec.rst.",
  "versions": {
-  "format": 8,
+  "format": 9,
   "readable_formats": [
    2,
    3,
@@ -9,7 +9,8 @@
    5,
    6,
    7,
-   8
+   8,
+   9
   ],
   "log_format": 3,
   "protocol": 17
@@ -1512,10 +1513,10 @@
    "note": "root CRC mismatch"
   },
   {
-   "id": "root-version-9",
+   "id": "root-version-10",
    "layer": "root",
    "error": "not_supported",
-   "file": "invalid/root-version-9.bin",
+   "file": "invalid/root-version-10.bin",
    "note": "a root record of an unknown version"
   },
   {
@@ -1526,10 +1527,10 @@
    "note": "another magic"
   },
   {
-   "id": "segment-version-9",
+   "id": "segment-version-10",
    "layer": "segment",
    "error": "not_supported",
-   "file": "invalid/segment-version-9.bin",
+   "file": "invalid/segment-version-10.bin",
    "note": "a segment of an unknown version"
   },
   {
@@ -36424,6 +36425,77 @@
      "binding",
      {
       "str": "lineage"
+     }
+    ],
+    [
+     "provenance",
+     {
+      "tuple": [
+       {
+        "str": "conformance.catalog_sales"
+       }
+      ]
+     }
+    ]
+   ]
+  }
+ },
+ "constraint_hint": {
+  "constraint_hint": {
+   "file": "catalog/constraint-hint-record.msgpack",
+   "tag": 32,
+   "type": "proto_db.catalog.Constraint",
+   "oid": "5eed000000004000800000000000a9e1",
+   "features": [
+    "agent_ready",
+    "catalog"
+   ],
+   "version": 9,
+   "state": [
+    [
+     "name",
+     {
+      "str": "within_credit"
+     }
+    ],
+    [
+     "scope",
+     {
+      "str": "aggregate"
+     }
+    ],
+    [
+     "expression",
+     {
+      "ref": {
+       "segment": "0123456789abcdef0123456789abcdef",
+       "offset": 26,
+       "type": "proto_db.catalog.Expression"
+      }
+     }
+    ],
+    [
+     "enforced",
+     {
+      "bool": true
+     }
+    ],
+    [
+     "meaning",
+     {
+      "str": "A customer cannot have open orders above its credit limit"
+     }
+    ],
+    [
+     "message",
+     {
+      "str": "The order exceeds the credit limit of {customer} by {excess}"
+     }
+    ],
+    [
+     "hint",
+     {
+      "str": "Lower the order, or ask for a higher credit limit"
      }
     ],
     [

@@ -41,6 +41,12 @@ install of this revision wrote it, so the value type of every stored field whose
 enforced), and a data extension's :class:`Extension` that carries ``value_types_enforced`` (an acceptance of this
 revision wrote it).  A record without them is written as before, byte for byte.
 
+The agent-ready work (format 9, feature ``agent_ready``) follows the same rule: a catalog record that carries one of
+its fields (:data:`AGENT_READY_FIELDS`: a :class:`Constraint`'s ``hint``, how a caller recovers when the rule refuses)
+uses ``agent_ready`` beside ``catalog`` (and beside ``semantic_evolution`` when it also carries one of those), so it
+is version 9 and a reader of format 8 refuses it instead of reading the rule without its hint.  A record without them
+is written as before, byte for byte.
+
 A record holds the fields its type lists (``_fields``, in the order they are written), each with the
 value kind the chapter's "Field encodings" give it; a field that is not required is absent when it is
 not declared or at its default ("Omission").  The records are plain data: building them from the
@@ -75,6 +81,7 @@ __all__ = ["SEMANTIC_CATALOG_ROOT", "INTENT_LOG_ROOT", "SemanticCatalog", "Modul
            "STATEMENT_STATUSES", "STATEMENT_ID", "statement_problem", "statements_root", "statements_value",
            "ValidationReport", "REPORT_KINDS", "COMMIT_REPORT_ROOT", "REPORTS_ROOT", "reports_root", "audit_reports",
            "WRITE_REPORTS_ROOT", "write_reports_root", "write_reports_value", "write_reports", "LEVELLED_CONSTRAINT_FIELDS", "UNKNOWN_ATTRIBUTE_FIELDS", "MAPS",
+           "AGENT_READY_FIELDS", "agent_ready_fields",
            "validation_report_problem", "commit_report_root", "commit_reports", "CATALOG_RECORD_TYPES",
            "semantic_catalog_root", "semantic_catalog_value", "intent_log_root", "intent_records",
            "RESERVED_INTENT_NAMES", "NOTES_ROOT", "notes_root", "notes_value", "entity_notes", "Enumeration",
@@ -110,6 +117,13 @@ NOTES_ROOT = "__semanticNotes"
 RESERVED_INTENT_NAMES = frozenset({"create", "update", "link", "unlink", "relate"})
 _CATALOG_FEATURE = frozenset({"catalog"})
 _LEVELLED_FEATURES = frozenset({"catalog", "semantic_evolution"})
+_AGENT_READY_FEATURE = frozenset({"agent_ready"})
+#: The fields of the agent-ready work (format 9), by catalog record type: a record that carries one uses the feature
+#: ``agent_ready`` beside ``catalog`` (the same map as ``proto_db.storage.format._AGENT_READY_FIELDS``; a test keeps
+#: them in step).  A later field of that work joins its type's tuple here and there; a type that gains its first one
+#: must take its features from :func:`_catalog_features` (as the :class:`_Migrated` mixin and :class:`Attribute`
+#: do).  ``hint`` of a Constraint: one sentence telling a caller how to recover when the rule refuses.
+AGENT_READY_FIELDS = {"proto_db.catalog.Constraint": ("hint",)}
 #: The fields of a Constraint that put its record in the feature ``semantic_evolution`` (D77).
 LEVELLED_CONSTRAINT_FIELDS = ("level", "examples_conforming", "examples_violating")
 #: The fields of an Attribute that put its record in the feature ``semantic_evolution`` (D83).
@@ -298,14 +312,31 @@ def _evolved(type_name: str, state: Mapping) -> bool:
     return False
 
 
+def agent_ready_fields(type_name: str) -> tuple:
+    """The fields of the catalog record type ``type_name`` that put a record of it in the feature ``agent_ready``
+    beside ``catalog`` (format 9; :data:`AGENT_READY_FIELDS`); ``()`` for a type that has none."""
+    return AGENT_READY_FIELDS.get(type_name, ())
+
+
+def _catalog_features(type_name: str, state: Mapping) -> frozenset:
+    """The record features of the record state ``state`` of the catalog type ``type_name``: ``catalog``, plus
+    ``semantic_evolution`` when :func:`_evolved`, plus ``agent_ready`` when it carries a field of
+    :func:`agent_ready_fields`.  The same decision as ``proto_db.storage.format.payload_features`` makes from the bytes."""
+    features = _LEVELLED_FEATURES if _evolved(type_name, state) else _CATALOG_FEATURE
+    if any(name in state for name in agent_ready_fields(type_name)):
+        features = features | _AGENT_READY_FEATURE
+    return features
+
+
 class _Migrated:
     """The record features of a catalog type that may carry a field of a later revision (a mixin): ``catalog``, plus
     ``semantic_evolution`` when the record carries one (:func:`_evolved`: what a migration composes, spec section 7.2,
-    D78; the ER and UML additions, D84).  A record without them is written as before, byte for byte."""
+    D78; the ER and UML additions, D84), plus ``agent_ready`` when it carries a field of the agent-ready work
+    (:func:`agent_ready_fields`, format 9).  A record without them is written as before, byte for byte."""
 
     def _record_features(self, state: dict | None = None) -> frozenset:
         state = self._state() if state is None else state
-        return _LEVELLED_FEATURES if _evolved(type(self).__type_name__, state) else _CATALOG_FEATURE
+        return _catalog_features(type(self).__type_name__, state)
 
 
 class SemanticCatalog(_Migrated, _CatalogRecord, _Immutable, Atom):
@@ -414,7 +445,7 @@ class Attribute(_CatalogRecord, _Immutable, Atom):
 
     def _record_features(self, state: dict | None = None) -> frozenset:
         state = self._state() if state is None else state
-        return _LEVELLED_FEATURES if _evolved(self.__type_name__, state) else _CATALOG_FEATURE
+        return _catalog_features(self.__type_name__, state)
 
 
 class Role(_Migrated, _CatalogRecord, _Immutable, Atom):
@@ -450,12 +481,15 @@ class Constraint(_Migrated, _CatalogRecord, _Immutable, Atom):
     them is written as before.  ``atoms_enforced`` (Task 22c, D84; omitted when false), on a structural invariant of a
     relationship, states that it is enforced on the atoms (its module's install marked it, or a promotion audited
     it); one without it, as a catalog stored before relationship invariants were enforced holds, is described.  It puts
-    the record in ``semantic_evolution`` too."""
+    the record in ``semantic_evolution`` too.  ``hint`` (agent-ready work; omitted when not declared) is one sentence
+    telling a caller how to recover when the rule refuses: the refusal shape returns it in place of the generic hint
+    of its code.  It puts the record in the feature ``agent_ready`` beside ``catalog`` (version 9)."""
 
     __type_name__ = "proto_db.catalog.Constraint"
     _fields = dict((("name", TEXT), ("inherited_from", TEXT), ("scope", TEXT), ("expression", EXPRESSION),
                     ("enforced", BOOL), ("level", TEXT),
-                    ("meaning", TEXT), ("message", TEXT), ("examples_conforming", MAPS), ("examples_violating", MAPS),
+                    ("meaning", TEXT), ("message", TEXT), ("hint", TEXT), ("examples_conforming", MAPS),
+                    ("examples_violating", MAPS),
                     ("atoms_enforced", BOOL), ("provenance", NAMES), ("ext", EXT)))
     _required_fields = ("name", "scope", "expression")
 
