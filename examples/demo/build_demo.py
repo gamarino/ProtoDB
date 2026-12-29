@@ -183,7 +183,7 @@ def build(out: str) -> dict:
     if os.path.exists(space_path):
         raise SystemExit(f"{space_path} exists: build into a new directory")
     os.makedirs(out, exist_ok=True)
-    space = ObjectSpace(FileStorage(space_path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(space_path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database(DATABASE)
         for name in MODULES:

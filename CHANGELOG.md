@@ -111,9 +111,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     10 seconds, 64 KiB, 120 calls per minute; none over stdio. Without a budget the evaluation's cost is unchanged
     within the noise (+0.057 % interpreter calls on the agent experiment's 22 trees); with a budget it never spends,
     an extent of 2,000 records costs about 6 % more (`benchmarks/semantic/budget_overhead.py`).
-  - `FileStorage(path, read_only=True)`: opens an existing directory, never creates a file, and refuses every write
+  - `FileStorage(path, read_only=True)`: opens an existing space, never creates a file, and refuses every write
     path (`push_atom`, `push_blob`, `append_record`, `publish_root`, `root_lock`, `spill`, ...) with
-    `ProtoNotSupportedError` coded `store.read_only`. Its file system adapter refuses too.
+    `ProtoNotSupportedError` coded `store.read_only`. Its file system adapter refuses too. The HTTP server opens its
+    space this way unless `--allow-propose`, and so does the stdio server with `--read-only`.
   - The public demonstration: `examples/demo/build_demo.py --out DIR [--serve]` builds, deterministically, a
     database on the pricing and booked-sales story with two companies (the registry module `erp_demo` slices the
     tutorial's ERP by business unit), an anonymous principal and an analyst key per company.
@@ -141,7 +142,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   silently as an empty space, while `verify` refused it. It now raises `ProtoValidationError` naming the path and
   the way out, and creates nothing; `FileStorage(path, create=True)` opens the space or starts a new one there, as
   the constructor did before. Code that relied on the constructor to create a space must pass `create=True`.
-  `FileStorage.open_existing` is now the same as the default open.
+  `FileStorage.open_existing` is now the same as the default open. `FileStorage(path, read_only=True)` (D124)
+  likewise opens only an existing space, and `read_only=True` with `create=True` is refused: a read-only storage
+  never creates a space.
 - A query that names an attribute two conflicting defined concepts define is refused naming the conflict (decision
   D130): the refusal said only that the type declares no such attribute. It now names the conflicting statements and
   the ways out (replace one with a reason, or retract one), the error carries `conflicting_concept`, and

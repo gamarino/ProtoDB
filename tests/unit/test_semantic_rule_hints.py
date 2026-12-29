@@ -206,7 +206,7 @@ def test_the_stored_constraint_record_without_a_hint_keeps_its_version():
 
 
 def _hinted_file_space(directory: Path) -> None:
-    space = ObjectSpace(FileStorage(str(directory)), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(directory), create=True), modules_mapping=MAPPING)
     try:
         _database(space, "acme_hinted")
     finally:
@@ -229,7 +229,7 @@ def test_a_reader_of_format_8_refuses_a_space_holding_a_hint(tmp_path):
 
 def test_a_space_without_a_hint_stays_below_version_9(tmp_path):
     directory = tmp_path / "space"
-    space = ObjectSpace(FileStorage(str(directory)), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(directory), create=True), modules_mapping=MAPPING)
     try:
         _database(space)
     finally:

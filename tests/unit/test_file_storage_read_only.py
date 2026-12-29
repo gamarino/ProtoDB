@@ -2,7 +2,8 @@
 
 Catches: a write path of ``FileStorage(read_only=True)`` that writes (a push, a publish, a flush of something buffered,
 the root lock, which creates its lock file), a write that reaches the file system through a path the refusals miss
-(the file-system adapter refuses too), a read-only open that creates the space directory, a commit through an
+(the file-system adapter refuses too), a read-only open that creates the space directory or opens a directory
+that is not a space, a read-only open asked to create that is not refused, a commit through an
 ``ObjectSpace`` over it that writes anything, and a refusal that is not coded ``store.read_only``.  Reads (the root,
 the segments) keep working and open nothing for writing.
 
@@ -28,7 +29,7 @@ pytestmark = [pytest.mark.timeout(120)]
 @pytest.fixture
 def space_path(tmp_path):
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path, durability="none"))
+    space = ObjectSpace(FileStorage(path, durability="none", create=True))
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.set_root_object("greeting", "hello"))
@@ -68,9 +69,18 @@ def test_every_write_path_refuses_and_nothing_is_written(space_path):
 
 def test_a_read_only_open_creates_nothing_and_takes_no_adapter(tmp_path):
     missing = str(tmp_path / "missing")
-    with pytest.raises(ProtoValidationError, match="No space directory"):
+    with pytest.raises(ProtoValidationError, match="No space at .* never creates one"):
         FileStorage(missing, read_only=True)
     assert not os.path.exists(missing)
+    empty = tmp_path / "empty"                      # a directory, but not a space: it holds no space.root (D129)
+    empty.mkdir()
+    with pytest.raises(ProtoValidationError, match="holds no space.root"):
+        FileStorage(str(empty), read_only=True)
+    assert os.listdir(empty) == []
+    for path in (missing, str(empty)):              # read_only never creates, so asking it to is refused
+        with pytest.raises(ProtoValidationError, match="read_only and create exclude each other"):
+            FileStorage(path, read_only=True, create=True)
+    assert not os.path.exists(missing) and os.listdir(empty) == []
     with pytest.raises(ProtoValidationError, match="file-system adapter"):
         FileStorage(str(tmp_path), read_only=True, _fs=object())
     with pytest.raises(ProtoValidationError, match="bool"):

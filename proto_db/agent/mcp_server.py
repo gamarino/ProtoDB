@@ -668,7 +668,8 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
     ``usage_log`` the file the usage line of each tool call is appended to (``None``: not measured), with each
     query's tree, trust and version when ``log_trees``;
     ``agent_name`` and ``on_behalf_of`` the attribution of the proposals the server writes (see :func:`build_server`); ``baseline`` serves the 2026-11-18 interface only;
-    ``max_open_proposals`` the open proposals that attribution may hold (D104); ``read_only`` offers no ``propose``;
+    ``max_open_proposals`` the open proposals that attribution may hold (D104); ``read_only`` offers no ``propose`` and opens the storage
+    read-only (``FileStorage(path, read_only=True)``, D124), so the process cannot write the space;
     ``key`` the credential key every call reads as (D116; :func:`build_server`); ``budget_records``,
     ``budget_seconds``, ``max_request_bytes`` and ``rate`` what one call may cost (D123; :func:`build_server`).
     The same database over Streamable HTTP: :func:`proto_db.agent.http.serve_http`."""
@@ -676,7 +677,8 @@ def serve(path: str, database: str, *, mapping: Mapping[str, str] | None = None,
     from ..transactions import ObjectSpace
 
     with _operator_log(log):
-        space = ObjectSpace(FileStorage(path), modules_mapping=dict(mapping) if mapping else None)
+        storage = FileStorage(path, read_only=read_only)
+        space = ObjectSpace(storage, modules_mapping=dict(mapping) if mapping else None)
         try:
             server = build_server(space.open_database(database), raw=raw, checked=checked,
                                   usage_log=usage_log, agent_name=agent_name, on_behalf_of=on_behalf_of, baseline=baseline,

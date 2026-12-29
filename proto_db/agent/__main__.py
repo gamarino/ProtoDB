@@ -73,8 +73,8 @@ def main(argv=None) -> int:
     parser.add_argument("--baseline", action="store_true", help="serve exactly the 2026-11-18 interface (four tools "
                         "and its describe answers; no propose, no verified_queries, no history, no trust, no "
                         "grounding): the agent experiment's baseline")
-    parser.add_argument("--read-only", action="store_true", help="offer no propose: nothing an agent does through the "
-                        "server writes to the database")
+    parser.add_argument("--read-only", action="store_true", help="offer no propose and open the space read-only: "
+                        "nothing an agent does through the server writes to the database")
     parser.add_argument("--http", action="store_true", help="serve Streamable HTTP at http://HOST:PORT/mcp instead "
                         "of stdio; every request reads as the key it presents (Authorization: Bearer "
                         "identifier:secret), and the space is opened read-only unless --allow-propose")
