@@ -813,7 +813,8 @@ class SemanticSession:
         a period are unaffected, and ``as_of`` composes with it (the database as it stood at a version, about the
         world at an instant).  Without ``valid_at``, a query that reads a type with a period reads every period and
         carries, after the rule caveats, ``{"kind": "valid_time_unrestricted", "type_name"}`` once per such type, in
-        name order.  A ``valid_at`` of another kind than a period the query reads is refused before reading.  A query
+        name order, then ``{"kind": "valid_time_now", "type_name"}`` once per type it read through a role bound by
+        lineage, which resolves at the current date instead (D155; a type read both ways carries both).  A ``valid_at`` of another kind than a period the query reads is refused before reading.  A query
         without ``valid_at`` on a session opened with one takes the session's (the answer's ``query`` states it), and
         a path step through a role bound by lineage reads the member of the lineage that holds at the query's
         ``valid_at``, else now (D111)."""

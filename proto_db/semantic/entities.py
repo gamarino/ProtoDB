@@ -184,7 +184,7 @@ from .migrations import check_value_type
 from .descriptors import RegistryReader
 from .statements import is_catalog_computed
 from .expressions import (AGGREGATES, Periods, Reader, counting_skipped, in_period, instant_of_kind, period_holds,
-                          reading_instant, reading_periods, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
+                          reading_instant, resolved_at_now, reading_periods, _arithmetic, check_kinds, checking, reached, refusing, total_rules, _identity, _number, _operand_error, _truth, check_ast, describe_operand, fold_terms,
                           evaluate, to_planner, unwrap_entry)
 
 __all__ = ["Version", "Members", "BoundIntent", "SessionContext", "Operations", "Schema", "StoredReader", "check_query",
@@ -942,8 +942,13 @@ class _ConceptReader(_SessionReader):
             type_name = getattr(type(holder), "__type_name__", None)
             element = self._schema.lookup(type_name, step) if self._schema.has(type_name) else None
             if element is not None and element.get("binding") == "lineage":
-                found = resolve_lineage(self, self._schema, value, reading_instant(self._valid_at))
-                return MISSING if found is None else found[1]
+                instant = reading_instant(self._valid_at)
+                found = resolve_lineage(self, self._schema, value, instant)
+                if found is None:
+                    return MISSING
+                if instant is None:
+                    resolved_at_now(found[1])      # read at the current date, not over every period (D155)
+                return found[1]
         return self.follow(value)
 
     def period(self, element):
@@ -2351,23 +2356,51 @@ class Operations:
         is read, in name order: its members' type (``of_type``, or the type its ``from`` reaches) and its subtypes,
         the targets of the roles its ``from`` crosses, and every type its terms (selected paths included) read or
         reach through a role, through the expressions of the computed elements they read (catalog mode)."""
-        entities = self.schema.model["entities"]
-        found: set = set()
+        direct, lineage = self._period_reads(tree)
+        return sorted(set(direct) | set(lineage))
 
-        def add(type_name) -> None:
+    def _period_reads(self, tree) -> tuple:
+        """``(direct, through lineage)``: the types of :meth:`period_types` split by how a query without a date reads
+        them (D155).  ``through lineage`` are those reached only through a role bound by lineage (the target of such a
+        role, and what an ``attr`` path reads after it), which resolves at the current date; ``direct`` the others,
+        whose records are read over every period.  A type reached both ways is in both."""
+        entities = self.schema.model["entities"]
+        direct: set = set()
+        lineage: set = set()
+
+        def add(type_name, into: set) -> None:
             if isinstance(type_name, str) and self.schema.has(type_name):
-                found.update(t for t in self.schema.subtypes(type_name) if entities[t].get("validity"))
+                into.update(t for t in self.schema.subtypes(type_name) if entities[t].get("validity"))
+
+        def bound_by_lineage(element) -> bool:
+            return element is not None and element.get("binding") == "lineage"
+
+        def after_lineage(base_type, steps) -> bool:
+            """Whether one of ``steps`` before the last crosses a role bound by lineage, from ``base_type``."""
+            type_name = base_type
+            for step in steps[:-1]:
+                element = self.schema.element(type_name, step) if self.schema.has(type_name) else None
+                if element is None:
+                    return False
+                if bound_by_lineage(element):
+                    return True
+                type_name = element.get("target")
+            return False
         used, base = self._static_types(tree["from"])
         base = tree.get("of_type") or base
-        add(base)
+        last = self.schema.element(*used[-1]) if used else None
+        add(base, lineage if bound_by_lineage(last) else direct)
         for owner, role in used:
-            add((self.schema.element(owner, role) or {}).get("target"))
+            element = self.schema.element(owner, role) or {}
+            add(element.get("target"), lineage if bound_by_lineage(element) else direct)
         members = sorted(self.schema.subtypes(base)) if base is not None and self.schema.has(base) else []
         for read in _rules._tree_reads(self.schema.model, members, tree, select=True).found:
-            add(read.type_name)
+            into = lineage if read.steps is not None and any(after_lineage(m, read.steps) for m in members) \
+                else direct
+            add(read.type_name, into)
             if read.element is not None:
-                add(read.element.get("target"))
-        return sorted(found)
+                add(read.element.get("target"), lineage if bound_by_lineage(read.element) else into)
+        return sorted(direct), sorted(lineage)
 
     def _check_valid_at(self, tree) -> None:
         """Refuse, before anything is read, a ``valid_at`` of another kind than the period of a type the query
@@ -2445,9 +2478,13 @@ class Operations:
         caveats = [] if self.schema is None or self.session is None else \
             _rules.query_caveats(self.schema.model, types, tree, self.session.reports, self.session.write_reports)
         if periods is not None and periods.instant is None:
-            # A read of records with a period at no date reads every period: said once per type (D109).
+            # A read of records with a period at no date reads every period: said once per type (D109); a role bound
+            # by lineage read at no date resolved at the current date instead, which is said apart (D155).
+            direct, lineage = self._period_reads(tree)
             caveats += [{"kind": "valid_time_unrestricted", "type_name": type_name}
-                        for type_name in sorted(set(self.period_types(tree)) | periods.seen)]
+                        for type_name in sorted(set(direct) | periods.seen)]
+            caveats += [{"kind": "valid_time_now", "type_name": type_name}
+                        for type_name in sorted(set(lineage) | periods.at_now)]
         if since is not None:
             caveats += self.session._definition_caveats(self.schema.model, types, tree, since)
         caveats += _skipped_caveats(tree, skipped)

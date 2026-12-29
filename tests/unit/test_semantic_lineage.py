@@ -372,7 +372,27 @@ def test_a_query_without_a_date_takes_the_session_date_or_now(db):
     assert [r["price"] for r in prices] == [100]                # the session's date filters the extent as well
     now = read(db).query(tree)
     assert [r["standing.price"] for r in now["rows"]] == [90]   # today: June's successor is open
-    assert {"kind": "valid_time_unrestricted", "type_name": PRICE} in now["caveats"]
+    # The lineage step was read at the current date, not over every period (D155).
+    assert now["caveats"] == [{"kind": "valid_time_now", "type_name": PRICE}]
+
+
+def test_the_caveat_of_a_query_without_a_date_says_how_each_type_was_read(db):
+    """D155: a type read through a lineage role at no date was read at the current date (``valid_time_now``); a type
+    read any other way at no date was read over every period (``valid_time_unrestricted``); both when both."""
+    w = world(db)
+    january, june = history(db, w)
+    quote(db, january)
+    s = read(db)
+    caveats = lambda *select: s.query({"from": ["extent", QUOTE], "select": list(select)}).get("caveats")
+    assert caveats("standing.price") == [{"kind": "valid_time_now", "type_name": PRICE}]
+    assert caveats("quoted.price") == [{"kind": "valid_time_unrestricted", "type_name": PRICE}]
+    assert caveats("standing.price", "quoted.price") == [{"kind": "valid_time_unrestricted", "type_name": PRICE},
+                                                          {"kind": "valid_time_now", "type_name": PRICE}]
+    assert caveats("quantity") is None
+    extent = s.query({"from": ["extent", PRICE], "select": ["price"]})
+    assert extent["caveats"] == [{"kind": "valid_time_unrestricted", "type_name": PRICE}]
+    dated = s.query({"from": ["extent", QUOTE], "select": ["standing.price"], "valid_at": D(2026, 7, 1)})
+    assert "caveats" not in dated
 
 
 def test_the_mcp_query_description_names_the_lineage_binding():
@@ -412,7 +432,7 @@ def test_lineage_through_a_snapshot_reads_the_version(db):
 
 def test_a_fresh_session_on_disk_reads_the_links_back(tmp_path):
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         database = space.new_database("ln")
         database.run(lambda tr: tr.install_module("acme_ln"))
@@ -421,7 +441,7 @@ def test_a_fresh_session_on_disk_reads_the_links_back(tmp_path):
         holder = quote(database, january)
     finally:
         space.close()
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         database = space.open_database("ln")
         assert [m["entity"] for m in read(database).lineage(june)] == [january, june]

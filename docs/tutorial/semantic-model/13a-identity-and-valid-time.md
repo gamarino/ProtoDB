@@ -263,8 +263,8 @@ gives none. `lineage` lists the agreements that succeeded one another, in the or
   a lineage-bound role, which reads at today's date (UTC; for periods of datetimes, the current UTC instant).
 - **Without a date, a version no longer fixes the answer.** Through a lineage-bound role, the same version read on
   another day can give another price: a successor that starts in the future is read from its first day on, with no
-  commit in between. The query's caveat then says `valid_time_unrestricted`, although that hop was read at the
-  current date. A report that must be reproducible always gives `valid_at`.
+  commit in between. The query's caveat says so: a type read through such a role carries `valid_time_now`, not
+  `valid_time_unrestricted` (decision D155). A report that must be reproducible always gives `valid_at`.
 - The period is the record's, not each field's: a change in the world is a new record from a date.
 - No update holds for part of a period (SQL:2011's `UPDATE ... FOR PORTION OF`). `supersede` takes an instant
   inside the current period and refuses one outside it, and a correction in place rewrites the whole record, so a

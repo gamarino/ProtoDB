@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   D154): the refusal said only that the type declares no such attribute. It now names the conflicting statements and
   the ways out (replace one with a reason, or retract one), the error carries `conflicting_concept`, and
   `check_query` reports it as a `not_computed` error.
+- A query without a date that reads a type through a role bound by lineage carries `valid_time_now` for it, not
+  `valid_time_unrestricted` (decision D155, amending D111): that hop reads the record in force now, not every period.
 - A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D150; the
   number was chosen to avoid a parallel branch's D112 onward and may be renumbered at merge). Such an aggregate,
   for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,
