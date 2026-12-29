@@ -126,13 +126,13 @@ def test_stats_snapshot_counts_hits_misses_and_size():
 def test_file_storage_cache_stats_count_reads_after_reopen(tmp_path):
     """Catches a FileStorage.cache_stats() that does not reflect reads served by the page cache."""
     from proto_db.storage.file import FileStorage
-    storage = FileStorage(str(tmp_path), durability="none")
+    storage = FileStorage(str(tmp_path), durability="none", create=True)
     ptr = storage.push_blob(b"x" * 100)
     for _ in range(100):                  # fill past the first page: only complete pages are cached
         storage.push_blob(b"y" * 1000)
     storage.flush()
     storage.close()
-    storage = FileStorage(str(tmp_path), durability="none")
+    storage = FileStorage(str(tmp_path), durability="none", create=True)
     try:
         assert storage.cache_stats()["hits"] == 0
         assert storage.get_blob(ptr) == b"x" * 100

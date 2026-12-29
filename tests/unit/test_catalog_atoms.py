@@ -90,7 +90,7 @@ def _rich() -> dict:
 
 
 def _space(path=None):
-    return ObjectSpace(FileStorage(str(path)) if path is not None else MemoryStorage())
+    return ObjectSpace(FileStorage(str(path), create=True) if path is not None else MemoryStorage())
 
 
 def _write_catalog(tr, model):

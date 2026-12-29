@@ -38,13 +38,16 @@ Mode      What is synced                                           Survives proc
 ========= ======================================================== ======================= ===================
 ``fsync`` segment data, new segment directory entries, the root    yes                     yes
           temporary file and the directory after the rename
-``flush`` segment data is handed to the operating system, without  yes                     no
-          ``fsync``; the root write keeps its ``fsync`` calls
+``flush`` segment data, new segment directory entries and the root  yes                     an earlier commit
+          temporary file; not the directory after the rename
 ``none``  nothing                                                  not promised            no
 ========= ======================================================== ======================= ===================
 
 ``fsync`` is the default. ``flush`` and ``none`` are explicit opt-outs for tests, benchmarks and bulk loads
-that can be repeated (D6). After a power loss in the weaker modes, acknowledged commits can be lost and the
+that can be repeated (D6). After a power loss in ``flush`` mode the latest acknowledged commits can be lost: the
+rename that published them may not have reached the disk, so an older root survives. Whichever root survives
+names records that were forced before it, so the space opens at that commit (D127; before it, ``flush`` forced
+the root and not its records, and a power loss could leave the space unopenable). In ``none`` mode the
 published root can name records that never reached the disk; opening then fails with ``ProtoCorruptionError``
 instead of pretending to be sound.
 
@@ -65,8 +68,10 @@ Recovery on open
 ----------------
 
 Opening a ``FileStorage`` reads and CRC-checks ``space.root``, and checks that the root record exists and
-passes its checksum. A missing ``space.root`` is an empty space; a **corrupt or truncated one raises**
-``ProtoCorruptionError``, so damage never looks like an empty database. A leftover ``space.root.tmp`` is
+passes its checksum. A directory without ``space.root``, or a path that does not exist, is not a space:
+opening it raises ``ProtoValidationError`` unless ``create=True`` asks for a new space there (D129), so a
+mistyped path or a copy that lost its root never looks like an empty database, and ``verify`` refuses the same
+directories. A **corrupt or truncated** ``space.root`` raises ``ProtoCorruptionError``. A leftover ``space.root.tmp`` is
 ignored, never deleted at open, because another process may be writing it. Segments are not trimmed at open
 (a directory shared between processes may hold a segment another live process is writing). Records after
 the last published root are ignored and never reused. Every record read is checked against its CRC32, so

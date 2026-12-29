@@ -78,7 +78,7 @@ _DATABASES = count()
 
 @pytest.fixture
 def space(tmp_path):
-    space = ObjectSpace(FileStorage(str(tmp_path)))
+    space = ObjectSpace(FileStorage(str(tmp_path), create=True))
     yield space
     space.close()
 

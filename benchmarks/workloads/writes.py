@@ -42,7 +42,7 @@ def bulk_insert(ctx, p):
             return ctx.tempdir("bulk")
 
         def run(path):
-            space = ObjectSpace(FileStorage(path, durability="fsync"))
+            space = ObjectSpace(FileStorage(path, durability="fsync", create=True))
             db = space.new_database("bench")
             with db.new_transaction() as tr:
                 coll = tr.new_dictionary()
@@ -56,7 +56,7 @@ def bulk_insert(ctx, p):
         return setup, run
 
     def read_back(path, indexed):
-        space = ObjectSpace(FileStorage(path, durability="none"))
+        space = ObjectSpace(FileStorage(path, durability="none", create=True))
         try:
             tr = space.open_database("bench").new_transaction()
             coll = tr.get_root_object("rows")
@@ -201,7 +201,7 @@ def commit_durability(ctx, p):
         expected[f"protodb {mode}"] = expected[f"sqlite3 {SQLITE_SYNC[mode]}"] = want
         def setup():
             path = ctx.tempdir(f"commit-{mode}")
-            space = ObjectSpace(FileStorage(path, durability=mode))
+            space = ObjectSpace(FileStorage(path, durability=mode, create=True))
             db = space.new_database("bench")
             db.run(lambda tr: (tr.set_root_object("n", 0), tr.set_root_object("log", tr.new_dictionary())))
             return path, space, db
@@ -250,16 +250,16 @@ def commit_durability(ctx, p):
         result.add_timing(f"sqlite3 synchronous={SQLITE_SYNC[mode]}", samples, per=k)
         result.add_rate(f"sqlite3 synchronous={SQLITE_SYNC[mode]} commits/s", [k / s for s in samples], "commits/s")
     result.checksum, result.expected = checksum, expected
-    result.notes.append("flush and SQLite NORMAL are in the same class: process-crash safe, not power-loss "
-                        "safe. proto_db flush also fsyncs the root (D19), which costs sync work without making "
-                        "the commit's data power-loss safe; no crash-matrix test covers flush under power loss")
+    result.notes.append("flush and SQLite NORMAL are in the same class: process-crash safe; a power loss loses "
+                        "recent commits and leaves the space openable. proto_db flush fsyncs the data and the "
+                        "root file, not the directory (D127); the crash matrix covers flush under power loss")
     return result
 
 
 def _proto_commit_state(path: str) -> tuple:
     """``(n, log count, log key sum)`` read back from the space at ``path`` by a new instance."""
     from proto_db import FileStorage, ObjectSpace
-    space = ObjectSpace(FileStorage(path, durability="none"))
+    space = ObjectSpace(FileStorage(path, durability="none", create=True))
     try:
         tr = space.open_database("bench").new_transaction()
         log = tr.get_root_object("log")
@@ -344,7 +344,7 @@ def versions(ctx, p):
         result.add_timing(f"python dict copy + update, n={n}", samples, per=len(ckeys))
 
         path = ctx.tempdir("versions")
-        space = ObjectSpace(FileStorage(path, durability="none"))
+        space = ObjectSpace(FileStorage(path, durability="none", create=True))
         db = space.new_database("bench")
         with db.new_transaction() as tr2:
             d = tr2.new_dictionary()

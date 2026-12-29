@@ -24,7 +24,7 @@ from proto_db.values import canonical, exact_token, hash_key, is_orderable, orde
 
 @pytest.fixture(params=["memory", "file"])
 def space(request, tmp_path):
-    storage = MemoryStorage() if request.param == "memory" else FileStorage(str(tmp_path / "space"))
+    storage = MemoryStorage() if request.param == "memory" else FileStorage(str(tmp_path / "space"), create=True)
     s = ObjectSpace(storage)
     yield s
     s.close()
@@ -279,14 +279,14 @@ def test_written_collection_is_never_merged(db):
 
 def test_mutables_survive_reopen(tmp_path):
     path = str(tmp_path / "space")
-    with ObjectSpace(FileStorage(path)) as s:
+    with ObjectSpace(FileStorage(path, create=True)) as s:
         db = s.new_database("db")
         with db.new_transaction() as tr:
             tr.new_mutable("n", 41)
             tr.new_mutable("obj", tr.new_object(label="x"))
         with db.new_transaction() as tr:
             tr.set_mutable("n", 42)
-    with ObjectSpace(FileStorage(path)) as s:
+    with ObjectSpace(FileStorage(path, create=True)) as s:
         db = s.open_database("db")
         tr = db.new_transaction()
         assert tr.get_mutable("n") == 42 and tr.get_mutable("obj").label == "x"
@@ -297,12 +297,12 @@ def test_mutables_survive_reopen(tmp_path):
 def test_handle_inside_a_dbobject_resolves_after_reload(tmp_path):
     """The entity-identity pattern of D18: versions of a record share a handle to one cell."""
     path = str(tmp_path / "space")
-    with ObjectSpace(FileStorage(path)) as s:
+    with ObjectSpace(FileStorage(path, create=True)) as s:
         db = s.new_database("db")
         with db.new_transaction() as tr:
             account = tr.new_mutable("account:1", tr.new_object(balance=100))
             tr.set_root_object("order", tr.new_object(item="book", account=account))
-    with ObjectSpace(FileStorage(path)) as s:
+    with ObjectSpace(FileStorage(path, create=True)) as s:
         db = s.open_database("db")
         with db.new_transaction() as tr:
             handle = tr.get_root_object("order").account
@@ -515,11 +515,11 @@ def test_root_reads_do_not_conflict_with_mutable_writes(db):
 def test_read_mutable_atom_check_does_not_load_it(tmp_path, monkeypatch):
     """Atom values in mutables are tokenised by pointer, like roots (D34): the check never loads them."""
     path = str(tmp_path / "space")
-    with ObjectSpace(FileStorage(path)) as s:
+    with ObjectSpace(FileStorage(path, create=True)) as s:
         db = s.new_database("db")
         with db.new_transaction() as tr:
             tr.new_mutable("l", tr.new_list().append_last(1))
-    with ObjectSpace(FileStorage(path)) as s:
+    with ObjectSpace(FileStorage(path, create=True)) as s:
         db = s.open_database("db")
         fetched = []
         original = s.storage.get_atom

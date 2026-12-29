@@ -55,8 +55,9 @@ Order
 Vector search
    ``near(k) AND P`` means the k nearest among the elements satisfying P, not the k nearest with P applied
    afterwards (which returns fewer than k rows). The planner hands the other conjuncts to the vector index
-   (``filtered_plan``) and raises ``ProtoNotSupportedError`` if no index can restrict its search. It never
-   silently changes the meaning.
+   (``filtered_plan``); the built-in vector index restricts its search by any condition. Only a custom index
+   that cannot filter its own search makes the planner raise ``ProtoNotSupportedError``. It never silently
+   changes the meaning.
 
 The invariant and the cost of a wrong estimate
 ----------------------------------------------

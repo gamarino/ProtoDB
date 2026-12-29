@@ -51,8 +51,8 @@ caller) or `refused` (never served to a scoped caller) in one table, `proto_db.a
 goes through. Shown in [15](15-agent-over-the-model.md).
 
 ### aggregate
-An `Aggregate` attribute: a sum or a count over a *relation*, optionally with a condition (`where`). In a query
-tree, also the `aggregate` key (`sum`, `count`, `min`, `max`, `avg`). Taught in
+An `Aggregate` attribute: a sum or a count over a *relation*, optionally with a condition (`where`). In a query tree,
+also the `aggregate` key (`sum`, `count`, `min`, `max`, `avg`). Taught in [1a](01a-your-first-model.md); in depth in
 [3](03-computed-and-aggregates.md) and [8](08-one-question-one-tree.md).
 
 ### alias
@@ -72,6 +72,12 @@ said. Taught in [15](15-agent-over-the-model.md).
 A read of an earlier version of the database through a session over `Database.snapshot_at(version)`: the data,
 the *catalog* and the modules of that moment. Taught in [7](07-history.md).
 
+### atom
+A record of a *Relationship* that has no identity of its own: found by its ends, never updated in place (a change
+is a removal and a new atom), and nothing can point at it unless the relationship is *identified*. The queries
+tutorial uses the word for any stored object. Taught in [13](13-richer-models.md) and
+[13a](13a-identity-and-valid-time.md).
+
 ### attribution
 The record of who made a commit: `agent`, `on_behalf_of`, `activity`, `source`. It is stored with the version,
 not in the data, and it is **declared, not authenticated**. The words follow W3C PROV, where the `agent` is whoever
@@ -80,8 +86,10 @@ acted: a person, a program or an AI agent alike. Taught in [0](00-why-a-model.md
 
 ### audit
 A check of an operational *rule* over every stored entity of its type, which writes a *validation report* about
-one version. An install or a *promotion* that makes the model stricter runs an audit first. Taught in
-[6](06-schema-evolution.md) and [10](10-rules-and-reports.md).
+one version. An install or a *promotion* that makes the model stricter runs an audit first. Not an audit trail: the
+record of who changed what is *attribution* and *history*. A structural rule cannot be audited (`audit` refuses
+it); what a raw write left is found by a query. Taught in [6](06-schema-evolution.md) and
+[10](10-rules-and-reports.md).
 
 ### audited
 The *rule level* of an *operational rule* that is checked on each write, like `warned`, and also over every stored
@@ -113,9 +121,10 @@ How a *role* refers to an entity: by identity (the default; it reads the current
 ## C
 
 ### cardinality
-How many entities an end of a *relation* holds: `one`, `optional`, `many`, `some`, or bounds such as `1..20`
-and `3..*`. On `A.r`, a relation of `A` to `B`, `X-to-Y` says "X of A for each B, and Y of B for each A"
-(`Opportunity.owner` is `many-to-one`: many opportunities for each user, one user for each opportunity). Taught in [2](02-entities-and-relations.md) and [13](13-richer-models.md).
+How many entities an end of a *relation* holds: `one`, `optional`, `many`, `some`, or bounds such as `1..20` and
+`3..*`. On `A.r`, a relation of `A` to `B`, `X-to-Y` says "X of A for each B, and Y of B for each A"
+(`Opportunity.owner` is `many-to-one`: many opportunities for each user, one user for each opportunity). Taught in
+[1a](01a-your-first-model.md); in depth in [2](02-entities-and-relations.md) and [13](13-richer-models.md).
 
 ### catalog
 The composed description of the model, stored in the database (root `__semanticCatalog`) by installing modules.
@@ -152,7 +161,9 @@ that cannot be checked) it carries in its `diagnostics` beside the rows, without
 
 ### checked read
 A read of an attribute that refuses a name the model does not declare, where `version.name` answers `None`: the
-helper `read` of [1a](01a-your-first-model.md), which asks `describe`. `proto_db` has no strict reader built in.
+helper `read` of [1a](01a-your-first-model.md), which asks `describe`. The plain read cannot refuse by design;
+`proto_db` has no opt-in strict reader built in. Taught in [1a](01a-your-first-model.md) and
+[2](02-entities-and-relations.md).
 
 ### commit order
 The order in which *statements* compose: the version their commit produced, then their position in it. Every
@@ -168,8 +179,8 @@ The model a database describes: the catalog composed from every installed module
 *provenance*, independent of the installation order. Taught in [5](05-modules-and-composition.md).
 
 ### computed attribute
-A `Computed` attribute: an expression over the entity's own data, evaluated on each read and never written.
-Taught in [3](03-computed-and-aggregates.md).
+A `Computed` attribute: an expression over the entity's own data, evaluated on each read and never written. Taught in
+[1](01-declaring-a-model.md); in depth in [3](03-computed-and-aggregates.md).
 
 ### conflict (of statements)
 Two accepted statements in force with the same subject, kind and *specificity* and different values; `describe`
@@ -246,11 +257,11 @@ where it would fail. Taught in [11](11-migrations.md).
 
 ## E
 
-### E1-E6
+### E1-E6, E1
 The six principles of the evolving model (in `docs/design-principles.md`): E1 one primitive (every change of
 meaning is an attributed *statement*); E2 the commit trusts structure only; E3 names are *perennial*; E4 model
 changes are safe under any schedule; E5 absent stays the evolution signal (`None`); E6 evidence before mechanism.
-Taught across [9](09-statements-and-attribution.md) to [12](12-data-modules-and-notes.md).
+Taught in [9](09-statements-and-attribution.md) to [12](12-data-modules-and-notes.md).
 
 ### enforcement boundary
 Where *scopes* hold: in a *semantic session* opened with a *principal* and in the *agent interface* that opens
@@ -258,7 +269,7 @@ one. Code that opens the storage, or an unscoped session, is trusted and sees ev
 
 ### entity
 A thing the business tracks (a user, an opportunity), stored in a *cell* and read as a *version*. Taught in
-[2](02-entities-and-relations.md).
+[1](01-declaring-a-model.md); in depth in [2](02-entities-and-relations.md).
 
 ### entity type
 A concept of the model (`erp.Opportunity`), declared by a class with a *registry name*, a *meaning*, a label and
@@ -275,22 +286,19 @@ The operator's measurement of whether an agent answers settled questions the way
 recorded answers and usage logs, scored exactly at the version each run read (`python -m proto_db.agent.evaluate`). It is no agent
 tool and publishes no accuracy figure. Taught in [15a](15a-evaluating-an-agent.md).
 
-### exception
-See *rule_exception*.
-
 ### expression language
 The small neutral language of computed attributes, aggregates' conditions, invariants and preconditions: paths,
 constants, arithmetic, comparisons, `and`, `or`, `not`. Taught in [3](03-computed-and-aggregates.md) and
 [8](08-one-question-one-tree.md) (division).
 
+### Extension
+A class with `__extends__` that adds elements to a type another module declared, without editing it. Taught in
+[5](05-modules-and-composition.md).
+
 ### extent
 Every entity of a type, as the origin of a query: `["extent", "erp.Opportunity"]`. Its order is not meaningful, so a
 query over it that returns several rows says `order_by`. Taught in [2](02-entities-and-relations.md) and
 [2a](02a-query-reference.md#origins-from).
-
-### Extension
-A class with `__extends__` that adds elements to a type another module declared, without editing it. Taught in
-[5](05-modules-and-composition.md).
 
 ## G
 
@@ -299,7 +307,7 @@ A word of a question that `check_answerable` finds among the values an attribute
 `stage`): a value of the model, written in a query as a constant, not a term. Only declared values ground a word;
 stored data is never searched. Taught in [15](15-agent-over-the-model.md).
 
-### group_by, order_by, limit
+### group_by, order_by (and limit)
 The query-tree keys that split rows into groups (an aggregate per group), order the rows or groups, and keep the
 first ones. A `limit` shortens what is returned, never what the query reads. Taught in
 [8](08-one-question-one-tree.md).
@@ -309,7 +317,7 @@ first ones. A `limit` shortens what is returned, never what the query reads. Tau
 ### handle
 The identity of an entity, which never changes: what `create` returns and what `update`, `link` and a query's
 `["cell", name]` take. Its `.name` is the name of its cell, not a field called `name`. Taught in
-[2](02-entities-and-relations.md).
+[1a](01a-your-first-model.md); in depth in [2](02-entities-and-relations.md).
 
 ### hidden_label
 A *statement* kind: a text that matches a term in `check_answerable` and is never shown. Taught in
@@ -349,9 +357,10 @@ operational with `enforced=False` and a *rule level*. Taught in [4](04-validatio
 ## K
 
 ### key
-`__key__`: the fields that identify an entity of a type. On a *Relationship*, a key is unique among the
-relationships one entity of its first role holds, enforced at commit. Taught in [1](01-declaring-a-model.md) and
-[13](13-richer-models.md).
+`__key__`: the fields that identify an entity of a type. On an entity type it names them and is not checked: it
+does not make them unique, and the model has no uniqueness rule across a type (SQL's `UNIQUE`). On a
+*Relationship*, a key is unique among the relationships one entity of its first role holds, enforced at commit.
+Taught in [1](01-declaring-a-model.md), [1a](01a-your-first-model.md) and [13](13-richer-models.md).
 
 ### known disclosure
 What a *scope* cannot hide and therefore declares: a key unique across slices (`unique_across_slices`), whose
@@ -366,13 +375,15 @@ then the other accepted statements. Only the code layer is verified against the 
 [9](09-statements-and-attribution.md) and [12](12-data-modules-and-notes.md).
 
 ### lifecycle
-The allowed transitions of a field's values (`transitions=`), enforced on every write that changes it. Taught in
-[13](13-richer-models.md).
+The allowed transitions of a field's values (`transitions=`), enforced on every semantic write that changes it.
+Taught in [13](13-richer-models.md).
 
 ### lineage
 The records that succeeded one another in the world: `supersede` ends a record's period and links its successor to
-it, in both cells. A role declared `binding="lineage"` follows those links to the member whose period holds at the
-date read (the session's `valid_at`, a query's, or today); `lineage(handle)` lists them in order. Taught in
+it, in both cells. Not the data lineage of a catalog (where a derived value came from). A role declared
+`binding="lineage"` follows those links to the member whose period holds at the date read (the session's
+`valid_at`, a query's, or else today's date in UTC, so that without a date the same version can answer differently
+on another day); `lineage(handle)` lists them in order. Taught in
 [13a](13a-identity-and-valid-time.md).
 
 ### link, unlink
@@ -383,8 +394,8 @@ The session operations that change a *relation*; both ends move together in the 
 
 ### maintained aggregate
 An *aggregate* with `maintained=True`: stored on the entity and moved by every change of the relation in the same
-transaction, so reading it is free and writing the relation also writes its owner. Taught in
-[3](03-computed-and-aggregates.md).
+transaction, so reading it is free and writing the relation also writes its owner. Its terms read only the member's
+own attributes. Taught in [3](03-computed-and-aggregates.md).
 
 ### meaning
 The sentence that says what an element is (`__meaning__`, `meaning=`); it composes with accepted *definition*
@@ -409,11 +420,7 @@ The modules installed at a version, recorded in that version's catalog. Taught i
 `navigate(entity, role)`: the entity or members at the other end of a relation. Taught in
 [2](02-entities-and-relations.md).
 
-### note
-A value an entity carries under a name its type does not declare, in a separate namespace (`note`, `notes()`);
-never a field in disguise. Taught in [12](12-data-modules-and-notes.md).
-
-### NO_VALUE, UNKNOWN
+### NO_VALUE (and UNKNOWN)
 The two opt-in values (`unknown_allowed=True`) that distinguish "there is none" from "nobody knows yet"; `None`
 still means absent. Taught in [10](10-rules-and-reports.md).
 
@@ -421,6 +428,10 @@ still means absent. Taught in [10](10-rules-and-reports.md).
 What `describe` says of a relationship key or a structural invariant of a relationship that a catalog written by
 an earlier release states: it reads as described, and is enforced only after a *promotion* audits the stored
 atoms. Taught in [10](10-rules-and-reports.md) and [13](13-richer-models.md).
+
+### note
+A value an entity carries under a name its type does not declare, in a separate namespace (`note`, `notes()`);
+never a field in disguise. Taught in [12](12-data-modules-and-notes.md).
 
 ## O
 
@@ -458,8 +469,8 @@ Writing a *statement* with status `proposed`; the only write an agent has throug
 [9](09-statements-and-attribution.md).
 
 ### provenance
-Which modules (or data modules) declared an element, listed with it by `describe`. With *attribution*, the answer
-to "where does this come from?". Taught in [5](05-modules-and-composition.md).
+Which modules (or data modules) declared an element, listed with it by `describe`. With *attribution*, the answer to
+"where does this come from?". Taught in [1](01-declaring-a-model.md); in depth in [5](05-modules-and-composition.md).
 
 ## Q
 
@@ -470,8 +481,9 @@ qualifiers, so a *defined concept* with qualifiers is refused. Taught in [9](09-
 
 ### query tree
 A query in the JSON form every language and agent uses: `from`, `where`, `select`, `aggregate`, `group_by`,
-`order_by`, `limit`, `as_of`, `since`. Every answer carries the version it read. Taught in [2](02-entities-and-relations.md)
-and [8](08-one-question-one-tree.md); every part is in the [query reference](02a-query-reference.md).
+`order_by`, `limit`, `as_of`, `since`. Every answer carries the version it read. Taught in
+[1a](01a-your-first-model.md); in depth in [2](02-entities-and-relations.md) and [8](08-one-question-one-tree.md);
+every part is in the [query reference](02a-query-reference.md).
 
 ## R
 
@@ -491,18 +503,18 @@ failure that is not the caller's stays content-free: its code names only its kin
 The name the database stores for a type (`__type_name__`, such as `erp.Opportunity`). Taught in
 [1](01-declaring-a-model.md).
 
-### relation
-A link between two entity types, declared once with its inverse (`Relation`), navigable from both ends. Taught in
-[2](02-entities-and-relations.md).
-
-### Relationship, Role, RelationTo
-A relation that carries data (`Relationship`), its ends (`Role`), and how each end entity sees it
-(`RelationTo`). Taught in [2](02-entities-and-relations.md).
-
 ### relate, unrelate
 The session operations that create an atom of a *Relationship* with every role and remove one (by its version, or
 by its roles and fields) from every end that holds it; both are ordinary semantic writes, checked like any other.
 Taught in [2](02-entities-and-relations.md) and [13](13-richer-models.md).
+
+### relation
+A link between two entity types, declared once with its inverse (`Relation`), navigable from both ends. Taught in
+[1](01-declaring-a-model.md); in depth in [2](02-entities-and-relations.md).
+
+### Relationship, RelationTo (and its Role ends)
+A relation that carries data (`Relationship`), its ends (`Role`), and how each end entity sees it
+(`RelationTo`). Taught in [2](02-entities-and-relations.md).
 
 ### relax
 The declared *migration* that turns a structural rule operational; the converse of `tighten`. Taught in
@@ -526,7 +538,7 @@ How strongly the database holds a rule: `structural` (refused at commit), or one
 `described`, `warned`, `audited`. A `rule_level` *statement* changes an operational level; only a migration
 (`tighten`, `relax`) crosses into or out of structural. Taught in [10](10-rules-and-reports.md).
 
-### rule_exception
+### rule_exception (an exception to a rule)
 A *statement* that exempts one entity from an operational rule, with a reason. A structural rule admits none.
 Taught in [10](10-rules-and-reports.md).
 
@@ -552,7 +564,9 @@ Taught in [16](16-who-may-see-what.md).
 about entities through the model. Taught in [1](01-declaring-a-model.md).
 
 ### sensitivity
-A field's classification (`personal`, `secret`); the agent interface withholds such fields. Taught in
+A field's classification (`personal`, `secret`); the agent interface withholds such fields, and refuses a query
+that filters, groups, sorts or totals by one. It is not access control, and a personal value is never erased from
+the history. Taught in
 [1](01-declaring-a-model.md).
 
 ### since
@@ -572,7 +586,8 @@ How many qualifiers a statement carries; among applicable statements, the more s
 
 ### statement
 An attributed, write-once record about an element of the model (`kind`, `subject`, `value`, `qualifiers`,
-`status`); every change of meaning is one (principle E1). Taught in [9](09-statements-and-attribution.md).
+`status`); every change of meaning stated in the database is one (principle E1). Not an RDF statement (a triple).
+Taught in [9](09-statements-and-attribution.md).
 
 ### status
 A statement's state: `proposed`, `accepted`, `superseded` or `retracted`. Taught in
@@ -583,7 +598,8 @@ The key an attribute is stored under; a change of type moves it to a fresh key (
 says which migrations apply. Taught in [11](11-migrations.md).
 
 ### structural rule
-A rule enforced at commit: every stored entity satisfies it, without exception, on every write path. Taught in
+A rule enforced at commit: a write through the semantic session that breaks it is refused, whoever wrote the program,
+and no exception is taken. A raw write of a stored record (`tr.set_mutable`) is not checked. Taught in
 [0](00-why-a-model.md), [4](04-validation-and-intents.md) and [10](10-rules-and-reports.md).
 
 ### subtype, supertype
@@ -591,8 +607,11 @@ A type declared as a subclass of another inherits its elements and is accepted w
 Taught in [5](05-modules-and-composition.md).
 
 ### supersede
-What a replacement or an acceptance does to the statement it follows: that statement leaves the composition and
-stays in the history. Taught in [9](09-statements-and-attribution.md).
+Two senses. Of a *statement*: what a replacement or an acceptance does to the statement it follows, which leaves
+the composition and stays in the history. Of a record with a period of *valid time*: the session call
+`supersede(record, instant, **changes)`, which ends the record's period at that instant and relates its successor
+from then on, linked to it as its *lineage*. Taught in [9](09-statements-and-attribution.md) and
+[13a](13a-identity-and-valid-time.md).
 
 ### synonym
 Another word for a type (`__synonyms__`, or an *alt_label* statement); `list_entities` and `check_answerable`
@@ -617,8 +636,9 @@ as tools, over stdio, with the agent's attribution fixed at start. It offers `pr
 ### trust
 What every `query` answer of the *tool server* says about how it was produced, decided by the server and never by
 the caller: `verified` (a *verified_query* run by reference, with who verified it and in which version), `checked`
-(the server ran `check_query` on the tree in that call and found no error) or `unchecked`. Taught in
-[15](15-agent-over-the-model.md).
+(the server ran `check_query` on the tree in that call and found no error) or `unchecked`. `verified` means a person
+accepted the tree, under the name their commit declared, as the agreed way of asking; it does not mean the tree was
+proven correct. Taught in [15](15-agent-over-the-model.md).
 
 ## U
 
@@ -656,9 +676,9 @@ declare named parameters, each with a value kind, which its tree reads as `["par
 [15a](15a-evaluating-an-agent.md).
 
 ### version
-Two senses: a *version of an entity* is the record its cell holds at a moment (`get` returns one); a *version of
-the database* is what one commit produced, model included. Taught in [2](02-entities-and-relations.md) and
-[7](07-history.md).
+Two senses: a *version of an entity* is the record its cell holds at a moment (`get` returns one); a *version of the
+database* is what one commit produced, model included. Taught in [1a](01a-your-first-model.md); in depth in
+[2](02-entities-and-relations.md) and [7](07-history.md).
 
 ## W
 
@@ -676,7 +696,7 @@ Closing a *proposed* statement without accepting it: a new statement with the st
 nothing anyone reads, so no *acceptance policy* applies. Taught in [9](09-statements-and-attribution.md) and
 [14](14-one-truth-many-consumers.md).
 
-### withheld
+### withheld, withhold
 Not shown to an agent: a personal or secret attribute, and anything computed from one, never reaches the *agent
 interface*, as a value, in a verified query or in a report's sample. Taught in [1](01-declaring-a-model.md) and
 [9](09-statements-and-attribution.md).

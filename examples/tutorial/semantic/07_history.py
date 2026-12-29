@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 07-history.md, line 17 ----------------------------------------
+# -- 07-history.md, line 18 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace, ProtoUserError
@@ -87,7 +87,7 @@ _expect("""
 7 proposal ['base', 'erp_crm', 'erp_labels', 'erp_model']
 """)
 
-# -- 07-history.md, line 64 ----------------------------------------
+# -- 07-history.md, line 65 ----------------------------------------
 def as_of(version):
     return db.snapshot_at(next(entry for entry in db.history() if entry.version == version))
 
@@ -103,7 +103,7 @@ _expect("""
 now #1 ERP licences (proposal), expected 6000.0 USD
 """)
 
-# -- 07-history.md, line 92 ----------------------------------------
+# -- 07-history.md, line 93 ----------------------------------------
 old = as_of(5)
 record = old.get_mutable(deal.name)
 print("today's modules: ", record.label())
@@ -114,7 +114,7 @@ today's modules:  #1 ERP licences (proposal), expected 1200.0 USD
 the modules of then: #1 ERP licences (proposal)
 """)
 
-# -- 07-history.md, line 112 ----------------------------------------
+# -- 07-history.md, line 113 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_forecast"))              # version 8: a new field
 for version in (7, 8):
     attributes = [a["name"] for a in semantic(as_of(version)).describe("erp.Opportunity")["attributes"]]
@@ -126,7 +126,7 @@ _expect("""
 close_date at version 7: None
 """)
 
-# -- 07-history.md, line 138 ----------------------------------------
+# -- 07-history.md, line 139 ----------------------------------------
 def declares(entry, name):
     if entry.version == 0:                                    # the empty database has no model at all
         return False
@@ -139,7 +139,7 @@ _expect("""
 close_date is in the model since version 8 | installed: ['base', 'erp_crm', 'erp_forecast', 'erp_labels', 'erp_model']
 """)
 
-# -- 07-history.md, line 164 ----------------------------------------
+# -- 07-history.md, line 165 ----------------------------------------
 tr = db.new_transaction()
 read = semantic(tr).version()
 tr.abort()
@@ -156,7 +156,7 @@ version 8 probability then: 0.5
 writing through a snapshot: ProtoUserError
 """)
 
-# -- 07-history.md, line 205 ----------------------------------------
+# -- 07-history.md, line 206 ----------------------------------------
 exported = {"probability": "0.5"}                                      # the export: a number, no version
 kept = {"probability": "0.5", "version": read["ref"]}                  # the report with the version it read
 tr = db.new_transaction()
@@ -169,7 +169,7 @@ now: 0.9 | the export says: 0.5
 the kept report checks: True
 """)
 
-# -- 07-history.md, line 245 ----------------------------------------
+# -- 07-history.md, line 248 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 FORECAST = {"from": ["extent", "erp.User"], "aggregate": ["sum", ["attr", "forecast"]]}
@@ -214,7 +214,7 @@ March      20000 | erp.User.forecast changed: ['expression']
 April      22000 | erp.User.forecast changed: ['expression']
 """)
 
-# -- 07-history.md, line 298 ----------------------------------------
+# -- 07-history.md, line 301 ----------------------------------------
 march = semantic(as_of(months["March"])).query({**FORECAST, "since": first})
 [caveat] = [c for c in march["caveats"] if c["kind"] == "definition_changed"]
 print("since version", caveat["since"]["number"], "read at version", caveat["version"]["number"],
@@ -227,7 +227,7 @@ since version 10 read at version 12 | paths ['/aggregate/1']
   v12 replaced by carla: the sales director: a won deal stays in the forecast, so it does not drop when a deal closes
 """)
 
-# -- 07-history.md, line 335 ----------------------------------------
+# -- 07-history.md, line 366 ----------------------------------------
 seen = set()
 for entry in reversed(db.history()):
     modules = set(semantic(db.snapshot_at(entry)).catalog()["module_set"]) if entry.version else set()
@@ -242,7 +242,7 @@ erp_crm      version 6
 erp_forecast version 8
 """)
 
-# -- 07-history.md, line 363 ----------------------------------------
+# -- 07-history.md, line 394 ----------------------------------------
 previous = None
 for entry in reversed(db.history()):
     if entry.version < 2:                           # before the deal existed
@@ -257,7 +257,7 @@ _expect("""
 5 proposal
 """)
 
-# -- 07-history.md, line 395 ----------------------------------------
+# -- 07-history.md, line 426 ----------------------------------------
 from proto_db import ProtoValidationError
 
 def read(session, version, name):
@@ -279,7 +279,7 @@ _expect("""
 not in the model at version 7 | None | proposal
 """)
 
-# -- 07-history.md, line 436 ----------------------------------------
+# -- 07-history.md, line 467 ----------------------------------------
 start = months["February"]
 for month in ("February", "March", "April"):
     answer = semantic(as_of(months[month])).query({**FORECAST, "since": start})

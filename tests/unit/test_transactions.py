@@ -28,7 +28,7 @@ from tests.support.faulty_fs import FaultPlan, FaultyFS
 
 @pytest.fixture(params=["memory", "file"])
 def space(request, tmp_path):
-    storage = MemoryStorage() if request.param == "memory" else FileStorage(str(tmp_path / "space"))
+    storage = MemoryStorage() if request.param == "memory" else FileStorage(str(tmp_path / "space"), create=True)
     s = ObjectSpace(storage)
     yield s
     s.close()
@@ -320,13 +320,13 @@ def test_reading_a_root_and_checking_it_at_commit_do_not_load_it(tmp_path, monke
 
     An object root: a collection root is linked when read (spec section 9), which loads it."""
     path = str(tmp_path / "space")
-    s = ObjectSpace(FileStorage(path))
+    s = ObjectSpace(FileStorage(path, create=True))
     db = s.new_database("db")
     with db.new_transaction() as tr:
         tr.set_root_object("l", tr.new_object(v=1))
         tr.set_root_object("x", 0)
     s.close()
-    s = ObjectSpace(FileStorage(path))
+    s = ObjectSpace(FileStorage(path, create=True))
     try:
         db = s.open_database("db")
         fetched = []
@@ -924,7 +924,7 @@ def test_builtin_storages_declare_a_global_root_lock(tmp_path):
 
 def _file_space(tmp_path):
     fs = FaultyFS(FaultPlan(0, "write"))
-    storage = FileStorage(str(tmp_path / "space"), _fs=fs)
+    storage = FileStorage(str(tmp_path / "space"), _fs=fs, create=True)
     space = ObjectSpace(storage)
     db = space.new_database("db")
     with db.new_transaction() as tr:
@@ -952,7 +952,7 @@ def test_segment_write_failure_aborts_and_disables_storage(tmp_path):
     with pytest.raises(ProtoUnexpectedError):
         tr.commit()
     space.close()
-    reopened = ObjectSpace(FileStorage(str(tmp_path / "space")))
+    reopened = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True))
     assert read_root(reopened.open_database("db"), "x") == 0
     reopened.close()
 
@@ -966,7 +966,7 @@ def test_rename_failure_is_not_a_commit(tmp_path):
         tr.commit()
     assert not tr.is_active
     space.close()
-    reopened = ObjectSpace(FileStorage(str(tmp_path / "space")))
+    reopened = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True))
     assert read_root(reopened.open_database("db"), "x") == 0
     reopened.close()
 
@@ -979,7 +979,7 @@ def test_directory_fsync_failure_after_rename_is_a_commit(tmp_path):
     tr.commit()
     assert fs.plan.fired and not tr.is_active
     space.close()
-    reopened = ObjectSpace(FileStorage(str(tmp_path / "space")))
+    reopened = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True))
     assert read_root(reopened.open_database("db"), "x") == 1
     reopened.close()
 

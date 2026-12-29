@@ -377,7 +377,7 @@ def test_a_ship_waiting_for_the_shipping_lock_is_refused_once_closed(tmp_path):
 
 
 def test_a_file_storage_root_write_waiting_for_the_flush_lock_is_refused_once_closed(tmp_path):
-    fs = FileStorage(str(tmp_path / "f"), durability="fsync")
+    fs = FileStorage(str(tmp_path / "f"), durability="fsync", create=True)
     ptr = fs.push_atom({"x": 1})
     gated = _gate(fs, "_flush_lock", skip=1)           # the publish's own flush passes
     t, out = _stale(lambda: fs.publish_root(ptr, None))

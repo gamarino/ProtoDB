@@ -260,7 +260,7 @@ _READER = r"""
 import sys
 from proto_db.storage.file import FileStorage
 from proto_db.transactions import ObjectSpace
-space = ObjectSpace(FileStorage(sys.argv[1]))
+space = ObjectSpace(FileStorage(sys.argv[1], create=True))
 with space.open_database("d").new_transaction() as tr:
     record = tr.get_root_object("r")
     for name in ("lists", "mixed"):
@@ -276,7 +276,7 @@ space.close()
 def test_a_record_at_the_limit_is_read_back_by_a_fresh_process_and_verifies(tmp_path):
     path = str(tmp_path / "space")
     aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     with space.new_database("d").new_transaction() as tr:
         tr.set_root_object("r", DBObject(lists=nest(MAX_VALUE_DEPTH),
                                          mixed=nest(200, nest(100, nest(319, aware), "map"), "tuple")))
@@ -300,7 +300,7 @@ def _space_with_an_over_limit_record(path: str) -> None:
     """A space whose root record holds a value one container deeper than the limit: written as a
     placeholder, whose packed bytes are replaced by 1023 arrays before the record is framed (no
     conforming writer can produce it, and msgpack's packer refuses it)."""
-    storage = FileStorage(path)
+    storage = FileStorage(path, create=True)
     real_append = storage._append
     marker = msgpack.packb(_PLACEHOLDER, use_bin_type=True)
 
@@ -324,7 +324,7 @@ def test_the_verifier_names_a_record_deeper_than_the_limit(tmp_path, capsys):
     failures = [line for line in err.splitlines() if line.startswith("FAILED")]
     assert any(line.startswith("FAILED decoding proto_db.core.dbobject.DBObject at ") and "ProtoCorruptionError" in line
                and "MAX_VALUE_DEPTH = 1022" in line for line in failures), err
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     with space.open_database("d").new_transaction() as tr:
         with pytest.raises(ProtoCorruptionError, match="MAX_VALUE_DEPTH"):
             tr.get_root_object("r").v

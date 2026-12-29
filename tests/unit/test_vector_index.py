@@ -283,11 +283,11 @@ def test_ivf_flat_round_trip_through_file_storage_keeps_centroids(tmp_path):
     rng = random.Random(9)
     elements = records(rng, 120, 5)
     index = VectorIndex("v", "vec", 5, metric="cosine", backend="ivf_flat", nlist=6, nprobe=2).build(elements)
-    storage = FileStorage(str(tmp_path / "s"))
+    storage = FileStorage(str(tmp_path / "s"), create=True)
     ptr = DirectContext(storage).save(index)
     storage.flush()
     storage.close()
-    storage = FileStorage(str(tmp_path / "s"))
+    storage = FileStorage(str(tmp_path / "s"), create=True)
     try:
         loaded = DirectContext(storage).load(ptr, VectorIndex.__type_name__)
         assert loaded.centroids == index.centroids and len(loaded.centroids) == 6
@@ -400,7 +400,7 @@ def test_commit_through_a_transaction_and_query_after_reopen(tmp_path):
     rng = random.Random(12)
     path = str(tmp_path / "space")
     vectors = [random_vector(rng, 4) for _ in range(60)]
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.new_database("vecs")
     with db.new_transaction() as tr:
         coll = tr.new_list().add_index(VectorIndex("by_vec", "vec", 4, metric="l2")) \
@@ -415,7 +415,7 @@ def test_commit_through_a_transaction_and_query_after_reopen(tmp_path):
         tr.set_root_object("docs", coll)
     space.close()
 
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     try:
         tr = space.open_database("vecs").new_transaction()
         coll = tr.get_root_object("docs")
@@ -672,3 +672,46 @@ def test_closing_a_space_releases_its_derived_vector_structures():
     gc.collect()
     assert element() is None, "an element of a closed space is still reachable"
     assert not any(owner is space.storage for owner in DERIVED.owners())
+
+
+# -- refusals that name their cause (D132) -----------------------------------------------------------------------
+
+def _cosine_collection():
+    elements = [DBObject(n=i, vec=(1.0, float(i), 0.5)) for i in range(5)]
+    return List.from_iterable(elements).add_index(VectorIndex("by_vec", "vec", 3))
+
+
+def test_a_query_of_another_dimension_is_refused_naming_the_index_and_both_dimensions():
+    coll = _cosine_collection()
+    with pytest.raises(ProtoNotSupportedError) as raised:
+        from_collection(coll).where(F.vec.near((1.0, 2.0), k=2)).to_list()
+    message = str(raised.value)
+    assert "'by_vec'" in message and "dimension 3" in message and "has 2 numbers" in message
+    assert "add a vector index" not in message
+
+
+def test_a_query_of_another_metric_is_refused_naming_both_metrics():
+    coll = _cosine_collection()
+    with pytest.raises(ProtoNotSupportedError) as raised:
+        from_collection(coll).where(F.vec.near((1.0, 2.0, 3.0), k=2, metric="l2")).to_list()
+    assert "'by_vec'" in str(raised.value) and "'cosine'" in str(raised.value) and "'l2'" in str(raised.value)
+
+
+def test_without_a_vector_index_on_the_path_the_advice_stays():
+    coll = _cosine_collection()
+    with pytest.raises(ProtoNotSupportedError, match="add a vector index on its path"):
+        from_collection(coll).where(F.other.near((1.0, 2.0, 3.0), k=2)).to_list()
+
+
+@pytest.mark.parametrize("metric", [None, "cosine"])
+def test_a_zero_query_vector_under_cosine_is_refused(metric):
+    coll = _cosine_collection()
+    with pytest.raises(ProtoValidationError, match="no direction"):
+        from_collection(coll).where(F.vec.near((0, 0.0, 0), k=2, metric=metric)).to_list()
+
+
+def test_a_zero_query_vector_is_answered_under_l2_and_ip():
+    elements = [DBObject(n=i, vec=(1.0, float(i), 0.5)) for i in range(5)]
+    for metric in ("l2", "ip"):
+        coll = List.from_iterable(elements).add_index(VectorIndex("by_vec", "vec", 3, metric=metric))
+        assert len(from_collection(coll).where(F.vec.near((0.0, 0.0, 0.0), k=2)).to_list()) == 2

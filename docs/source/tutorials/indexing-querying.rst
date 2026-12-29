@@ -91,7 +91,7 @@ the same step, so the two can never disagree.
    city in (Lima, Rome)         IndexLookup                      1000 rows
    zip == 1010                  IndexLookup                      40 rows
    30 <= age <= 35              IndexRange                       204 rows
-   age 30-35, by age, first 5   Limit <- Sort <- IndexRange      5 rows
+   age 30-35, by age, first 5   Limit <- IndexRange              5 rows
 
 Notes on what you see:
 
@@ -99,7 +99,7 @@ Notes on what you see:
   record with no such attribute is filed under a ``MISSING`` marker, so ``F.x.is_none()`` and a scan agree.
 * An ``EqualityIndex`` answers ``==``, ``in``, ``!=`` and the presence tests. A ``RangeIndex`` also answers
   ``<``, ``<=``, ``>``, ``>=`` and the ``between`` family, and it yields elements in key order, which the
-  ``order_by`` above uses.
+  ``order_by`` above uses: the plan has no ``Sort``.
 * An index is chosen because the planner estimated it cheaper than the alternatives, never because it
   exists. On the one-element collection of the previous section a scan was cheaper, and the planner took it.
 

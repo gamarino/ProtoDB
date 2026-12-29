@@ -58,7 +58,7 @@ def pointer(pair):
 
 def visible_transactions(path):
     """Reopen cleanly, check every reachable record and return the number of visible commits."""
-    s = FileStorage(path)
+    s = FileStorage(path, create=True)
     try:
         root = s.read_root()
         if root is None:
@@ -85,25 +85,28 @@ def visible_transactions(path):
 
 def extend(path, visible):
     """A clean instance can commit on top of whatever survived."""
-    s = FileStorage(path)
+    s = FileStorage(path, create=True)
     try:
         root = s.read_root()
         ptr = s.push_atom({"t": "After", "on": visible})
         s.publish_root(ptr, root.epoch if root else 0)
     finally:
         s.close()
-    s = FileStorage(path)
+    s = FileStorage(path, create=True)
     try:
         assert s.get_atom(s.read_root().pointer) == {"t": "After", "on": visible}
     finally:
         s.close()
 
 
-def run_case(path, op, n, power_loss):
-    """Run the workload failing at the n-th ``op``; return True once it completes unfaulted."""
+def run_case(path, op, n, power_loss, durability="fsync"):
+    """Run the workload failing at the n-th ``op``; return True once it completes unfaulted.
+
+    In ``"flush"`` mode a power loss may lose acknowledged commits, never the space: it must
+    reopen at one of the committed prefixes (D127)."""
     fs = FaultyFS(FaultPlan(n, op))
     acknowledged = []
-    storage = FileStorage(path, segment_max_bytes=SEGMENT_MAX, page_size=256, _fs=fs)
+    storage = FileStorage(path, durability=durability, segment_max_bytes=SEGMENT_MAX, page_size=256, _fs=fs, create=True)
     try:
         run_workload(storage, acknowledged)
         completed = True
@@ -118,7 +121,8 @@ def run_case(path, op, n, power_loss):
     visible = visible_transactions(path)
     acked = len(acknowledged)
     attempted = acked if completed else min(acked + 1, TXNS)
-    assert acked <= visible <= attempted, (op, n, power_loss, acked, visible)
+    floor = 0 if power_loss and durability == "flush" else acked
+    assert floor <= visible <= attempted, (op, n, power_loss, durability, acked, visible)
     extend(path, visible)
     return completed
 
@@ -134,9 +138,37 @@ def test_failure_at_every_point(tmp_path, op, power_loss):
     assert n - 1 >= TXNS, f"too few {op} points exercised: {n - 1}"
 
 
+@pytest.mark.parametrize("power_loss", [None, "ordered", "reordered"],
+                         ids=["process-crash", "power-loss", "power-loss-reordered"])
+@pytest.mark.parametrize("op", OPS)
+def test_flush_mode_failure_at_every_point(tmp_path, op, power_loss):
+    """``"flush"`` durability: after a crash or a power loss at any point the space opens at a
+    committed prefix (D127); before D127 a power loss left it unopenable."""
+    n = 1
+    while not run_case(str(tmp_path / f"{op}-{n}"), op, n, power_loss, durability="flush"):
+        n += 1
+        assert n < 500, "workload never completed"
+
+
+@pytest.mark.parametrize("reordered", [False, True], ids=["ordered", "reordered"])
+def test_flush_mode_clean_run_opens_after_power_loss(tmp_path, reordered):
+    """A clean run in ``"flush"`` mode, then a power loss: the space opens, at a committed
+    prefix, and accepts a commit (D127)."""
+    fs = FaultyFS()
+    s = FileStorage(str(tmp_path / "s"), durability="flush", segment_max_bytes=SEGMENT_MAX, _fs=fs, create=True)
+    run_workload(s, [])
+    s.close()
+    fs.power_loss(reordered=reordered)
+    visible = visible_transactions(str(tmp_path / "s"))
+    assert 0 <= visible <= TXNS
+    if reordered:
+        assert visible == TXNS          # every rename survived, and each names synced data
+    extend(str(tmp_path / "s"), visible)
+
+
 def test_clean_run_survives_power_loss(tmp_path):
     fs = FaultyFS()
-    s = FileStorage(str(tmp_path / "s"), segment_max_bytes=SEGMENT_MAX, _fs=fs)
+    s = FileStorage(str(tmp_path / "s"), segment_max_bytes=SEGMENT_MAX, _fs=fs, create=True)
     acknowledged = []
     run_workload(s, acknowledged)
     s.close()
@@ -147,11 +179,11 @@ def test_clean_run_survives_power_loss(tmp_path):
 def test_power_loss_drops_unsynced_data_in_none_mode(tmp_path):
     """Sanity check of the model itself: without fsync nothing is guaranteed to survive."""
     fs = FaultyFS()
-    s = FileStorage(str(tmp_path / "s"), durability="none", _fs=fs)
+    s = FileStorage(str(tmp_path / "s"), durability="none", _fs=fs, create=True)
     s.publish_root(s.push_atom({"t": "x"}), 0)
     s.close()
     fs.power_loss()
-    s = FileStorage(str(tmp_path / "s"))
+    s = FileStorage(str(tmp_path / "s"), create=True)
     try:
         assert s.read_root() is None
     finally:

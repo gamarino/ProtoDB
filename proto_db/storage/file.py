@@ -18,8 +18,12 @@ Durability modes (D6, D19):
 
 * ``"fsync"`` (default): segment data, new segment directory entries, the root file and
   the root rename are all fsynced; a returned ``publish_root`` survives power loss.
-* ``"flush"``: segment data is handed to the OS without fsync (it survives a process
-  crash, not a power loss); the root write keeps its fsyncs.
+* ``"flush"``: segment data, new segment directory entries and the temporary root file are
+  fsynced, the root rename is not (D127).  A returned ``publish_root`` survives a process
+  crash; a power loss may undo the latest renames, so it can lose recent commits, but the
+  root that survives always names durable data, and the space opens at a committed root.
+  (Before D127 this mode forced the root and not the data it named, so a power loss could
+  leave a root naming records the disk never kept, and the whole space unopenable.)
 * ``"none"``: no fsync at all; for tests and benchmarks.
 
 Segments are write-once per instance: each instance writes only segments it created
@@ -42,7 +46,9 @@ write.  Every method of the write path (``push_atom``, ``push_blob``, ``append_r
 ``publish_root``, ``roll_segment``, ``spill``, ``root_lock``) refuses with ``ProtoNotSupportedError`` coded
 ``store.read_only``; ``flush`` and ``sync`` have nothing to write and do nothing.  The file-system adapter is replaced
 by one that refuses every write operation, so a write path missed above still cannot open, write, rename or sync a
-file, and the space directory is never created.  Reads open segments and the root with ``O_RDONLY`` only, and only
+file, and the space directory is never created.  The path must already be a space (D129): a missing directory
+or one without ``space.root`` is refused whatever the other arguments, and ``read_only=True`` with ``create=True``
+is refused, since a read-only storage never creates a space.  Reads open segments and the root with ``O_RDONLY`` only, and only
 files inside the space: the root file and ``<uuid hex>.seg`` names built from the root's and the records' pointers.
 
 Thread-safety: every public method may be called from any thread.  One lock guards the
@@ -237,8 +243,10 @@ class FileStorage(SharedStorage):
     """Durable :class:`SharedStorage` over a directory of segments (see module docstring).
 
     Args:
-        path: space directory; created if missing.
+        path: space directory.
         durability: ``"fsync"``, ``"flush"`` or ``"none"``.
+        create: open the space at ``path``, or start a new one there when ``path`` is not a space (a missing
+            directory is created).  Without it, a path that is not a space is refused (D129).
         cache_bytes: capacity of the page cache serving reads of written segments.
         lock_timeout: default seconds ``root_lock`` (and ``publish_root``) wait; finite and
             positive (:func:`~proto_db.storage.base.check_lock_timeout`).
@@ -248,18 +256,26 @@ class FileStorage(SharedStorage):
         write_buffer_bytes: buffered bytes beyond which a push writes the buffer out
             (without fsync) to bound memory; durability still comes from ``flush``.
         read_only: open an existing space that this instance never writes (D124; see the module
-            docstring): ``path`` must be an existing directory, and ``_fs`` may not be given.
+            docstring): ``path`` must already be a space (it holds ``space.root``), ``create`` may not be
+            given (a read-only storage never creates a space), and ``_fs`` may not be given.
         _fs: testing seam; a file-system adapter with the :class:`OsFileSystem` methods.
 
-    Opening validates the published root: a corrupt or truncated ``space.root``, a
-    missing segment or a damaged record at the root pointer raises
-    ``ProtoCorruptionError``.  A missing ``space.root`` is an empty space.
+    A space is a directory holding ``space.root``: a space exists from its first published root.
+    Opening anything else (a missing directory, a directory without ``space.root``: a mistyped
+    path, an unrelated directory, a copy that lost its root file, a space whose first commit was
+    never published) raises ``ProtoValidationError`` unless ``create`` is true, which opens it as
+    an empty space whose first publish creates it (D129); ``proto_db.tools.verify`` refuses the
+    same directories.  Opening validates the published root: a corrupt or truncated
+    ``space.root``, a missing segment or a damaged record at the root pointer raises
+    ``ProtoCorruptionError``.
     """
 
     def __init__(self, path: str, durability: str = "fsync", cache_bytes: int = 64 * MIB,
-                 lock_timeout: float = 30.0, *, segment_max_bytes: int = 256 * MIB,
+                 lock_timeout: float = 30.0, *, create: bool = False, segment_max_bytes: int = 256 * MIB,
                  page_size: int = 16 * 1024, write_buffer_bytes: int = 8 * MIB, read_only: bool = False,
                  _fs=None):
+        if type(create) is not bool:
+            raise ProtoValidationError("create must be a bool")
         if durability not in DURABILITY_MODES:
             raise ProtoValidationError(f"durability must be one of {DURABILITY_MODES}")
         if type(cache_bytes) is not int or cache_bytes < 0:
@@ -273,6 +289,9 @@ class FileStorage(SharedStorage):
             raise ProtoValidationError("write_buffer_bytes must be a positive int")
         if type(read_only) is not bool:
             raise ProtoValidationError("read_only must be a bool")
+        if read_only and create:
+            raise ProtoValidationError("A read-only storage never creates a space: read_only and create exclude "
+                                       "each other")
         if read_only and _fs is not None:
             raise ProtoValidationError("A read-only storage takes no file-system adapter: it never writes")
         fs = _ReadOnlyFileSystem() if read_only else OsFileSystem() if _fs is None else _fs
@@ -285,10 +304,16 @@ class FileStorage(SharedStorage):
         path = os.path.abspath(os.fspath(path))
         if os.path.exists(path) and not os.path.isdir(path):
             raise ProtoValidationError(f"{path} exists and is not a directory")
-        if read_only:
-            if not os.path.isdir(path):
-                raise ProtoValidationError(f"No space directory at {path}: a read-only storage opens an existing one")
-        else:
+        if not os.path.isfile(os.path.join(path, ROOT_FILE)) and (read_only or not create):
+            found = "does not exist" if not os.path.exists(path) else f"holds no {ROOT_FILE}"
+            if read_only:
+                raise ProtoValidationError(
+                    f"No space at {path}: it {found} (a space is a directory holding {ROOT_FILE}).  A read-only "
+                    f"storage opens an existing space and never creates one; check the path")
+            raise ProtoValidationError(
+                f"{path} is not a space: it {found} (a space is a directory holding {ROOT_FILE}, which its first "
+                f"commit writes).  Check the path; FileStorage(path, create=True) starts a new space there")
+        if not read_only:
             try:
                 os.makedirs(path, exist_ok=True)
             except OSError as e:
@@ -338,9 +363,10 @@ class FileStorage(SharedStorage):
 
     @classmethod
     def open_existing(cls, path: str, **kwargs) -> "FileStorage":
-        """Open the space at ``path``, which must already exist (``ProtoValidationError`` otherwise)."""
-        if not os.path.isdir(path):
-            raise ProtoValidationError(f"No space directory at {path}")
+        """Open the space at ``path``, which must already be a space (``ProtoValidationError`` otherwise): what
+        ``FileStorage(path)`` does since D129, kept for the callers that name the intent."""
+        if kwargs.get("create"):
+            raise ProtoValidationError("open_existing never creates; use FileStorage(path, create=True)")
         return cls(path, **kwargs)
 
     @property
@@ -470,7 +496,7 @@ class FileStorage(SharedStorage):
 
     def _retire_sealed_segments(self) -> None:
         """Close write descriptors of sealed segments that have nothing left to write or sync."""
-        need_sync = self._durability == "fsync"
+        need_sync = self._durability != "none"
         with self._state_lock:
             done = [s for s in self._segments
                     if s.sealed and s.written == s.end and (s.synced == s.written or not need_sync)]
@@ -504,7 +530,9 @@ class FileStorage(SharedStorage):
         self._check_open()
         if self._read_only:
             return
-        self._write_out(sync=self._durability == "fsync")
+        # Data is forced in "flush" mode too: a root may reach the disk (an unsynced rename
+        # the file system persists on its own) only once the records it names have (D127).
+        self._write_out(sync=self._durability != "none")
 
     def sync(self) -> None:
         """Write the buffer and ``fsync`` every segment written since its last sync, and the
@@ -756,16 +784,18 @@ class FileStorage(SharedStorage):
         return self._load_root()
 
     def _write_root(self, root: RootRecord) -> None:
-        sync = self._durability != "none"
+        # "flush" forces the root file before the rename, so a rename the file system persists
+        # never names an empty file, but not the rename itself: a power loss may then keep an
+        # older root, whose data is durable too, and lose the commits after it (D127).
         fd = self._fs.open(self._tmp_path, _ROOT_TMP_FLAGS, 0o644)
         try:
             self._write_all(fd, encode_root(root), 0)
-            if sync:
+            if self._durability != "none":
                 self._fs.fsync(fd)
         finally:
             self._fs.close(fd)
         self._fs.replace(self._tmp_path, self._root_path)
-        if sync:
+        if self._durability == "fsync":
             self._fs.fsync_dir(self._path)
 
     def publish_root(self, ptr: AtomPointer, expected_epoch: Optional[int], *,

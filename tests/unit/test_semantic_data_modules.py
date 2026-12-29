@@ -109,7 +109,7 @@ from proto_db.semantic import semantic
 from proto_db.storage.file import FileStorage
 from proto_db.transactions import ObjectSpace
 from tests.unit.semantic_modules import MAPPING
-space = ObjectSpace(FileStorage(sys.argv[1]), modules_mapping=MAPPING)
+space = ObjectSpace(FileStorage(sys.argv[1], create=True), modules_mapping=MAPPING)
 try:
     db = space.open_database("db")
     def write(tr):
@@ -130,7 +130,7 @@ def build_file_db_with_data_extension(tmp_path) -> Path:
     """A FileStorage space at ``tmp_path / "s"`` holding a database ``db`` with ``acme_sales`` installed and one
     accepted data extension of ``acme.sales.Customer`` (the field ``segment``)."""
     path = tmp_path / "s"
-    space = ObjectSpace(FileStorage(str(path)), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(path), create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.install_module("acme_sales"))

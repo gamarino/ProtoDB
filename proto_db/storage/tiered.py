@@ -636,7 +636,7 @@ class TieredStorage(SharedStorage):
     def _open_local(self, durability: str, cache_bytes: int, lock_timeout: float, segment_max_bytes: int) -> None:
         """Open the local tier (owner lock held): the segment storage, then the logs (each
         repaired on open).  The caller releases what was opened when this raises."""
-        self._local = FileStorage(self._path, durability=durability, cache_bytes=min(cache_bytes, 16 * MIB),
+        self._local = FileStorage(self._path, durability=durability, cache_bytes=min(cache_bytes, 16 * MIB), create=True,
                                   lock_timeout=lock_timeout, segment_max_bytes=segment_max_bytes)
         present = self._load_manifest()
         # The manifest read here may hold entries an earlier instance never synced (it syncs

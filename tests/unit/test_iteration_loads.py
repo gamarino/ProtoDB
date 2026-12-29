@@ -18,7 +18,7 @@ from proto_db.transactions import ObjectSpace
 @pytest.fixture(scope="module")
 def directory(tmp_path_factory):
     path = str(tmp_path_factory.mktemp("walks") / "db")
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     with space.new_database("d").new_transaction() as tr:
         items = tr.new_list()
         table = tr.new_dictionary()
@@ -51,7 +51,7 @@ WALKS = {
 
 
 def _pass_loads(directory, entries, walk) -> tuple:
-    space = ObjectSpace(FileStorage(directory), atom_cache_entries=entries)
+    space = ObjectSpace(FileStorage(directory, create=True), atom_cache_entries=entries)
     try:
         db = space.open_database("d")
         before = space.atom_cache_stats()["loads"]
@@ -79,13 +79,13 @@ def test_the_weighted_seek_loads_each_node_once(directory, tmp_path):
     shutil.copytree(directory, path)
     from proto_db.indexing import EqualityIndex
     from proto_db.indexing.keyspec import KeySpec
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     with space.open_database("d").new_transaction() as tr:
         tr.set_root_object("items", tr.get_root_object("items").add_index(EqualityIndex("by_i", KeySpec.path("i"))))
     space.close()
 
     def loads(entries):
-        space = ObjectSpace(FileStorage(path), atom_cache_entries=entries)
+        space = ObjectSpace(FileStorage(path, create=True), atom_cache_entries=entries)
         try:
             db = space.open_database("d")
             before = space.atom_cache_stats()["loads"]

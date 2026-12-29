@@ -254,13 +254,16 @@ class Periods:
     ``validity``; ``instant`` is the query's ``valid_at`` (``None``: every period is read); ``recomputed`` holds the
     ``(type name, attribute)`` of each maintained aggregate over members with a period, which a query at a date
     computes over the members that hold then instead of reading the stored sum of every period.  ``seen`` collects the
-    types with a period whose records the query read."""
+    types with a period whose records the query read with no date, so over every period; ``at_now`` those whose
+    records a role bound by lineage resolved at the current date because the query had none (D131)."""
 
-    __slots__ = ("instant", "periods", "recomputed", "seen")
+    __slots__ = ("instant", "periods", "recomputed", "seen", "at_now", "_resolved")
 
     def __init__(self, instant, periods, recomputed=frozenset()):
         self.instant, self.periods, self.recomputed = instant, periods, frozenset(recomputed)
         self.seen: set = set()
+        self.at_now: set = set()
+        self._resolved: dict = {}       # id -> record of each record a lineage role resolved at now (kept alive)
 
     def holds(self, record) -> bool:
         """Whether the record ``record`` is read: always, unless its type has a period and the query reads at an
@@ -269,8 +272,17 @@ class Periods:
         period = self.periods.get(owner) if isinstance(owner, str) else None
         if period is None:
             return True
+        if self._resolved.get(id(record)) is record:
+            return True                 # resolved at the current date by a lineage role: not a read of every period
         self.seen.add(owner)
         return self.instant is None or period_holds(period, record, self.instant, owner)
+
+    def resolved_now(self, record) -> None:
+        """Record that a role bound by lineage resolved ``record`` at the current date (the query has no date)."""
+        owner = getattr(type(record), "__type_name__", None)
+        if isinstance(owner, str) and owner in self.periods:
+            self.at_now.add(owner)
+            self._resolved[id(record)] = record
 
 
 #: The periods the query being run in this context reads (:func:`reading_periods`), or ``None``.
@@ -293,6 +305,14 @@ def in_period(record) -> bool:
     """Whether the query being run keeps ``record`` (:func:`reading_periods`); ``True`` outside one."""
     state = _PERIODS.get()
     return True if state is None else state.holds(record)
+
+
+def resolved_at_now(record) -> None:
+    """Tell the query being run, if any, that a role bound by lineage resolved ``record`` at the current date, the
+    query having no date (D131: its caveat is ``valid_time_now``, not ``valid_time_unrestricted``)."""
+    state = _PERIODS.get()
+    if state is not None and state.instant is None:
+        state.resolved_now(record)
 
 
 def reading_instant(default=None):

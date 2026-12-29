@@ -1,17 +1,17 @@
 # 6. Schema evolution
 
-A database outlives its first model. New fields, new aggregates and new rules arrive as new modules, installed
-into a database that already holds entities. The moment is dangerous for a source of truth, because the model is
-about to say something new about data that was written before anyone said it. If the new model claims "every
-opportunity has a region" over a database where none does, the model lies, and everything that trusts it (the
-planner, `describe`, an agent, a report) is wrong about the data with full confidence.
+A database outlives its first model. New fields, new aggregates and new rules arrive as new modules, installed into a
+database that already holds entities. The moment is dangerous for a source of truth, because the model is about to
+say something new about data that was written before anyone said it. If the new model claims "every opportunity has a
+region" over a database where none does, the model lies, and everything that relies on it (the planner, `describe`,
+an agent, a report) is wrong about the data with full confidence.
 
 So the rule of this chapter is that the model never claims more than the data supports. Nothing is rewritten at
-installation: the catalog changes in one commit, and the existing entities meet the new declarations as they are
-read and written. A declaration that would make the model *stricter* than the stored data (a required field, a
-`one` end, a bound) is **[audited](glossary.md#audit)** against the stored entities first, and refused while any
-would violate it. This chapter shows what that means for each kind of addition, and how to bring the data up to
-the model when the model needs it.
+installation: the catalog changes in one commit, and the existing entities meet the new declarations as they are read
+and written. A declaration that would make the model *stricter* than the stored data (a required field, a `one` end,
+a bound) is checked by an **[audit](glossary.md#audit)** of the stored entities first, and refused while any would
+violate it. This chapter shows what that means for each kind of addition, and how to bring the data up to the model
+when the model needs it.
 
 The change is `examples/tutorial/erp_regions.py`:
 
@@ -27,7 +27,7 @@ class UserWon(Extension):
     won = Aggregate(over="opportunities", where="stage == 'won'", sum="amount", maintained=True)
 ```
 
-## A database with history
+## A database that already holds data
 
 Three opportunities are stored, then the change is installed. The first attempt is the natural first draft,
 `examples/tutorial/erp_regions_required.py`, which declares the region **required**; it is refused, for the reason
@@ -98,20 +98,20 @@ ann won: 8500 | stored: True
 
 ## A new required field
 
-Every opportunity should have a region, so the natural first draft declares it required:
-`erp_regions_required` is `erp_regions` with `region = Field(str, required=True)`. But the three opportunities were
-stored before the field existed, and none has a region. A model that says "every opportunity
-has a region" over a database where none does would be a model that lies, and every reader that trusts it (the
-planner, `describe`, an agent, a report) would be wrong about the data.
+Every opportunity should have a region, so the natural first draft declares it required: `erp_regions_required` is
+`erp_regions` with `region = Field(str, required=True)`. But the three opportunities were stored before the field
+existed, and none has a region. A model that says "every opportunity has a region" over a database where none does
+would be a model that lies, and every reader that relies on it (the planner, `describe`, an agent, a report) would be
+wrong about the data.
 
 So an install that adds a requirement to a type with stored entities (a required field, a `one` or `1..*` end, a
-bound) **audits** those entities before anything is written: it reads them from the version the transaction
-started from, outside every lock, and is refused while any of them would violate the new requirement. A
-concurrent write to them conflicts the install, so the audit is never out of date when the catalog changes. A type
-with no stored entities is not affected, and nothing is rewritten. That is the refusal the first block printed,
-and that is why `erp_regions` declares the region **optional**. The path to a required field is the one the refusal
-names, in three steps: declare it optional, give the stored entities their values, then make it required with an
-audited promotion.
+bound) **audits** those entities before anything is written: it reads them from the version the transaction started
+from, outside every lock, and is refused while any of them would violate the new requirement. A concurrent write to
+them makes the install's commit fail, so the audit is never out of date when the catalog changes. A type with no
+stored entities is not affected, and nothing is rewritten. That is the refusal the first block printed, and that is
+why `erp_regions` declares the region **optional**. The path to a required field is the one the refusal names, in
+three steps: declare it optional, give the stored entities their values, then make it required with a promotion,
+which audits them first.
 
 ## Ask the model: how far is the data from the model?
 
@@ -141,8 +141,8 @@ next section closes it, and the same question is asked again afterwards.
 ## Migrating the data
 
 A migration is ordinary code: a transaction that reads the entities and writes the new field. Run it through
-`Database.run`: a concurrent change of the same entities makes the commit conflict, as any commit would, and
-`run` redoes the backfill on the new version instead of failing:
+`Database.run`: a concurrent change of the same entities makes the commit fail, as it would any commit, and `run`
+redoes the backfill on the new version instead of failing:
 
 ```python
 def backfill(tr):
@@ -175,15 +175,16 @@ Coverage now finds a region on every opportunity, and names where the values cam
 which declared its agent. A backfill run without an attribution would show `None` there, an unknown source;
 declaring one is the habit that keeps "who wrote this?" answerable.
 
-A large migration is better split into batches, each its own `Database.run`: one transaction that writes every
-entity conflicts with every concurrent writer of any of them (the [concurrency chapter](../05-concurrency.md)
-of the complete tutorial).
+A large migration is better split into batches, each its own `Database.run`: one transaction that writes every entity
+collides with every concurrent writer of any of them (the [concurrency chapter](../05-concurrency.md) of the complete
+tutorial).
 
 ## Making the field required
 
 Once every opportunity has a region, `promote` makes the field required. It runs the same audit as the install
 (every stored opportunity holds a region), records it as a `tighten` migration (chapter 11), and from then on the
-requirement is structural: a new opportunity without a region is refused, on every write path.
+requirement is structural: a new opportunity without a region is refused, on every write through the semantic
+session (chapter 4 names the raw write it does not see).
 
 ```python
 db.run(lambda tr: semantic(tr).promote("erp.Opportunity.region", reason="Every deal has a region"),
@@ -211,13 +212,13 @@ the number of violators, and the model would have stayed as it was.
 
 ## After the promotion: the module file and a restart
 
-`erp_regions.py` still says `region = Field(str, ...)`, optional, and the database now holds the region required.
-The two do not disagree: the file declares the **shape** of the model (that an opportunity has a region, of type
-`str`), and how strongly the model holds it (required or optional, a rule's level, a bound, an enforced list) is
-**stored state** of the model, which audited promotions change and the database keeps. Restarting with the file
-unchanged keeps the promoted level. The chapter's database lives in memory, so this block repeats the story on
-files in a temporary directory, closes the space, and opens the same files again with the same code, as a
-restarted process does:
+`erp_regions.py` still says `region = Field(str, ...)`, optional, and the database now holds the region required. The
+two do not disagree: the file declares the **shape** of the model (that an opportunity has a region, of type `str`),
+and how strongly the model holds it (required or optional, a rule's level, a bound, an enforced list) is **stored
+state** of the model, which promotions change, each after an audit, and the database keeps. Restarting with the file
+unchanged keeps the promoted level. The chapter's database lives in memory, so this block repeats the story on files
+in a temporary directory, closes the space, and opens the same files again with the same code, as a restarted process
+does:
 
 ```python
 import tempfile
@@ -226,7 +227,7 @@ from proto_db import FileStorage
 
 files_home = tempfile.TemporaryDirectory()
 folder = files_home.name
-with ObjectSpace(FileStorage(folder)) as before:
+with ObjectSpace(FileStorage(folder, create=True)) as before:
     files = before.new_database("erp")
     files.run(lambda tr: tr.install_module("erp_model"))
     files.run(lambda tr: tr.install_module("erp_regions"))
@@ -261,40 +262,44 @@ second, the stored catalog is the source of truth from the promotion on. What yo
 promotion:
 
 * **Nothing is required.** Leave `erp_regions.py` as it is. The stored catalog is the source of truth for how
-  strongly the model holds its data; `describe`, every write path, the agent interface and every process read the
+  strongly the model holds its data; `describe`, every semantic write, the agent interface and every process read the
   promoted level from it, whatever the file says.
-* **You may restate it.** Editing the file to `region = Field(str, required=True, ...)`, so that a reader of the
-  code sees the level too, loads the same model. The stored catalog is never rewritten from the file.
+* **You may restate it.** Editing the file to `region = Field(str, required=True, ...)`, so that a reader of the code
+  sees the level too, loads the same model. The stored catalog is never rewritten from the file.
 * **A file never changes the level.** The rule is one sentence, the same in chapters 6, 11 and 13: *a module file
   states each level exactly as its install stored it, or exactly as the model holds it now; any other level is
-  refused when a process opens the database, and the refusal names the path that gives that level in the
-  database: `promote` for a stricter one, a `relax` migration for a looser one (between two operational levels of
-  a rule, a `rule_level` statement).* "Any other" includes a level between the two: a rule installed `warned` and
-  promoted to structural may be stated `warned` or structural, and a file that states it `audited` is refused.
-  Each path is a decision in the database, accepted by a person with a reason, and nothing stricter takes effect
-  over stored data without an audit. Chapter 11 runs the three cases, a restart each, on a promoted rule
-  ("[What the module file may say after a promotion](11-migrations.md#what-the-module-file-may-say-after-a-promotion)").
+  refused when a process opens the database, and the refusal names the path that gives that level in the database:
+  `promote` for a stricter one, a `relax` migration for a looser one (between two operational levels of a rule, a
+  recorded `rule_level` change, chapter 10).* "Any other" includes a level between the two: a rule installed `warned`
+  and promoted to structural may be stated `warned` or structural, and a file that states it `audited` is refused.
+  Each path is a decision in the database, accepted by a person with a reason, and nothing stricter takes effect over
+  stored data without an audit. Chapter 11 runs the three cases, a restart each, on a promoted rule ("[What the
+  module file may say after a promotion](11-migrations.md#what-the-module-file-may-say-after-a-promotion)").
 
 ## What a module cannot change
 
-* **Structure.** A later module may add elements, change labels, meanings and defaults, and add rules. It may
-  not change an element's kind, value type, a relation's target or cardinality, or a role's binding: that is
-  refused at installation ("a structural field is refused without a declared migration", chapter 5). Such a
-  change is a new element (a new field, a new relation) and a migration that moves the data.
-* **The code in other processes.** The database stores module names, not code. A process whose code declares a
-  listed module differently from the stored catalog (beyond restating a stored level, above) is refused with
-  `ProtoValidationError`, naming the module and the element (the refusal is in [extensible models](../../source/tutorials/extensible-models.rst),
-  section 8, "A refused definition"). A process that started before an installation keeps the registry it
-  built until `ObjectSpace.reload_registry(database)` is called; chapter 8 of the complete tutorial shows it.
-  Deploy the module's code everywhere before installing it.
+* **Structure.** A later module may add elements, change labels, meanings and defaults, and add rules. It may not
+  change an element's kind, value type, a relation's target or cardinality, or a role's binding: that is refused at
+  installation ("a structural field is refused without a declared migration", chapter 5). Such a change is either a
+  migration declared in the database (chapter 11: a rename or a change of type, converted on read) or a new element
+  (a new field, a new relation) filled by ordinary writes, as this chapter did.
+* **The code in other processes.** The database stores module names, not code. A process whose code declares a listed
+  module differently from the stored catalog is refused with `ProtoValidationError`, naming the module and the
+  element (section 8 of [extensible models](../../source/tutorials/extensible-models.rst) shows the refusal); the one
+  difference allowed is a level restated as a promotion stored it ("After the promotion", above). A process that
+  started before an installation keeps the registry it built: its semantic reads and writes are refused with
+  `ProtoValidationError`, which names `ObjectSpace.reload_registry(database)`, until it calls it; chapter 8 of the
+  complete tutorial shows it. So a change rolls out as a new module: deploy its code everywhere first (a module the
+  database does not list is harmless), install it from one process, then reload or restart the others. Changing an
+  installed module's declarations in place is refused (chapter 5).
 * **The past.** Old versions keep the catalog they were committed with (chapter 7).
 
 > **The copy that drifts.** The tempting way to say "every opportunity has a region" is where it is convenient: in
 > the import's validator, in the onboarding wiki, in the agent's prompt ("every deal has a region; group by it").
 > Each copy states a rule the stored data does not meet, and nothing checks it: the agent groups by region and
 > silently drops three deals. The model refused to state it until it was true (the first block of this chapter),
-> and once it was promoted, it holds on every write path. A rule that lives in the model cannot be ahead of the
-> data, because the database audits it before it takes effect.
+> and once it was promoted, it holds on every write through the semantic session. A rule that lives in the model
+> cannot be ahead of the data, because the database audits it before it takes effect.
 
 ## Exercises
 
@@ -303,11 +308,11 @@ promotion:
 <details>
 <summary>Solution</summary>
 
-A promotion is recorded the way every change of meaning is: as a **statement**, a record of the model that says
-what changed, with a reason, written by an attributed commit. Chapter 9 teaches statements, and chapter 11 the
-`migration` kind a promotion belongs to; to read this one you need only four of its fields: `value["op"]` is
-`"tighten"` for a promotion, `reason` is why, `transaction` is the version its commit wrote, and `attribution` is
-who that commit declared it was:
+A promotion is recorded the way every change of meaning is: as a record of the model that says what changed, with a
+reason, written by an attributed commit. Chapter 9 teaches these records, and chapter 11 the `migration` kind a
+promotion belongs to; to read this one you need only four of its fields: `value["op"]` is `"tighten"` for a
+promotion, `reason` is why, `transaction` is the version its commit wrote, and `attribution` is who that commit
+declared it was:
 
 ```python
 tr = db.new_transaction()

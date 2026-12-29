@@ -63,7 +63,7 @@ os.makedirs(WORK, exist_ok=False)
 p = ProtoInventory(os.path.join(WORK, "protodb"))
 if ATOMS is not None:
     from proto_db import FileStorage, ObjectSpace
-    p.space = ObjectSpace(FileStorage(os.path.join(WORK, "protodb"), durability="none"), atom_cache_entries=ATOMS)
+    p.space = ObjectSpace(FileStorage(os.path.join(WORK, "protodb"), durability="none", create=True), atom_cache_entries=ATOMS)
 p.create()
 t0 = time.perf_counter()
 built = 0

@@ -327,7 +327,7 @@ from proto_db.storage.file import FileStorage
 from proto_db.transactions import ObjectSpace
 from proto_db.values import MutableObject
 from tests.unit.semantic_modules import MAPPING
-space = ObjectSpace(FileStorage(sys.argv[1]), modules_mapping=MAPPING)
+space = ObjectSpace(FileStorage(sys.argv[1], create=True), modules_mapping=MAPPING)
 try:
     db = space.open_database("db")
     tr = db.new_transaction()
@@ -349,7 +349,7 @@ finally:
 
 def test_a_fresh_process_reads_records_of_a_data_type_without_its_code(tmp_path):
     path = tmp_path / "s"
-    space = ObjectSpace(FileStorage(str(path)), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(str(path), create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("db")
         db.run(lambda tr: tr.install_module("acme_sales"))

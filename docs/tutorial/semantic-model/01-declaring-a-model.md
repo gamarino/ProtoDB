@@ -7,12 +7,13 @@ nothing ties it to the data or to the code that writes the data. A description t
 has to be stored *with* the data, read by the same programs that read the data, and changed only by an act the
 database records.
 
-In `proto_db` that description is a **[registry module](glossary.md#module-registry-module)**: a Python module
-that calls `proto_db.registry.module(name)` and declares classes whose attributes are *descriptors*.
+In `proto_db` that description is a **[registry module](glossary.md#module-registry-module)**: a Python module that
+calls `proto_db.registry.module(name)` and declares classes whose attributes are *descriptors*.
 **[Installing](glossary.md#install)** the module into a database writes its description, the
-**[catalog](glossary.md#catalog)**, into that database. From then on the database can say what each entity is,
-which fields it has, how it relates to others, what is computed and what is checked, to any program that opens
-it, including one in another language that has never seen the Python code.
+**[catalog](glossary.md#catalog)**, into that database. From then on the database can say what each entity (each
+thing the business tracks, such as a user or a deal) is, which fields it has, how it is connected to others, what is
+computed and what is checked, to any program that opens it, including one in another language that has never seen the
+Python code.
 
 The Python module is how a model is *written*; the catalog is what the database *knows*. Every question this
 tutorial asks of the model goes to the catalog, through [`describe`](glossary.md#describe) and its siblings, never
@@ -42,12 +43,12 @@ class Person(DBObject):
 ```
 
 * `module("erp_model")` declares the registry module. Its name is the Python import path (the tutorials put
-  `examples/tutorial` on `sys.path`), because a database stores only the name and another process must be able
-  to import the code from it. One name, one Python module, per process.
-* `__type_name__` is the **registry name** of the type, the name the database stores. It is required: a class
-  with semantic elements and no type name is refused when it is defined.
-* `__meaning__`, `__label__`, `__synonyms__` and `__key__` describe the type: what it is, what to call it,
-  other words for it (an opportunity is also a "deal"), and the fields that identify one.
+  `examples/tutorial` on `sys.path`), because a database stores only the name and another process must be able to
+  import the code from it. One name, one Python module, per process.
+* `__type_name__` is the **registry name** of the **entity type** the class declares, the name the database stores.
+  It is required: a class with semantic elements and no type name is refused when it is defined.
+* `__meaning__`, `__label__`, `__synonyms__` and `__key__` describe the type: what it is, what to call it, other
+  words for it (an opportunity is also a "deal"), and the fields that identify one.
 * The class attributes are descriptors. They leave the Python class when it is defined and become the type's
   declaration in the registry; the class keeps its plain methods.
 
@@ -56,13 +57,13 @@ class Person(DBObject):
 | Descriptor | Declares | Chapter |
 |---|---|---|
 | `Field(type, required=, default=, unit=, label=, meaning=, sensitivity=)` | stored data | this one |
-| `Enum("a", "b", ...)` as a field's type | a string field with listed values | this one |
-| `Relation(target, cardinality=, inverse=)` | a link between two entities, navigable from both sides | 2 |
+| `Enum("a", "b", ..., name=, enforced=)` as a field's type | a string field with listed values, a rule when `enforced=True` | this one |
+| `Relation(target, cardinality=, inverse=)` | a connection between two entities, navigable from both sides | 2 |
 | `Relationship` with `Role`s, seen from the other side as `RelationTo` | a relation that carries data | 2 |
 | `Computed(expression)` | a value computed from the entity's own data | 3 |
 | `Aggregate(over=, sum= or count=, where=, maintained=)` | a sum or a count over a relation | 3 |
-| `Invariant(expression)` in `__constraints__` | a rule every committed version satisfies | 4 |
-| `@intent(meaning=, requires=)` on a method | a named operation with a precondition | 4 |
+| `Invariant(expression)` in `__constraints__` | a rule every write through the session must satisfy | 4 |
+| `@intent(meaning=, requires=)` on a method | a named operation with a condition that must hold before it runs | 4 |
 | `Extension` with `__extends__` | additions to a type declared by another module | 5 |
 
 ## Installing
@@ -112,9 +113,9 @@ Output:
 ## What the catalog says
 
 `describe(type_name)` returns the composed declaration of a type as plain data: its fields with their types,
-defaults, units and meanings, its relations with their inverses and cardinalities, its computed attributes as
-expression trees, its intents and constraints, and for every element the modules that defined it (its
-*provenance*):
+defaults, units and meanings, its relations with their inverses and how many entities each end holds, its computed
+attributes as expression trees, its named operations and constraints, and for every element the modules that defined
+it (its *provenance*):
 
 ```python
 described = s.describe("erp.Opportunity")
@@ -142,15 +143,15 @@ A possible sale to a customer, owned by a user, moving through stages | also cal
 intents: ['move_to'] | constraints: ['probability_range', 'number.required', 'title.required', 'amount.required']
 ```
 
-A **unit** is text, written `<dimension>:<source>` when the unit varies: `currency:company` reads "a currency
-amount, in the currency of the company". The source is a path from the entity when the entity has one: a payment
-of the sales module (chapter 13), whose `amount` has the unit `currency:currency`, is in the currency its own
-`currency` field names, and chapter 8's
-`check_query` uses that path to refuse a sum that adds two currencies. An opportunity has no `company` field, so
-here the source names the company that runs the ERP: one currency for every deal, which the model states in words
-and does not store. Since no stored value says which currency a deal is in, `check_query` cannot check this unit,
-and it says so in its result ("unit not checked", chapter 8) rather than passing a sum as checked. (Chapter 5 meets a `currency` value that a behaviour module adds without declaring it, and says
-why that one is not the model's.)
+A **unit** is text, written `<dimension>:<source>` when the unit varies: `currency:company` reads "a currency amount,
+in the currency of the company". The source is a path from the entity when the entity has one: a payment of the sales
+module (chapter 13), whose `amount` has the unit `currency:currency`, is in the currency its own `currency` field
+names, and chapter 8's `check_query` uses that path to refuse a sum that adds two currencies. An opportunity has no
+`company` field, so here the source names the company that runs the ERP: one currency for every deal, which the model
+states in words and does not store. Because no stored value says which currency a deal is in, `check_query` cannot
+check this unit, and it says so in its result ("unit not checked", chapter 8) rather than passing a sum as checked.
+(Chapter 5 meets a `currency` value that a behaviour module adds without declaring it, and says why that one is not
+the model's.)
 
 The catalog is data in the database, under the root `__semanticCatalog`, and its format is specified ([format
 spec](../../source/format-spec.rst), "Semantic catalog (format 6)"). A tool, an agent or a runtime in another
@@ -208,11 +209,11 @@ agent:   [{'user.login': 'ann'}]
 program: [{'user.login': 'ann', 'user.name': 'Ann Lee'}]
 ```
 
-One declaration, two consumers, and neither holds a copy of the rule: change the sensitivity in the model and
-both follow. (`relate` creates a membership, a relation that carries data, and `members` is a **query tree**: start
-at the sales group's cell, follow its memberships, return two values of each. `sales.name` is the name of the cell
-that holds the group, its identity, not the group's `name` field. Chapter 2 teaches all three; here they only set
-the stage.)
+One declaration, two consumers, and neither holds a copy of the rule: change the sensitivity in the model and both
+follow. (`relate` creates a membership, a relation that carries data, and `members` is a query, written as a
+dictionary: start at the sales group, follow its memberships, return two values of each. `sales.name` is the name
+under which the database stores the group, its identity, not the group's `name` field. Chapter 2 teaches all three;
+here they only set the stage.)
 
 ## What a declaration does not enforce
 
@@ -245,32 +246,51 @@ erp.Opportunity.number.value_type
 a value of the kind 'str' is not a value of the kind 'int' that erp.Opportunity.number declares; its value type is enforced (the structural rule erp.Opportunity.number.value_type)
 ```
 
-An unnamed `Enum`'s list of values is description only. The edge case shows it, a deal whose stage is not one of the
-five:
+A list of values is a rule only when it says so. The edge case shows both kinds. A deal's stage is declared
+`Enum("lead", "qualified", "proposal", "won", "lost", name="erp.Stage", enforced=True)`: the list is enforced, so a
+sixth stage is refused. (Its name lets every field that uses the list share the one rule; chapter 13 teaches named
+lists.) A membership's `role` is declared `Enum("member", "manager")`, with no name and no `enforced`: that list is
+description only, and a role outside it is stored:
 
 ```python
-odd = db.run(load(7, "maybe"))
+try:
+    db.run(load(7, "maybe"))
+except ProtoConstraintError as refused:
+    print("refused:", refused.constraint)
+odd = db.run(load(7, "lead"))
+db.run(lambda tr: semantic(tr).relate("erp.Membership", user=semantic(tr).create("erp.User", login="bob", name="Bob"),
+                                      group=sales, role="owner"))
 tr.abort()
 tr = db.new_transaction()
 s = semantic(tr)
-print(s.get(odd).stage, s.get(odd).number)
+print(sorted((row["user.login"], row["role"]) for row in
+             s.query({"from": ["via", ["cell", sales.name], "memberships"], "select": ["user.login", "role"]})["rows"]))
+for type_name, name in (("erp.Opportunity", "stage"), ("erp.Membership", "role")):
+    field = next(a for a in s.describe(type_name)["attributes"] if a["name"] == name)
+    print(f"{type_name}.{name}: values enforced {field['values_enforced']}")
 print(next(a["value_type_enforced"] for a in s.describe("erp.Opportunity")["attributes"] if a["name"] == "number"))
 ```
 
 Output:
 
 ```text
-maybe 7
+refused: erp.Opportunity.stage.enumeration
+[('ann', 'member'), ('bob', 'owner')]
+erp.Opportunity.stage: values enforced True
+erp.Membership.role: values enforced False
 True
 ```
 
-An unnamed `Enum` lists the values, but they are not checked when a value is stored. What is checked: required
-fields, unknown names, each field's value type (`describe` says, per field, whether it is enforced), the targets'
-types of relations, cardinalities, invariants and intents' preconditions (chapter 4), and named enumerations
-declared `enforced` (chapter 13). nil and an unset field stay allowed, as do the opt-in `UNKNOWN` and `NO_VALUE`
-(chapter 10). One conversion is made for you, because it loses nothing: an `int` written to a `decimal` field (or to a
-`float` field, when the float holds it exactly) is stored as the wider value. Nothing else converts: `True` is not an
-`int`, `2.5` is not a `decimal`, and a decimal never narrows into an `int`:
+An unnamed `Enum` lists the values, but they are not checked when a value is stored; `describe` says, per field,
+whether its list is enforced. What the declarations of this chapter check: a required field has a value, a name is
+one the type declares, a value is of its field's type (`describe` says, per field, whether that is enforced), and a
+list declared `enforced`, such as the stage's, holds. An optional field may hold `None` or never be set. Later
+chapters add the rules that check more, and chapter 4 lists what is still not checked. A type's `__key__` is not
+checked either: it names the fields that identify a record, and nothing makes them unique (chapter 1a shows the
+duplicate it lets in, and how to keep one out). One change of type is made for you, because it loses nothing: an
+`int` written to a `decimal` field (or to a `float` field, when the float holds it exactly) is stored as the wider
+value. Nothing else converts: `True` is not an `int`, `2.5` is not a `decimal`, and a decimal never narrows into an
+`int`:
 
 ```python
 db.run(lambda tr: semantic(tr).update(odd, amount=15000))
@@ -291,11 +311,11 @@ Decimal 15000
 refused: erp.Opportunity.amount.value_type
 ```
 
-A database whose catalog was stored before value types were enforced keeps its fields described
-(`value_type_enforced` false) until a promotion audits the stored values, since an upgrade never makes stored data
-stricter (chapters 11 and 13). A rule that matters is written as a rule. This is the model being honest, not lax: it
-never claims a guarantee it does not give, and chapter 0's habit applies, ask the model which of its statements are
-rules before relying on them.
+A database whose catalog was stored before value types were enforced keeps its value types unchecked
+(`value_type_enforced` false) until a later step checks the stored values and makes the types strict (chapters 11 and
+13), because an upgrade never makes stored data stricter. A rule that matters is written as a rule. This is the model
+being honest, not lax: it never claims a guarantee it does not give, and chapter 0's habit applies, ask the model
+which of its declarations are rules before relying on them.
 
 > **The copy that drifts.** The tempting way to document the model is a data dictionary kept by hand: a page, a
 > spreadsheet, or a constant in a reporting script that lists each type's fields. It is right the day it is
@@ -355,9 +375,10 @@ erp.Quote      An offer sent to a contact for an opportunity, with the terms of 
 an opportunity's contact: erp.Person
 ```
 
-A quote mentions a contact; a person *is* one, and so is a key contact, the subtype of person that `erp_forecast`
-added in the box above (chapter 5). The relation settles it: an opportunity's `contact` is an `erp.Person`, which
-a key contact also is. Reading the meanings, then the relation, is asking the model; guessing from the type's name is not.
+A quote mentions a contact; a person *is* one, and so is a key contact, the special kind of person that
+`erp_forecast` added in the box above (chapter 5). The relation settles it: an opportunity's `contact` is an
+`erp.Person`, which a key contact also is. Reading the meanings, then the relation, is asking the model; guessing
+from the type's name is not.
 
 </details>
 

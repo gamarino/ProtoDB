@@ -10,8 +10,10 @@ writes a catalogue of books with a range index; the second reopens the space, as
 process would, queries it (``explain()`` shows the index at work) and checks every result.
 
 ``FileStorage(path, durability=...)`` takes ``"fsync"`` (the default: a commit is on
-disk when it returns), ``"flush"`` (written to the OS, survives a process crash but not
-a power loss) or ``"none"`` (for tests and benchmarks).
+disk when it returns), ``"flush"`` (survives a process crash; a power loss may lose the
+latest commits, and the space opens at an earlier one) or ``"none"`` (for tests and
+benchmarks).  ``create=True`` starts a new space; without it a path that holds no space
+is refused.
 """
 import os
 import sys
@@ -27,7 +29,7 @@ BOOKS = [("Dune", "Herbert", 1965), ("Neuromancer", "Gibson", 1984), ("Foundatio
 
 def write(path: str) -> None:
     """Create the space and commit the catalogue in two transactions."""
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     try:
         db = space.new_database("library")
         with db.new_transaction() as tr:
@@ -57,7 +59,7 @@ def read(path: str) -> None:
         plan = sixties.explain()
         nodes = [plan["plan"]] + [child["plan"] for child in plan["children"]]
         print("plan:", " <- ".join(nodes))
-        assert nodes == ["Sort", "IndexRange"], nodes
+        assert nodes == ["IndexRange"], nodes
         titles = [b.title for b in sixties.to_list()]
         print("books from the sixties:", titles)
         tr.abort()

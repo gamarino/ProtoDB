@@ -46,7 +46,7 @@ class _Persisting(RuleBasedStateMachine):
         self._dir = None
         if self.storage_kind == "file":
             self._dir = tempfile.mkdtemp(prefix="protodb-model-")
-            self.storage = FileStorage(self._dir + "/space", durability="none")
+            self.storage = FileStorage(self._dir + "/space", durability="none", create=True)
         else:
             self.storage = MemoryStorage()
         self.context = DirectContext(self.storage)

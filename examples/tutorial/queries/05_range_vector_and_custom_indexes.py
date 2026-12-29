@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 05-range-vector-and-custom-indexes.md, line 7 ----------------------------------------
+# -- 05-range-vector-and-custom-indexes.md, line 34 ----------------------------------------
 from proto_db import F, MemoryStorage, ObjectSpace, RangeIndex, from_collection
 
 import erp_app
@@ -61,7 +61,7 @@ erp_app.seed(db)
 tr = db.new_transaction()
 deals = tr.get_root_object("opportunities")
 
-# -- 05-range-vector-and-custom-indexes.md, line 25 ----------------------------------------
+# -- 05-range-vector-and-custom-indexes.md, line 52 ----------------------------------------
 amounts = lambda query: sorted(d.amount for d in query.to_list())
 for label, condition in [
     ("between(1000, 1001)", F.amount.between(1000, 1001)),
@@ -82,7 +82,7 @@ range(1000, 1001, "[)")  IndexRange   [1000]
 amount < 1001            IndexRange   [1000]
 """)
 
-# -- 05-range-vector-and-custom-indexes.md, line 58 ----------------------------------------
+# -- 05-range-vector-and-custom-indexes.md, line 90 ----------------------------------------
 with db.new_transaction() as wtr:
     wtr.set_root_object("opportunities", wtr.get_root_object("opportunities").add_index(RangeIndex("by_title", "title")))
 tr.abort()
@@ -98,7 +98,7 @@ _expect("""
 PythonFilter <- CollectionScan 11 | IndexRange 11 | same rows: True
 """)
 
-# -- 05-range-vector-and-custom-indexes.md, line 85 ----------------------------------------
+# -- 05-range-vector-and-custom-indexes.md, line 117 ----------------------------------------
 import random
 
 from proto_db import VectorIndex
@@ -112,7 +112,10 @@ with db.new_transaction() as wtr:
         notes = notes.set_at(n, wtr.new_object(number=n, topic=n % 3, amount=1000 + (n * 37) % 9000, vec=vec))
     wtr.set_root_object("notes", notes)
 
-notes = db.new_transaction().get_root_object("notes")
+tr.abort()                                            # a new transaction sees the notes just committed
+tr = db.new_transaction()
+deals = tr.get_root_object("opportunities")
+notes = tr.get_root_object("notes")
 probe = notes.get_at(7).vec
 for label, condition in [
     ("near, k=4", F.vec.near(probe, k=4)),
@@ -122,13 +125,15 @@ for label, condition in [
     query = from_collection(notes).where(condition)
     found = query.to_list()
     print(f"{label:28} {plan_of(query):30} {[d.number for d in found]} topics {sorted({d.topic for d in found})}")
+print("handed to the vector index:", from_collection(notes).where(F.vec.near(probe, k=4) & (F.amount >= 8000)).explain()["where"])
 _expect("""
 near, k=4                    VectorSearch <- VectorExact    [7, 130, 22, 67] topics [1]
 near, k=4, amount >= 8000    VectorSearch <- VectorExact    [208, 214, 232, 211] topics [1]
 near, threshold 0.99         VectorSearch <- VectorExact    [7, 130, 22, 67, 154, 208, 214, 46, 31, 295, 79, 124] topics [1]
+handed to the vector index: {'path': 'amount', 'op': '>=', 'value': 8000}
 """)
 
-# -- 05-range-vector-and-custom-indexes.md, line 130 ----------------------------------------
+# -- 05-range-vector-and-custom-indexes.md, line 174 ----------------------------------------
 from proto_db import EqualityIndex, KeySpec, register_extractor
 
 register_extractor("stage_and_band", lambda deal: (deal.stage, deal.amount // 1000), version="1")
@@ -142,12 +147,67 @@ deals = tr.get_root_object("opportunities")
 both = from_collection(deals).where(F["@stage_and_band"] == ("proposal", 9))
 apart = from_collection(deals).where((F.stage == "proposal") & (F.amount.between(9000, 9999)))
 print(plan_of(both), both.count(), "|", plan_of(apart), apart.count())
+print("estimated cost:", round(both.explain()["estimate"]["cost"]), "|", round(apart.explain()["estimate"]["cost"]))
 _expect("""
 IndexLookup 36 | Filter <- IndexRange 36
+estimated cost: 41 | 334
 """)
 
-# -- 05-range-vector-and-custom-indexes.md, line 184 ----------------------------------------
+# -- 05-range-vector-and-custom-indexes.md, line 208 ----------------------------------------
+register_extractor("stage_and_amount", lambda deal: (deal.stage, deal.amount), version="1")
+
+with db.new_transaction() as wtr:
+    wtr.set_root_object("opportunities", wtr.get_root_object("opportunities")
+                        .add_index(RangeIndex("by_stage_amount", KeySpec.extractor("stage_and_amount"))))
+tr.abort()
+tr = db.new_transaction()
+deals = tr.get_root_object("opportunities")
+in_range = from_collection(deals).where(F["@stage_and_amount"].between(("proposal", 8500), ("proposal", 9999)))
+leading = from_collection(deals).where(F["@stage_and_amount"].range(("proposal",), ("proposal\x00",), "[)"))
+two_conditions = from_collection(deals).where((F.stage == "proposal") & (F.amount >= 8500))
+print(plan_of(in_range), in_range.count(), "|", plan_of(leading), leading.count(), "|",
+      plan_of(two_conditions), two_conditions.count())
+_expect("""
+IndexRange 54 | IndexRange 333 | Filter <- IndexRange 54
+""")
+
+# -- 05-range-vector-and-custom-indexes.md, line 274 ----------------------------------------
+for condition in (F.amount.between_left_open(9982, 9991), F.amount.range(9982, 9991, "(]")):
+    query = from_collection(deals).where(condition)
+    print(plan_of(query), amounts(query))
+_expect("""
+IndexRange [9991]
+IndexRange [9991]
+""")
+
+# -- 05-range-vector-and-custom-indexes.md, line 294 ----------------------------------------
+def title_prefix(prefix):
+    stem = prefix.rstrip("\U0010ffff")                 # U+10FFFF has no next character
+    if not stem:
+        return F.title >= prefix                       # every string from here on starts with the prefix
+    after = ord(stem[-1]) + 1
+    if 0xD800 <= after <= 0xDFFF:
+        after = 0xE000                                 # skip the surrogates
+    return F.title.range(prefix, stem[:-1] + chr(after), "[)")
+
+as_range = from_collection(deals).where(title_prefix("opportunity 12"))
+as_filter = from_collection(deals).where(F.title.startswith("opportunity 12"))
+print(plan_of(as_range), sorted(d.number for d in as_range.to_list()),
+      "| same as startswith:", {d.number for d in as_range.to_list()} == {d.number for d in as_filter.to_list()})
+print("empty prefix:", from_collection(deals).where(title_prefix("")).count(), "titles")
+_expect("""
+IndexRange [12, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129] | same as startswith: True
+empty prefix: 1000 titles
+""")
+
+# -- 05-range-vector-and-custom-indexes.md, line 323 ----------------------------------------
+notes = tr.get_root_object("notes")                   # from the transaction opened last
+nearest_other = from_collection(notes).where(F.vec.near(probe, k=3) & (F.topic == 0)).to_list()
+print([d.number for d in nearest_other], "topics", sorted({d.topic for d in nearest_other}))
 tr.abort()
 space.close()
+_expect("""
+[18, 6, 54] topics [0]
+""")
 
 print("05_range_vector_and_custom_indexes: OK")

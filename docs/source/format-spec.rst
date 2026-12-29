@@ -427,8 +427,9 @@ body is the map, in this key order::
 field types (``ProtoCorruptionError`` otherwise) and accepts ``version`` 2 to 7, reading
 each as the current version (the shape did not change); writers write 7 (the root mark,
 `Format stability`_); another version is
-``ProtoNotSupportedError``. Extra keys are ignored by the file storage's decoder. A missing
-``space.root`` file means the space is empty.
+``ProtoNotSupportedError``. Extra keys are ignored by the file storage's decoder. A directory
+without a ``space.root`` file holds no space: the file storage refuses to open it unless asked to create a
+space there, which it opens empty (D129).
 
 The cloud storage's root object adds ``"recent"`` after ``epoch``: an array of ``[segment 16
 bytes, offset, epoch]`` for up to ``root_history`` previously published roots, newest first.
@@ -2142,7 +2143,10 @@ read it as specified.
   its representation may differ from a fold of the same members (``Decimal("2.00")`` against
   ``2``): a reader or verifier **MUST** compare maintained values by value (``values_equal``),
   never by their canonical bytes. Over a ``one`` end, or on a relationship, a maintained aggregate
-  is not specified by this revision.
+  is not specified by this revision. Nor is one whose ``term`` or ``where`` reads beyond its member
+  (a path through a role bound by identity or lineage, or an aggregate or a ``via`` evaluated on the
+  member, directly or through computed attributes): a change of the entity read would move nothing,
+  so a writer refuses such a catalog when it composes it (D126).
 * **Relationships.** A relationship atom is created with every one of its roles and its required
   fields; an atom never changes, so a role it lacks could never be added later. The atom of an identified
   relationship (`Relationship identity`_) is the exception: it lives in a cell, its fields are updated as an

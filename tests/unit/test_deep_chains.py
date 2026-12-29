@@ -39,7 +39,7 @@ def _walk(obj):
 @pytest.mark.parametrize("storage", ["memory", "file"])
 def test_ten_thousand_versions_save_in_one_transaction(storage, tmp_path):
     assert VERSIONS >= 10 * sys.getrecursionlimit()
-    make = (lambda: MemoryStorage()) if storage == "memory" else (lambda: FileStorage(str(tmp_path / "db")))
+    make = (lambda: MemoryStorage()) if storage == "memory" else (lambda: FileStorage(str(tmp_path / "db"), create=True))
     space = ObjectSpace(make())
     with space.new_database("d").new_transaction() as tr:
         tr.set_root_object("entity", _chain(VERSIONS))

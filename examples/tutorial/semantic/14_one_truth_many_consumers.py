@@ -320,7 +320,7 @@ finance rule    structural
 write refused: booked_dated
 """)
 
-# -- 14-one-truth-many-consumers.md, line 524 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 536 ----------------------------------------
 from proto_db.semantic.statements import in_force
 
 tr = db.new_transaction()
@@ -335,7 +335,7 @@ _expect("""
 {'ann': Decimal('3000'), 'bob': Decimal('8000')} | structural
 """)
 
-# -- 14-one-truth-many-consumers.md, line 554 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 566 ----------------------------------------
 [match] = operations.check_answerable(db, ["revenue"])["matches"]["revenue"]
 user = operations.describe(db, match["type_name"])
 revenue = next(a for a in user["attributes"] if a["name"] == "revenue")
@@ -348,7 +348,7 @@ erp.User | The total amount of the user's booked deals | ['sum', 'opportunities'
 booked | A deal that counts as revenue | ['and', ['==', ['attr', 'stage'], ['const', 'won']], ['not', ['is_missing', ['attr', 'close_date']]]]
 """)
 
-# -- 14-one-truth-many-consumers.md, line 582 ----------------------------------------
+# -- 14-one-truth-many-consumers.md, line 594 ----------------------------------------
 statements_before = len(semantic(db.new_transaction()).statements())
 db.run(lambda tr: semantic(tr).update(deals[3], stage="won", close_date=date(2026, 11, 30)),
        attribution={"agent": "bob"})

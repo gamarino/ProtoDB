@@ -57,7 +57,7 @@ class _Memory(_Harness):
 
 class _File(_Harness):
     def open(self):
-        return FileStorage(str(self.tmp_path / "space"), durability="none")
+        return FileStorage(str(self.tmp_path / "space"), durability="none", create=True)
 
     def header_version(self, storage, segment):
         storage.flush()

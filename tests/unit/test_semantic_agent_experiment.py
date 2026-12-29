@@ -68,7 +68,7 @@ def _refused(space_path: str) -> set:
     Fabrikam's two orders it is depends on the replay order, so the recomputation reads it."""
     from proto_db import FileStorage, ObjectSpace
     from proto_db.agent import operations
-    space = ObjectSpace(FileStorage(space_path), modules_mapping=queries.MAPPING)
+    space = ObjectSpace(FileStorage(space_path, create=True), modules_mapping=queries.MAPPING)
     try:
         db = space.open_database(queries.DATABASE)
         company = queries.company_cell(operations.list_entities(db, queries.COMPANY))
@@ -227,7 +227,7 @@ def test_the_customer_closest_to_its_limit_is_named_by_its_cell(world):
     from proto_db.semantic import semantic
     expected, _ = _independent_answers(world["refused"])
     _, name = expected["q02"]
-    space = ObjectSpace(FileStorage(world["space"]), modules_mapping=queries.MAPPING)
+    space = ObjectSpace(FileStorage(world["space"], create=True), modules_mapping=queries.MAPPING)
     try:
         tr = space.open_database(queries.DATABASE).new_transaction()
         try:
@@ -243,7 +243,7 @@ def ground_rows(world, query_name, **parts):
     (``limit=None`` removes the limit)."""
     from proto_db import FileStorage, ObjectSpace
     from proto_db.agent import operations
-    space = ObjectSpace(FileStorage(world["space"]), modules_mapping=queries.MAPPING)
+    space = ObjectSpace(FileStorage(world["space"], create=True), modules_mapping=queries.MAPPING)
     try:
         db = space.open_database(queries.DATABASE)
         tree = {**queries.QUESTIONS[query_name](experiment.starting_cells(db)), **parts}
@@ -590,7 +590,7 @@ def test_the_server_logs_one_line_per_tool_call(world, tmp_path):
     from proto_db import FileStorage, ObjectSpace
     from proto_db.agent import mcp_server
     log = str(tmp_path / "usage.jsonl")
-    space = ObjectSpace(FileStorage(world["space"]), modules_mapping=queries.MAPPING)
+    space = ObjectSpace(FileStorage(world["space"], create=True), modules_mapping=queries.MAPPING)
     try:
         server = mcp_server.build_server(space.open_database(queries.DATABASE), usage_log=log)
         import asyncio

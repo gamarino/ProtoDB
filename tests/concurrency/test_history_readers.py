@@ -147,7 +147,7 @@ def _workload(dbs_w, dbs_r, base: int, extra_check=None, tokens: CommitTokens = 
 
 @pytest.mark.parametrize("cache", [0, 16], ids=["reload-only, no shared cache", "evicting shared cache of 16"])
 def test_readers_walk_history_while_writers_commit(tmp_path, cache):
-    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="none"), atom_cache_entries=cache)
+    space = ObjectSpace(FileStorage(str(tmp_path / "s"), durability="none", create=True), atom_cache_entries=cache)
     try:
         db = space.new_database("db")
         db.run(_setup)

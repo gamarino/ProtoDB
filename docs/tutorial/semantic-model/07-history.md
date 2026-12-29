@@ -10,7 +10,8 @@ Every commit is a version of the whole database, and old versions stay readable 
 [complete tutorial](../06-time.md)). For a semantic database, a version holds more than data: it holds the
 catalog and the module list of its moment. A semantic session over an old version reads that version's
 entities **through that version's model**, so an [as-of read](glossary.md#as-of-read) is never old data read
-through today's rules.
+through today's declarations. (Code written in Python, a method or a computed attribute given as a function, runs
+as it is today: "What this does not do" says so.)
 
 ## A history with a model change in it
 
@@ -157,9 +158,9 @@ have meant it.
 
 ## Reading a version again later
 
-`version()` names the version a session read, as a number and a reference (text) that `Database.snapshot_at`
-accepts as it is. Stored with a report, it lets anyone reread exactly what the report read. A session over a
-snapshot is read-only:
+`version()` names the version a session read, as a number and a reference (text) that `Database.snapshot_at` takes as
+it is. Stored with a report, it lets anyone reread exactly what the report read. A session over a snapshot is
+read-only:
 
 ```python
 tr = db.new_transaction()
@@ -219,28 +220,30 @@ now: 0.9 | the export says: 0.5
 the kept report checks: True
 ```
 
+<!-- glossary-ok: definition -->
 ## A series across a change of definition
 
 As-of reads answer each point of a trend on its own terms: the forecast of January under January's model, the
-forecast of March under March's. That is exactly right for one point, and it is the trap of a series. When the
-definition changes between two points, the chart jumps with no change in the business, and nothing in either answer
-says so: each one is true of its own version. The obvious defence is to compare the definitions by hand before
-plotting, which every consumer has to remember, and none does on the day it matters.
+forecast of March under March's. That is exactly right for one point, and it is the trap of a series. When the way a
+figure is computed changes between two points, the chart jumps with no change in the business, and nothing in either
+answer says so: each one is true of its own version. The obvious defence is to compare the model's declarations by
+hand before plotting, which every consumer has to remember, and none does on the day it matters.
 
 A query can say which version its series started at. The tree takes `since`, the `ref` an earlier answer gave (or a
 version number from the history), no later than the version it reads. The answer then carries one
-`definition_changed` caveat for every element the query reads whose definition differs between the catalog at
-`since` and the catalog it reads: every field the catalog states about it (what it is, its expression, meaning,
-unit, values, default, target and cardinality, its qualified definitions...) but its presentation (label, help,
-synonyms, examples, form layout), its governance (who may read it, whether writes are checked) and its names. "Reads" means what the answer depends on, not only the names in the tree: a sum of a computed
-attribute also reads the attributes inside its expression, as rule caveats do (chapter 10), and a `via` origin reads
-its roles. The caveat lists the fields that changed and the statements that changed them, with their author and reason (statements are chapter 9's
-subject; here one person records a definition and later replaces it). Pass the first point's version to every point,
-and the point after the change says why it is not comparable with the ones before it.
+`definition_changed` caveat for every element the query reads whose declaration differs between the catalog at
+`since` and the catalog it reads: every field the catalog states about it (what it is, its expression, meaning, unit,
+values, default, target and cardinality, the meanings stated for one business scope...) but its presentation (label,
+help, synonyms, examples, form layout), its governance (who may read it, whether writes are checked) and its names.
+"Reads" means what the answer depends on, not only the names in the tree: a sum of a computed attribute also reads
+the attributes inside its expression, as rule caveats do (chapter 10), and a `via` origin reads its roles. The caveat
+lists the fields that changed and the recorded changes behind them, with their author and reason (chapter 9 teaches
+those records; here one person states how the forecast is computed and later changes it). Pass the first point's
+version to every point, and the point after the change says why it is not comparable with the ones before it.
 
 The sales team keeps its forecast as a [defined concept](glossary.md#defined_concept): the open deals of each user.
 In March the sales director decides that a won deal stays in the forecast, so that it does not drop on the day a deal
-closes, and Carla replaces the definition:
+closes, and Carla changes the forecast's formula:
 
 ```python
 from proto_db.semantic.statements import in_force
@@ -291,9 +294,9 @@ March      20000 | erp.User.forecast changed: ['expression']
 April      22000 | erp.User.forecast changed: ['expression']
 ```
 
-March jumps by 8000 while the business did nothing: the deal won in February was already in the company's books.
-The caveat is on the point, so the chart can say so. Its statements say who changed the definition, at which
-version and why:
+March jumps by 8000 while the business did nothing: the deal won in February was already in the company's books. The
+caveat is on the point, so the chart can say so. Its `statements` say who changed the formula, at which version and
+why:
 
 ```python
 march = semantic(as_of(months["March"])).query({**FORECAST, "since": first})
@@ -312,16 +315,44 @@ since version 10 read at version 12 | paths ['/aggregate/1']
   v12 replaced by carla: the sales director: a won deal stays in the forecast, so it does not drop when a deal closes
 ```
 
-The caveat comes from the model, not from the numbers: a definition that changed and left a point unchanged is still
-flagged, and a jump with no change of definition (a large deal) carries none. A definition changed by installing a
-module is caught the same way (a new expression, meaning, unit or default; for a computed attribute written in Python,
-whose code the catalog does not hold, the change of the modules that contributed it), with an empty `statements`
-list, since no statement explains it. The meaning of a single value (a `value_meaning` note, chapter 9) is a note,
-not part of the element's definition, and is not compared. The agent interface
-takes the same key and gives the same caveat, screened like a rule caveat (chapter 15), and `since` must be a version
-in the history of the version read: a later one, or one of another database, is refused with
-`ProtoValidationError`. To restate the whole series under one definition instead, query every point at the current
-version.
+The caveat comes from the model, not from the numbers: a formula that changed and left a point unchanged is still
+flagged, and a jump with no change of formula (a large deal) carries none. A declaration changed by installing a
+module is caught the same way (a new expression, meaning, unit or default; for a computed attribute written in
+Python, whose code the catalog does not hold, the change of the modules that contributed it), with an empty
+`statements` list, because no recorded change explains it. The meaning of a single value (`value_meaning`, chapter 9)
+is not part of the element's declaration, and is not compared. The agent interface takes the same key and gives the
+same caveat, screened like a rule caveat (chapter 15), and `since` must be a version in the history of the version
+read: a later one, or one of another database, is refused with `ProtoValidationError`. To restate the whole series
+under one formula instead, query every point at the current version.
+
+## What this does not do
+
+- **A version says when the database learned a fact, not when it happened.** A history entry's `committed_at`
+  is the time of the commit, in UTC. A deal recorded a week late is a week late in the history; a fact that holds in
+  the world from a date of its own is declared on the type, and chapter 13a shows how. There is no read by date
+  either: "the database at the end of March" is the newest entry of `history()` whose `committed_at` is at or before
+  that moment (chapter 6 of the complete tutorial).
+- **The modules of then run today's code.** A version records its module names and its catalog, not the code. An
+  as-of read resolves with the modules that were installed then, as imported by this process: if the code of
+  `erp_crm` changes later, version 7's label is computed by the new code. The database does not version a
+  module's code: a report that must reproduce an old behaviour needs the code of its time. Keep a formula a
+  report must reproduce in the expression language, which the catalog stores, and record the code's release with
+  the report.
+- **A version fixes the data, not the date a relation follows.** A role that follows the record in force at a
+  date (chapter 13a) reads, when no date is given, at the current date of the process's clock (UTC). Reread on
+  another day, the same version can answer differently. A report that must be reread gives its date.
+- **The past is not corrected.** A session over a snapshot is read-only. A wrong value at version 5 stays at
+  version 5; the correction is a new commit, and both remain readable.
+- **When the model learned a term is found by reading every version.** An installation is not a recorded change
+  of meaning with an author and a reason (that record is chapter 9's), so "since when" in this chapter opens the
+  catalog of each version in turn, and its cost grows with the history.
+- **A version's `ref` is a name, not a credential or a signature.** Any process of the space that holds one opens
+  that version, and the reference carries no proof of who stored it with a report. `Database.snapshot_at` checks
+  that it names a version of this database, as a guard against mistakes: never hand one to a party that must not
+  read every version of the database. Give such a party the report's rows and its version number instead.
+- **History is kept whole, and it grows.** Every version stays, and nothing prunes or erases one, so the space grows
+  with every commit (by what changed; chapter 2 of the complete tutorial measures it). Backups and their restore
+  are chapter 7 of the complete tutorial.
 
 ## Exercises
 

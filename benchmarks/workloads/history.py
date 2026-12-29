@@ -45,7 +45,7 @@ class _History:
     def __init__(self, path: str, entities: int, customers: int, depth: int, batch: int):
         from proto_db import EqualityIndex, FileStorage, ObjectSpace
         self.path, self.entities, self.customers, self.depth = path, entities, customers, depth
-        space = ObjectSpace(FileStorage(path, durability="none"), query_cache_bytes=0)
+        space = ObjectSpace(FileStorage(path, durability="none", create=True), query_cache_bytes=0)
         db = space.new_database("h")
 
         def init(tr):
@@ -68,8 +68,8 @@ class _History:
         self.build_s = time.perf_counter() - t0
         space.close()
         # two spaces over the same files: warm (default atom cache) and uncached (no atom cache)
-        self.warm = ObjectSpace(FileStorage(path, durability="none"), query_cache_bytes=0)
-        self.cold = ObjectSpace(FileStorage(path, durability="none"), query_cache_bytes=0, atom_cache_entries=0)
+        self.warm = ObjectSpace(FileStorage(path, durability="none", create=True), query_cache_bytes=0)
+        self.cold = ObjectSpace(FileStorage(path, durability="none", create=True), query_cache_bytes=0, atom_cache_entries=0)
         self.warm_db, self.cold_db = self.warm.open_database("h"), self.cold.open_database("h")
 
     def query(self, db, customer: int) -> tuple:

@@ -123,6 +123,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New refusal codes: `budget.exceeded`, `budget.request_too_large`, `budget.rate_exceeded`, `store.read_only`. The
     prefix `budget.` is no longer reserved.
 
+### Fixed
+
+- `durability="flush"` no longer risks the whole space on a power loss (decision D127). It forced the root and not
+  the records the root named, so after a power loss the surviving root could name records the disk never kept, and
+  every version refused to open. It now forces the segment data and the new root file before the rename, and leaves
+  only the rename unforced: a power loss can lose the latest commits, and the space opens at the commit before them.
+  It still costs two syncs per commit. `"fsync"` and `"none"` are unchanged.
+- Accepting a `change_type` (or another migration that converts records) recomputes the maintained aggregates over
+  the converted type (decision D128). A conversion that changed the values (grams to kilograms) left every
+  maintained total over the field summed from the old values, the backfill included, and later deltas moved it in
+  the new unit. The accepting commit now computes each such aggregate from its members under the new composition and
+  writes the owners whose total changed, reading them through the transaction, so a concurrent change conflicts and
+  the retry recomputes.
+- **Changed:** `FileStorage(path)` refuses a path that holds no space (decision D129). A missing directory, or a
+  directory without `space.root` (a mistyped path, an unrelated directory, a copy that lost its root file), opened
+  silently as an empty space, while `verify` refused it. It now raises `ProtoValidationError` naming the path and
+  the way out, and creates nothing; `FileStorage(path, create=True)` opens the space or starts a new one there, as
+  the constructor did before. Code that relied on the constructor to create a space must pass `create=True`.
+  `FileStorage.open_existing` is now the same as the default open.
+- A query that names an attribute two conflicting defined concepts define is refused naming the conflict (decision
+  D130): the refusal said only that the type declares no such attribute. It now names the conflicting statements and
+  the ways out (replace one with a reason, or retract one), the error carries `conflicting_concept`, and
+  `check_query` reports it as a `not_computed` error.
+- A query without a date that reads a type through a role bound by lineage carries `valid_time_now` for it, not
+  `valid_time_unrestricted` (decision D131, amending D111): that hop reads the record in force now, not every period.
+- A `near[]` query that a vector index on its path cannot answer is refused naming the index and the mismatch (its
+  dimension or metric against the query's), not with the advice to add a vector index; a query vector of zeros under
+  the cosine metric is refused with `ProtoValidationError` (decision D132). Stored vectors of zeros are unchanged.
+- The planner no longer puts a `Sort` above an index read that is already in the order asked for (decision D133):
+  `where(F.amount >= 9000).order_by(F.amount)` is now `IndexRange`, not `Sort <- IndexRange`, and a `take` over it
+  stops early. It applies to an ascending order on the key of the range index that answers any operator but `in`,
+  under any residual filters; the rows, ties included, are those the sort gave.
+- A maintained aggregate whose term or `where` reads beyond its member is refused at composition (decision D126). Such an aggregate,
+  for instance `Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`,
+  was accepted, and a change of the related entity, which is not a change of any member, left its stored total
+  stale, while the same aggregate unmaintained saw the change. Composition now refuses a path through a role bound
+  by identity or by lineage, and an aggregate or a `via` evaluated on the member, directly or through computed
+  attributes, naming the path and the two ways out (keep the value on the member, or `maintained=False`). A
+  version-bound role is still read through: the version it holds never changes. This replaces D111's note that such
+  an aggregate through a lineage role was not refused. No stored data changes; a model that declared one no longer
+  installs. The semantic tutorial's chapter 3 shows the refusal (`examples/tutorial/erp_customer_pipeline.py`).
+
+### Documentation
+
+- The semantic model tutorial's limits, after the second review round: every page says that structural rules are
+  checked on writes through the semantic session (chapter 4 shows a raw write getting past them, and how to find and
+  repair it); and the limits now state the absence of erasure of personal data, that an entity's `__key__` is not a
+  uniqueness rule (with a recipe that holds under concurrency), that installed modules cannot change their
+  declarations, and that a lineage role read without a date uses the process's clock. (The limit that a
+  `change_type` leaves a maintained aggregate over the field stale was then removed by its fix, D128.)
+- A third guard, `tests/docs/test_semantic_glossary.py`: the semantic tutorial's glossary is in order, and no chapter
+  uses one of its terms before the chapter that teaches it (the complete tutorial's guard, adapted to a
+  heading-per-term glossary). The chapters it flagged were reworded, and nine entries now name the earlier chapter
+  that really teaches them (entity, relation, computed attribute, provenance, cardinality, handle, version, query
+  tree, aggregate).
+- A second learner review round, of the complete tutorial's chapters 6 to 11, the queries tutorial and the semantic
+  tutorial's "What this does not do" sections, by four reviewers played by agents (two newcomers, two experts), is
+  kept verbatim in `docs/tutorial/reviews/2026-12-second-round.md` with the disposition of each of its 490 findings.
+  Checking them against the code corrected the tutorials in many places, among them: structural rules are checked on
+  writes through the semantic session, not on a raw `tr.set_mutable`; a directory without `space.root` opens as an
+  empty space; `flush` after a power loss can leave a space unopenable; the module load order rule; queries do not
+  see inherited values; installed modules cannot change their declarations; a vector search conflicts with every
+  concurrent write to its collection; a linearizable read is no guard for check-then-act; and several statements of
+  the queries tutorial about absent values, ranges, plans and what a query declares. Library behaviours that
+  surprised the readers are listed in the review record and stated in the chapters' limits; no library code changed.
+  `docs/source/query-planner.rst` no longer says a vector search raises when the built-in index could restrict it.
+- The tutorials' ERP enforces its deal stages. `examples/tutorial/erp_model.py` declares `stage` with the named,
+  enforced enumeration `erp.Stage`, so a misspelt stage is refused at the write instead of being stored and counted
+  in a pipeline. The chapters that discussed stages show the refusal: the complete tutorial's chapter 3 and the
+  semantic tutorial's chapters 0, 1, 2a, 8, 13, 14a and 15 (an `undeclared_value` finding over the stages is now an
+  error, and a query that can never match is refused). A membership's `role` stays an unnamed `Enum`, the tutorials'
+  example of a list that is only described.
+- The tutorials are rewritten as an immersion for a reader new to the subject, after the protoBaseST tutorials'
+  example (design: `docs/superpowers/specs/2026-12-29-tutorial-immersion-design.md`). Chapters 1 to 10 of the
+  complete tutorial now share one shape: the problem in the running ERP, the idea in plain words before its name, a
+  simple, a realistic and an edge example, "ask the database", "the copy that drifts", exercises whose worked
+  solutions run, "what this does not do" and "what to take away". No example or figure was removed.
+- New pages: chapter 0, "The ideas, before the code" (eight ideas without code, each mapped to the chapter that runs
+  it); a glossary of the complete tutorial (every term, the chapter that teaches it and the nearest SQL or ORM idea);
+  "Coming from SQL" and "Coming from ZODB", which map another system's concepts to `proto_db`'s, with sources.
+- The queries tutorial's chapters each gain "The problem", exercises with solutions that run, and "What this does not
+  do"; its README a reader's path. The semantic model tutorial's chapters 0 to 14a gain "What this does not do" where
+  they lacked one, and its README groups the agent chapters under their own heading.
+- Two guards: `tests/docs/test_tutorial_structure.py` (the parts of each chapter, in order) and
+  `tests/docs/test_tutorial_glossary.py` (no chapter uses a term before the chapter that teaches it).
+- A learner review of chapters 0 to 5, by two reviewers played by agents (a SQL and ORM programmer, a ZODB
+  programmer), is kept verbatim in `docs/tutorial/reviews/2026-12-complete-tutorial.md` with what was done about
+  each of its 98 findings. Checking them against the code corrected the tutorial in places: the depth of an AVL tree
+  of 10,000 entries (14 to 18 levels), the rule for which values may be keys, who is refused in the conflict-unit
+  table (the later commit), the escalation of bulk writes to the whole collection, and a collection kept from an
+  older transaction and written back, which replaces what was committed meanwhile.
+- The tutorials no longer describe 2.0.0rc5 as the current release.
+
 ## [2.0.0rc6] - 2026-12-13
 
 ### Fixed

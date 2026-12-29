@@ -109,7 +109,10 @@ Declared value types (Task 22e)
 Maintained aggregates
     A ``computed_stored`` attribute's ``sum``/``count`` must read, on the members of its ``over`` role,
     only neutral declarations (fields, roles, computed attributes with an expression, other maintained
-    aggregates): a Python-only computed there is ``ProtoValidationError``.
+    aggregates): a Python-only computed there is ``ProtoValidationError``.  They read only what belongs to the
+    member, since only a change of the member moves them (D126): a path through an identity or lineage role, or an
+    aggregate or a ``via`` evaluated on the member, is ``ProtoValidationError`` too (a version-bound role is read
+    through, since the version it holds never changes).
 
 Generalization and enumerations (spec section 11, D84)
     ``abstract``, ``complete`` and ``disjoint_with`` are entity-level fields of a type's own (never inherited) and
@@ -1038,6 +1041,16 @@ def _check_aggregates(entities: Mapping) -> None:
             if found is not None:
                 raise _invalid(f"{where}: its terms are neutral all the way down, and it reads, through "
                                f"{' -> '.join(found[:-1])}, {found[-1]}, a Python-only computed attribute")
+            member = over["target"]
+            for operand in tree[2:]:
+                found = _beyond_member(entities, member, operand, set())
+                if found is not None:
+                    chain, reason = found
+                    reached = f", through {' -> '.join(chain)}," if chain else ""
+                    raise _invalid(f"{where}: it is moved only by changes of its members, and it reads{reached} "
+                                   f"{reason}; a change there would leave the stored value stale. Keep what "
+                                   f"it reads on {member!r} itself, or declare the aggregate maintained=False, "
+                                   f"computed at each read")
 
 
 def _declared(entity: Mapping, name: str):
@@ -1092,6 +1105,61 @@ def _python_only_read(entities: Mapping, type_name: str, tree, seen: set):
                 stack.extend((operand, member) for operand in node[2:])
         elif op not in ("const", "root", "via", "cell", "self"):
             stack.extend((child, owner) for child in node[1:] if isinstance(child, list))
+    return None
+
+
+_AGGREGATE_OPS = frozenset({"sum", "count", "min", "max", "avg"})
+
+
+def _beyond_member(entities: Mapping, owner: str, tree, seen: set):
+    """What the term or ``where`` ``tree`` of a maintained aggregate reads beyond the member it is evaluated on
+    (of type ``owner``), as ``(chain, reason)``, or ``None`` (D126).  The member's own fields, roles (their
+    handles), maintained aggregates and period are part of it, so a change of any of them is a change of the
+    member, which moves the aggregate; so is what a version-bound role holds (a version never changes; rebinding
+    the role changes the member).  A path through an identity role, an aggregate or a ``via`` reads other
+    entities, whose changes move nothing.  ``chain`` names the computed attributes followed to get there."""
+    stack = [(tree, owner, ())]
+    while stack:
+        node, here, chain = stack.pop()
+        op = node[0]
+        if op == "attr":
+            found = _path_beyond(entities, here, list(node[1:]), seen)
+            if found is not None:
+                if isinstance(found, tuple):
+                    return [*chain, *found[0]], found[1]
+                return list(chain), found
+        elif op in _AGGREGATE_OPS or op == "via":
+            over = node[1] if op in _AGGREGATE_OPS else node
+            what = (f"the role {over!r}" if isinstance(over, str) else
+                    "via " + ".".join(str(step if isinstance(step, str) else step[0]) for step in over[1:]))
+            return list(chain), f"the members of {what} of {here!r} (an aggregate over other entities)"
+        else:
+            stack.extend((child, here, chain) for child in node[1:] if isinstance(child, list))
+    return None
+
+
+def _path_beyond(entities: Mapping, owner: str, path: list, seen: set):
+    """For :func:`_beyond_member`: the reason the path ``path`` read on an element of ``owner`` reads beyond
+    it, a ``(chain, reason)`` when the reason is inside a computed attribute it follows, or ``None``."""
+    for position, step in enumerate(path):
+        element = _declared(entities.get(owner, {}), step)
+        if element is None:
+            return None
+        last = position == len(path) - 1
+        if element.get("kind") == "computed" and "expression" in element:
+            if not last:
+                return f"{'.'.join(path)!r}, a path through the computed attribute {owner!r}.{step}"
+            if (owner, step) in seen:
+                return None
+            seen.add((owner, step))
+            found = _beyond_member(entities, owner, element["expression"]["ast"], seen)
+            return None if found is None else ([f"{owner!r}.{step}", *found[0]], found[1])
+        if "target" not in element or last:
+            return None
+        if element.get("binding") != "version":
+            return (f"{'.'.join(path)!r}, which reads through the role {step!r} of {owner!r} into "
+                    f"{element['target']!r}")
+        owner = element["target"]           # a version-bound role: the version held never changes
     return None
 
 

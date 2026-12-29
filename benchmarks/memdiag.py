@@ -71,7 +71,7 @@ proto = ProtoInventory(os.path.join(WORK, "protodb"))
 if ATOMS is not None:  # same storage, a space with a different atom cache size (public parameter)
     from proto_db import FileStorage, ObjectSpace
     proto.space.close() if hasattr(proto.space, "close") else None
-    proto.space = ObjectSpace(FileStorage(os.path.join(WORK, "protodb"), durability="fsync"), atom_cache_entries=ATOMS)
+    proto.space = ObjectSpace(FileStorage(os.path.join(WORK, "protodb"), durability="fsync", create=True), atom_cache_entries=ATOMS)
 sql = None if NO_SQL else SqlInventory(os.path.join(WORK, "inventory.sqlite"))
 proto.create()
 if sql:

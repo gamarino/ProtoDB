@@ -82,7 +82,7 @@ def _plain_workload(directory) -> str:
         return state["clock"]
 
     with mock.patch("uuid.uuid4", uuid4), mock.patch("proto_db.transactions._utc_now", now):
-        space = ObjectSpace(FileStorage(str(directory)))
+        space = ObjectSpace(FileStorage(str(directory), create=True))
         db = space.new_database("db")
 
         def fill(tx):

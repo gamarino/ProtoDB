@@ -305,6 +305,33 @@ class VectorIndex(Index):
         return (query.metric is None or query.metric == self.metric) and \
             canonical_vector(query.vector, self.dim) is not None
 
+    def unsupported_reason(self, term: Term):
+        """Why ``term``, a ``near[]`` on this key, is not answered: another metric, another dimension, or numbers
+        whose squared norm is not finite (D132); ``None`` for another term."""
+        if not self._on_key(term) or term.op != NEAR:
+            return None
+        query, where = term.value, f"the vector index {self.name!r} on {self.key_spec.describe()}"
+        if query.metric is not None and query.metric != self.metric:
+            return f"{where} measures {self.metric!r}, and the query asks for {query.metric!r}"
+        if len(query.vector) != self.dim:
+            return f"{where} holds vectors of dimension {self.dim}, and the query vector has {len(query.vector)} numbers"
+        if canonical_vector(query.vector, self.dim) is None:
+            return f"{where} cannot score the query vector: the sum of the squares of its numbers is not finite"
+        return None
+
+    def check_term(self, term: Term) -> None:
+        """A ``near[]`` on this key whose vector is all zeros, under the cosine metric (the query's or the index's),
+        is refused (D132): a vector of zeros has no direction, so its cosine similarity with every vector is
+        undefined, and an answer would be an arbitrary tie."""
+        if not self._on_key(term) or term.op != NEAR:
+            return
+        query = term.value
+        if (query.metric or self.metric) == "cosine" and not any(query.vector):
+            raise ProtoValidationError(
+                f"The query vector of the 'near[]' term on {self.key_spec.describe()} is all zeros: a vector of zeros "
+                f"has no direction, so it is equally (un)similar to every vector under the cosine metric of the "
+                f"index {self.name!r}, and no answer would mean anything; give a non-zero vector")
+
     def supports_filtered(self, term: Term) -> bool:
         """Every supported term can be restricted to a residual predicate (ruling R27)."""
         return self.supports(term)

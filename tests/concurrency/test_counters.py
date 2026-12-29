@@ -42,7 +42,7 @@ def space(request, tmp_path):
     else:
         # "flush" keeps 6 400 commits within the time budget; durability modes are
         # covered by the crash suite, this suite is about interleavings.
-        storage = FileStorage(str(tmp_path / "space"), durability="flush")
+        storage = FileStorage(str(tmp_path / "space"), durability="flush", create=True)
     s = ObjectSpace(storage)
     yield s
     s.close()
@@ -163,7 +163,7 @@ FSYNC_PER_THREAD = 50
 
 def test_plain_int_counter_with_fsync_durability(tmp_path, request):
     """A smaller counter on FileStorage's default durability (``"fsync"``): exactly 8 x 50."""
-    space = ObjectSpace(FileStorage(str(tmp_path / "space")))
+    space = ObjectSpace(FileStorage(str(tmp_path / "space"), create=True))
     try:
         assert space.storage.durability == "fsync"
         db = space.new_database("db")

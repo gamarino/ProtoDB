@@ -220,7 +220,7 @@ def build(space_path: str) -> None:
     """Create the space at ``space_path`` (a ``FileStorage`` directory) with the database ``erp``: the two
     modules installed, the data in one commit (every order with its lines), then the accepted statements of
     :data:`STATEMENTS` in one commit attributed to :data:`GLOSSARY`."""
-    space = ObjectSpace(FileStorage(space_path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(space_path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database(DATABASE)
         for name in MAPPING:

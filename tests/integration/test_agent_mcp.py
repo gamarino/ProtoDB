@@ -52,7 +52,7 @@ async def _session_calls(path: str):
 
 def test_mcp_server_lists_the_tools_and_answers_describe(tmp_path):
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("acme")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -130,7 +130,7 @@ def test_both_modes_present_the_same_server_to_the_agent(tmp_path):
     """The control arm is told nothing about its arm (Task 12A ruling): the server's name, its instructions and
     every tool's name, description and input schema are the same in catalog and raw mode."""
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         space.new_database("acme").run(lambda tr: tr.install_module("acme_sales"))
     finally:
@@ -154,7 +154,7 @@ def test_the_operators_log_never_reaches_the_servers_stderr(tmp_path, log):
     """Final review M4: the operator's log ('proto_db.agent', which keeps original messages) goes nowhere by
     default and to the file ``--log`` names; never to the server's stderr, which the MCP client collects."""
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("acme")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -190,7 +190,7 @@ def test_a_parameterised_verified_query_over_stdio(tmp_path):
     from tests.support.semantic_statements import accepted
     from tests.unit.test_agent_operations import _load
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("acme")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -224,7 +224,7 @@ def test_a_verified_query_whose_parameter_matches_nothing_answers_a_decimal_over
     from tests.support.semantic_statements import accepted
     from tests.unit.test_agent_operations import _load
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("acme")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -265,7 +265,7 @@ async def _calls_around_an_install(path: str, install, *extra: str) -> list:
 def _space_with_orders(tmp_path) -> str:
     from tests.unit.test_agent_operations import _load
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("acme")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -278,7 +278,7 @@ def _space_with_orders(tmp_path) -> str:
 def _installer(path: str):
     """Install ``acme_delivery`` through a second handle on the space, as the application's process would."""
     def install():
-        app = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+        app = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
         try:
             app.open_database("acme").run(lambda tr: tr.install_module("acme_delivery"),
                                           attribution={"agent": "crm-app"})
@@ -329,7 +329,7 @@ def test_history_and_describe_as_of_over_stdio(tmp_path):
     keeps its status and attribution and loses its content; describe reads the model as of a statement's version."""
     from tests.support.semantic_statements import MEANING
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("acme")
         db.run(lambda tr: tr.install_module("acme_sales"))
@@ -382,7 +382,7 @@ def test_trust_and_grounding_over_stdio(tmp_path):
     from tests.support.semantic_statements import accepted
     from tests.unit.test_agent_operations import _load
     path = str(tmp_path / "space")
-    space = ObjectSpace(FileStorage(path), modules_mapping=MAPPING)
+    space = ObjectSpace(FileStorage(path, create=True), modules_mapping=MAPPING)
     try:
         db = space.new_database("acme")
         db.run(lambda tr: tr.install_module("acme_sales"))

@@ -44,7 +44,7 @@ PLAIN = {**MAPPING, "reg8_base": "tests.unit.registry_modules.reg8_base"}
 
 
 def _space(path=None, mapping=MAPPING):
-    storage = FileStorage(str(path)) if path is not None else MemoryStorage()
+    storage = FileStorage(str(path), create=True) if path is not None else MemoryStorage()
     return ObjectSpace(storage, modules_mapping=mapping)
 
 
@@ -162,7 +162,7 @@ import sys
 from proto_db.storage.file import FileStorage
 from proto_db.transactions import ObjectSpace
 from tests.unit.semantic_modules import RC4_MAPPING
-space = ObjectSpace(FileStorage(sys.argv[1]), modules_mapping=RC4_MAPPING)
+space = ObjectSpace(FileStorage(sys.argv[1], create=True), modules_mapping=RC4_MAPPING)
 db = space.new_database("db")
 def write(tr):
     tr.install_module("acme_sales")
@@ -1063,7 +1063,7 @@ def _cluster_roots(path) -> dict:
 
 def _node_space(path, root):
     node = _NodeRoot(root)
-    return ObjectSpace(FileStorage(str(path)), modules_mapping=MAPPING, coordinator=node), node
+    return ObjectSpace(FileStorage(str(path), create=True), modules_mapping=MAPPING, coordinator=node), node
 
 
 L1 = ("base", "acme_sales")

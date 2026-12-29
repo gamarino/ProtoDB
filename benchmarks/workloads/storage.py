@@ -32,7 +32,7 @@ def cold_open(ctx, p):
     from proto_db import EqualityIndex, FileStorage, ObjectSpace, RangeIndex
     rows = records(p["n"])
     path = ctx.tempdir("cold")
-    space = ObjectSpace(FileStorage(path, durability="none"))
+    space = ObjectSpace(FileStorage(path, durability="none", create=True))
     db = space.new_database("bench")
     with db.new_transaction() as tr:
         coll = tr.new_dictionary().add_index(EqualityIndex("by_code", "code")) \
@@ -50,7 +50,7 @@ def cold_open(ctx, p):
     probe = rows[len(rows) // 2]
 
     def open_first_read():
-        sp = ObjectSpace(FileStorage(path, durability="none"))
+        sp = ObjectSpace(FileStorage(path, durability="none", create=True))
         tr = sp.open_database("bench").new_transaction()
         rec = tr.get_root_object("rows").get_at(probe["id"])
         ok = rec.code == probe["code"] and tr.get_root_object("n") == p["commits"]
@@ -73,7 +73,7 @@ def cold_open(ctx, p):
     rng = random.Random(61)
     keys = [rng.randrange(len(rows)) for _ in range(p["lookups"])]
     for _ in range(ctx.repeat):
-        storage = FileStorage(path, durability="none")
+        storage = FileStorage(path, durability="none", create=True)
         sp = ObjectSpace(storage)
         for label in ("cold walk", "warm walk"):
             before = storage.cache_stats()
@@ -86,7 +86,7 @@ def cold_open(ctx, p):
 
     # timed separately, so the cache accounting above is not inside the timed region
     def setup_cold():
-        return ObjectSpace(FileStorage(path, durability="none"))
+        return ObjectSpace(FileStorage(path, durability="none", create=True))
 
     def timed_walk(sp):
         res = walk(sp)
@@ -95,7 +95,7 @@ def cold_open(ctx, p):
 
     samples, got = measure(timed_walk, ctx.repeat, 0, setup=setup_cold, expect=expected)
     result.add_timing("cold walk (new storage instance)", samples, per=len(rows))
-    sp = ObjectSpace(FileStorage(path, durability="none"))
+    sp = ObjectSpace(FileStorage(path, durability="none", create=True))
     walk(sp)
     samples, got_w = measure(lambda: walk(sp), ctx.repeat, 0, expect=expected)
     result.add_timing("warm walk (new transaction, warm page cache)", samples, per=len(rows))

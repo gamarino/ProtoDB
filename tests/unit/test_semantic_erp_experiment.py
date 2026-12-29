@@ -53,7 +53,7 @@ def ground_truths(db) -> dict:
 def truths_of(path) -> dict:
     """Build the ERP at ``path`` and return its ground truths."""
     erp_experiment.build(str(path))
-    space = ObjectSpace(FileStorage(str(path)), modules_mapping=erp_experiment.MAPPING)
+    space = ObjectSpace(FileStorage(str(path), create=True), modules_mapping=erp_experiment.MAPPING)
     try:
         return ground_truths(space.open_database(erp_experiment.DATABASE))
     finally:

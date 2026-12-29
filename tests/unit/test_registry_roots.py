@@ -380,7 +380,7 @@ def test_registry_records_use_the_registry_feature():
 
 
 def test_a_space_with_an_install_writes_format_5_and_reopens(tmp_path):
-    space = _space(FileStorage(str(tmp_path / "s")))
+    space = _space(FileStorage(str(tmp_path / "s"), create=True))
     db = space.new_database("db")
     db.run(lambda tr: tr.set_root_object("x", 1))
     # Every root is version 7 (R63, Task 14); the install's records need format 5 segments.
@@ -388,7 +388,7 @@ def test_a_space_with_an_install_writes_format_5_and_reopens(tmp_path):
     db.run(lambda tr: tr.install_module("reg7_crm"))
     assert space.storage.read_root().version == 7 and space.storage.written_version == 5
     space.close()
-    space = _space(FileStorage(str(tmp_path / "s")))
+    space = _space(FileStorage(str(tmp_path / "s"), create=True))
     try:
         db = space.open_database("db")
         assert _installed(db) == (BASE, "reg7_base", "reg7_contacts", "reg7_crm")
@@ -484,7 +484,7 @@ def test_an_import_whose_code_commits_never_deadlocks_a_commit_that_needs_the_mo
     step (the build made there signals it), so the scenario is exercised on every run; the joins
     only turn a regression into a failure instead of a hang."""
     path = str(tmp_path / "space")
-    space = _space(FileStorage(path))
+    space = _space(FileStorage(path, create=True))
     try:
         db = space.new_database("db")
         late = db.new_transaction()
@@ -518,7 +518,7 @@ def test_the_commit_imports_without_the_transaction_lock(tmp_path, monkeypatch, 
     it, use the transaction being committed: that read fails fast (the transaction is committing)
     instead of waiting for a lock the commit holds while it waits for the import."""
     path = str(tmp_path / "space")
-    space = _space(FileStorage(path))
+    space = _space(FileStorage(path, create=True))
     try:
         db = space.new_database("db")
         late = db.new_transaction()
@@ -564,11 +564,11 @@ def _open_listing(tmp_path, module_name):
     """A file-storage space whose database ``db`` lists ``module_name``, installed by another
     process, so this process has not imported it (final review C1)."""
     path = str(tmp_path / "space")
-    first = _space(FileStorage(path))
+    first = _space(FileStorage(path, create=True))
     first.new_database("db")
     first.close()
     _install_in_another_process(path, module_name)
-    space = _space(FileStorage(path))
+    space = _space(FileStorage(path, create=True))
     return space, space.open_database("db")
 
 
@@ -700,9 +700,9 @@ def test_install_module_imports_outside_the_transaction_lock(db, driver):
 def test_installs_from_two_file_storage_instances_over_one_directory_both_land(tmp_path):
     """Review M-2: two processes over one directory (the file lock is global): raw commits, no retry."""
     path = str(tmp_path / "space")
-    first_space = _space(FileStorage(path))
+    first_space = _space(FileStorage(path, create=True))
     first_space.new_database("db")
-    second_space = _space(FileStorage(path))
+    second_space = _space(FileStorage(path, create=True))
     try:
         first, second = (s.open_database("db").new_transaction() for s in (first_space, second_space))
         first.install_module("reg7_a")

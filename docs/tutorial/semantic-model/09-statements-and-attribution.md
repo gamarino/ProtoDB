@@ -14,7 +14,8 @@ on whose behalf, doing what, from what source. A **[statement](glossary.md#state
 about one element of the model (a definition, a synonym, an exception to a rule, a migration), which people
 [propose](glossary.md#propose), [accept](glossary.md#accept), [replace](glossary.md#replace) or
 [retract](glossary.md#retract), and which is never edited or deleted (principle [E1](glossary.md#e1-e6)). Every
-change of meaning in the rest of this tutorial, chapter 14's included, is one of them.
+change of meaning in the rest of this tutorial, chapter 14's included, is one of them. (An installed module is
+not: it records only which module declared what, chapter 5.)
 
 The design is the [evolving semantic model](../../superpowers/specs/2026-11-30-semantic-model-evolution-design.md),
 sections 4 and 5. The data is one deal, loaded by an import that declares where it came from:
@@ -94,14 +95,15 @@ hook.
 agent writing a proposal for a person. The two names are different facts, and a trail that kept one would lose
 the one a reviewer needs.
 
-**Who wrote a statement: a field, not a lookup.** A statement records the version its commit produced
-(`transaction`) and a copy of that commit's attribution (`attribution`), written by the engine at commit. So "who
-changed this meaning?" is a field read, `statement["attribution"]`, and every later chapter reads it that way. The
-copy cannot disagree with the commit: the writer declares the attribution once, for the commit, and the engine copies
-it into each statement the commit writes. (Two cases read `None`: a statement still pending in an open transaction,
-which has no commit yet, and a record written before the field existed, whose author is the attribution of its
-commit in `db.history()`.) The agent interface answers the same question for a subject with its `history` operation,
-`operations.history(db, subject)`, which chapter 15 shows from the tool server; a Python program may call it too.
+**Who wrote a statement: a field, not a lookup.** A statement records the version its commit produced (`transaction`)
+and a copy of that commit's attribution (`attribution`), written by the engine at commit. So "who changed this
+meaning?" is a field read, `statement["attribution"]`, and every later chapter reads it that way. The copy cannot
+disagree with the commit: the writer declares the attribution once, for the commit, and the engine copies it into
+each statement the commit writes. (Two cases read `None`: a statement still pending in an open transaction, which has
+no commit yet, and a record written before the field existed, whose author is the attribution of its commit in
+`db.history()`.) The agent interface answers the same question for a subject with its `history` operation,
+`operations.history(db, subject)`, which chapter 15 shows from an AI agent's server; a Python program may call it
+too.
 
 ## Six mechanisms or one
 
@@ -110,7 +112,7 @@ builds for each:
 
 | What is recorded | The obvious mechanism |
 |---|---|
-| a refinement of what a term means (a scope note, an example, a synonym) | a text field on the element, edited in place |
+| a refinement of what a term means (its scope, an example, a synonym) | a text field on the element, edited in place |
 | one customer is exempt from a rule | an `exceptions` list on the rule |
 | a field was renamed, a value moved | a migration script |
 | a team adds a field without a code release | a data-defined module |
@@ -293,9 +295,9 @@ back?" finds the retraction's reason.
 
 ## Qualifiers
 
-Sometimes a word has two correct meanings. "Revenue" of a retail unit is invoiced sales; of a projects unit it
-is recognised revenue. The obvious fixes are both wrong. Choosing one meaning makes the model false for half
-the company. Storing both in a free-text note lets a program, or an agent, pick whichever it reads first.
+Sometimes a word has two correct meanings. "Revenue" of a retail unit is invoiced sales; of a projects unit it is
+recognised revenue. The obvious fixes are both wrong. Choosing one meaning makes the model false for half the
+company. Storing both in a free-text comment lets a program, or an agent, pick whichever it reads first.
 
 A statement may carry **qualifiers**, a map that scopes where it holds. A read may pass the qualifiers that
 apply to it: the statements whose qualifiers are a subset of those given compose after the unqualified ones,
@@ -332,6 +334,7 @@ Output:
 ('The contract value of the sale, over its whole term', None)
 ```
 
+<!-- glossary-ok: note -->
 **What a qualifier scopes, and what it does not.** A qualifier scopes *words*: definitions, labels, notes, what
 `describe` and the verbalization say to a reader of that scope. It never changes what is stored or computed. A
 query has no qualified view: it reads the stored `amount` and evaluates every expression as the unqualified model
@@ -408,14 +411,14 @@ the agent's own attribution. Acceptance is outside its reach: the server always 
 started with (`agent`, `on_behalf_of`), so an agent using it cannot present itself as a person. A proposal
 changes nothing anyone reads until a person accepts it.
 
-**Who "the agent" is in these chapters.** From here to chapter 14 the samples write attributions such as
-`{"agent": "claude", "on_behalf_of": "ann"}`. That names an AI assistant, but the code that writes it is a Python
-program holding a transaction, which may do anything the API allows: propose, and also write notes (chapter 12) or
-declare migrations (chapter 11). An agent behind the tool server of [chapter 15](15-agent-over-the-model.md) has
-much less: its tools read, check and propose, and nothing else, whatever name its attribution carries. The
-boundary is the **tool surface**, not the name in the attribution. When these chapters say "an agent proposes", it
-is the proposal that matters; when they show "claude" doing more, it is a program acting in the assistant's name,
-and the acceptance policy below is what still stops it from accepting.
+**Who "the agent" is in these chapters.** From here to chapter 14 the samples write attributions such as `{"agent":
+"claude", "on_behalf_of": "ann"}`. That names an AI assistant, but the code that writes it is a Python program
+holding a transaction, which may do anything the API allows: propose, and also store values an entity's type does not
+declare (chapter 12) or declare migrations (chapter 11). An agent behind the server of [chapter
+15](15-agent-over-the-model.md) has much less: its tools read, check and propose, and nothing else, whatever name its
+attribution carries. The boundary is the **tool surface**, not the name in the attribution. When these chapters say
+"an agent proposes", it is the proposal that matters; when they show "claude" doing more, it is a program acting in
+the assistant's name, and the acceptance policy below is what still stops it from accepting.
 
 ```python
 from proto_db.agent import operations
@@ -496,8 +499,8 @@ refused: The verified query <id> needs the parameters ['number']; it declares {'
 refused: The parameter 'number' takes a value of the kind 'int'; the value given is not one
 ```
 
-[Chapter 15](15-agent-over-the-model.md) shows an agent listing the parameters and binding them over the tool
-server, and how it finds the verified question that matches the one it was asked.
+[Chapter 15](15-agent-over-the-model.md) shows an agent listing the parameters and binding them over its server, and
+how it finds the verified question that matches the one it was asked.
 
 `describe` also says in plain sentences what the roles and rules of a type state ("Each Opportunity has exactly
 one owner: a User."): the [verbalization](glossary.md#verbalization). Those sentences are derived from the catalog
@@ -575,6 +578,36 @@ projects  the wiki agrees: False | the model: The contract value of the sale, ov
 
 > The wiki was right on the day it was written, for a reader with no scope. It cannot say that it is now wrong
 > for both units, and it never will; the model says so the moment someone asks.
+
+## What this does not do
+
+- **It does not authenticate.** An attribution is what the writer declares: four text fields (`agent`,
+  `on_behalf_of`, `activity`, `source`), of which `agent` is required in any attribution given. The engine believes
+  it, and so does the acceptance policy ([D75](../../decisions.md), [semantic
+  evolution](../../source/semantic-evolution.rst)).
+- **It does not require attribution.** A commit without one is stored, and reads `None` in the history. Nothing
+  in the database refuses an unattributed write; an application that needs one on every commit checks it itself,
+  for example by opening every transaction through one function that refuses to start without an attribution.
+- **It attributes a commit, not a value.** Every value a commit writes has the commit's one author. Two authors
+  for two values of one entity take two commits.
+- **The acceptance policy is the process's, not the database's.** It is the `accept_policy` an `ObjectSpace` is
+  opened with, and another process may open the same database with another one. So a stricter policy is advisory: a
+  process opened with a permissive one accepts anything, a change of the model made as data included (chapter 12),
+  and no process can tell. Keep acceptances in the processes that hold the policy. It sees acceptances, replacements
+  and retractions only: `propose` and `withdraw` never reach it, so any writer may withdraw an open proposal. A
+  withdrawal is itself a statement with its writer's attribution, so `statements` lists who withdrew what; a regular
+  review of that list is the only check.
+- **A conflict is reported, not prevented.** Accepting a statement that disagrees with one in force at the same
+  specificity is not refused. `describe` names both under `conflicts` and applies neither, until a person resolves
+  it. For a `defined_concept` that means the attribute is gone: `describe` omits it, and a query that names it is
+  refused. The refusal says why: it names the conflicting statements and the two ways out, a replacement with a
+  reason or a retraction (decision D130), and `check_query` reports the same as a `not_computed` error. Read
+  `conflicts` after an acceptance, so that the first to learn of a conflict is not a query. Two acceptances at the same moment collide at commit, so one runs again and becomes the second
+  statement of a reported conflict, never a silent overwrite.
+- **A statement is not an RDF statement.** In RDF a statement is a triple. Here it is an attributed, versioned
+  record about one element of the model, with qualifiers, closer to a Wikidata statement or a nanopublication.
+- **A qualifier scopes words, never computation.** Queries read the unqualified model whoever asks, so a qualified
+  definition describes what a unit stores; it does not change any figure a query computes.
 
 ## Exercises
 

@@ -2096,9 +2096,10 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool, definiti
     return {**out, "caveats": caveats} if caveats else out
 
 
-#: The caveat kinds without a rule that :func:`_caveats` knows to pass (D83; a read of every period, D109); any other
+#: The caveat kinds without a rule that :func:`_caveats` knows to pass (D83; a read of every period, D109; a lineage
+#: hop read at the current date, D131); any other
 #: is dropped (fail closed).
-_RULELESS_CAVEATS = frozenset({"skipped_unknown", "valid_time_unrestricted"})
+_RULELESS_CAVEATS = frozenset({"skipped_unknown", "valid_time_unrestricted", "valid_time_now"})
 
 
 def _caveats(found, policy: "_Strictest", definitions=None) -> list:

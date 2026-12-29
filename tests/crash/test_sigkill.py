@@ -25,7 +25,7 @@ SEED = 20261101
 CHILD = textwrap.dedent("""
     import sys
     from proto_db.storage.file import FileStorage
-    s = FileStorage(sys.argv[1], segment_max_bytes=64 * 1024)
+    s = FileStorage(sys.argv[1], segment_max_bytes=64 * 1024, create=True)
     root = s.read_root()
     i = s.get_atom(root.pointer)["i"] if root else 0
     epoch = root.epoch if root else 0
@@ -38,7 +38,7 @@ CHILD = textwrap.dedent("""
 
 
 def read_counter(path):
-    s = FileStorage(path)
+    s = FileStorage(path, create=True)
     try:
         root = s.read_root()
         if root is None:

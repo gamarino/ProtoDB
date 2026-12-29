@@ -3,18 +3,16 @@
 Some of the most argued-about numbers in a business are not stored by anyone: they follow from other data. The
 expected value of a deal is its amount weighted by its chance of winning; a salesperson's pipeline is the total of
 their deals that are not lost. The obvious way to provide them is to compute them where they are needed: the
-dashboard multiplies, the report sums, the agent is told the formula in its prompt. That is chapter 0's drift
-story exactly, one definition and three copies of it. The other obvious way, a stored total that the application
-adds to and subtracts from, is a copy too: correct while every program that changes a deal remembers to update
-it.
+dashboard multiplies, the report sums, the agent is told the formula in its prompt. That is chapter 0's drift story
+exactly, one formula and three copies of it. The other obvious way, a stored total that the application adds to and
+subtracts from, is a copy too: correct while every program that changes a deal remembers to update it.
 
-The semantic model states such a value once, as part of the model. A
-**[`Computed`](glossary.md#computed-attribute)** attribute is an expression over the entity's own fields,
-evaluated when it is read. An **[`Aggregate`](glossary.md#aggregate)** sums or counts over a relation; a
-**[maintained](glossary.md#maintained-aggregate)** aggregate is stored on the entity and moved by every change of
-the relation, in the same transaction, by the database rather than by the application. Both are declared in the
-catalog as expressions of a small neutral language, so a program in another language reads, and evaluates, the
-same definitions.
+The semantic model states such a value once, as part of the model. A **[`Computed`](glossary.md#computed-attribute)**
+attribute is an expression over the entity's own fields, evaluated when it is read. An
+**[`Aggregate`](glossary.md#aggregate)** sums or counts over a relation; a
+**[maintained](glossary.md#maintained-aggregate)** aggregate is stored on the entity and moved by every change of the
+relation, in the same transaction, by the database rather than by the application. Both are declared in the catalog
+as expressions of a small neutral language, so a program in another language reads, and evaluates, the same formulas.
 
 The examples start from Ann's three deals, one of them lost; `show` prints her pipeline and the expected values of
 her deals after each change:
@@ -128,11 +126,39 @@ has; a non-maintained aggregate (`maintained=False`, the default) is computed by
 read instead. The terms of a maintained aggregate must be neutral all the way down: summing a Python-only
 computed attribute is refused when the model is composed.
 
+They must also be the member's own. The pipeline moves when a deal joins, leaves or changes, and only then.
+`examples/tutorial/erp_customer_pipeline.py` declares a user's pipeline with Globex,
+`Aggregate(over="opportunities", where="contact.company == 'Globex'", sum="amount", maintained=True)`: its condition
+reads the company of the deal's contact, a person. If Pat moved to another company, no deal would change, so nothing
+would move the stored total, and it would go on counting Pat's deals as Globex's. A stored figure that is quietly
+wrong is worse than none, so the model refuses it when it is composed:
+
+```python
+from proto_db import ProtoValidationError
+
+try:
+    db.run(lambda tr: tr.install_module("erp_customer_pipeline"))
+except ProtoValidationError as error:
+    print(str(error).split(": ", 1)[1])
+```
+
+Output:
+
+```text
+type 'erp.User', maintained aggregate 'globex_pipeline': it is moved only by changes of its members, and it reads 'contact.company', which reads through the role 'contact' of 'erp.Opportunity' into 'erp.Person'; a change there would leave the stored value stale. Keep what it reads on 'erp.Opportunity' itself, or declare the aggregate maintained=False, computed at each read
+```
+
+The way out is in the message. Declared `maintained=False`, the same aggregate is computed by walking the user's
+deals at each read, so it sees Pat's move. A maintained one may read anything the deal itself holds: its fields, its
+computed attributes over them, and which person its `contact` is, because changing that is a change of the deal.
+
 ## The price: the aggregate's owner is written
 
-A maintained aggregate turns a change of an opportunity into a write of its owner as well. Two transactions
-that each change a different opportunity of the same user both write that user's cell, and under the
-[precondition model](../05-concurrency.md) the second to commit conflicts on it:
+<!-- glossary-ok: conflict -->
+A maintained aggregate turns a change of an opportunity into a write of its owner as well. Two transactions that each
+change a different opportunity of the same user both write that user's cell, and under the [precondition
+model](../05-concurrency.md) each records what it read as a **precondition** of its commit, so the second to commit
+is refused with a **write conflict** on that cell:
 
 ```python
 writers = [db.new_transaction() for _ in range(2)]
@@ -163,12 +189,12 @@ through Database.run: 2 attempts
 both changes in              pipeline  16500 | expected [Decimal('350.0'), Decimal('8250.0')]
 ```
 
-`second` is lost, so its amount does not count in the pipeline, but the update still read and wrote Ann's
-record. `Database.run` retries a conflict by running the function again on the new version, which is the normal
-way to write semantic entities; [the concurrency chapter](../05-concurrency.md) of the complete tutorial
-explains the retry and its limits. When a hot entity collects many concurrent changes (a busy user, a company
-with every order), a maintained aggregate serialises them; leave it unmaintained, and pay the walk on reads,
-if that contention costs more than the reads do.
+`second` is lost, so its amount does not count in the pipeline, but the update still read and wrote Ann's record.
+`Database.run` retries a refused commit by running the function again on the new version, which is the normal way to
+write semantic entities; [the concurrency chapter](../05-concurrency.md) of the complete tutorial explains the retry
+and its limits. When a hot entity collects many concurrent changes (a busy user, a company with every order), a
+maintained aggregate serialises them; leave it unmaintained, and pay the walk on reads, if that contention costs more
+than the reads do.
 
 ## Ask the model: is it stored, and what does it count?
 
@@ -201,9 +227,9 @@ these attributes; it does not re-derive them.
 
 > **The copy that drifts.** The tempting design for a total is a field the application keeps up to date: add the
 > amount when a deal is created, subtract it when the deal is lost. The script that bulk-imports deals, the
-> correction made by hand and the intent written next year each have to remember it, and the one that forgets
-> leaves a total that no longer matches its deals, with nothing to say so. In the model the total has one writer,
-> the database, and no program can write it at all:
+> correction made by hand and the operation written next year each have to remember it, and the one that forgets
+> leaves a total that no longer matches its deals, with nothing to say so. In the model the total has one writer, the
+> database, and no program can write it at all:
 
 ```python
 from proto_db import ProtoValidationError
@@ -222,6 +248,34 @@ refused: 'pipeline' of 'erp.User' is a maintained aggregate; it is never written
 
 The same holds for `expected`. Every program that changes a deal moves the pipeline by the same rule, because
 the rule is applied by the commit, not by the program.
+
+## What this does not do
+
+- **A maintained aggregate is not moved by what its members point to.** A `where` or a term that reads through a
+  member's relation to a third entity is refused, as shown above (decision D126 in
+  [`decisions.md`](../../decisions.md)), instead of being maintained by following every such relation back. A rule
+  checked at every commit that reads another entity is refused for the same reason (chapter 4).
+- **It is moved only by the semantic session.** The deltas are applied by `create`, `update`, `link` and `unlink` of
+  a semantic session. A raw write of an opportunity's cell (`tr.set_mutable`) changes the amount and leaves the
+  pipeline where it was, and nothing ever re-sums the relation to notice. The one full computation is the seed of an
+  aggregate a later module adds to existing entities (chapter 6); no call recomputes it later. A query of the same
+  sum over the relation (chapter 8) reads the members and shows the difference.
+- **A declared aggregate is a sum or a count.** `Aggregate` takes `sum=` or `count=True`; a minimum, a maximum or an
+  average is asked in a query ([chapter 8](08-one-question-one-tree.md)), computed when it runs. A maintained one
+  runs over one of its owner's `many` ends; over a `one` end, or on a relationship whose records have no identity of
+  their own (chapter 13a), it is refused with `ProtoNotSupportedError`.
+- **Concurrent changes under one owner are not merged.** Two deltas to the same pipeline are not added together at
+  commit: the second commit is refused on the owner's cell and `Database.run` runs it again, as shown above. The
+  complete tutorial's remedies for a busy value (chapter 5: split it into parts that do not collide) do not apply,
+  because the total is one stored value in the owner's cell. The choice between a maintained and an unmaintained
+  aggregate is the lever: an unmaintained one writes nothing, and is computed at each read by reading every member of
+  the relation.
+- **The expression language is small on purpose.** It has paths, constants, the four operations over int and decimal
+  values (an expression that computes with a `float` field is refused at install: a float has no exact arithmetic),
+  comparisons, `in`, `and`, `or` and `not`, and the aggregates over a relation. It has no conditional, no text or
+  date function, and no quantifier: `exists` and `all` are reserved and raise `ProtoNotSupportedError`. What needs
+  more is a Python callable, which only Python programs evaluate and a maintained aggregate refuses to read. The tree
+  is decision D65 in [`decisions.md`](../../decisions.md).
 
 ## Exercises
 

@@ -26,7 +26,7 @@ EXPECTED = {
     "linq_queries.py": "distinct items: ['desk', 'ink', 'lamp', 'paper', 'pen']",
     "transactions_concurrency.py": "conflict detected",
     "vector_search.py": "[docs_ivf] plan: VectorSearch <- VectorIvfFlat (backend 'ivf_flat')",
-    "file_storage.py": "plan: Sort <- IndexRange",
+    "file_storage.py": "plan: IndexRange",
 }
 
 

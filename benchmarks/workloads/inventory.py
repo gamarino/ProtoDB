@@ -176,7 +176,7 @@ class ProtoInventory:
         self.location = path
         self.atom_cache_entries = atom_cache_entries
         kw = {} if atom_cache_entries is None else {"atom_cache_entries": atom_cache_entries}
-        self.space = ObjectSpace(FileStorage(path, durability="fsync"), **kw)
+        self.space = ObjectSpace(FileStorage(path, durability="fsync", create=True), **kw)
 
     def create(self):
         from proto_db import EqualityIndex

@@ -66,7 +66,7 @@ class DiskHarness(Harness):
             storage = TieredStorage(self.path(name), self.store, durability=self.durability, ship_interval=60.0)
             tier = storage
         else:
-            storage = FileStorage(self.path(name), durability=self.durability)
+            storage = FileStorage(self.path(name), durability=self.durability, create=True)
             tier = PlainTier(storage, name)
         self.storages[name] = storage
         node.attach(tier)
@@ -289,7 +289,7 @@ def test_a_new_acceptor_log_and_its_directories_survive_a_power_loss(tmp_path, m
         if kind == "tiered":
             storage = TieredStorage(path, FakeObjectStore(), durability=durability, ship_interval=60.0)
             return storage, storage
-        storage = FileStorage(path, durability=durability)
+        storage = FileStorage(path, durability=durability, create=True)
         return storage, PlainTier(storage, "a")
 
     storage, tier = open_tier()

@@ -197,7 +197,7 @@ class FileBackend:
 
     def __init__(self):
         self._dir = tempfile.mkdtemp(prefix="protodb-collidx-")
-        self.storage = FileStorage(self._dir + "/space", durability="none")
+        self.storage = FileStorage(self._dir + "/space", durability="none", create=True)
 
     def reopen(self):
         """Flush, close and reopen the space (a new storage object over the same files)."""

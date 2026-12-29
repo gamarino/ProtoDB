@@ -14,7 +14,8 @@ must not sit in the catalog as if it were a contract.
 Every addition of this chapter follows from one idea, the idea of the whole tutorial: **the model is the source of
 truth.** A rule that lives in a validator, a form or a comment is known to the program that holds it and to nobody
 else: not to the planner, not to `describe`, not to an agent, not to the second program that writes the same data
-tomorrow. A rule in the model is known to all of them, and enforced on every path that writes. Each section below
+tomorrow. A rule in the model is known to all of them, and enforced on every path that writes through the semantic
+session (a raw write of a stored record is not checked, chapter 4). Each section below
 starts from a rule the ERP needs, shows where the obvious place for it fails, and puts it in the model.
 
 The examples use the sales side of the ERP, the module `erp_sales` beside `erp_model`. The setup creates what an
@@ -181,9 +182,10 @@ Output:
 ## Named enumerations
 
 An order's `state` is one of four codes: `A` active, `H` on hold for credit, `X` cancelled, `C` closed. An unnamed
-`Enum` field, such as `stage` (chapter 1), catalogues its set of values and does not enforce it. The obvious improvement
-is to make every field enforce its own list, which spreads one fact over every field that uses it, and lets two
-fields drift to different spellings of one state.
+`Enum` field, such as a membership's `role` (chapter 1), catalogues its set of values and does not enforce it;
+chapter 1's `stage` already names its list, `erp.Stage`, and enforces it. The obvious improvement is to make every
+field enforce its own list, which spreads one fact over every field that uses it, and lets two fields drift to
+different spellings of one state.
 
 An **`Enumeration`** is a named record: its values, whether they are enforced, and what it means. A field names it,
 `Field(Enum("A", "H", "X", "C", name="erp.OrderState", enforced=True), default="A")`, and every field that names
@@ -204,7 +206,8 @@ Output:
 {'name': 'erp.OrderState', 'values': ['A', 'H', 'X', 'C'], 'enforced': True, 'level': 'structural', 'fields': ['erp.SalesOrder.state']}
 ```
 
-A write of another code is refused on every path, here an `update` that a script could make as well as a form:
+A write of another code is refused on every semantic write path, here an `update` that a script could make as well
+as a form:
 
 ```python
 try:
@@ -306,8 +309,8 @@ Globex is now erp.KeyAccount
 Each rule of this chapter can make the model *stricter*: a bound, an enforced enumeration, an abstract or complete
 type. Declared with a new type, it holds from the first entity. Declared over a type that already has entities, it
 may be false of them: an abstract type whose entities were created as that type, a bound that some delivery already
-exceeds. The obvious way, install the stricter module and let the next write find out, leaves a database whose
-model says something its data contradicts, and a reader who trusts the model is wrong about the data.
+exceeds. The obvious way, install the stricter module and let the next write find out, leaves a database whose model
+says something its data contradicts, and a reader who relies on the model is wrong about the data.
 
 So nothing stricter takes effect over stored data without an audit, and which audit depends on the addition:
 
@@ -512,7 +515,7 @@ or cancelled, and a cancelled or a closed order stays as it is. The obvious plac
 and not the way in that someone else took, an `update` that sets the state directly, from a script or a form.
 
 A **lifecycle** declares the transitions of one field, beside its values, and enforces them as a structural rule on
-every write that changes it, whichever path makes the write (an `update`, an intent, a script). The ERP's order
+every semantic write that changes it, whichever path makes the write (an `update`, an intent, a script). The ERP's order
 declares it with its state, in `examples/tutorial/erp_sales.py`; the sample below builds the same declaration on its
 own, outside any type, only to show what the catalog stores with the field (the states in the order of the values),
 and declares nothing:
@@ -571,8 +574,25 @@ identity, and another relationship's role may target it; [page 13a](13a-identity
   uses.
 
 OCL beyond the expression language, behaviour diagrams and code generation are out of scope, and the choice
-between attributes-and-relations and an underlying fact model is kept as it is: attributes and relations, with
+between attributes-and-relations and an underlying fact model (one where every fact, an attribute included, is a
+relation between things, as in ORM-style fact-based modelling) is kept as it is: attributes and relations, with
 `attribute_to_role` as the declared migration (chapter 11) between them.
+
+Other things a modeller expects are not built either; each is stated where it bites, collected here:
+
+* **Uniqueness of an entity's field.** A relationship key is unique among the records one entity holds; nothing
+  makes a field unique across all the entities of a type ([1a](01a-your-first-model.md), "What this does not do").
+* **A rule that reads another entity.** Refused at install, except as a description nothing checks
+  ([chapter 4](04-validation-and-intents.md), "What is not checked").
+* **Deletion and cascades.** No entity is deleted, and `on_delete` is catalogued with nothing acting on it
+  ([chapter 2](02-entities-and-relations.md)).
+* **Quantifiers.** `exists` and `all` are reserved ([chapter 3](03-computed-and-aggregates.md)).
+* **Constraints across the periods in which records hold in the world** ([13a](13a-identity-and-valid-time.md)).
+
+A relationship may have more than two roles, so an n-ary relationship is a relationship. Of what this chapter
+adds: a bound and a key are checked at the commit that writes their owner, so two concurrent writes to one
+owner conflict and the retry is checked again; a lifecycle constrains changes only, so a lifecycle given to stored
+entities judges their next update, not the state they are in.
 
 ## Ask the model: what must an order have, and how strongly is it held?
 

@@ -121,7 +121,8 @@ Persisting to disk
 ------------------
 
 ``FileStorage`` stores a space in a directory. The same code works against it; only the storage changes.
-Close the space when you are done: it releases the directory lock and flushes.
+``create=True`` starts a new space; without it, a path that holds no space is refused. Close the space when
+you are done: it releases the directory lock and flushes.
 
 .. code-block:: python
 
@@ -129,7 +130,7 @@ Close the space when you are done: it releases the directory lock and flushes.
 
    space.close()
 
-   disk = ObjectSpace(FileStorage("library-space"))
+   disk = ObjectSpace(FileStorage("library-space", create=True))
    library = disk.new_database("library")
    with library.new_transaction() as tr:
        tr.set_root_object("title", "Dune")

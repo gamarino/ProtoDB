@@ -1,11 +1,11 @@
 # 8. One question, one tree
 
-Chapters 1 to 7 put the definitions of the business into the model: what a deal is, what its expected value is,
-what a pipeline sums. A definition in the model is only half of a source of truth. The other half is that the
-*answers* are computed from it, by the database, and not re-derived by whoever asks. If a question can only be
-answered by fetching rows and finishing the work in the caller (a sum in a spreadsheet, a loop in a script, an
-addition in an agent's head), then the caller holds a second copy of part of the answer, and the copy is where the
-mistakes are made.
+Chapters 1 to 7 put the vocabulary of the business into the model: what a deal is, what its expected value is, what a
+pipeline sums. A meaning stated in the model is only half of a source of truth. The other half is that the *answers*
+are computed from it, by the database, and not re-derived by whoever asks. If a question can only be answered by
+fetching rows and finishing the work in the caller (a sum in a spreadsheet, a loop in a script, an addition in an
+agent's head), then the caller holds a second copy of part of the answer, and the copy is where the mistakes are
+made.
 
 This chapter makes the **[query tree](glossary.md#query-tree)** of chapter 2 complete for the questions people
 ask: grouping, ordering and limits, more [aggregates](glossary.md#aggregate), and an exact division. It says what
@@ -64,11 +64,11 @@ person with a spreadsheet makes slips, and where the database was already the re
 
 So the failure is structural, and it has a cost beyond accuracy:
 
-* **The answer is no longer a function of one version.** The rows came from a version; the sum was made
-  elsewhere, later, by something the engine cannot check. A report that says "pipeline 15500, version 8" claims
-  more than it can back.
-* **The reads are not the ones the answer depends on.** The conflict machinery of
-  [concurrency](../05-concurrency.md) knows what a query read. It cannot know that the caller also summed it.
+* **The answer is no longer a function of one version.** The rows came from a version; the sum was made elsewhere,
+  later, by something the engine cannot check. A report that says "pipeline 15500, version 8" claims more than it can
+  back.
+* **The reads are not the ones the answer depends on.** The concurrency control of the complete tutorial
+  ([concurrency](../05-concurrency.md)) knows what a query read. It cannot know that the caller also summed it.
 * **Each caller reimplements it, differently.** One truncates a decimal, another adds floats.
 
 The alternatives are the usual ones. Teach the agent to be careful: that is a prompt, and the experiment is
@@ -85,12 +85,12 @@ names (`credit_limit`, `price`, `customer`) already say what they mean. On those
 miss was arithmetic, which this chapter moves into the engine. It is one run per question, of one model; this
 tutorial claims no more than that ([E6](glossary.md#e1-e6), evidence before mechanism).
 
-What the run could not measure is what this tutorial argues for: a definition that **changes** and every consumer
+What the run could not measure is what this tutorial argues for: a meaning that **changes** and every consumer
 following it (chapter 14), a word whose meaning depends on **scope** ("amount" for retail or for projects, chapter
-9), a **name that does not say** what it holds (an order state coded `A`, `H`, `X`, `C`, chapter 13), a question
-with a **word the model does not have**, refused instead of guessed (`check_answerable`, `check_query`), and
-**caveats** that travel with an answer (chapter 10). Those are the conditions under which the model is expected to
-help. A question set built for them exists (the ERP set of the [experiment's page](../../kit/semantic/agent-experiment.md):
+9), a **name that does not say** what it holds (an order state coded `A`, `H`, `X`, `C`, chapter 13), a question with
+a **word the model does not have**, refused instead of guessed (`check_answerable`, `check_query`), and **caveats**
+that travel with an answer (chapter 10). Those are the conditions under which the model is expected to help. A
+question set built for them exists (the ERP set of the [experiment's page](../../kit/semantic/agent-experiment.md):
 answers that depend on meaning the names do not state), and it has not been run; neither has the `checked` mode
 below. Until they are, the case for the model rests on what the chapters show (consistency between consumers,
 refusals, history), not on a measured accuracy gain.¹
@@ -233,17 +233,15 @@ tutorial says what that means: what a transaction read is what its commit is che
 [preconditions](glossary.md#precondition)). The new keys have to say what they read, and the temptation is a
 mistake.
 
-The obvious optimisation is "a `limit` of one needs only the first row, so it reads only the first row". It is
-wrong. The answer "bob, 15500" is true only if *no other owner* has more. A concurrent write to any other
-owner's deal could change the leader, and a transaction that recorded only the winning row would never see the
-conflict. The answer would be correct at the version it read and stale at the version it commits, with
-nothing to say so.
+The obvious optimisation is "a `limit` of one needs only the first row, so it reads only the first row". It is wrong.
+The answer "bob, 15500" is true only if *no other owner* has more. A concurrent write to any other owner's deal could
+change the leader, and a transaction that recorded only the winning row would never see the change. The answer would
+be correct at the version it read and stale at the version it commits, with nothing to say so.
 
 So the rule is the one the database already applies to every scan: **a scan reads every member of its source,
-whatever the `limit` keeps**. `limit` shortens what is returned, never what the answer depends on.
-Here a transaction finds the leader and marks the leader's largest deal; meanwhile Ann's deal 1 grows to 20000,
-which makes *her* the leader. The deal that changed is not one the answer returned, and the commit still
-conflicts:
+whatever the `limit` keeps**. `limit` shortens what is returned, never what the answer depends on. Here a transaction
+finds the leader and marks the leader's largest deal; meanwhile Ann's deal 1 grows to 20000, which makes *her* the
+leader. The deal that changed is not one the answer returned, and the commit is still refused:
 
 ```python
 LEADER = {"from": DEALS, "aggregate": ["sum", ["attr", "amount"]],
@@ -283,14 +281,14 @@ model never declared, or follows a relation in the wrong direction gets an answe
 trees is a well-formed query. The result is a number that means nothing, delivered with the confidence of a
 correct one.
 
-The obvious repair is documentation: write the pitfalls in the model's meanings and trust the reader. That is
-what the catalog already does, and the experiment found no measured gain from it on these questions. The design's
-answer is to check the *query* against the model before running it, which catches a wrong question whether or not
-the reader read the meanings. Whether that helps an agent measurably is argued here, not measured: the
-experiment's mode that would measure it has not been run (below, "What the check does not claim"). `check_query(tree)`
-does that check. It returns `ok`, or a list of diagnostics,
-each with the path of the node in the tree, the element involved, what the catalog says about it (its meaning,
-cardinality, unit or rule level) and a suggested repair:
+The obvious repair is documentation: write the pitfalls in the model's meanings and rely on the reader. That is what
+the catalog already does, and the experiment found no measured gain from it on these questions. The design's answer
+is to check the *query* against the model before running it, which catches a wrong question whether or not the reader
+read the meanings. Whether that helps an agent measurably is argued here, not measured: the experiment's mode that
+would measure it has not been run (below, "What the check does not claim"). `check_query(tree)` does that check. It
+returns `ok`, or a list of diagnostics, each with the path of the node in the tree, the element involved, what the
+catalog says about it (its meaning, cardinality, unit, or how strongly a rule holds: chapter 10) and a suggested
+repair:
 
 | Code | Severity | What it catches | Repair it suggests |
 |---|---|---|---|
@@ -301,7 +299,7 @@ cardinality, unit or rule level) and a suggested repair:
 | `many_step` | error | an `attr` path that goes through a `many` end before its last step (`quotes.amount`) | a `via` over the relation, which yields the members |
 | `caveat` | warning | a term that reads an attribute whose catalog carries `caveats` | none: the caveat itself |
 | `wrong_kind` | error | terms of two declared kinds compared (`close_date > "2026-11-01"`, a date with a text: false for every value), or arithmetic, `sum` or `avg` over a kind they do not take | the kind to write the constant in, and its JSON spelling |
-| `not_computed` | error | a name that only a defined concept stated under qualifiers gives (one an older development build stored; chapter 9 says why it is refused now): no query computes it | retract it and state it again without qualifiers |
+| `not_computed` | error | a name that only a defined concept scoped to one business unit gives (one an older development build stored; chapter 9 says why it is refused now): no query computes it | take it back and state it again unscoped |
 
 A name the model does not declare at all (a `from` step or an attribute that is not there) is not a diagnostic:
 it is refused, by `query` and by `check_query` alike, as chapter 2 showed with `deals`. The diagnostics are for
@@ -324,7 +322,7 @@ tr.abort()
 Output:
 
 ```text
-undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'maybe' is not one of them, but the values are described, not enforced, so a stored value may still be 'maybe': the query runs; check the spelling, or compare with one of them
+undeclared_value /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'maybe' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them
 many_step /aggregate/1/1 | erp.Opportunity.quotes is a many end, so the path does not name one value: use a via over 'quotes' (and read the attribute of its members)
 mixed_units /aggregate/1 | unit not checked: erp.Quote.amount is in 'currency:company', and 'company' is not a path of erp.Quote, so the catalog does not say which unit each value is in: check that the values share one, or filter to one
 wrong_direction /select/0/1 | erp.Opportunity has no 'opportunity'; erp.Quote.opportunity points at erp.Opportunity, which reaches erp.Quote through its own role 'quotes' (the inverse): follow 'quotes' instead
@@ -449,18 +447,18 @@ into a refusal would make every question over such an attribute unanswerable, wh
 with the qualification; turning an error into a warning would deliver the meaningless number that the check
 exists to stop. The line is whether a correct reading of the answer *exists*.
 
-**A declared list that is not enforced.** `stage` is an unnamed `Enum`: its values are described, not enforced
-(chapter 1), so a stored deal *can* hold `maybe`. That is why `stage == "maybe"` is a warning and not an error. The
-check judges the question against the model, and the model says the stages are those five, so a tree comparing with
-a sixth almost always means a word the asker invented ("closed", "open"); but the list is not a guarantee, so the
-answer still depends on what is stored, and the query runs. Where the finding reaches the asker matters, so here it
-is for each one: a program's plain `query` checks names and kinds before reading, refuses only a comparison that can
-never match (over an enforced list), and otherwise answers with the finding in its `diagnostics` (as it does a unit
-finding); `diagnose`, run
-before the query, reports it in a program; `check_query`, and `query` with `checked=True`, report it to an agent.
-None of them answers a bare `0`, and a program that reads only `rows` misses it, which is why chapter 1a's
-`checked_query` asks `diagnose` first. The question an auditor really means, "which deals hold a stage outside the
-list?", is written as such, with `not in` over the declared values, and the check accepts it:
+**An enforced list, and an unenforced one.** `stage` is an enforced list (chapter 1): no stored deal can hold
+`maybe`, so `stage == "maybe"` can never hold, and the finding above is an error. Over an unenforced list, such as a
+membership's `role`, the same comparison is a warning: the model says the roles are those two, so a tree comparing
+with a third almost always means a word the asker invented; but the list is not a guarantee, so the answer still
+depends on what is stored, and the query runs (the [query reference](02a-query-reference.md) runs both cases). Where
+the finding reaches the asker matters, so here it is for each one: a program's plain `query` checks names and kinds
+before reading, refuses a comparison that can never match (over an enforced list), and otherwise answers with the
+finding in its `diagnostics` (as it does a unit finding); `diagnose`, run before the query, reports it in a program;
+`check_query`, and `query` with `checked=True`, report it to an agent. None of them answers a bare `0`, and a program
+that reads only `rows` misses a warning, which is why chapter 1a's `checked_query` asks `diagnose` first. The
+question an auditor really means, "which deals hold a stage outside the list?", is written as such, with `not in`
+over the declared values, and the check passes it:
 
 ```python
 OFF_LIST = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
@@ -478,23 +476,24 @@ Output:
 [] [{'count': 0}]
 ```
 
-None here; chapter 13 shows how to make the list a rule (an enforced enumeration), after an audit proves the
-stored data keeps it, at which point a sixth value is not only a probable mistake but impossible.
+None, and none can be: the list is enforced, so the answer is a guarantee, not a count of what happens to be stored.
+Over an unenforced list the same tree is how an auditor finds the values outside it, before [chapter
+13](13-richer-models.md)'s checked step makes such a list a rule.
 
-**What the check does not claim.** It reads the tree and the catalog, and the data only where a unit says it must:
-a unit `currency:currency` is a statement that the amount's currency is the member's `currency`, and the only
-way to know whether a group mixes two is one probing query on the same version. It never reads a value out
-loud: the diagnostic says that a group mixes units, not which ones. It cannot know that the agent meant the
-other currency, only that the tree sums two. A unit whose source is an entity (`currency:order`) names a
-dependency the catalog does not state, so a sum whose members reach more than one order is "not checked" (the table
-above), and a sum over the lines of one order is silent. Its job is to remove the questions that no one could have
-meant, and to say plainly which ones it could not judge. Whether it helps an agent measurably is what the experiment's third mode (`checked`: the
-catalog plus this tool) exists to measure; that measurement is not made yet.
+**What the check does not claim.** It reads the tree and the catalog, and the data only where a unit says it must: a
+unit `currency:currency` says that the amount's currency is the member's `currency`, and the only way to know whether
+a group mixes two is one probing query on the same version. It never reads a value out loud: the diagnostic says that
+a group mixes units, not which ones. It cannot know that the agent meant the other currency, only that the tree sums
+two. A unit whose source is an entity (`currency:order`) names a dependency the catalog does not state, so a sum
+whose members reach more than one order is "not checked" (the table above), and a sum over the lines of one order is
+silent. Its job is to remove the questions that no one could have meant, and to say plainly which ones it could not
+judge. Whether it helps an agent measurably is what the experiment's third mode (`checked`: the catalog plus this
+tool) exists to measure; that measurement is not made yet.
 
 ## Ask the model: who leads, and can the answer be checked later?
 
-A sales manager asks an agent "who leads the pipeline?". The agent has no Python: it has the
-[agent interface](glossary.md#agent-interface), the operations a tool server exposes. It asks with the tree, and
+A sales manager asks an agent "who leads the pipeline?". The agent has no Python: it has the [agent
+interface](glossary.md#agent-interface), the operations a server offers it (chapter 15). It asks with the tree, and
 `checked=True` makes the interface run `check_query` first and refuse to answer when an error is found. The answer
 carries the version it read, as a `ref` that a later query passes back as `as_of`, so the manager can be told, a
 month later, exactly what the answer was computed from:
@@ -518,13 +517,13 @@ Output:
 [{'group': ['ann'], 'sum': '23000'}] at version 3
 now: [{'group': ['bob'], 'sum': '25500'}]
 as answered: [{'group': ['ann'], 'sum': '23000'}]
-erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
+erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'closed' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them
 ```
 
 The agent added nothing and compared nothing: the leader, the sum and the version all came from the database. The
 answer can be re-derived from the version it names, by anyone, at any later date. The last line is the same agent
-asking a question with a word the model does not have ("closed"): the interface answers with the repair beside the
-rows, never with an empty list alone.
+asking a question with a word the model does not have ("closed"): the comparison can never hold, so the interface
+refuses it and answers with the repair in place of rows, never with an empty list alone.
 
 > **The copy that drifts.** The tempting way to answer a grouped question is to fetch the rows and finish the job
 > in the caller: a loop that sums per owner, a spreadsheet, the agent's own addition. The caller's code is a copy
@@ -558,6 +557,34 @@ the model: [{'group': ['ann'], 'sum': Decimal('29000')}, {'group': ['bob'], 'sum
 > The copy has floats where the model has decimals, a total that no longer holds, and no version to tell which
 > moment it describes. The tree has none of those problems, because nothing was copied: the model's terms, the
 > engine's arithmetic and the version travel together in one answer.
+
+## What this does not do
+
+- **One tree computes one aggregate, and nothing filters the groups.** `aggregate` is one `[op, term]`, so a sum and
+  a count of the same groups are two queries. There is no condition over a group's result (SQL's `HAVING`), and no
+  ratio of two aggregates: read both in one transaction, as exercise 2 does. By this chapter's rule, each is a word
+  the language is missing ([what the language does not
+  have](02a-query-reference.md#what-the-language-does-not-have)).
+- **A `limit` neither skips nor narrows.** There is no offset, so a tree cannot ask for "the next ten" by position;
+  it asks by value, with the same `order_by` and `limit` and a `where` past the last value read. And a `limit`
+  shortens what is returned, never what is read: an ordered query collides with every write to its source. A query
+  over a snapshot (`semantic(db.snapshot_at(ref))`, chapter 7) commits nothing, so it collides with no write.
+- **A query over an extent reads every entity of the type.** Its `explain` shows `"plan": None`: no index serves a
+  condition over a whole type. An index serves one only over the records one entity holds in a relation that declares
+  `index_by`.
+- **A zero divisor refuses the whole query.** Division never yields a per-row error the answer carries on with. A
+  tree that may divide by zero keeps those members out in its `where` (`probability > 0`), so the answer says which
+  members it covers. Each quotient is rounded to 28 significant digits, half to even.
+- **The check judges the tree, not what the asker meant.** `check_query` cannot know that a well-formed tree asks a
+  different question from the one in the asker's head. A unit the catalog cannot resolve for each value is reported
+  as "unit not checked", not judged: one read from a related entity (`currency:price_list`), or one named by a word
+  that is no attribute of the type (`currency:company` on an opportunity, which has no `company` field)
+  ([D80](../../decisions.md), [D93](../../decisions.md)).
+- **A version fixes the data a tree reads, not every date.** A role that follows the record in force at a date
+  (chapter 13a) reads at the current date when the query gives none, so the same tree on the same version can answer
+  differently on another day; a reproducible query gives `valid_at`.
+- **Only a checked query stops on an error.** A program's plain `query` answers a sum of two currencies and carries
+  the finding in `diagnostics`; a program that reads only `rows` misses it.
 
 ## Exercises
 
@@ -636,8 +663,8 @@ the repaired question?
 <summary>Solution</summary>
 
 `closed` is not a declared value of `stage`, so the check returns an `undeclared_value` finding naming the values the
-model declares: a warning, since the list is described and not enforced, so `ok` stays true and the query would answer
-0 with the warning beside it. What "closed" means is a question for the model, not for whoever writes the tree: the
+model declares: an error, since the list is enforced and the comparison can never hold, so `ok` is false and the
+query is refused. What "closed" means is a question for the model, not for whoever writes the tree: the
 agent looks for the word in what `describe` states, and finds it in the meaning of the intent `move_to`:
 
 ```python
@@ -656,15 +683,15 @@ space.close()
 Output:
 
 ```text
-True ['undeclared_value', 'mixed_units']
+False ['undeclared_value', 'mixed_units']
 ['move_to: Move the opportunity to another stage; a won or lost opportunity is closed']
 True [{'sum': '26500'}]
 ```
 
-The first check holds the `undeclared_value` warning and the "unit not checked" warning on `amount`. The model states
+The first check holds the `undeclared_value` error and the "unit not checked" warning on `amount`. The model states
 the meaning of "closed" in one sentence, "a won or lost opportunity is closed", and the repaired tree says exactly
 that with `in`; it keeps only the unit warning. (Chapter 15 makes this search a function of the agent's host,
-`settle`, and has the agent propose "closed" as a defined concept so that the next one finds it as a term.) The agent
+`settle`, and has the agent suggest "closed" as a defined concept so that the next one finds it as a term.) The agent
 interface answers in JSON, so the decimal sum comes back as a string, exactly as stored.
 
 </details>

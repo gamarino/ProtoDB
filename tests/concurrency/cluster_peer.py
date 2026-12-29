@@ -53,7 +53,7 @@ def _storage(space: str):
     if space.startswith("tiered:"):
         _, local, store = space.split(":", 2)
         return TieredStorage(local, DirObjectStore(store), durability="flush", ship_interval=0.1)
-    return FileStorage(space, durability="none")
+    return FileStorage(space, durability="none", create=True)
 
 
 def _say(obj):

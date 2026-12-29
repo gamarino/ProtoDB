@@ -66,7 +66,7 @@ def title(text: str, pause: bool) -> None:
 
 def build_erp(path: str):
     """A space with users (entities), persons and 600 opportunities (values)."""
-    space = ObjectSpace(FileStorage(path))
+    space = ObjectSpace(FileStorage(path, create=True))
     db = space.new_database("erp")
     with db.new_transaction() as tr:
         logins = {"ann": "Ann Lee", "bob": "Bob Ruiz", "cy": "Cy Park"}

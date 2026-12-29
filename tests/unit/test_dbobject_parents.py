@@ -74,7 +74,7 @@ def _memory(tmp_path, store):
 
 
 def _file(tmp_path, store):
-    return FileStorage(str(tmp_path / "space"), durability="none")
+    return FileStorage(str(tmp_path / "space"), durability="none", create=True)
 
 
 def _cloud(tmp_path, store):
@@ -339,7 +339,7 @@ def test_with_keeps_legacy_fields_and_rewrites_them_unchanged():
 
 
 def test_legacy_fields_survive_the_cache_and_an_unload(tmp_path):
-    space = ObjectSpace(FileStorage(str(tmp_path / "db"), durability="none"))
+    space = ObjectSpace(FileStorage(str(tmp_path / "db"), durability="none", create=True))
     db = space.new_database("db")
 
     def fill(tx):

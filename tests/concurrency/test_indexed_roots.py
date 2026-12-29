@@ -34,7 +34,7 @@ pytestmark = [pytest.mark.freethreaded, pytest.mark.timeout(120)]
 @pytest.fixture(params=["memory", "file"])
 def space(request, tmp_path):
     storage = (MemoryStorage() if request.param == "memory"
-               else FileStorage(str(tmp_path / "space"), durability="flush"))
+               else FileStorage(str(tmp_path / "space"), durability="flush", create=True))
     s = ObjectSpace(storage)
     yield s
     s.close()

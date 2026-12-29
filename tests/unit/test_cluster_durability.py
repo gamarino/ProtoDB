@@ -44,13 +44,13 @@ def test_a_shared_file_storage_commit_survives_a_whole_cluster_crash_before_any_
     never = dict(FAST, persist_interval=60.0, persist_lag=60.0)     # the persister never writes
     storages = []
     with Cluster(3, **never) as cl:
-        storages = [FileStorage(path, durability="fsync") for _ in cl.ids]    # one per process
+        storages = [FileStorage(path, durability="fsync", create=True) for _ in cl.ids]    # one per process
         spaces = [ObjectSpace(s, coordinator=cl[n]) for s, n in zip(storages, cl.ids)]
         cl.wait_rejoined()      # every first start done first (a late member waits, R51)
         new_database_once(spaces[0])
         commit_once(spaces[1].open_database("db"), incr, **RUN_KW)
         assert all(s.persisted_epoch == 0 for s in spaces)
-        reader = FileStorage(path, durability="none")
+        reader = FileStorage(path, durability="none", create=True)
         assert reader.read_root() is None                  # nothing persisted: the storage root is empty
         reader.close()
         for n in cl.ids:
@@ -64,14 +64,14 @@ def test_a_shared_file_storage_commit_survives_a_whole_cluster_crash_before_any_
     # Restarted on their logs: the default startup grace (a shorter one is for a cluster's first
     # start only).
     with Cluster(3, **dict(FAST, startup_grace=None)) as cl:
-        spaces = [ObjectSpace(FileStorage(path, durability="fsync"), coordinator=cl[n]) for n in cl.ids]
+        spaces = [ObjectSpace(FileStorage(path, durability="fsync", create=True), coordinator=cl[n]) for n in cl.ids]
         try:
             assert _value(spaces[2]) == 1                  # recovered from the nodes' acceptor logs
             spaces[2].sync(timeout=10)
         finally:
             for space in spaces:
                 space.close()
-    reader = ObjectSpace(FileStorage(path, durability="none"))
+    reader = ObjectSpace(FileStorage(path, durability="none", create=True))
     try:
         assert _value(reader) == 1
     finally:
@@ -269,7 +269,7 @@ def test_a_commit_racing_the_close_of_the_space_has_an_unknown_outcome(tmp_path)
     from proto_db.errors import ProtoOutcomeUnknownError
     from proto_db.storage.format import WRITE_FORMAT_VERSION, RootRecord
     with Cluster(3, **FAST) as cl:
-        tiers = {n: PlainTier(FileStorage(str(tmp_path / "space"), durability="none"), n) for n in cl.ids}
+        tiers = {n: PlainTier(FileStorage(str(tmp_path / "space"), durability="none", create=True), n) for n in cl.ids}
         for n in cl.ids:
             cl[n].attach(tiers[n])
         cl.wait_rejoined()

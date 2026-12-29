@@ -1,8 +1,8 @@
 # 13a. Relationships with identity, and valid time
 
-A companion page of [chapter 13](13-richer-models.md). Chapter 2 made a relationship that carries data an
-*atom*: found by its ends, with no identity of its own. That is right for most relationships, and chapter 13 keeps
-it. Two needs break it.
+A companion page of [chapter 13](13-richer-models.md). Chapter 2 stored a relationship that carries data as one
+record found by its ends, with no identity of its own: an *atom*, in chapter 13's word. That is right for most
+relationships, and chapter 13 keeps it. Two needs break it.
 
 - A relationship that changes. The price of a product in a price list is corrected, annotated, quoted, and its
   history is asked for. An atom cannot be updated, so a correction is a removal and a new atom, and nothing can
@@ -210,13 +210,14 @@ Output:
 
 The quote also wants the list price as it stands, to show how far the quoted price has drifted. Pointing at January
 cannot give it: January's agreement ended in June, and June's is another cell. `supersede` therefore records that
-June's agreement succeeds January's (a **lineage** link, in both cells), and a role chooses what it follows.
+June's agreement succeeds January's (a **lineage** link, in both cells: succession in the world, not the data
+lineage of a catalog, which says where a derived value came from), and a role chooses what it follows.
 `agreement` is bound by identity, as before: it stays at the cell it was given. `current` is declared
 `Role("erp.PriceAgreement", binding="lineage")`: it was given the same January cell, and reading it follows the
 lineage to the agreement in force at the date read.
 
 The date read is the session's. `semantic(tr, valid_at=...)` opens a session that reads the world at that date;
-without one, a lineage role reads at today's date.
+without one, a lineage role reads at today's date in UTC, from the clock of the process that reads.
 
 ```python
 tr = db.new_transaction()
@@ -246,18 +247,34 @@ gives none. `lineage` lists the agreements that succeeded one another, in the or
 
 ## What it costs, and what it does not do
 
-- An identified atom is a cell: one more stored object per atom, and a commit that changes an end with a key reads
-  the end's atoms. Declare it where the relationship changes, is annotated or is pointed at; leave the rest as atoms.
+- An identified atom is a cell: one more stored object per atom (an "atom" here is a relationship's record; the
+  queries tutorial's chapter 7 uses the word for any stored object). A commit that changes an end with a key reads
+  every atom of the end through the transaction, so it costs a read per atom, and a concurrent update of any one of
+  them makes it conflict and run again. Declare it where the relationship changes, is annotated or is pointed at;
+  leave the rest as atoms.
 - A stored relationship does not become identified, and a stored type does not gain a period, by editing the
-  module: the install is refused while records exist. Converting them is a migration that is not built yet.
+  module: the install is refused while records exist. Converting them is a migration that is not built yet. The
+  path by hand is a new relationship type, declared as wanted, filled from the old one by `relate` and the old
+  atoms removed by `unrelate`.
 - `valid_at` is a key of a query and of a session (`semantic(tr, valid_at=...)`). A session's date is the date a
   lineage-bound role reads at and the date of each query that gives none, and it keeps, of a `many` end it
-  navigates, the members whose period holds then. `get` of a handle reads the record as stored, whatever its period:
-  a cell is one record. A session without a date reads every period, except through a lineage-bound role, which
-  reads at today's date.
+  navigates, the members whose period holds then. `get` of a handle ignores the session's date and reads the record
+  as stored, whatever its period: a cell is one record. A session without a date reads every period, except through
+  a lineage-bound role, which reads at today's date (UTC; for periods of datetimes, the current UTC instant).
+- **Without a date, a version no longer fixes the answer.** Through a lineage-bound role, the same version read on
+  another day can give another price: a successor that starts in the future is read from its first day on, with no
+  commit in between. The query's caveat says so: a type read through such a role carries `valid_time_now`, not
+  `valid_time_unrestricted` (decision D131). A report that must be reproducible always gives `valid_at`.
 - The period is the record's, not each field's: a change in the world is a new record from a date.
+- No update holds for part of a period (SQL:2011's `UPDATE ... FOR PORTION OF`). `supersede` takes an instant
+  inside the current period and refuses one outside it, and a correction in place rewrites the whole record, so a
+  price wrong from March to May only is rebuilt by hand from `supersede` calls. Nothing relates the date of a quote
+  to the period of the agreement it names.
+- A maintained aggregate over records with a period stores the total of every period; a read at a date computes it
+  over the members that hold then (decision D109).
 
 - Only `supersede` writes lineage links, one successor per change. Splitting one agreement into several, or merging
   several into one, is not built yet; a lineage role refuses to pick when more than one member holds at the date.
 
-Decisions D108, D109 and D111 (`docs/decisions.md`) give the rules in full.
+Decisions D108 (identity), D109 (valid time) and D111 (lineage) in [`decisions.md`](../../decisions.md) give the
+rules in full.

@@ -240,7 +240,7 @@ stored: 75000
 reported: [('erp.Opportunity.amount_cap', 1)]
 """)
 
-# -- 10-rules-and-reports.md, line 500 ----------------------------------------
+# -- 10-rules-and-reports.md, line 520 ----------------------------------------
 report = db.run(lambda tr: semantic(tr).audit("erp.Opportunity.amount_cap"), attribution={"agent": "ann"})
 print(report["checked"], "checked,", report["conforming"], "conform,", report["exempted"], "exempted,",
       len(report["violators"]), "violate")
@@ -248,7 +248,7 @@ _expect("""
 3 checked, 2 conform, 1 exempted, 1 violate
 """)
 
-# -- 10-rules-and-reports.md, line 522 ----------------------------------------
+# -- 10-rules-and-reports.md, line 542 ----------------------------------------
 from proto_db import ProtoConstraintError
 
 def promote(tr):
@@ -273,7 +273,7 @@ refused: at version 17, 1 violator(s) and 0 exception(s) in force
 refused: positive_amount
 """)
 
-# -- 10-rules-and-reports.md, line 563 ----------------------------------------
+# -- 10-rules-and-reports.md, line 583 ----------------------------------------
 OWNED = ["extent", "erp.Opportunity"]
 tr = db.new_transaction()
 s = semantic(tr)

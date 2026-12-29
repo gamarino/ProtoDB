@@ -60,7 +60,7 @@ from proto_db.semantic import semantic
 home = tempfile.TemporaryDirectory(prefix="agent-over-the-model-")
 PATH = os.path.join(home.name, "space")
 
-space = ObjectSpace(FileStorage(PATH))
+space = ObjectSpace(FileStorage(PATH, create=True))
 db = space.new_database("erp")
 db.run(lambda tr: tr.install_module("erp_model"), attribution={"agent": "carla"})
 db.run(lambda tr: tr.install_module("erp_rules"), attribution={"agent": "carla"})
@@ -178,15 +178,15 @@ for attribute in json.loads(opportunity)["attributes"]:
 print(shown(check))
 print(shown(won))
 _expect("""
-{"answerable": true, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": [], "suggestions": {}, "grounded": {"won": [{"kind": "value", "type_name": "erp.Opportunity", "name": "stage", "value": "won", "values_enforced": false}]}}
-5563 characters of describe; its stage and amount:
-{"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true, "values_enforced": false}
+{"answerable": true, "matches": {"deal": [{"kind": "entity", "type_name": "erp.Opportunity", "name": null, "via": "synonym"}], "won": [], "amount": [{"kind": "attribute", "type_name": "erp.Opportunity", "name": "amount", "via": "name"}, {"kind": "attribute", "type_name": "erp.Quote", "name": "amount", "via": "name"}]}, "unmatched": [], "suggestions": {}, "grounded": {"won": [{"kind": "value", "type_name": "erp.Opportunity", "name": "stage", "value": "won", "values_enforced": true}]}}
+5590 characters of describe; its stage and amount:
+{"name": "stage", "kind": "field", "value_type": "str", "values": ["lead", "qualified", "proposal", "won", "lost"], "enumeration": "erp.Stage", "default": "lead", "label": {"und": "Stage"}, "provenance": ["erp_model"], "value_type_enforced": true, "values_enforced": true}
 {"name": "amount", "kind": "field", "value_type": "decimal", "required": true, "unit": "currency:company", "meaning": "The amount of the sale if it is won", "provenance": ["erp_model"], "value_type_enforced": true}
 {"ok": true, "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "version": {"number": 7, "ref": "..."}}
 {"rows": [{"sum": "11000"}], "explain": {"from": ["extent", "erp.Opportunity"], "plan": null, "indexed": [], "residual": [["==", ["attr", "stage"], ["const", "won"]]]}, "version": {"number": 7, "ref": "..."}, "query": {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "won"]], "aggregate": ["sum", ["attr", "amount"]]}, "terms": [{"type_name": "erp.Opportunity", "name": "stage", "kind": "field", "certification": null, "sensitivity": "internal"}, {"type_name": "erp.Opportunity", "name": "amount", "kind": "field", "certification": null, "sensitivity": "internal"}], "caveats": [{"kind": "rule", "rule": "erp.Opportunity.amount_cap", "level": "warned", "report": null, "paths": ["/aggregate/1"]}, {"kind": "rule", "rule": "erp.Opportunity.positive_amount", "level": "audited", "report": {"rule": "erp.Opportunity.positive_amount", "kind": "audit", "version": 3, "checked": 4, "conforming": 3, "exempted": 0, "violators": ["erp.Opportunity#..."]}, "paths": ["/aggregate/1"]}], "diagnostics": [{"code": "mixed_units", "severity": "warning", "path": "/aggregate/1", "element": "erp.Opportunity.amount", "catalog": {"meaning": "The amount of the sale if it is won", "unit": "currency:company"}, "repair": "unit not checked: erp.Opportunity.amount is in 'currency:company', and 'company' is not a path of erp.Opportunity, so the catalog does not say which unit each value is in: check that the values share one, or filter to one"}], "trust": {"basis": "checked"}}
 """)
 
-# -- 15-agent-over-the-model.md, line 291 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 290 ----------------------------------------
 def answer_text(answer, label, unanswered=()):
     """What an agent says: the figure, the version it is true of, how far it is trusted, every caveat and warning in
     plain words, and every part of the question the figure does not cover."""
@@ -229,7 +229,7 @@ _expect("""
 Won: 11000 (as of version 7). Checked against the model, not verified by a person. The rule 'amount_cap' (warned) governs these figures; it has never been audited, and no write has reported a violation of it. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 """)
 
-# -- 15-agent-over-the-model.md, line 354 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 353 ----------------------------------------
 WON_COUNT = {**WON, "aggregate": ["count"]}
 _, _, (counted,) = ask(("query", {"tree": WON_COUNT}))
 print(answer_text(counted, "Won deals"))
@@ -237,7 +237,7 @@ _expect("""
 Won deals: 2 (as of version 7). Checked against the model, not verified by a person.
 """)
 
-# -- 15-agent-over-the-model.md, line 372 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 371 ----------------------------------------
 QUESTION = ["deal", "closed", "last quarter"]
 _, _, (checked_words, opportunity) = ask(("check_answerable", {"terms": QUESTION}),
                                          ("describe", {"type_name": "erp.Opportunity"}))
@@ -260,24 +260,24 @@ unmatched: ['closed', 'last quarter']
 'last quarter': stated nowhere in the model
 """)
 
-# -- 15-agent-over-the-model.md, line 409 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 408 ----------------------------------------
 print(settle("sale", json.loads(opportunity)))
 _expect("""
 the meaning of amount: 'The amount of the sale if it is won'
 """)
 
-# -- 15-agent-over-the-model.md, line 427 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 426 ----------------------------------------
 CLOSED = {"from": ["extent", "erp.Opportunity"], "where": ["==", ["attr", "stage"], ["const", "closed"]],
           "aggregate": ["count"]}
 _, _, (diagnosed, answered) = ask(("check_query", {"tree": CLOSED}), ("query", {"tree": CLOSED}))
 print(shown(diagnosed))
-print(json.loads(answered)["rows"], json.loads(answered)["diagnostics"] == json.loads(diagnosed)["diagnostics"])
+print(json.loads(answered).get("rows"), json.loads(answered)["diagnostics"] == json.loads(diagnosed)["diagnostics"])
 _expect("""
-{"ok": true, "diagnostics": [{"code": "undeclared_value", "severity": "warning", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them"}], "version": {"number": 7, "ref": "..."}}
-[{'count': 0}] True
+{"ok": false, "diagnostics": [{"code": "undeclared_value", "severity": "error", "path": "/where", "element": "erp.Opportunity.stage", "catalog": {"values": ["lead", "qualified", "proposal", "won", "lost"]}, "repair": "erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'closed' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them"}], "version": {"number": 7, "ref": "..."}}
+None True
 """)
 
-# -- 15-agent-over-the-model.md, line 457 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 456 ----------------------------------------
 def scripted_model(tree, diagnostics):
     """Stands in for the language model: it reads the repair and the meaning settle() found, 'a won or lost
     opportunity is closed', and writes that."""
@@ -309,7 +309,7 @@ attempt 2: ok
 Closed deals: 2 (as of version 7). Checked against the model, not verified by a person. Not answered: 'last quarter' (the model states nothing it means), so the figure does not take it into account.
 """)
 
-# -- 15-agent-over-the-model.md, line 507 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 506 ----------------------------------------
 CLOSED_CONCEPT = {"kind": "defined_concept", "subject": "erp.Opportunity.closed",
                   "value": ["in", ["attr", "stage"], ["const", ["won", "lost"]]],
                   "reason": "the meaning of move_to: a won or lost opportunity is closed",
@@ -320,7 +320,7 @@ _expect("""
 {"id": "stmt#..."}
 """)
 
-# -- 15-agent-over-the-model.md, line 561 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 560 ----------------------------------------
 _, _, (words,) = ask(("check_answerable", {"terms": ["open", "won", "revenue"]}))
 words = json.loads(words)
 print("matched:", [word for word, found in words["matches"].items() if found])
@@ -333,7 +333,7 @@ grounded: {'won': ['stage = won']}
 'revenue': stated nowhere: not answered, perhaps proposed
 """)
 
-# -- 15-agent-over-the-model.md, line 586 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 585 ----------------------------------------
 _, _, (users, by_name) = ask(
     ("query", {"tree": {"from": ["extent", "erp.User"], "select": ["login", "name"],
                         "order_by": [[["attr", "login"], "asc"]]}}),
@@ -348,7 +348,7 @@ _expect("""
 ERROR Error executing tool query: The query's 'where' reads the attribute 'name' of erp.User, which is personal: personal and secret attributes are kept from agents
 """)
 
-# -- 15-agent-over-the-model.md, line 608 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 607 ----------------------------------------
 SHARPER = {"kind": "definition", "subject": "erp.Opportunity.amount",
            "value": {"en": "The amount of the sale if it is won, taxes excluded, in the company's currency"},
            "reason": "the finance glossary says amounts exclude taxes", "evidence": ["finance:glossary/amount"]}
@@ -360,7 +360,7 @@ _expect("""
 ERROR Unknown tool: accept
 """)
 
-# -- 15-agent-over-the-model.md, line 628 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 627 ----------------------------------------
 _, _, (forged,) = ask(("propose", {"statement": {**SHARPER, "status": "accepted"}}))
 print(forged)
 
@@ -501,11 +501,11 @@ print("all:", sum(len(text) for text in described))
 _expect("""
 erp.Group          873
 erp.Membership     863
-erp.Opportunity   5647
+erp.Opportunity   5674
 erp.Person        1234
 erp.Quote         1234
 erp.User          1843
-all: 11694
+all: 11721
 """)
 
 # -- 15-agent-over-the-model.md, line 932 ----------------------------------------

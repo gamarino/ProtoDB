@@ -56,7 +56,7 @@ A tree is a dictionary. Only `from` is required:
 | Key | Says | Default |
 |---|---|---|
 | `from` | where the members come from: an [origin](#origins-from) | (required) |
-| `of_type` | keep only members of this type or its subtypes | every member |
+| `of_type` | keep only members of this type or of a subclass of it (chapter 5) | every member |
 | `where` | keep only members for which this [expression](#expressions-where) is true | every member |
 | `select` | which attributes to return per member, as dotted paths (`"owner.login"`) | every attribute the type declares |
 | `aggregate` | one value instead of rows: `["count"]`, `["sum", term]`, `["min", term]`, `["max", term]`, `["avg", term]` | rows |
@@ -64,7 +64,7 @@ A tree is a dictionary. Only `from` is required:
 | `order_by` | `[[term, "asc" \| "desc"], ...]`; in a grouped query a term is a group term or `"aggregate"` | the order of `from` |
 | `limit` | keep the first n rows after ordering (n >= 1) | every row |
 | `as_of` | read the version an earlier answer named (its `version["ref"]`) | the current version |
-| `since` | the version a series started at (a `ref`, or a version number): the answer flags every element it reads whose definition changed since | no comparison |
+| `since` | the version a series started at (a `ref`, or a version number): the answer flags every element it reads whose declaration changed after that version | no comparison |
 
 Two spellings of a path appear, and they are not a mistake: `select` lists *names* to return, so a path is a
 dotted string (`"owner.login"`); everywhere else a path is a *term* of an expression, so it is a list
@@ -95,7 +95,7 @@ catalog element the query used, so an answer can be checked against the model.
 
 There are three origins, and a `via` that walks relations from one of the entity origins.
 
-**`["extent", type]`: every entity of a type**, subtypes included, in cell-name order. This is the origin of "all
+**`["extent", type]`: every entity of a type**, subclasses included, in cell-name order. This is the origin of "all
 the X" questions: all deals, all users.
 
 ```python
@@ -143,14 +143,14 @@ Output:
 ```
 
 Which origin to choose follows from the question. "All deals" is an extent. "Ann's deals" is a `via` from Ann: it
-reads only her deals, so it conflicts only with writes to them (chapter 8, "What the reads record"), where the
-extent with a `where` on the owner would read every deal. A root is for a collection your application curates.
-Inside a transaction, an extent is a read of the whole table of cell names: a transaction that queried one and
-writes conflicts with any concurrent creation of a cell, of any type, and retries (correct, and coarse; decision
-D79).
-An extent is an origin of `from` only: it cannot start a `via` or appear inside an expression.
+reads only her deals, so only a concurrent write to one of them makes its transaction fail and retry (chapter 8,
+"What the reads record"), where the extent with a `where` on the owner would read every deal. A root is for a
+collection your application curates. Inside a transaction, an extent is a read of the whole table of cell names: a
+transaction that queried one and writes fails at commit on any concurrent creation of a cell, of any type, and
+retries (correct, and coarse; decision D79). An extent is an origin of `from` only: it cannot start a `via` or appear
+inside an expression.
 
-**`of_type`** keeps the members of one type (and its subtypes), for an origin that may hold several:
+**`of_type`** keeps the members of one type (and of its subclasses), for an origin that may hold several:
 
 ```python
 db.run(lambda tr: semantic(tr).reclassify(semantic(tr).create("erp.Person", name="Kim Ito"), "erp.KeyContact"))
@@ -170,8 +170,9 @@ Output:
 ## Expressions (`where`)
 
 An expression is a list whose first element is its operator. The same language is used by `where`, by the terms of
-`aggregate`, `group_by` and `order_by`, and by the model itself (computed attributes, rules), which is why a model's
-definition can be pasted into a query unchanged (chapter 4 does it with an intent's precondition).
+`aggregate`, `group_by` and `order_by`, and by the model itself (computed attributes, rules), which is why an
+expression of the model can be pasted into a query unchanged (chapter 4 does it with the condition a named operation
+requires).
 
 | Operator | Example | Means |
 |---|---|---|
@@ -409,12 +410,13 @@ as_of:      [{'sum': '37000'}]
 
 ## A series across versions (`since`)
 
-A trend plots one query at several versions, and each point is true of its own version. When a definition changes
-between two points, the series jumps with no change in the business. `since` names the version the series started
-at: the `ref` an earlier answer gave, or a version number from the history (an `int`), no later than the version the
-query reads and in its history. The answer then carries, after the rule caveats, one caveat per model element the
-query reads (through the expressions of the computed attributes it reads, as rule caveats follow them) whose
-definition differs between the catalog at `since` and the catalog it reads, in element-name order:
+A trend plots one query at several versions, and each point is true of its own version. When what an element of the
+model means or computes changes between two points, the series jumps with no change in the business. `since` names
+the version the series started at: the `ref` an earlier answer gave, or a version number of the database (an `int`),
+no later than the version the query reads and one of its ancestors. The answer then carries, after the warnings about
+rules, one warning per model element the query reads (through the expressions of the computed attributes it reads, as
+the warnings about rules follow them) whose declaration differs between the catalog at `since` and the catalog it
+reads, in element-name order (chapter 7):
 
 ```text
 {"kind": "definition_changed", "element": "erp.User.forecast",
@@ -426,25 +428,25 @@ definition differs between the catalog at `since` and the catalog it reads, in e
 
 `changed` lists, sorted, the catalog fields of the element that differ (`expression`, `meaning`, `unit`, `values`,
 `default`, `kind`, `value_type`, `target`, `cardinality` and every other field the catalog states, a field a later
-release adds included), plus `qualified_definitions` for the qualified definitions in force, and
-`provenance` for a computed attribute written in Python, whose code the catalog does not hold (the modules that
-contributed it; a label statement is not one); or `added` or
-`removed` when only one of the two catalogs has the element. Presentation (`label`, `help`, `synonyms`, `examples`,
-`group`, `order`), governance (`sensitivity`, `certification`, `deprecated`, `caveats`, `required`, `transitions`, `indexed`,
-`on_delete`, the enforcement and level markers: who may read a value, how it is found and how writes are checked,
-never what it means) and
-names (`name`, `aliases`, `storage`) are not compared, so a rename or a promotion alone carries nothing.
-The elements compared are those the terms read on every type a member may have (a subtype's own restatement is named
-on the subtype; a subtype added or removed in between changes nothing it only inherits), and the roles of a `via` origin (paths `/from/<i>`). `paths` are the terms of the tree that read the
-element. `statements` are the statements that changed what is in force about it (acceptances, replacements and
-retractions of definitions, defined concepts, migrations, data extensions; not open or withdrawn proposals)
-committed after `since` and up to the version read: who changed it, when and why; empty when a module install made
-the change. The meaning of one value (`value_meaning`) is a note and is not compared. A `since` equal to the version read
-carries nothing (inside a transaction that installed a module or changed a statement, its own catalog is compared
-with that version); a later one, one of another database, or a value that is no version is refused with
-`ProtoValidationError`, and so is `since` in raw mode, which has no catalog to compare. Every point of a series passes
-the first point's version, so the point after a change carries the caveat. Chapter 7 runs a forecast series across a
-change of definition ([a series across a change of definition](07-history.md#a-series-across-a-change-of-definition)).
+release adds included), plus `qualified_definitions` when a meaning stated for one business scope changed (chapter
+9), and `provenance` for a computed attribute written in Python, whose code the catalog does not hold (the modules
+that contributed it; a label is not one); or `added` or `removed` when only one of the two catalogs has the element.
+Presentation (`label`, `help`, `synonyms`, `examples`, `group`, `order`), governance (`sensitivity`, `certification`,
+`deprecated`, `caveats`, `required`, `transitions`, `indexed`, `on_delete`, the enforcement and level markers: who
+may read a value, how it is found and how writes are checked, never what it means) and names (`name`, `aliases`,
+`storage`) are not compared, so a rename, or a rule made stricter, alone carries nothing. The elements compared are
+those the terms read on every type a member may have (an element a subclass restates is named on the subclass; a
+subclass added or removed in between changes nothing it only inherits), and the roles of a `via` origin (paths
+`/from/<i>`). `paths` are the terms of the tree that read the element. `statements` are the attributed records of
+chapter 9 that changed what is in force about it (accepted, replaced and retracted meanings, defined concepts,
+declared changes of the model's shape, fields declared as data; not open or withdrawn proposals) committed after
+`since` and up to the version read: who changed it, when and why; empty when a module install made the change. The
+meaning of one value (`value_meaning`) is not compared. A `since` equal to the version read carries nothing (inside a
+transaction that installed a module or changed a recorded meaning, its own catalog is compared with that version); a
+later one, one of another database, or a value that is no version is refused with `ProtoValidationError`, and so is
+`since` in raw mode, which has no catalog to compare. Every point of a series passes the first point's version, so
+the point after a change carries the warning. Chapter 7 runs a forecast series across such a change ([a series across
+a change of definition](07-history.md#a-series-across-a-change-of-definition)).
 
 ## The members themselves (`members=True`)
 
@@ -471,17 +473,16 @@ This is the session's form. The agent interface always returns the member's cell
 
 Three ways to look at a query without trusting its rows:
 
-* `explain` (in every answer) says how it ran: the index plan, or a scan, and which conditions were left
-  residual;
-* `check_query` (the agent interface; `diagnose` in a session) checks a well-formed tree against the meaning of
-  the model before it runs, and answers diagnostics, each with a repair (chapter 8): units that do not add up,
-  a value outside a declared list, a relation followed the wrong way, a path through a `many` end, a term with a
-  caveat, terms of two kinds compared or computed together. A plain `query` runs part of this itself, before
-  reading: it refuses undeclared names, kinds compared or computed together, and a comparison that can never match,
-  and it carries a value outside a described list as a warning in its `diagnostics`. It also runs the unit check
-  of a `sum`, `min`, `max` or `avg` (a probe of the data) and carries its finding there too, an error included:
-  a plain query answers, and only a checked one stops. So a program reads `diagnostics` beside `rows`, or asks
-  `diagnose` first (the `checked_query` of [chapter 1a](01a-your-first-model.md));
+* `explain` (in every answer) says how it ran: the index plan, or a scan, and which conditions were left residual;
+* `check_query` (the agent interface; `diagnose` in a session) checks a well-formed tree against the meaning of the
+  model before it runs, and answers diagnostics, each with a repair (chapter 8): units that do not add up, a value
+  outside a declared list, a relation followed the wrong way, a path through a `many` end, a term an operational rule
+  warns about (chapter 10), terms of two kinds compared or computed together. A plain `query` runs part of this
+  itself, before reading: it refuses undeclared names, kinds compared or computed together, and a comparison that can
+  never match, and it carries a value outside a list the model does not enforce as a warning in its `diagnostics`. It
+  also runs the unit check of a `sum`, `min`, `max` or `avg` (a probe of the data) and carries its finding there too,
+  an error included: a plain query answers, and only a checked one stops. So a program reads `diagnostics` beside
+  `rows`, or asks `diagnose` first (the `checked_query` of [chapter 1a](01a-your-first-model.md));
 * a query whose answer depends on a rule that is not structural carries `caveats` beside its rows (chapter 10).
 
 ```python
@@ -489,42 +490,53 @@ closed = {"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "closed"]]
 for finding in diagnose(s, closed):
     print(finding["code"], finding["severity"], finding["path"], "|", finding["repair"])
 print(operations.check_query(db, closed)["ok"])
+try:
+    s.query(closed)
+except ProtoValidationError:
+    print("the query is refused before reading")
 print(s.query({"from": DEALS, "where": ["==", ["attr", "stage"], ["const", "won"]]})["explain"])
 ```
 
 Output:
 
 ```text
-undeclared_value warning /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost'; 'closed' is not one of them, but the values are described, not enforced, so a stored value may still be 'closed': the query runs; check the spelling, or compare with one of them
-True
+undeclared_value error /where | erp.Opportunity.stage takes only 'lead', 'qualified', 'proposal', 'won', 'lost', and the values are enforced (no stored value lies outside them); 'closed' is not one of them, so this comparison can never hold, whatever is stored, and the filter requires it: compare with one of them
+False
+the query is refused before reading
 {'from': ['extent', 'erp.Opportunity'], 'plan': None, 'indexed': [], 'residual': [['==', ['attr', 'stage'], ['const', 'won']]]}
 ```
 
-The `undeclared_value` finding is about the model's list of stages, which an unnamed `Enum` describes and does not
-enforce (chapter 1). So it is a warning: `stage == "closed"` is a probable mistake, not an impossible value, and
-every query that compares with it runs and carries the warning in its answer (`diagnostics`), so its `0` is never
-silent. Over an enforced list (a named enumeration declared enforced) no stored value lies outside it, so an `==`
-with such a constant, or an `in` that lists only such constants, can never hold; when the filter requires it (the
-whole `where`, or one of its `and` conjuncts) the query can never match, and every query refuses it before reading.
-Anything else leaves the answer to the data (`!=`, an ordering, an `in` that also lists a declared value, a branch
-of an `or`, a `not`) and runs with the warning. The question an auditor means, "which deals hold a stage outside the
-list?", is asked with `not in`, which raises nothing:
+The `undeclared_value` finding compares a constant with the attribute's declared list of values. The stages are an
+enforced list (chapter 1): no stored deal can hold a stage outside it, so `stage == "closed"` can never hold, and the
+finding is an error. An `==` with such a constant, or an `in` that lists only such constants, can never hold; when
+the filter requires it (the whole `where`, or one of its `and` conjuncts) the query can never match, and every query
+refuses it before reading. A membership's `role` is a list the model does not enforce (chapter 1), so a stored
+membership may hold a role outside it, and `role == "owner"` is a probable mistake, not an impossible value: the
+finding is a warning, and every query that compares with it runs and carries the warning in its answer
+(`diagnostics`), so its `0` is never silent. Anything that leaves the answer to the data (`!=`, an ordering, an `in`
+that also lists a declared value, a branch of an `or`, a `not`) runs, with the warning over a list the model does not
+enforce. The question an auditor means, "which memberships hold a role outside the list?", is asked with `not in`,
+which raises nothing:
 
 ```python
 tr.abort()
-db.run(lambda tr: semantic(tr).update(deals[4], stage="invoiced"))      # a stage the list does not have
+db.run(lambda tr: semantic(tr).relate("erp.Membership", user=ann, group=sales, role="owner"))   # not in the list
 tr = db.new_transaction()
 s = semantic(tr)
-off_list = {"from": DEALS, "where": ["not", ["in", ["attr", "stage"],
-                                             ["const", ["lead", "qualified", "proposal", "won", "lost"]]]],
-            "select": ["number", "stage"]}
+owners = {"from": ["via", ["cell", sales.name], "memberships"], "where": ["==", ["attr", "role"], ["const", "owner"]],
+          "aggregate": ["count"]}
+answer = s.query(owners)
+print(answer["rows"], [(d["code"], d["severity"]) for d in answer["diagnostics"]])
+off_list = {"from": ["via", ["cell", sales.name], "memberships"],
+            "where": ["not", ["in", ["attr", "role"], ["const", ["member", "manager"]]]], "select": ["user.login", "role"]}
 print(operations.check_query(db, off_list)["ok"], s.query(off_list)["rows"])
 ```
 
 Output:
 
 ```text
-True [{'number': 5, 'stage': 'invoiced'}]
+[{'count': 1}] [('undeclared_value', 'warning')]
+True [{'user.login': 'ann', 'role': 'owner'}]
 ```
 
 ## The same tree from an agent or another language
@@ -608,8 +620,24 @@ Stated so that nobody works around it by accident:
   writes the user's login as a constant. Parameters belong to [verified queries](glossary.md#verified_query): a
   person who verifies a question may declare typed parameters, which its tree reads as `["param", name]` and
   which are filled, and judged by their declared kind, when the query is run by reference (chapters 9 and 15);
-* **joins on values**: entities are connected by declared relations, and a query follows them; two entities that
-  only share a value (a company *name* typed on a person) are not related until the model says so.
+* **joins on values**: entities are connected by declared relations, and a query follows them; two entities that only
+  share a value (a company *name* typed on a person) are not related until the model says so. Over stored data, an
+  `attribute_to_role` change declared in the database (chapter 11) turns a field that holds the other entity's cell
+  name into a relation;
+* **more than one total per tree, or a condition over a group's result** (SQL's `HAVING`): two queries, or a
+  filter over the returned groups in the program (chapter 8);
+* **an offset**: `limit` keeps the first rows, and nothing skips rows ("the next ten" is a `where` on the ordered
+  value past the last row read, chapter 8);
+* **a conditional, a text function or a date function**, so no time grain (a sum per month) and no text match
+  (chapter 3);
+* **a quantifier**: `exists` and `all` are reserved and refused (chapter 3); a count over the relation compared
+  with zero states "has none".
+
+This language is not the Python query front end of the [queries tutorial](../queries/README.md)
+(`from_collection(...)`), which runs over plain collections and has a condition after `group_by`, several
+totals at once, `skip` and joins on values. A query tree reads the model, through declared names and relations,
+and is the form a program in another language or an agent sends; the front end reads a collection's stored values,
+from Python only.
 
 Back to [2. Entities and relations](02-entities-and-relations.md) · Next: [3. Computed attributes and
 aggregates](03-computed-and-aggregates.md)

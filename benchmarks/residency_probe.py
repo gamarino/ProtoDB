@@ -32,7 +32,7 @@ TIMED = 7
 
 def _build(path, capacity):
     shutil.rmtree(path, ignore_errors=True)
-    space = ObjectSpace(FileStorage(path, durability="none"), atom_cache_entries=capacity)
+    space = ObjectSpace(FileStorage(path, durability="none", create=True), atom_cache_entries=capacity)
     db = space.new_database("b")
     with db.new_transaction() as tr:
         d = tr.new_dictionary().add_index(EqualityIndex("by_c", "c"))
