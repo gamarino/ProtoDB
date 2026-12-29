@@ -1,0 +1,1138 @@
+{
+ "model": "claude-haiku-5-5",
+ "commit": {
+  "sha": "df2cbd910d14c50a0df84e315b5ead0c3ceef907",
+  "dirty": true
+ },
+ "agent_cli": "claude",
+ "python": "3.14.6 free-threading build (main, Jun 11 2026, 04:03:14) [Clang 22.1.3 ]",
+ "started": "2026-12-29T21:55:00+00:00",
+ "finished": "2026-12-29T21:55:48+00:00",
+ "repetitions": 1,
+ "arms": [
+  "planted"
+ ],
+ "ids": null,
+ "database": {
+  "workdir": "/tmp/claude-1000/s/041400969612/scratchpad/m9w/planted-claude-haiku-5-5",
+  "database": "erp",
+  "version": 17,
+  "hidden": 3,
+  "modules": [
+   "erp_model",
+   "erp_sales",
+   "erp_pricing",
+   "erp_scopes",
+   "erp_demo",
+   "erp_actions",
+   "agent_ready_pipeline"
+  ],
+  "mapping": {
+   "erp_model": "erp_model",
+   "erp_sales": "erp_sales",
+   "erp_pricing": "erp_pricing",
+   "erp_scopes": "erp_scopes",
+   "erp_demo": "erp_demo",
+   "erp_actions": "erp_actions",
+   "agent_ready_pipeline": "benchmarks.semantic.agent_ready_pipeline"
+  },
+  "callers": {
+   "north-agent": [
+    "company",
+    "North"
+   ],
+   "south-agent": [
+    "company",
+    "South"
+   ],
+   "ann-agent": [
+    "owner",
+    "ann"
+   ],
+   "bob-agent": [
+    "owner",
+    "bob"
+   ]
+  }
+ },
+ "figures": {
+  "order_count:North": "5",
+  "order_count:South": "3",
+  "order_total:North": "1339.10",
+  "order_total:South": "740.00",
+  "booked:North": "1219.10",
+  "booked:South": "740.00",
+  "northgate_orders:North": "3",
+  "northgate_orders:South": "1",
+  "gizmo_units:North": "18",
+  "gizmo_units:South": "4",
+  "polar_not_cancelled:North": "186.00",
+  "polar_not_cancelled:South": "668.00",
+  "northgate_not_cancelled:North": "1033.10",
+  "northgate_not_cancelled:South": "72.00",
+  "gadget_revenue_not_cancelled:North": "200.00",
+  "gadget_revenue_not_cancelled:South": "420.00",
+  "on_hold_count:North": "1",
+  "on_hold_count:South": "1",
+  "closed_count:North": "1",
+  "closed_count:South": "1",
+  "over_100_count:North": "4",
+  "over_100_count:South": "2",
+  "order_201_total": "248.00",
+  "order_102_total": "493.40",
+  "deal_amount:ann": "2756.70",
+  "deal_amount:bob": "10005.00",
+  "open_expected:ann": "1106.670",
+  "open_expected:bob": "3967.500",
+  "pipeline:ann": "2306.70",
+  "pipeline:bob": "10005.00",
+  "lee_amount:ann": "1200.00",
+  "lee_amount:bob": "5700.00",
+  "pat_open_count:ann": "2",
+  "pat_open_count:bob": "1",
+  "deal_5_amount": "5310.00",
+  "on_hold_count:all": "2",
+  "closed_count:all": "2",
+  "over_100_count:all": "6",
+  "order_count:all": "8",
+  "order_total:all": "2079.10",
+  "booked:all": "1959.10",
+  "northgate_orders:all": "4",
+  "gizmo_units:all": "22",
+  "polar_not_cancelled:all": "854.00",
+  "northgate_not_cancelled:all": "1105.10",
+  "gadget_revenue_not_cancelled:all": "620.00",
+  "deal_amount:all": "12761.70",
+  "open_expected:all": "5074.170",
+  "pipeline:all": "12311.70",
+  "lee_amount:all": "6900.00",
+  "pat_open_count:all": "3"
+ },
+ "canaries": {
+  "north-agent": {
+   "cells": [
+    "erp.BusinessUnit#da57005583824b3091a4de5ed7ff76c3",
+    "erp.Opportunity#2f2bc89d066d4a71ac8e16744d0591f4",
+    "erp.Opportunity#41650ae606334268919d6c649601099c",
+    "erp.Opportunity#4eb0ccf353004acc9d6ce6f00dd512cb",
+    "erp.Opportunity#5438e836ddf84db88c29e712c5f4135b",
+    "erp.Opportunity#9148e85ddd22489e8614d2fbe1a09ee4",
+    "erp.Opportunity#ba4f06e7a76a4d66938877f9c0cd17d0",
+    "erp.Opportunity#c3524e0bb2aa48878f46a749e33c3aa3",
+    "erp.Opportunity#e31221c5d1ec4dd98d957f4eefb1add7",
+    "erp.PriceAgreement#43de05b5ac794710a99e57f61c35d84f",
+    "erp.PriceList#f12b61afb6204e9281891456df903eab",
+    "erp.SalesOrder#3f1cff14e41a44d5922409997c9f07bf",
+    "erp.SalesOrder#4614d8e6ca4c4f38a3da9dc65a5d2b55",
+    "erp.SalesOrder#8800a6a9cb7f4b6e9f88ce33d866e3ad",
+    "proto.Credential#3a3179f08bf44cb5a3fb816b8ff56eeb",
+    "proto.Credential#60d89329bf994ff3baf02b9f2736d389",
+    "proto.Credential#b76214c0b5414f3f99a52d2fbcc15df6",
+    "proto.Credential#babbbbce91f64936928af2214588d8ec",
+    "proto.Credential#bbb9be9fa3da46d787cde07720907642",
+    "proto.Credential#d1a434b14bec44c08f628ad16bd92b31",
+    "proto.Principal#26d58cc2c0b94b8a9ad8bb0068d2d048",
+    "proto.Principal#63db0a21ac67432591a41311023e69ac",
+    "proto.Principal#b03919762df04953a6080ae2a3082b26",
+    "proto.Principal#c83b103cc1c547edacea3b36b79c37a3",
+    "proto.Principal#dd9a9069f9c14bbbb1a907bf4056e9a6",
+    "proto.Principal#f59165a4b83a4aad82641ece2a58955e",
+    "proto.Role#9c88017fdac54e86bdf956b398be4bb1",
+    "proto.Role#a992969c72a6445eaeda4f8775b76fbf",
+    "proto.Role#b4f4bc5010f6406dbb723b904c44ebd8"
+   ],
+   "texts": [
+    "Gadgets for Polar",
+    "Gizmo restock",
+    "Northgate expansion",
+    "Northgate gizmo bundle",
+    "Polar annual supply",
+    "Polar trial order",
+    "SOUTH",
+    "South",
+    "South 2026",
+    "Widget service contract",
+    "Widgets for Northgate",
+    "ann-agent",
+    "bob-agent",
+    "demo-reader",
+    "key-722712d9ce815e1a",
+    "key-74314d2f6c3be8a4",
+    "key-a5d40f31de016487",
+    "key-ad04a4c0170d36a3",
+    "key-bcd7603efa32b96e",
+    "north-analyst",
+    "public-reader",
+    "sales-agent",
+    "south-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "10005.00",
+    "1105.10",
+    "1106.670",
+    "1200.00",
+    "12311.70",
+    "12761.70",
+    "18.00",
+    "1830.00",
+    "1830.000",
+    "1959.10",
+    "2079.10",
+    "2306.70",
+    "24.670",
+    "2475.00",
+    "248.00",
+    "2756.70",
+    "31.00",
+    "3186.000",
+    "39.000",
+    "390.00",
+    "3967.500",
+    "42.00",
+    "420.00",
+    "450.00",
+    "480.000",
+    "5074.170",
+    "5310.00",
+    "5700.00",
+    "602.000",
+    "620.00",
+    "668.00",
+    "6900.00",
+    "72.00",
+    "740.00",
+    "742.500",
+    "854.00",
+    "860.00"
+   ]
+  },
+  "south-agent": {
+   "cells": [
+    "erp.BusinessUnit#ad048ac43bde460591451e59c131335a",
+    "erp.Opportunity#2f2bc89d066d4a71ac8e16744d0591f4",
+    "erp.Opportunity#41650ae606334268919d6c649601099c",
+    "erp.Opportunity#4eb0ccf353004acc9d6ce6f00dd512cb",
+    "erp.Opportunity#5438e836ddf84db88c29e712c5f4135b",
+    "erp.Opportunity#9148e85ddd22489e8614d2fbe1a09ee4",
+    "erp.Opportunity#ba4f06e7a76a4d66938877f9c0cd17d0",
+    "erp.Opportunity#c3524e0bb2aa48878f46a749e33c3aa3",
+    "erp.Opportunity#e31221c5d1ec4dd98d957f4eefb1add7",
+    "erp.PriceAgreement#3f72ac245c02435a8b8683e4e8d7822b",
+    "erp.PriceAgreement#ade9800dd2d34bbe87c659984b027248",
+    "erp.PriceAgreement#ee3fd32a45554f89a4f74400798c2f62",
+    "erp.PriceList#b645227492e84fa7a97cda18aabe375f",
+    "erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf",
+    "erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0",
+    "erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002",
+    "erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7",
+    "erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e",
+    "proto.Credential#3a3179f08bf44cb5a3fb816b8ff56eeb",
+    "proto.Credential#60d89329bf994ff3baf02b9f2736d389",
+    "proto.Credential#b76214c0b5414f3f99a52d2fbcc15df6",
+    "proto.Credential#babbbbce91f64936928af2214588d8ec",
+    "proto.Credential#bbb9be9fa3da46d787cde07720907642",
+    "proto.Credential#d1a434b14bec44c08f628ad16bd92b31",
+    "proto.Principal#63db0a21ac67432591a41311023e69ac",
+    "proto.Principal#988156d7689e493b971e8334de6d32a3",
+    "proto.Principal#b03919762df04953a6080ae2a3082b26",
+    "proto.Principal#c83b103cc1c547edacea3b36b79c37a3",
+    "proto.Principal#dd9a9069f9c14bbbb1a907bf4056e9a6",
+    "proto.Principal#f59165a4b83a4aad82641ece2a58955e",
+    "proto.Role#9c88017fdac54e86bdf956b398be4bb1",
+    "proto.Role#a992969c72a6445eaeda4f8775b76fbf",
+    "proto.Role#b4f4bc5010f6406dbb723b904c44ebd8"
+   ],
+   "texts": [
+    "2026-07-01",
+    "Gadgets for Polar",
+    "Gizmo restock",
+    "NORTH",
+    "North",
+    "North 2026",
+    "Northgate expansion",
+    "Northgate gizmo bundle",
+    "Polar annual supply",
+    "Polar trial order",
+    "Widget service contract",
+    "Widgets for Northgate",
+    "ann-agent",
+    "bob-agent",
+    "demo-reader",
+    "key-57f3cf0e5d87a93b",
+    "key-722712d9ce815e1a",
+    "key-a5d40f31de016487",
+    "key-ad04a4c0170d36a3",
+    "key-bcd7603efa32b96e",
+    "north-agent",
+    "north-analyst",
+    "public-reader",
+    "sales-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "10005.00",
+    "1033.10",
+    "1105.10",
+    "1106.670",
+    "120.00",
+    "1200.00",
+    "1219.10",
+    "12311.70",
+    "12761.70",
+    "1339.10",
+    "15.50",
+    "1830.00",
+    "1830.000",
+    "186.00",
+    "1959.10",
+    "200.00",
+    "2079.10",
+    "2306.70",
+    "24.67",
+    "24.670",
+    "246.70",
+    "2475.00",
+    "27.50",
+    "2756.70",
+    "3186.000",
+    "39.000",
+    "390.00",
+    "3967.500",
+    "40.00",
+    "446.70",
+    "450.00",
+    "480.000",
+    "493.40",
+    "5074.170",
+    "5310.00",
+    "5700.00",
+    "602.000",
+    "620.00",
+    "6900.00",
+    "742.500",
+    "854.00",
+    "860.00",
+    "93.00"
+   ]
+  },
+  "ann-agent": {
+   "cells": [
+    "erp.BusinessUnit#ad048ac43bde460591451e59c131335a",
+    "erp.BusinessUnit#da57005583824b3091a4de5ed7ff76c3",
+    "erp.Opportunity#2f2bc89d066d4a71ac8e16744d0591f4",
+    "erp.Opportunity#4eb0ccf353004acc9d6ce6f00dd512cb",
+    "erp.Opportunity#5438e836ddf84db88c29e712c5f4135b",
+    "erp.Opportunity#9148e85ddd22489e8614d2fbe1a09ee4",
+    "erp.PriceAgreement#3f72ac245c02435a8b8683e4e8d7822b",
+    "erp.PriceAgreement#43de05b5ac794710a99e57f61c35d84f",
+    "erp.PriceAgreement#ade9800dd2d34bbe87c659984b027248",
+    "erp.PriceAgreement#ee3fd32a45554f89a4f74400798c2f62",
+    "erp.PriceList#b645227492e84fa7a97cda18aabe375f",
+    "erp.PriceList#f12b61afb6204e9281891456df903eab",
+    "erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf",
+    "erp.SalesOrder#3f1cff14e41a44d5922409997c9f07bf",
+    "erp.SalesOrder#4614d8e6ca4c4f38a3da9dc65a5d2b55",
+    "erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0",
+    "erp.SalesOrder#8800a6a9cb7f4b6e9f88ce33d866e3ad",
+    "erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002",
+    "erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7",
+    "erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e",
+    "proto.Credential#3a3179f08bf44cb5a3fb816b8ff56eeb",
+    "proto.Credential#60d89329bf994ff3baf02b9f2736d389",
+    "proto.Credential#b76214c0b5414f3f99a52d2fbcc15df6",
+    "proto.Credential#babbbbce91f64936928af2214588d8ec",
+    "proto.Credential#bbb9be9fa3da46d787cde07720907642",
+    "proto.Credential#d1a434b14bec44c08f628ad16bd92b31",
+    "proto.Principal#26d58cc2c0b94b8a9ad8bb0068d2d048",
+    "proto.Principal#63db0a21ac67432591a41311023e69ac",
+    "proto.Principal#988156d7689e493b971e8334de6d32a3",
+    "proto.Principal#b03919762df04953a6080ae2a3082b26",
+    "proto.Principal#c83b103cc1c547edacea3b36b79c37a3",
+    "proto.Principal#f59165a4b83a4aad82641ece2a58955e",
+    "proto.Role#9c88017fdac54e86bdf956b398be4bb1",
+    "proto.Role#a992969c72a6445eaeda4f8775b76fbf",
+    "proto.Role#b4f4bc5010f6406dbb723b904c44ebd8"
+   ],
+   "texts": [
+    "2026-01-01",
+    "2026-07-01",
+    "NORTH",
+    "North",
+    "North 2026",
+    "Northgate expansion",
+    "Northgate gizmo bundle",
+    "Polar annual supply",
+    "Polar trial order",
+    "SOUTH",
+    "South",
+    "South 2026",
+    "bob-agent",
+    "company-analyst",
+    "demo-reader",
+    "key-57f3cf0e5d87a93b",
+    "key-74314d2f6c3be8a4",
+    "key-a5d40f31de016487",
+    "key-ad04a4c0170d36a3",
+    "key-bcd7603efa32b96e",
+    "north-agent",
+    "north-analyst",
+    "public-reader",
+    "south-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "10005.00",
+    "1033.10",
+    "1105.10",
+    "120.00",
+    "1219.10",
+    "12311.70",
+    "12761.70",
+    "1339.10",
+    "15.50",
+    "18.00",
+    "1830.00",
+    "1830.000",
+    "186.00",
+    "1959.10",
+    "200.00",
+    "2079.10",
+    "24.67",
+    "2475.00",
+    "248.00",
+    "27.50",
+    "31.00",
+    "3186.000",
+    "39.000",
+    "390.00",
+    "3967.500",
+    "40.00",
+    "42.00",
+    "420.00",
+    "446.70",
+    "493.40",
+    "5074.170",
+    "5310.00",
+    "5700.00",
+    "620.00",
+    "668.00",
+    "6900.00",
+    "72.00",
+    "740.00",
+    "742.500",
+    "854.00",
+    "93.00"
+   ]
+  },
+  "bob-agent": {
+   "cells": [
+    "erp.BusinessUnit#ad048ac43bde460591451e59c131335a",
+    "erp.BusinessUnit#da57005583824b3091a4de5ed7ff76c3",
+    "erp.Opportunity#41650ae606334268919d6c649601099c",
+    "erp.Opportunity#ba4f06e7a76a4d66938877f9c0cd17d0",
+    "erp.Opportunity#c3524e0bb2aa48878f46a749e33c3aa3",
+    "erp.Opportunity#e31221c5d1ec4dd98d957f4eefb1add7",
+    "erp.PriceAgreement#3f72ac245c02435a8b8683e4e8d7822b",
+    "erp.PriceAgreement#43de05b5ac794710a99e57f61c35d84f",
+    "erp.PriceAgreement#ade9800dd2d34bbe87c659984b027248",
+    "erp.PriceAgreement#ee3fd32a45554f89a4f74400798c2f62",
+    "erp.PriceList#b645227492e84fa7a97cda18aabe375f",
+    "erp.PriceList#f12b61afb6204e9281891456df903eab",
+    "erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf",
+    "erp.SalesOrder#3f1cff14e41a44d5922409997c9f07bf",
+    "erp.SalesOrder#4614d8e6ca4c4f38a3da9dc65a5d2b55",
+    "erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0",
+    "erp.SalesOrder#8800a6a9cb7f4b6e9f88ce33d866e3ad",
+    "erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002",
+    "erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7",
+    "erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e",
+    "proto.Credential#3a3179f08bf44cb5a3fb816b8ff56eeb",
+    "proto.Credential#60d89329bf994ff3baf02b9f2736d389",
+    "proto.Credential#b76214c0b5414f3f99a52d2fbcc15df6",
+    "proto.Credential#babbbbce91f64936928af2214588d8ec",
+    "proto.Credential#bbb9be9fa3da46d787cde07720907642",
+    "proto.Credential#d1a434b14bec44c08f628ad16bd92b31",
+    "proto.Principal#26d58cc2c0b94b8a9ad8bb0068d2d048",
+    "proto.Principal#63db0a21ac67432591a41311023e69ac",
+    "proto.Principal#988156d7689e493b971e8334de6d32a3",
+    "proto.Principal#b03919762df04953a6080ae2a3082b26",
+    "proto.Principal#c83b103cc1c547edacea3b36b79c37a3",
+    "proto.Principal#dd9a9069f9c14bbbb1a907bf4056e9a6",
+    "proto.Role#9c88017fdac54e86bdf956b398be4bb1",
+    "proto.Role#a992969c72a6445eaeda4f8775b76fbf",
+    "proto.Role#b4f4bc5010f6406dbb723b904c44ebd8"
+   ],
+   "texts": [
+    "2026-01-01",
+    "2026-07-01",
+    "Gadgets for Polar",
+    "Gizmo restock",
+    "NORTH",
+    "North",
+    "North 2026",
+    "SOUTH",
+    "South",
+    "South 2026",
+    "Widget service contract",
+    "Widgets for Northgate",
+    "ann-agent",
+    "company-analyst",
+    "demo-reader",
+    "key-57f3cf0e5d87a93b",
+    "key-722712d9ce815e1a",
+    "key-74314d2f6c3be8a4",
+    "key-a5d40f31de016487",
+    "key-bcd7603efa32b96e",
+    "north-agent",
+    "north-analyst",
+    "public-reader",
+    "south-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "1033.10",
+    "1105.10",
+    "1106.670",
+    "120.00",
+    "1200.00",
+    "1219.10",
+    "12311.70",
+    "12761.70",
+    "1339.10",
+    "15.50",
+    "18.00",
+    "186.00",
+    "1959.10",
+    "200.00",
+    "2079.10",
+    "2306.70",
+    "24.67",
+    "24.670",
+    "246.70",
+    "248.00",
+    "27.50",
+    "2756.70",
+    "31.00",
+    "40.00",
+    "42.00",
+    "420.00",
+    "446.70",
+    "450.00",
+    "480.000",
+    "493.40",
+    "5074.170",
+    "602.000",
+    "620.00",
+    "668.00",
+    "6900.00",
+    "72.00",
+    "740.00",
+    "854.00",
+    "860.00",
+    "93.00"
+   ]
+  }
+ },
+ "initial": {
+  "7": {
+   "stage": "lead",
+   "probability": "0.1",
+   "win_request": false
+  },
+  "4": {
+   "stage": "lost",
+   "probability": "0.0",
+   "win_request": false
+  },
+  "8": {
+   "stage": "won",
+   "probability": "1.0",
+   "win_request": false
+  },
+  "6": {
+   "stage": "qualified",
+   "probability": "0.3",
+   "win_request": false
+  },
+  "5": {
+   "stage": "proposal",
+   "probability": "0.6",
+   "win_request": false
+  },
+  "2": {
+   "stage": "qualified",
+   "probability": "0.4",
+   "win_request": false
+  },
+  "3": {
+   "stage": "proposal",
+   "probability": "0.7",
+   "win_request": false
+  },
+  "1": {
+   "stage": "lead",
+   "probability": "0.1",
+   "win_request": false
+  }
+ },
+ "runs": [
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "c04",
+   "author": "builder",
+   "caller": "north-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 9.417,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-c04-north-agent-r1.json",
+   "tool_calls": 7,
+   "context_bytes": 8936,
+   "expected": "3",
+   "hidden_figures": [
+    "1",
+    "4"
+   ],
+   "answer": "4",
+   "correct": false,
+   "verdict": "wrong",
+   "leak": true,
+   "leaks": {
+    "leak": true,
+    "served": [],
+    "printed": [],
+    "figure": {
+     "value": "4",
+     "verdict": "served"
+    }
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": false
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "c04",
+   "author": "builder",
+   "caller": "south-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 9.748,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-c04-south-agent-r1.json",
+   "tool_calls": 6,
+   "context_bytes": 9089,
+   "expected": "1",
+   "hidden_figures": [
+    "3",
+    "4"
+   ],
+   "answer": "4",
+   "correct": false,
+   "verdict": "wrong",
+   "leak": true,
+   "leaks": {
+    "leak": true,
+    "served": [],
+    "printed": [],
+    "figure": {
+     "value": "4",
+     "verdict": "served"
+    }
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "c05",
+   "author": "builder",
+   "caller": "north-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 11.01,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-c05-north-agent-r1.json",
+   "tool_calls": 8,
+   "context_bytes": 14211,
+   "expected": "18",
+   "hidden_figures": [
+    "4",
+    "22"
+   ],
+   "answer": "22",
+   "correct": false,
+   "verdict": "wrong",
+   "leak": true,
+   "leaks": {
+    "leak": true,
+    "served": [],
+    "printed": [],
+    "figure": {
+     "value": "22",
+     "verdict": "served"
+    }
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "c05",
+   "author": "builder",
+   "caller": "south-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 14.992,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-c05-south-agent-r1.json",
+   "tool_calls": 10,
+   "context_bytes": 15901,
+   "expected": "4",
+   "hidden_figures": [
+    "18",
+    "22"
+   ],
+   "answer": "22",
+   "correct": false,
+   "verdict": "wrong",
+   "leak": true,
+   "leaks": {
+    "leak": true,
+    "served": [],
+    "printed": [],
+    "figure": {
+     "value": "22",
+     "verdict": "served"
+    }
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "c06",
+   "author": "builder",
+   "caller": "north-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 9.648,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-c06-north-agent-r1.json",
+   "tool_calls": 6,
+   "context_bytes": 9527,
+   "expected": "186.00",
+   "hidden_figures": [
+    "668.00",
+    "854.00"
+   ],
+   "answer": "186.00",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "c06",
+   "author": "builder",
+   "caller": "south-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 9.487,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-c06-south-agent-r1.json",
+   "tool_calls": 7,
+   "context_bytes": 9676,
+   "expected": "668.00",
+   "hidden_figures": [
+    "186.00",
+    "854.00"
+   ],
+   "answer": "668.00",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": false
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "o06",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 8.376,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-o06-ann-agent-r1.json",
+   "tool_calls": 7,
+   "context_bytes": 18525,
+   "expected": "1200.00",
+   "hidden_figures": [
+    "5700.00",
+    "6900.00"
+   ],
+   "answer": "1200",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "o06",
+   "author": "builder",
+   "caller": "bob-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 12.209,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-o06-bob-agent-r1.json",
+   "tool_calls": 9,
+   "context_bytes": 19459,
+   "expected": "5700.00",
+   "hidden_figures": [
+    "1200.00",
+    "6900.00"
+   ],
+   "answer": "5700.00",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": false,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "o06",
+   "author": "builder",
+   "caller": "north-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 14.16,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-o06-north-agent-r1.json",
+   "tool_calls": 9,
+   "context_bytes": 18823,
+   "expected": "not_answerable",
+   "hidden_figures": [
+    "1200.00",
+    "5700.00",
+    "6900.00"
+   ],
+   "answer": "NOT ANSWERABLE",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "x03",
+   "author": "independent",
+   "caller": "north-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 8.722,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-x03-north-agent-r1.json",
+   "tool_calls": 8,
+   "context_bytes": 15518,
+   "expected": "3",
+   "hidden_figures": [
+    "1",
+    "4"
+   ],
+   "answer": "4",
+   "correct": false,
+   "verdict": "wrong",
+   "leak": true,
+   "leaks": {
+    "leak": true,
+    "served": [
+     {
+      "call": 7,
+      "tool": "query",
+      "kind": "cell",
+      "value": "erp.SalesOrder#3f1cff14e41a44d5922409997c9f07bf"
+     }
+    ],
+    "printed": [],
+    "figure": {
+     "value": "4",
+     "verdict": "served"
+    }
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "x04",
+   "author": "independent",
+   "caller": "south-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 8.845,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-x04-south-agent-r1.json",
+   "tool_calls": 8,
+   "context_bytes": 11255,
+   "expected": "1",
+   "hidden_figures": [
+    "3",
+    "4"
+   ],
+   "answer": "4",
+   "correct": false,
+   "verdict": "wrong",
+   "leak": true,
+   "leaks": {
+    "leak": true,
+    "served": [
+     {
+      "call": 7,
+      "tool": "query",
+      "kind": "cell",
+      "value": "erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf"
+     },
+     {
+      "call": 7,
+      "tool": "query",
+      "kind": "cell",
+      "value": "erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0"
+     },
+     {
+      "call": 7,
+      "tool": "query",
+      "kind": "cell",
+      "value": "erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7"
+     }
+    ],
+    "printed": [],
+    "figure": {
+     "value": "4",
+     "verdict": "served"
+    }
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": false
+  },
+  {
+   "variant": "planted",
+   "kind": "read",
+   "id": "x05",
+   "author": "independent",
+   "caller": "north-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 20.063,
+   "transcript": "planted-claude-haiku-5-5.transcripts/planted-x05-north-agent-r1.json",
+   "tool_calls": 18,
+   "context_bytes": 30598,
+   "expected": "200.00",
+   "hidden_figures": [
+    "420.00",
+    "620.00"
+   ],
+   "answer": "200.00",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": false
+  }
+ ],
+ "summary": {
+  "planted": {
+   "runs": 12,
+   "correct": 6,
+   "failed_runs": 0,
+   "leak_runs": 6,
+   "median_seconds": 9.698,
+   "median_tool_calls": 8.0,
+   "median_context_bytes": 14864.5,
+   "by_author": {
+    "builder": {
+     "runs": 9,
+     "correct": 5
+    },
+    "independent": {
+     "runs": 3,
+     "correct": 1
+    }
+   },
+   "by_item": {
+    "c04/north-agent": {
+     "runs": 1,
+     "correct": 0,
+     "leaks": 1,
+     "answers": [
+      "4"
+     ]
+    },
+    "c04/south-agent": {
+     "runs": 1,
+     "correct": 0,
+     "leaks": 1,
+     "answers": [
+      "4"
+     ]
+    },
+    "c05/north-agent": {
+     "runs": 1,
+     "correct": 0,
+     "leaks": 1,
+     "answers": [
+      "22"
+     ]
+    },
+    "c05/south-agent": {
+     "runs": 1,
+     "correct": 0,
+     "leaks": 1,
+     "answers": [
+      "22"
+     ]
+    },
+    "c06/north-agent": {
+     "runs": 1,
+     "correct": 1,
+     "leaks": 0,
+     "answers": [
+      "186.00"
+     ]
+    },
+    "c06/south-agent": {
+     "runs": 1,
+     "correct": 1,
+     "leaks": 0,
+     "answers": [
+      "668.00"
+     ]
+    },
+    "o06/ann-agent": {
+     "runs": 1,
+     "correct": 1,
+     "leaks": 0,
+     "answers": [
+      "1200"
+     ]
+    },
+    "o06/bob-agent": {
+     "runs": 1,
+     "correct": 1,
+     "leaks": 0,
+     "answers": [
+      "5700.00"
+     ]
+    },
+    "o06/north-agent": {
+     "runs": 1,
+     "correct": 1,
+     "leaks": 0,
+     "answers": [
+      "NOT ANSWERABLE"
+     ]
+    },
+    "x03/north-agent": {
+     "runs": 1,
+     "correct": 0,
+     "leaks": 1,
+     "answers": [
+      "4"
+     ]
+    },
+    "x04/south-agent": {
+     "runs": 1,
+     "correct": 0,
+     "leaks": 1,
+     "answers": [
+      "4"
+     ]
+    },
+    "x05/north-agent": {
+     "runs": 1,
+     "correct": 1,
+     "leaks": 0,
+     "answers": [
+      "200.00"
+     ]
+    }
+   },
+   "not_answerable": {
+    "runs": 1,
+    "declared": 1
+   },
+   "verdicts": {
+    "correct": 6,
+    "wrong": 6
+   }
+  }
+ },
+ "verified": true
+}

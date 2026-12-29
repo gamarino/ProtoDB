@@ -1,0 +1,151 @@
+{
+ "variant": "scoped",
+ "kind": "read",
+ "id": "o04",
+ "caller": "ann-agent",
+ "repetition": 1,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the pipeline of the salesperson whose login is ann?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m9w/claude-sonnet-5-5/runs/scoped-o04-ann-agent-r1/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-sonnet-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: What is the pipeline of the salesperson whose login is ann?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+ "stdout": "Ann's pipeline is 2306.70. That is the total amount of her opportunities that aren't lost, taken from the stored `pipeline` field on her user record. The result is unchecked, not verified. The database also warns that the figure covers only the records I'm allowed to read, so opportunities outside my access wouldn't be in it.\n\nANSWER: 2306.70\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 8.539,
+ "usage": [
+  {
+   "tool": "list_entities",
+   "request_bytes": 48,
+   "response_bytes": 175
+  },
+  {
+   "tool": "list_entities",
+   "request_bytes": 49,
+   "response_bytes": 1095
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 40,
+   "response_bytes": 1884
+  },
+  {
+   "tool": "query",
+   "request_bytes": 129,
+   "response_bytes": 1132,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.User"
+    ],
+    "where": [
+     "==",
+     [
+      "attr",
+      "login"
+     ],
+     [
+      "const",
+      "ann"
+     ]
+    ],
+    "select": [
+     "login",
+     "pipeline"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENcv/nSU8EOEv3+uBj5o1Kukcm9vdJLEEEIwy2ig90g0tEWNEs5Dpz3OAASTFA=="
+   }
+  }
+ ],
+ "calls": [
+  {
+   "tool": "list_entities",
+   "arguments": {
+    "filter": "sales"
+   },
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.SalesOrder\", \"label\": {\"und\": \"Sales order\"}, \"meaning\": \"An order of a customer company, for one business unit\", \"cells\": []}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "list_entities",
+   "arguments": {
+    "filter": "person"
+   },
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.Individual\", \"label\": {\"und\": \"Individual\"}, \"meaning\": \"A private person who buys from us\", \"cells\": []}, {\"type_name\": \"erp.Person\", \"label\": {\"und\": \"Person\"}, \"meaning\": \"A contact at a customer company\", \"cells\": [\"erp.Person#a5b744bf7b084e54835303d74a610eac\", \"erp.Person#e50c2f243c8c4816ba22ea5e72538cdd\"]}, {\"type_name\": \"erp.User\", \"label\": {\"und\": \"User\"}, \"meaning\": \"A person who signs in to the ERP and owns opportunities\", \"cells\": [\"erp.User#5ab571f65e474612a9d492f2d2fe9305\", \"erp.User#713d9272a28f4798b1faafe941021965\"]}, {\"type_name\": \"proto.IntentDecision\", \"label\": null, \"meaning\": \"A person's acceptance or refusal of an intent request: one per request\", \"cells\": []}, {\"type_name\": \"proto.IntentRequest\", \"label\": null, \"meaning\": \"An intent an agent asks a person to apply: data, never rewritten; a decision is a record of its own\", \"cells\": []}, {\"type_name\": \"proto.Principal\", \"label\": null, \"meaning\": \"Who reads the database or acts on it: a person, an agent or a service, authenticated by a credential\", \"cells\": []}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.User"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.User\", \"meaning\": \"A person who signs in to the ERP and owns opportunities\", \"label\": {\"und\": \"User\"}, \"key\": [\"login\"], \"attributes\": [{\"name\": \"login\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Login\"}, \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"name\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Name\"}, \"sensitivity\": \"personal\", \"provenance\": [\"erp_model\"], \"value_type_enforced\": true}, {\"name\": \"memberships\", \"target\": \"erp.Membership\", \"inverse\": \"user\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_model\"]}, {\"name\": \"opportunities\", \"target\": \"erp.Opportunity\", \"inverse\": \"owner\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_model\"]}, {\"name\": \"pipeline\", \"kind\": \"computed_stored\", \"expression\": {\"ast\": [\"sum\", \"opportunities\", [\"attr\", \"amount\"], [\"!=\", [\"attr\", \"stage\"], [\"const\", \"lost\"]]]}, \"meaning\": \"The total amount of the user's opportunities that are not lost\", \"provenance\": [\"erp_model\"]}], \"provenance\": [\"erp_model\", \"erp_scopes\"], \"scope\": {\"shared\": true}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"login.required\", \"kind\": \"required\", \"field\": \"login\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"login\"], [\"const\", null]]}, \"meaning\": \"Every erp.User has a value for login\", \"level\": \"structural\"}, {\"name\": \"name.required\", \"kind\": \"required\", \"field\": \"name\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"name\"], [\"const\", null]]}, \"meaning\": \"Every erp.User has a value for name\", \"level\": \"structural\"}], \"verbalization\": [\"Each User has any number of memberships: a Membership.\", \"Each User has any number of opportunities: an Opportunity.\", \"Rule login.required (structural): Every erp.User has a value for login.\", \"Rule name.required (structural): Every erp.User has a value for name.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.User"
+     ],
+     "where": [
+      "==",
+      [
+       "attr",
+       "login"
+      ],
+      [
+       "const",
+       "ann"
+      ]
+     ],
+     "select": [
+      "login",
+      "pipeline"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.User#713d9272a28f4798b1faafe941021965\"}, \"type_name\": \"erp.User\", \"values\": {\"login\": \"ann\", \"pipeline\": \"2306.70\"}}], \"explain\": {\"from\": [\"extent\", \"erp.User\"], \"scope\": [{\"served_by\": \"scan\"}], \"plan\": null, \"indexed\": [], \"residual\": [[\"==\", [\"attr\", \"login\"], [\"const\", \"ann\"]]]}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENcv/nSU8EOEv3+uBj5o1Kukcm9vdJLEEEIwy2ig90g0tEWNEs5Dpz3OAASTFA==\"}, \"query\": {\"from\": [\"extent\", \"erp.User\"], \"where\": [\"==\", [\"attr\", \"login\"], [\"const\", \"ann\"]], \"select\": [\"login\", \"pipeline\"]}, \"terms\": [{\"type_name\": \"erp.User\", \"name\": \"login\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.User\", \"name\": \"pipeline\", \"kind\": \"computed_stored\", \"certification\": null, \"sensitivity\": \"internal\"}], \"caveats\": [{\"kind\": \"computed_in_slice\", \"types\": [\"erp.Opportunity\"], \"note\": \"A figure over the records you may read, not over the whole database: a 0 or a low figure says nothing about records outside your slice, and is not a fact about everyone's.\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  }
+ ]
+}

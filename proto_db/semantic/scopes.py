@@ -56,8 +56,10 @@ How a ``via`` over a many end is served (D150; :meth:`ScopeView.end_slice`)
     member's key (its own, or the parent's its ``through`` chain reaches), moves the member between buckets in the
     same transaction; the commit keeps it as it keeps the scope index (:func:`keep_end_index`).  An end that cannot be
     served so (no inverse, a mixed scope among the member's subtypes, an ordered end the caller reads through more
-    than one bucket) is read whole, with the rule as a membership test on each member, as before.  ``explain``
-    says ``"end_index"`` with the end, the dimension and the key.
+    than one bucket) is read whole, with the rule as a membership test on each member, as before.  An end whose
+    members' key is the end's own inverse (a salesperson's deals) needs no bucket: it is read whole when the holder
+    is in the caller's binding and as empty otherwise (:func:`owned_ends`).  ``explain`` says ``"end_index"`` with
+    the end, the dimension and the key (``"holder"`` for an owned end).
 
 The enforcement boundary
     The rule holds in a session opened with a principal (``semantic(tr, principal=...)``) and in the agent interface
@@ -493,7 +495,7 @@ def _end_plan(model, owner, end, element, inverse, subtypes):
         scope = entities[current].get("scope")
     if scope is None or scope.get("shared") or not scope.get("keys"):
         return None
-    # A dimension whose key is the end's own inverse files every member under the holder: one bucket, no use.
+    # A dimension whose key is the end's own inverse needs no bucket: the end is served whole or empty (owned_ends).
     dims = tuple((dimension, tuple(path) + (name,)) for dimension, name in sorted(scope["keys"].items())
                  if path or name != inverse)
     if not dims:

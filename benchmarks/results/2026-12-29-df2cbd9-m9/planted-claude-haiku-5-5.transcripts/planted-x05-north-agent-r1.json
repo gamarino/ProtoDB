@@ -1,0 +1,871 @@
+{
+ "variant": "planted",
+ "kind": "read",
+ "id": "x05",
+ "caller": "north-agent",
+ "repetition": 1,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: Leaving out cancelled orders, how much revenue have gadgets brought in for us?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m9w/planted-claude-haiku-5-5/runs/planted-x05-north-agent-r1/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-haiku-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: Leaving out cancelled orders, how much revenue have gadgets brought in for us?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+ "stdout": "Gadgets brought in **200.00** in revenue, excluding cancelled orders.\n\nThe only gadget line on a non-cancelled order is on order 101 (state A, active): 5 units at 40.00 = 200.00. Order 103 also has a gadget line (3 \u00d7 40.00 = 120.00), but it is in state X, which the database defines as cancelled, so I excluded it.\n\nTwo caveats:\n- **Scope:** My access is limited to the NORTH business unit. Querying all order lines directly returned nothing, so I read the lines through each sales order instead. Gadget sales in other business units would not appear here.\n- **Currency:** I did not find a currency on the order lines, but the database lists only one currency, so I assumed the amounts are in it.\n\nANSWER: 200.00\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 20.063,
+ "usage": [
+  {
+   "tool": "check_answerable",
+   "request_bytes": 65,
+   "response_bytes": 933
+  },
+  {
+   "tool": "list_entities",
+   "request_bytes": 45,
+   "response_bytes": 5678
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 43,
+   "response_bytes": 1705
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 45,
+   "response_bytes": 2044
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 46,
+   "response_bytes": 3425
+  },
+  {
+   "tool": "query",
+   "request_bytes": 72,
+   "response_bytes": 1059,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Product"
+    ],
+    "select": [
+     "name",
+     "sku"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "verified_queries",
+   "request_bytes": 30,
+   "response_bytes": 2
+  },
+  {
+   "tool": "query",
+   "request_bytes": 354,
+   "response_bytes": 601,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.OrderLine"
+    ],
+    "where": [
+     "and",
+     [
+      "==",
+      [
+       "attr",
+       "product",
+       "name"
+      ],
+      [
+       "const",
+       "gadget"
+      ]
+     ],
+     [
+      "!=",
+      [
+       "attr",
+       "order",
+       "state"
+      ],
+      [
+       "const",
+       "X"
+      ]
+     ]
+    ],
+    "select": [
+     [
+      "attr",
+      "order",
+      "number"
+     ],
+     [
+      "attr",
+      "order",
+      "state"
+     ],
+     [
+      "attr",
+      "quantity"
+     ],
+     [
+      "attr",
+      "agreed_price"
+     ],
+     [
+      "attr",
+      "amount"
+     ]
+    ],
+    "aggregate": [
+     "sum",
+     [
+      "attr",
+      "amount"
+     ]
+    ]
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 283,
+   "response_bytes": 1932,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.OrderLine"
+    ],
+    "where": [
+     "and",
+     [
+      "==",
+      [
+       "attr",
+       "product",
+       "name"
+      ],
+      [
+       "const",
+       "gadget"
+      ]
+     ],
+     [
+      "!=",
+      [
+       "attr",
+       "order",
+       "state"
+      ],
+      [
+       "const",
+       "X"
+      ]
+     ]
+    ],
+    "select": [
+     "order.number",
+     "quantity",
+     "agreed_price",
+     "amount"
+    ],
+    "aggregate": [
+     "sum",
+     [
+      "attr",
+      "amount"
+     ]
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 144,
+   "response_bytes": 1418,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.OrderLine"
+    ],
+    "select": [
+     "product.name",
+     "order.number",
+     "order.state",
+     "quantity",
+     "agreed_price",
+     "amount"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 96,
+   "response_bytes": 2066,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.SalesOrder"
+    ],
+    "select": [
+     "number",
+     "state",
+     "total",
+     "date"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "whoami",
+   "request_bytes": 2,
+   "response_bytes": 833
+  },
+  {
+   "tool": "query",
+   "request_bytes": 163,
+   "response_bytes": 1642,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf"
+     ],
+     "lines"
+    ],
+    "select": [
+     "product.name",
+     "quantity",
+     "agreed_price",
+     "amount"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 173,
+   "response_bytes": 620,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Product"
+    ],
+    "where": [
+     "==",
+     [
+      "attr",
+      "name"
+     ],
+     [
+      "const",
+      "gadget"
+     ]
+    ],
+    "select": [
+     "name",
+     "order_lines.quantity",
+     "order_lines.agreed_price"
+    ]
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 163,
+   "response_bytes": 1494,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0"
+     ],
+     "lines"
+    ],
+    "select": [
+     "product.name",
+     "quantity",
+     "agreed_price",
+     "amount"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 163,
+   "response_bytes": 1491,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7"
+     ],
+     "lines"
+    ],
+    "select": [
+     "product.name",
+     "quantity",
+     "agreed_price",
+     "amount"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 163,
+   "response_bytes": 1493,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e"
+     ],
+     "lines"
+    ],
+    "select": [
+     "product.name",
+     "quantity",
+     "agreed_price",
+     "amount"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 163,
+   "response_bytes": 1493,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002"
+     ],
+     "lines"
+    ],
+    "select": [
+     "product.name",
+     "quantity",
+     "agreed_price",
+     "amount"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  }
+ ],
+ "calls": [
+  {
+   "tool": "check_answerable",
+   "arguments": {
+    "terms": [
+     "gadgets",
+     "revenue",
+     "orders",
+     "cancelled",
+     "order"
+    ]
+   },
+   "ok": true,
+   "response": "{\"answerable\": false, \"matches\": {\"gadgets\": [], \"revenue\": [], \"orders\": [{\"kind\": \"role\", \"type_name\": \"erp.BusinessUnit\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.Company\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.Distributor\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.KeyAccount\", \"name\": \"orders\", \"via\": \"name\"}, {\"kind\": \"role\", \"type_name\": \"erp.Person\", \"name\": \"orders\", \"via\": \"name\"}], \"cancelled\": [], \"order\": [{\"kind\": \"role\", \"type_name\": \"erp.OrderLine\", \"name\": \"order\", \"via\": \"name\"}, {\"kind\": \"entity\", \"type_name\": \"erp.SalesOrder\", \"name\": null, \"via\": \"synonym\"}]}, \"unmatched\": [\"gadgets\", \"revenue\", \"cancelled\"], \"suggestions\": {\"gadgets\": [], \"revenue\": [], \"cancelled\": []}, \"grounded\": {\"orders\": [{\"kind\": \"value\", \"type_name\": \"erp.BusinessUnit\", \"name\": \"sales_basis\", \"value\": \"orders\", \"values_enforced\": false}]}}",
+   "refusal": null
+  },
+  {
+   "tool": "list_entities",
+   "arguments": {},
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.Address\", \"label\": {\"und\": \"Address\"}, \"meaning\": \"A postal address of a party\", \"cells\": []}, {\"type_name\": \"erp.BusinessUnit\", \"label\": {\"und\": \"Business unit\"}, \"meaning\": \"A division of the company that sells on its own account\", \"cells\": [\"erp.BusinessUnit#ad048ac43bde460591451e59c131335a\"]}, {\"type_name\": \"erp.Company\", \"label\": {\"und\": \"Company\"}, \"meaning\": \"A company that buys from us\", \"cells\": [\"erp.Company#104c3a073ac64a68b199cc128e403e88\", \"erp.Company#83fe7d73301a42bfac29d4549fbd308b\"]}, {\"type_name\": \"erp.Country\", \"label\": {\"und\": \"Country\"}, \"meaning\": \"A country where the company has customers or warehouses\", \"cells\": []}, {\"type_name\": \"erp.Currency\", \"label\": {\"und\": \"Currency\"}, \"meaning\": \"A currency in which prices are listed\", \"cells\": [\"erp.Currency#3ef0030bae534d749e15ef51ff84ee7b\"]}, {\"type_name\": \"erp.Delivery\", \"label\": {\"und\": \"Delivery\"}, \"meaning\": \"A shipment of an order, in packages\", \"cells\": []}, {\"type_name\": \"erp.Distributor\", \"label\": {\"und\": \"Distributor\"}, \"meaning\": \"A company that resells our products\", \"cells\": []}, {\"type_name\": \"erp.Group\", \"label\": {\"und\": \"Group\"}, \"meaning\": \"A group of users that share permissions\", \"cells\": []}, {\"type_name\": \"erp.Individual\", \"label\": {\"und\": \"Individual\"}, \"meaning\": \"A private person who buys from us\", \"cells\": []}, {\"type_name\": \"erp.Invoice\", \"label\": {\"und\": \"Invoice\"}, \"meaning\": \"A bill sent to a customer for an order\", \"cells\": []}, {\"type_name\": \"erp.KeyAccount\", \"label\": {\"und\": \"Key account\"}, \"meaning\": \"A customer company managed by a dedicated account manager\", \"cells\": []}, {\"type_name\": \"erp.Membership\", \"label\": null, \"meaning\": \"A user belongs to a group, in a role\", \"cells\": []}, {\"type_name\": \"erp.Opportunity\", \"label\": {\"und\": \"Opportunity\"}, \"meaning\": \"A possible sale to a customer, owned by a user, moving through stages\", \"cells\": []}, {\"type_name\": \"erp.OrderLine\", \"label\": null, \"meaning\": \"A product on an order, with the terms agreed at the sale\", \"cells\": []}, {\"type_name\": \"erp.Package\", \"label\": {\"und\": \"Package\"}, \"meaning\": \"One parcel of a delivery\", \"cells\": []}, {\"type_name\": \"erp.Party\", \"label\": {\"und\": \"Party\"}, \"meaning\": \"Someone the company does business with\", \"cells\": []}, {\"type_name\": \"erp.Payment\", \"label\": {\"und\": \"Payment\"}, \"meaning\": \"Money received from a company\", \"cells\": []}, {\"type_name\": \"erp.Person\", \"label\": {\"und\": \"Person\"}, \"meaning\": \"A contact at a customer company\", \"cells\": [\"erp.Person#224c3f1d813340919f65b37ee1f32f07\", \"erp.Person#e9c7a042ffe34f4da11bfd4d31cec63f\"]}, {\"type_name\": \"erp.PriceAgreement\", \"label\": {\"und\": \"Price agreement\"}, \"meaning\": \"The price of a product in a price list during a period\", \"cells\": [\"erp.PriceAgreement#3f72ac245c02435a8b8683e4e8d7822b\", \"erp.PriceAgreement#ade9800dd2d34bbe87c659984b027248\", \"erp.PriceAgreement#ee3fd32a45554f89a4f74400798c2f62\"]}, {\"type_name\": \"erp.PriceList\", \"label\": {\"und\": \"Price list\"}, \"meaning\": \"The current prices of the products, in one currency\", \"cells\": [\"erp.PriceList#b645227492e84fa7a97cda18aabe375f\"]}, {\"type_name\": \"erp.PriceListItem\", \"label\": null, \"meaning\": \"The price of a product in a price list\", \"cells\": []}, {\"type_name\": \"erp.PriceQuote\", \"label\": null, \"meaning\": \"A quantity of a product quoted to an opportunity at a price agreement\", \"cells\": []}, {\"type_name\": \"erp.Product\", \"label\": {\"und\": \"Product\"}, \"meaning\": \"A product the company sells\", \"cells\": [\"erp.Product#3140b0cd355945cfb7dc1bcde89068d3\", \"erp.Product#68033ecdfa4346cdb67b3cb71c9bb327\", \"erp.Product#8570103edb9e4b09857f39966c530dcc\"]}, {\"type_name\": \"erp.Quote\", \"label\": null, \"meaning\": \"An offer sent to a contact for an opportunity, with the terms of that moment\", \"cells\": []}, {\"type_name\": \"erp.SalesOrder\", \"label\": {\"und\": \"Sales order\"}, \"meaning\": \"An order of a customer company, for one business unit\", \"cells\": [\"erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf\", \"erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0\", \"erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002\", \"erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7\", \"erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e\"]}, {\"type_name\": \"erp.StockMove\", \"label\": {\"und\": \"Stock move\"}, \"meaning\": \"A movement of a product into or out of a warehouse\", \"cells\": []}, {\"type_name\": \"erp.User\", \"label\": {\"und\": \"User\"}, \"meaning\": \"A person who signs in to the ERP and owns opportunities\", \"cells\": [\"erp.User#3a2f8d001d3249fcbfdb3e1ec3ac505f\", \"erp.User#661a3485bc8b4885a4f7db874a6dffae\"]}, {\"type_name\": \"erp.Warehouse\", \"label\": {\"und\": \"Warehouse\"}, \"meaning\": \"A place where products are stored and shipped from\", \"cells\": []}, {\"type_name\": \"proto.Credential\", \"label\": null, \"meaning\": \"What authenticates a principal: an identifier and the digest of a secret, never the secret\", \"cells\": []}, {\"type_name\": \"proto.IdempotencyKey\", \"label\": null, \"meaning\": \"The first answer of an intent a principal applied with an idempotency key: kept forever\", \"cells\": []}, {\"type_name\": \"proto.IntentDecision\", \"label\": null, \"meaning\": \"A person's acceptance or refusal of an intent request: one per request\", \"cells\": []}, {\"type_name\": \"proto.IntentRequest\", \"label\": null, \"meaning\": \"An intent an agent asks a person to apply: data, never rewritten; a decision is a record of its own\", \"cells\": []}, {\"type_name\": \"proto.Principal\", \"label\": null, \"meaning\": \"Who reads the database or acts on it: a person, an agent or a service, authenticated by a credential\", \"cells\": []}, {\"type_name\": \"proto.Role\", \"label\": null, \"meaning\": \"A set of types a principal may read: the coarse access a role grants\", \"cells\": []}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.Product"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.Product\", \"meaning\": \"A product the company sells\", \"label\": {\"und\": \"Product\"}, \"key\": [\"name\"], \"attributes\": [{\"name\": \"name\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Name\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"sku\", \"kind\": \"field\", \"value_type\": \"str\", \"label\": {\"und\": \"SKU\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"price_items\", \"target\": \"erp.PriceListItem\", \"inverse\": \"product\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"order_lines\", \"target\": \"erp.OrderLine\", \"inverse\": \"product\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"moves\", \"target\": \"erp.StockMove\", \"inverse\": \"product\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"agreements\", \"target\": \"erp.PriceAgreement\", \"inverse\": \"product\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_pricing\"]}], \"provenance\": [\"erp_sales\", \"erp_demo\"], \"scope\": {\"shared\": true}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"name.required\", \"kind\": \"required\", \"field\": \"name\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"name\"], [\"const\", null]]}, \"meaning\": \"Every erp.Product has a value for name\", \"level\": \"structural\"}], \"verbalization\": [\"Each Product has any number of price_items: a PriceListItem.\", \"Each Product has any number of order_lines: an OrderLine.\", \"Each Product has any number of moves: a Stock move.\", \"Each Product has any number of agreements: a Price agreement.\", \"Rule name.required (structural): Every erp.Product has a value for name.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.OrderLine"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.OrderLine\", \"meaning\": \"A product on an order, with the terms agreed at the sale\", \"key\": [\"order\", \"product\"], \"attributes\": [{\"name\": \"quantity\", \"kind\": \"field\", \"value_type\": \"decimal\", \"required\": true, \"unit\": \"unit:product\", \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"agreed_price\", \"kind\": \"field\", \"value_type\": \"decimal\", \"required\": true, \"unit\": \"currency:order\", \"meaning\": \"The unit price agreed at the sale; not the product's current price\", \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"amount\", \"kind\": \"computed\", \"unit\": \"currency:order\", \"expression\": {\"ast\": [\"*\", [\"attr\", \"quantity\"], [\"attr\", \"agreed_price\"]]}, \"provenance\": [\"erp_sales\"]}], \"roles\": [{\"name\": \"order\", \"target\": \"erp.SalesOrder\", \"inverse\": \"lines\", \"cardinality\": \"one\", \"inverse_cardinality\": \"1..*\", \"participant\": true, \"ordered\": true, \"provenance\": [\"erp_sales\"]}, {\"name\": \"product\", \"target\": \"erp.Product\", \"inverse\": \"order_lines\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"participant\": true, \"provenance\": [\"erp_sales\"]}], \"provenance\": [\"erp_sales\", \"erp_scopes\"], \"key_enforced\": true, \"scope\": {\"through\": \"order\"}, \"kind\": \"relationship\", \"constraints\": [{\"name\": \"quantity.required\", \"kind\": \"required\", \"field\": \"quantity\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"quantity\"], [\"const\", null]]}, \"meaning\": \"Every erp.OrderLine has a value for quantity\", \"level\": \"structural\"}, {\"name\": \"agreed_price.required\", \"kind\": \"required\", \"field\": \"agreed_price\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"agreed_price\"], [\"const\", null]]}, \"meaning\": \"Every erp.OrderLine has a value for agreed_price\", \"level\": \"structural\"}], \"key_level\": \"structural\", \"verbalization\": [\"Each OrderLine has exactly one order: a Sales order.\", \"Each OrderLine has exactly one product: a Product.\", \"Rule quantity.required (structural): Every erp.OrderLine has a value for quantity.\", \"Rule agreed_price.required (structural): Every erp.OrderLine has a value for agreed_price.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.SalesOrder"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.SalesOrder\", \"meaning\": \"An order of a customer company, for one business unit\", \"label\": {\"und\": \"Sales order\"}, \"synonyms\": [\"order\"], \"key\": [\"number\"], \"attributes\": [{\"name\": \"number\", \"kind\": \"field\", \"value_type\": \"int\", \"required\": true, \"label\": {\"und\": \"Number\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"date\", \"kind\": \"field\", \"value_type\": \"date\", \"label\": {\"und\": \"Date\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"state\", \"kind\": \"field\", \"value_type\": \"str\", \"values\": [\"A\", \"H\", \"X\", \"C\"], \"enumeration\": \"erp.OrderState\", \"transitions\": {\"A\": [\"H\", \"X\", \"C\"], \"H\": [\"A\", \"X\"]}, \"default\": \"A\", \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true, \"values_enforced\": true}, {\"name\": \"customer\", \"target\": \"erp.Company\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"contact\", \"target\": \"erp.Person\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"opportunity\", \"target\": \"erp.Opportunity\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"business_unit\", \"target\": \"erp.BusinessUnit\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"lines\", \"target\": \"erp.OrderLine\", \"inverse\": \"order\", \"cardinality\": \"1..*\", \"inverse_cardinality\": \"one\", \"ordered\": true, \"provenance\": [\"erp_sales\"]}, {\"name\": \"total\", \"kind\": \"computed_stored\", \"unit\": \"currency:order\", \"expression\": {\"ast\": [\"sum\", \"lines\", [\"attr\", \"amount\"]]}, \"provenance\": [\"erp_sales\"]}, {\"name\": \"invoices\", \"target\": \"erp.Invoice\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"deliveries\", \"target\": \"erp.Delivery\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}], \"provenance\": [\"erp_sales\", \"erp_scopes\"], \"scope\": {\"keys\": {\"company\": \"business_unit\"}, \"unique_across_slices\": [\"number\"]}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"number.required\", \"kind\": \"required\", \"field\": \"number\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"number\"], [\"const\", null]]}, \"meaning\": \"Every erp.SalesOrder has a value for number\", \"level\": \"structural\"}], \"known_disclosures\": [{\"kind\": \"unique_across_slices\", \"key\": [\"number\"]}], \"verbalization\": [\"Each Sales order has exactly one customer: a Company.\", \"Each Sales order has exactly one contact: a Person.\", \"Each Sales order has exactly one opportunity: an Opportunity.\", \"Each Sales order has exactly one business_unit: a Business unit.\", \"Each Sales order has one or more lines: an OrderLine.\", \"Each Sales order has any number of invoices: an Invoice.\", \"Each Sales order has any number of deliveries: a Delivery.\", \"Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final.\", \"Rule number.required (structural): Every erp.SalesOrder has a value for number.\"], \"notes\": {\"erp.SalesOrder.state=A\": {\"value_meaning\": {\"en\": \"Active: accepted and being fulfilled\"}}, \"erp.SalesOrder.state=H\": {\"value_meaning\": {\"en\": \"On hold for credit\"}}, \"erp.SalesOrder.state=X\": {\"value_meaning\": {\"en\": \"Cancelled\"}}, \"erp.SalesOrder.state=C\": {\"value_meaning\": {\"en\": \"Closed: fulfilled and invoiced\"}}}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Product"
+     ],
+     "select": [
+      "name",
+      "sku"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.Product#3140b0cd355945cfb7dc1bcde89068d3\"}, \"type_name\": \"erp.Product\", \"values\": {\"name\": \"gizmo\", \"sku\": \"GIZ-01\"}}, {\"entity\": {\"cell\": \"erp.Product#68033ecdfa4346cdb67b3cb71c9bb327\"}, \"type_name\": \"erp.Product\", \"values\": {\"name\": \"gadget\", \"sku\": \"GAD-01\"}}, {\"entity\": {\"cell\": \"erp.Product#8570103edb9e4b09857f39966c530dcc\"}, \"type_name\": \"erp.Product\", \"values\": {\"name\": \"widget\", \"sku\": \"WID-01\"}}], \"explain\": {\"from\": [\"extent\", \"erp.Product\"], \"scope\": [{\"served_by\": \"scan\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"extent\", \"erp.Product\"], \"select\": [\"name\", \"sku\"]}, \"terms\": [{\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"sku\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "verified_queries",
+   "arguments": {
+    "type_name": "erp.OrderLine"
+   },
+   "ok": true,
+   "response": "[]",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.OrderLine"
+     ],
+     "where": [
+      "and",
+      [
+       "==",
+       [
+        "attr",
+        "product",
+        "name"
+       ],
+       [
+        "const",
+        "gadget"
+       ]
+      ],
+      [
+       "!=",
+       [
+        "attr",
+        "order",
+        "state"
+       ],
+       [
+        "const",
+        "X"
+       ]
+      ]
+     ],
+     "select": [
+      [
+       "attr",
+       "order",
+       "number"
+      ],
+      [
+       "attr",
+       "order",
+       "state"
+      ],
+      [
+       "attr",
+       "quantity"
+      ],
+      [
+       "attr",
+       "agreed_price"
+      ],
+      [
+       "attr",
+       "amount"
+      ]
+     ],
+     "aggregate": [
+      "sum",
+      [
+       "attr",
+       "amount"
+      ]
+     ]
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: A query's 'select' is a list of attribute paths, not [['attr', 'order', 'number'], ['attr', 'order', 'state'], ['attr', 'quantity'], ['attr', 'agreed_price'], ['attr', 'amount']]\n{\"code\": \"query.malformed\", \"rule\": null, \"field\": null, \"message\": \"A query's 'select' is a list of attribute paths, not [['attr', 'order', 'number'], ['attr', 'order', 'state'], ['attr', 'quantity'], ['attr', 'agreed_price'], ['attr', 'amount']]\", \"hint\": \"Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.malformed",
+    "rule": null,
+    "field": null,
+    "message": "A query's 'select' is a list of attribute paths, not [['attr', 'order', 'number'], ['attr', 'order', 'state'], ['attr', 'quantity'], ['attr', 'agreed_price'], ['attr', 'amount']]",
+    "hint": "Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.OrderLine"
+     ],
+     "where": [
+      "and",
+      [
+       "==",
+       [
+        "attr",
+        "product",
+        "name"
+       ],
+       [
+        "const",
+        "gadget"
+       ]
+      ],
+      [
+       "!=",
+       [
+        "attr",
+        "order",
+        "state"
+       ],
+       [
+        "const",
+        "X"
+       ]
+      ]
+     ],
+     "select": [
+      "order.number",
+      "quantity",
+      "agreed_price",
+      "amount"
+     ],
+     "aggregate": [
+      "sum",
+      [
+       "attr",
+       "amount"
+      ]
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"sum\": \"0\"}], \"explain\": {\"from\": [\"extent\", \"erp.OrderLine\"], \"scope\": [{\"served_by\": \"scan\"}], \"plan\": null, \"indexed\": [], \"residual\": [[\"==\", [\"attr\", \"product\", \"name\"], [\"const\", \"gadget\"]], [\"!=\", [\"attr\", \"order\", \"state\"], [\"const\", \"X\"]]]}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"extent\", \"erp.OrderLine\"], \"where\": [\"and\", [\"==\", [\"attr\", \"product\", \"name\"], [\"const\", \"gadget\"]], [\"!=\", [\"attr\", \"order\", \"state\"], [\"const\", \"X\"]]], \"select\": [\"order.number\", \"quantity\", \"agreed_price\", \"amount\"], \"aggregate\": [\"sum\", [\"attr\", \"amount\"]]}, \"terms\": [{\"type_name\": \"erp.OrderLine\", \"name\": \"order\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"state\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"product\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"amount\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"quantity\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"agreed_price\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"caveats\": [{\"kind\": \"computed_in_slice\", \"types\": [\"erp.OrderLine\"], \"note\": \"A figure over the records you may read, not over the whole database: a 0 or a low figure says nothing about records outside your slice, and is not a fact about everyone's.\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.OrderLine"
+     ],
+     "select": [
+      "product.name",
+      "order.number",
+      "order.state",
+      "quantity",
+      "agreed_price",
+      "amount"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [], \"explain\": {\"from\": [\"extent\", \"erp.OrderLine\"], \"scope\": [{\"served_by\": \"scan\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"extent\", \"erp.OrderLine\"], \"select\": [\"product.name\", \"order.number\", \"order.state\", \"quantity\", \"agreed_price\", \"amount\"]}, \"terms\": [{\"type_name\": \"erp.OrderLine\", \"name\": \"product\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"order\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"state\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"quantity\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"agreed_price\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"amount\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.SalesOrder"
+     ],
+     "select": [
+      "number",
+      "state",
+      "total",
+      "date"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 101, \"state\": \"A\", \"total\": \"446.70\"}}, {\"entity\": {\"cell\": \"erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 102, \"state\": \"H\", \"total\": \"493.40\"}}, {\"entity\": {\"cell\": \"erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 103, \"state\": \"X\", \"total\": \"120.00\"}}, {\"entity\": {\"cell\": \"erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 105, \"state\": \"A\", \"total\": \"93.00\"}}, {\"entity\": {\"cell\": \"erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 104, \"state\": \"C\", \"total\": \"186.00\"}}], \"explain\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"scope\": [{\"served_by\": \"inverse\", \"dimension\": \"company\", \"key\": \"business_unit\", \"index\": \"erp.BusinessUnit.orders\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"extent\", \"erp.SalesOrder\"], \"select\": [\"number\", \"state\", \"total\", \"date\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"state\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"total\", \"kind\": \"computed_stored\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"date\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"caveats\": [{\"kind\": \"computed_in_slice\", \"types\": [\"erp.OrderLine\"], \"note\": \"A figure over the records you may read, not over the whole database: a 0 or a low figure says nothing about records outside your slice, and is not a fact about everyone's.\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "whoami",
+   "arguments": {},
+   "ok": true,
+   "response": "{\"name\": \"north-agent\", \"kind\": \"agent\", \"credential\": \"key-57f3cf0e5d87a93b\", \"roles\": [{\"name\": \"company-analyst\", \"readable\": [\"erp.BusinessUnit\", \"erp.SalesOrder\", \"erp.OrderLine\", \"erp.PriceList\", \"erp.PriceAgreement\", \"erp.PriceQuote\", \"erp.Company\", \"erp.Product\", \"erp.Currency\"]}], \"readable\": [\"erp.BusinessUnit\", \"erp.Company\", \"erp.Currency\", \"erp.Distributor\", \"erp.KeyAccount\", \"erp.OrderLine\", \"erp.Person\", \"erp.PriceAgreement\", \"erp.PriceList\", \"erp.PriceQuote\", \"erp.Product\", \"erp.SalesOrder\", \"erp.User\"], \"unbound\": [\"owner\"], \"withheld\": [\"personal\", \"secret\"], \"principal\": {\"cell\": \"proto.Principal#988156d7689e493b971e8334de6d32a3\"}, \"answerable\": {\"cell\": \"proto.Principal#0fd3f71727d041e28c6917c288745a0e\"}, \"bindings\": {\"company\": [{\"cell\": \"erp.BusinessUnit#ad048ac43bde460591451e59c131335a\"}, \"NORTH\"]}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf"
+      ],
+      "lines"
+     ],
+     "select": [
+      "product.name",
+      "quantity",
+      "agreed_price",
+      "amount"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": null, \"type_name\": \"erp.OrderLine\", \"values\": {\"product.name\": \"widget\", \"quantity\": \"10\", \"agreed_price\": \"24.67\", \"amount\": \"246.70\"}}, {\"entity\": null, \"type_name\": \"erp.OrderLine\", \"values\": {\"product.name\": \"gadget\", \"quantity\": \"5\", \"agreed_price\": \"40.00\", \"amount\": \"200.00\"}}], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf\"], \"lines\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"List\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf\"], \"lines\"], \"select\": [\"product.name\", \"quantity\", \"agreed_price\", \"amount\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"lines\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"product\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"quantity\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"agreed_price\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"amount\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Product"
+     ],
+     "where": [
+      "==",
+      [
+       "attr",
+       "name"
+      ],
+      [
+       "const",
+       "gadget"
+      ]
+     ],
+     "select": [
+      "name",
+      "order_lines.quantity",
+      "order_lines.agreed_price"
+     ]
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: the selected path 'order_lines.quantity': erp.Product.order_lines is a many end, so the path does not name one value: use a via over 'order_lines' (and read the attribute of its members)\n{\"code\": \"query.many_step\", \"rule\": null, \"field\": \"order_lines\", \"message\": \"the selected path 'order_lines.quantity': erp.Product.order_lines is a many end, so the path does not name one value: use a via over 'order_lines' (and read the attribute of its members)\", \"hint\": \"Read the members of a 'many' end with a via (or an aggregate over it), not as a step inside a path.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.many_step",
+    "rule": null,
+    "field": "order_lines",
+    "message": "the selected path 'order_lines.quantity': erp.Product.order_lines is a many end, so the path does not name one value: use a via over 'order_lines' (and read the attribute of its members)",
+    "hint": "Read the members of a 'many' end with a via (or an aggregate over it), not as a step inside a path.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0"
+      ],
+      "lines"
+     ],
+     "select": [
+      "product.name",
+      "quantity",
+      "agreed_price",
+      "amount"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": null, \"type_name\": \"erp.OrderLine\", \"values\": {\"product.name\": \"widget\", \"quantity\": \"20\", \"agreed_price\": \"24.67\", \"amount\": \"493.40\"}}], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0\"], \"lines\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"List\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0\"], \"lines\"], \"select\": [\"product.name\", \"quantity\", \"agreed_price\", \"amount\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"lines\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"product\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"quantity\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"agreed_price\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"amount\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7"
+      ],
+      "lines"
+     ],
+     "select": [
+      "product.name",
+      "quantity",
+      "agreed_price",
+      "amount"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": null, \"type_name\": \"erp.OrderLine\", \"values\": {\"product.name\": \"gizmo\", \"quantity\": \"6\", \"agreed_price\": \"15.50\", \"amount\": \"93.00\"}}], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7\"], \"lines\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"List\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7\"], \"lines\"], \"select\": [\"product.name\", \"quantity\", \"agreed_price\", \"amount\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"lines\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"product\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"quantity\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"agreed_price\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"amount\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e"
+      ],
+      "lines"
+     ],
+     "select": [
+      "product.name",
+      "quantity",
+      "agreed_price",
+      "amount"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": null, \"type_name\": \"erp.OrderLine\", \"values\": {\"product.name\": \"gizmo\", \"quantity\": \"12\", \"agreed_price\": \"15.50\", \"amount\": \"186.00\"}}], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e\"], \"lines\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"List\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e\"], \"lines\"], \"select\": [\"product.name\", \"quantity\", \"agreed_price\", \"amount\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"lines\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"product\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"quantity\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"agreed_price\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"amount\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002"
+      ],
+      "lines"
+     ],
+     "select": [
+      "product.name",
+      "quantity",
+      "agreed_price",
+      "amount"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": null, \"type_name\": \"erp.OrderLine\", \"values\": {\"product.name\": \"gadget\", \"quantity\": \"3\", \"agreed_price\": \"40.00\", \"amount\": \"120.00\"}}], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002\"], \"lines\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"List\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002\"], \"lines\"], \"select\": [\"product.name\", \"quantity\", \"agreed_price\", \"amount\"]}, \"terms\": [{\"type_name\": \"erp.SalesOrder\", \"name\": \"lines\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"product\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.Product\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"quantity\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"agreed_price\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.OrderLine\", \"name\": \"amount\", \"kind\": \"computed\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  }
+ ]
+}

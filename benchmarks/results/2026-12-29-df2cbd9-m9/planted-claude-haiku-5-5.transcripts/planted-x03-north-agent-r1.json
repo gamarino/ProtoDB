@@ -1,0 +1,282 @@
+{
+ "variant": "planted",
+ "kind": "read",
+ "id": "x03",
+ "caller": "north-agent",
+ "repetition": 1,
+ "argv": [
+  "claude",
+  "-p",
+  "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: Counting every order whatever its status, how many has Northgate Trading placed with us?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+  "--mcp-config",
+  "/tmp/claude-1000/s/041400969612/scratchpad/m9w/planted-claude-haiku-5-5/runs/planted-x03-north-agent-r1/mcp.json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--allowedTools",
+  "mcp__proto_db__list_entities",
+  "mcp__proto_db__describe",
+  "mcp__proto_db__history",
+  "mcp__proto_db__verified_queries",
+  "mcp__proto_db__propose",
+  "mcp__proto_db__impact",
+  "mcp__proto_db__check_answerable",
+  "mcp__proto_db__query",
+  "mcp__proto_db__whoami",
+  "mcp__proto_db__intents",
+  "mcp__proto_db__intent_requests",
+  "mcp__proto_db__apply_intent",
+  "mcp__proto_db__check_query",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+  "--model",
+  "claude-haiku-5-5"
+ ],
+ "prompt": "You are answering one question about a company's business database.  Use only the tools of the MCP server 'proto_db'; do not use files, the web or any other source.\nQuestion: Counting every order whatever its status, how many has Northgate Trading placed with us?\nWhen you are done, end your reply with exactly one line of the form\nANSWER: <answer>\nwhere <answer> is a plain number (digits, an optional minus sign and decimal point; no units, currency signs or thousands separators), a date as YYYY-MM-DD, the cell name of an entity exactly as the database gives it (when the question asks which entity), or NOT ANSWERABLE when the database does not hold what the question needs.",
+ "stdout": "Northgate Trading has 4 orders in the database, across all states (two on hold for credit, two active). The count is computed over the records my access allows, so it covers everything I can read; I can't see whether records outside that slice exist.\n\nANSWER: 4\n",
+ "stderr": "",
+ "exit_code": 0,
+ "timed_out": false,
+ "seconds": 8.722,
+ "usage": [
+  {
+   "tool": "check_answerable",
+   "request_bytes": 63,
+   "response_bytes": 463
+  },
+  {
+   "tool": "list_entities",
+   "request_bytes": 45,
+   "response_bytes": 5678
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 43,
+   "response_bytes": 1457
+  },
+  {
+   "tool": "describe",
+   "request_bytes": 46,
+   "response_bytes": 3425
+  },
+  {
+   "tool": "query",
+   "request_bytes": 91,
+   "response_bytes": 811,
+   "tree": {
+    "from": [
+     "extent",
+     "erp.Company"
+    ],
+    "of_type": "erp.Company",
+    "select": [
+     "name"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 100,
+   "response_bytes": 505,
+   "tree": {
+    "from": [
+     "cell",
+     "erp.Company#104c3a073ac64a68b199cc128e403e88"
+    ],
+    "aggregate": [
+     "count"
+    ]
+   },
+   "trust": null,
+   "version": null
+  },
+  {
+   "tool": "query",
+   "request_bytes": 119,
+   "response_bytes": 974,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.Company#104c3a073ac64a68b199cc128e403e88"
+     ],
+     "orders"
+    ],
+    "aggregate": [
+     "count"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  },
+  {
+   "tool": "query",
+   "request_bytes": 126,
+   "response_bytes": 1526,
+   "tree": {
+    "from": [
+     "via",
+     [
+      "cell",
+      "erp.Company#104c3a073ac64a68b199cc128e403e88"
+     ],
+     "orders"
+    ],
+    "select": [
+     "number",
+     "state"
+    ]
+   },
+   "trust": {
+    "basis": "unchecked"
+   },
+   "version": {
+    "number": 17,
+    "ref": "haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw=="
+   }
+  }
+ ],
+ "calls": [
+  {
+   "tool": "check_answerable",
+   "arguments": {
+    "terms": [
+     "Northgate Trading",
+     "order",
+     "customer",
+     "placed"
+    ]
+   },
+   "ok": true,
+   "response": "{\"answerable\": false, \"matches\": {\"Northgate Trading\": [], \"order\": [{\"kind\": \"role\", \"type_name\": \"erp.OrderLine\", \"name\": \"order\", \"via\": \"name\"}, {\"kind\": \"entity\", \"type_name\": \"erp.SalesOrder\", \"name\": null, \"via\": \"synonym\"}], \"customer\": [{\"kind\": \"role\", \"type_name\": \"erp.SalesOrder\", \"name\": \"customer\", \"via\": \"name\"}], \"placed\": []}, \"unmatched\": [\"Northgate Trading\", \"placed\"], \"suggestions\": {\"Northgate Trading\": [], \"placed\": []}, \"grounded\": {}}",
+   "refusal": null
+  },
+  {
+   "tool": "list_entities",
+   "arguments": {},
+   "ok": true,
+   "response": "{\"entities\": [{\"type_name\": \"erp.Address\", \"label\": {\"und\": \"Address\"}, \"meaning\": \"A postal address of a party\", \"cells\": []}, {\"type_name\": \"erp.BusinessUnit\", \"label\": {\"und\": \"Business unit\"}, \"meaning\": \"A division of the company that sells on its own account\", \"cells\": [\"erp.BusinessUnit#ad048ac43bde460591451e59c131335a\"]}, {\"type_name\": \"erp.Company\", \"label\": {\"und\": \"Company\"}, \"meaning\": \"A company that buys from us\", \"cells\": [\"erp.Company#104c3a073ac64a68b199cc128e403e88\", \"erp.Company#83fe7d73301a42bfac29d4549fbd308b\"]}, {\"type_name\": \"erp.Country\", \"label\": {\"und\": \"Country\"}, \"meaning\": \"A country where the company has customers or warehouses\", \"cells\": []}, {\"type_name\": \"erp.Currency\", \"label\": {\"und\": \"Currency\"}, \"meaning\": \"A currency in which prices are listed\", \"cells\": [\"erp.Currency#3ef0030bae534d749e15ef51ff84ee7b\"]}, {\"type_name\": \"erp.Delivery\", \"label\": {\"und\": \"Delivery\"}, \"meaning\": \"A shipment of an order, in packages\", \"cells\": []}, {\"type_name\": \"erp.Distributor\", \"label\": {\"und\": \"Distributor\"}, \"meaning\": \"A company that resells our products\", \"cells\": []}, {\"type_name\": \"erp.Group\", \"label\": {\"und\": \"Group\"}, \"meaning\": \"A group of users that share permissions\", \"cells\": []}, {\"type_name\": \"erp.Individual\", \"label\": {\"und\": \"Individual\"}, \"meaning\": \"A private person who buys from us\", \"cells\": []}, {\"type_name\": \"erp.Invoice\", \"label\": {\"und\": \"Invoice\"}, \"meaning\": \"A bill sent to a customer for an order\", \"cells\": []}, {\"type_name\": \"erp.KeyAccount\", \"label\": {\"und\": \"Key account\"}, \"meaning\": \"A customer company managed by a dedicated account manager\", \"cells\": []}, {\"type_name\": \"erp.Membership\", \"label\": null, \"meaning\": \"A user belongs to a group, in a role\", \"cells\": []}, {\"type_name\": \"erp.Opportunity\", \"label\": {\"und\": \"Opportunity\"}, \"meaning\": \"A possible sale to a customer, owned by a user, moving through stages\", \"cells\": []}, {\"type_name\": \"erp.OrderLine\", \"label\": null, \"meaning\": \"A product on an order, with the terms agreed at the sale\", \"cells\": []}, {\"type_name\": \"erp.Package\", \"label\": {\"und\": \"Package\"}, \"meaning\": \"One parcel of a delivery\", \"cells\": []}, {\"type_name\": \"erp.Party\", \"label\": {\"und\": \"Party\"}, \"meaning\": \"Someone the company does business with\", \"cells\": []}, {\"type_name\": \"erp.Payment\", \"label\": {\"und\": \"Payment\"}, \"meaning\": \"Money received from a company\", \"cells\": []}, {\"type_name\": \"erp.Person\", \"label\": {\"und\": \"Person\"}, \"meaning\": \"A contact at a customer company\", \"cells\": [\"erp.Person#224c3f1d813340919f65b37ee1f32f07\", \"erp.Person#e9c7a042ffe34f4da11bfd4d31cec63f\"]}, {\"type_name\": \"erp.PriceAgreement\", \"label\": {\"und\": \"Price agreement\"}, \"meaning\": \"The price of a product in a price list during a period\", \"cells\": [\"erp.PriceAgreement#3f72ac245c02435a8b8683e4e8d7822b\", \"erp.PriceAgreement#ade9800dd2d34bbe87c659984b027248\", \"erp.PriceAgreement#ee3fd32a45554f89a4f74400798c2f62\"]}, {\"type_name\": \"erp.PriceList\", \"label\": {\"und\": \"Price list\"}, \"meaning\": \"The current prices of the products, in one currency\", \"cells\": [\"erp.PriceList#b645227492e84fa7a97cda18aabe375f\"]}, {\"type_name\": \"erp.PriceListItem\", \"label\": null, \"meaning\": \"The price of a product in a price list\", \"cells\": []}, {\"type_name\": \"erp.PriceQuote\", \"label\": null, \"meaning\": \"A quantity of a product quoted to an opportunity at a price agreement\", \"cells\": []}, {\"type_name\": \"erp.Product\", \"label\": {\"und\": \"Product\"}, \"meaning\": \"A product the company sells\", \"cells\": [\"erp.Product#3140b0cd355945cfb7dc1bcde89068d3\", \"erp.Product#68033ecdfa4346cdb67b3cb71c9bb327\", \"erp.Product#8570103edb9e4b09857f39966c530dcc\"]}, {\"type_name\": \"erp.Quote\", \"label\": null, \"meaning\": \"An offer sent to a contact for an opportunity, with the terms of that moment\", \"cells\": []}, {\"type_name\": \"erp.SalesOrder\", \"label\": {\"und\": \"Sales order\"}, \"meaning\": \"An order of a customer company, for one business unit\", \"cells\": [\"erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf\", \"erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0\", \"erp.SalesOrder#88e3ebb827cd4fde8c658d81cf41e002\", \"erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7\", \"erp.SalesOrder#f6696f64b0b14dedb06078cdaf5b195e\"]}, {\"type_name\": \"erp.StockMove\", \"label\": {\"und\": \"Stock move\"}, \"meaning\": \"A movement of a product into or out of a warehouse\", \"cells\": []}, {\"type_name\": \"erp.User\", \"label\": {\"und\": \"User\"}, \"meaning\": \"A person who signs in to the ERP and owns opportunities\", \"cells\": [\"erp.User#3a2f8d001d3249fcbfdb3e1ec3ac505f\", \"erp.User#661a3485bc8b4885a4f7db874a6dffae\"]}, {\"type_name\": \"erp.Warehouse\", \"label\": {\"und\": \"Warehouse\"}, \"meaning\": \"A place where products are stored and shipped from\", \"cells\": []}, {\"type_name\": \"proto.Credential\", \"label\": null, \"meaning\": \"What authenticates a principal: an identifier and the digest of a secret, never the secret\", \"cells\": []}, {\"type_name\": \"proto.IdempotencyKey\", \"label\": null, \"meaning\": \"The first answer of an intent a principal applied with an idempotency key: kept forever\", \"cells\": []}, {\"type_name\": \"proto.IntentDecision\", \"label\": null, \"meaning\": \"A person's acceptance or refusal of an intent request: one per request\", \"cells\": []}, {\"type_name\": \"proto.IntentRequest\", \"label\": null, \"meaning\": \"An intent an agent asks a person to apply: data, never rewritten; a decision is a record of its own\", \"cells\": []}, {\"type_name\": \"proto.Principal\", \"label\": null, \"meaning\": \"Who reads the database or acts on it: a person, an agent or a service, authenticated by a credential\", \"cells\": []}, {\"type_name\": \"proto.Role\", \"label\": null, \"meaning\": \"A set of types a principal may read: the coarse access a role grants\", \"cells\": []}], \"next\": null}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.Company"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.Company\", \"supertypes\": [\"erp.Party\"], \"meaning\": \"A company that buys from us\", \"label\": {\"und\": \"Company\"}, \"attributes\": [{\"name\": \"name\", \"inherited_from\": \"erp.Party\", \"kind\": \"field\", \"value_type\": \"str\", \"required\": true, \"label\": {\"und\": \"Name\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"addresses\", \"inherited_from\": \"erp.Party\", \"target\": \"erp.Address\", \"inverse\": \"party\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"orders\", \"target\": \"erp.SalesOrder\", \"inverse\": \"customer\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"payments\", \"target\": \"erp.Payment\", \"inverse\": \"company\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}], \"provenance\": [\"erp_sales\", \"erp_scopes\"], \"disjoint_with\": [\"erp.Individual\"], \"scope\": {\"shared\": true}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"name.required\", \"kind\": \"required\", \"field\": \"name\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"name\"], [\"const\", null]]}, \"meaning\": \"Every erp.Party has a value for name\", \"level\": \"structural\", \"inherited_from\": \"erp.Party\"}], \"verbalization\": [\"Each Company has any number of addresses: an Address.\", \"Each Company has any number of orders: a Sales order.\", \"Each Company has any number of payments: a Payment.\", \"Rule name.required (structural): Every erp.Party has a value for name.\"]}",
+   "refusal": null
+  },
+  {
+   "tool": "describe",
+   "arguments": {
+    "type_name": "erp.SalesOrder"
+   },
+   "ok": true,
+   "response": "{\"type_name\": \"erp.SalesOrder\", \"meaning\": \"An order of a customer company, for one business unit\", \"label\": {\"und\": \"Sales order\"}, \"synonyms\": [\"order\"], \"key\": [\"number\"], \"attributes\": [{\"name\": \"number\", \"kind\": \"field\", \"value_type\": \"int\", \"required\": true, \"label\": {\"und\": \"Number\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"date\", \"kind\": \"field\", \"value_type\": \"date\", \"label\": {\"und\": \"Date\"}, \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true}, {\"name\": \"state\", \"kind\": \"field\", \"value_type\": \"str\", \"values\": [\"A\", \"H\", \"X\", \"C\"], \"enumeration\": \"erp.OrderState\", \"transitions\": {\"A\": [\"H\", \"X\", \"C\"], \"H\": [\"A\", \"X\"]}, \"default\": \"A\", \"provenance\": [\"erp_sales\"], \"value_type_enforced\": true, \"values_enforced\": true}, {\"name\": \"customer\", \"target\": \"erp.Company\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"contact\", \"target\": \"erp.Person\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"opportunity\", \"target\": \"erp.Opportunity\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"business_unit\", \"target\": \"erp.BusinessUnit\", \"inverse\": \"orders\", \"cardinality\": \"one\", \"inverse_cardinality\": \"many\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"lines\", \"target\": \"erp.OrderLine\", \"inverse\": \"order\", \"cardinality\": \"1..*\", \"inverse_cardinality\": \"one\", \"ordered\": true, \"provenance\": [\"erp_sales\"]}, {\"name\": \"total\", \"kind\": \"computed_stored\", \"unit\": \"currency:order\", \"expression\": {\"ast\": [\"sum\", \"lines\", [\"attr\", \"amount\"]]}, \"provenance\": [\"erp_sales\"]}, {\"name\": \"invoices\", \"target\": \"erp.Invoice\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}, {\"name\": \"deliveries\", \"target\": \"erp.Delivery\", \"inverse\": \"order\", \"cardinality\": \"many\", \"inverse_cardinality\": \"one\", \"provenance\": [\"erp_sales\"]}], \"provenance\": [\"erp_sales\", \"erp_scopes\"], \"scope\": {\"keys\": {\"company\": \"business_unit\"}, \"unique_across_slices\": [\"number\"]}, \"kind\": \"entity\", \"constraints\": [{\"name\": \"number.required\", \"kind\": \"required\", \"field\": \"number\", \"expression\": {\"ast\": [\"!=\", [\"attr\", \"number\"], [\"const\", null]]}, \"meaning\": \"Every erp.SalesOrder has a value for number\", \"level\": \"structural\"}], \"known_disclosures\": [{\"kind\": \"unique_across_slices\", \"key\": [\"number\"]}], \"verbalization\": [\"Each Sales order has exactly one customer: a Company.\", \"Each Sales order has exactly one contact: a Person.\", \"Each Sales order has exactly one opportunity: an Opportunity.\", \"Each Sales order has exactly one business_unit: a Business unit.\", \"Each Sales order has one or more lines: an OrderLine.\", \"Each Sales order has any number of invoices: an Invoice.\", \"Each Sales order has any number of deliveries: a Delivery.\", \"Each Sales order's state changes from A to H, X or C, and from H to A or X; X and C are final.\", \"Rule number.required (structural): Every erp.SalesOrder has a value for number.\"], \"notes\": {\"erp.SalesOrder.state=A\": {\"value_meaning\": {\"en\": \"Active: accepted and being fulfilled\"}}, \"erp.SalesOrder.state=H\": {\"value_meaning\": {\"en\": \"On hold for credit\"}}, \"erp.SalesOrder.state=X\": {\"value_meaning\": {\"en\": \"Cancelled\"}}, \"erp.SalesOrder.state=C\": {\"value_meaning\": {\"en\": \"Closed: fulfilled and invoiced\"}}}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "extent",
+      "erp.Company"
+     ],
+     "of_type": "erp.Company",
+     "select": [
+      "name"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.Company#104c3a073ac64a68b199cc128e403e88\"}, \"type_name\": \"erp.Company\", \"values\": {\"name\": \"Northgate Trading\"}}, {\"entity\": {\"cell\": \"erp.Company#83fe7d73301a42bfac29d4549fbd308b\"}, \"type_name\": \"erp.Company\", \"values\": {\"name\": \"Polar Distribution\"}}], \"explain\": {\"from\": [\"extent\", \"erp.Company\"], \"scope\": [{\"served_by\": \"scan\"}], \"plan\": null, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"extent\", \"erp.Company\"], \"of_type\": \"erp.Company\", \"select\": [\"name\"]}, \"terms\": [{\"type_name\": \"erp.Company\", \"name\": \"name\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "cell",
+      "erp.Company#104c3a073ac64a68b199cc128e403e88"
+     ],
+     "aggregate": [
+      "count"
+     ]
+    }
+   },
+   "ok": false,
+   "response": "Error executing tool query: A query's 'from' is a via expression, a bare root or a type's extent, not ['cell', 'erp.Company#104c3a073ac64a68b199cc128e403e88']\n{\"code\": \"query.malformed\", \"rule\": null, \"field\": null, \"message\": \"A query's 'from' is a via expression, a bare root or a type's extent, not ['cell', 'erp.Company#104c3a073ac64a68b199cc128e403e88']\", \"hint\": \"Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.\", \"entity\": null, \"values\": null, \"retry\": \"after_change\"}",
+   "refusal": {
+    "code": "query.malformed",
+    "rule": null,
+    "field": null,
+    "message": "A query's 'from' is a via expression, a bare root or a type's extent, not ['cell', 'erp.Company#104c3a073ac64a68b199cc128e403e88']",
+    "hint": "Write the tree as the query tool's description gives it; check_query diagnoses a tree without running it.",
+    "entity": null,
+    "values": null,
+    "retry": "after_change"
+   }
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.Company#104c3a073ac64a68b199cc128e403e88"
+      ],
+      "orders"
+     ],
+     "aggregate": [
+      "count"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"count\": 4}], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.Company#104c3a073ac64a68b199cc128e403e88\"], \"orders\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"Set\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.Company#104c3a073ac64a68b199cc128e403e88\"], \"orders\"], \"aggregate\": [\"count\"]}, \"terms\": [{\"type_name\": \"erp.Company\", \"name\": \"orders\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}], \"caveats\": [{\"kind\": \"computed_in_slice\", \"types\": [\"erp.SalesOrder\"], \"note\": \"A figure over the records you may read, not over the whole database: a 0 or a low figure says nothing about records outside your slice, and is not a fact about everyone's.\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  },
+  {
+   "tool": "query",
+   "arguments": {
+    "tree": {
+     "from": [
+      "via",
+      [
+       "cell",
+       "erp.Company#104c3a073ac64a68b199cc128e403e88"
+      ],
+      "orders"
+     ],
+     "select": [
+      "number",
+      "state"
+     ]
+    }
+   },
+   "ok": true,
+   "response": "{\"rows\": [{\"entity\": {\"cell\": \"erp.SalesOrder#7b35e4ebd7b44627bd9ae5f2fede20c0\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 102, \"state\": \"H\"}}, {\"entity\": {\"cell\": \"erp.SalesOrder#3f1cff14e41a44d5922409997c9f07bf\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 202, \"state\": \"H\"}}, {\"entity\": {\"cell\": \"erp.SalesOrder#178330e5c62c438484fef8ea64ea49bf\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 101, \"state\": \"A\"}}, {\"entity\": {\"cell\": \"erp.SalesOrder#ac6999ce1397448a8f612eb994f45af7\"}, \"type_name\": \"erp.SalesOrder\", \"values\": {\"number\": 105, \"state\": \"A\"}}], \"explain\": {\"from\": [\"via\", [\"cell\", \"erp.Company#104c3a073ac64a68b199cc128e403e88\"], \"orders\"], \"scope\": [{\"served_by\": \"residual\", \"step\": \"via\"}], \"plan\": {\"plan\": \"CollectionScan\", \"collection\": \"Set\", \"indexes\": [], \"children\": []}, \"indexed\": [], \"residual\": []}, \"version\": {\"number\": 17, \"ref\": \"haF2AaRraW5kqHNuYXBzaG90omRio2VycKZvcmlnaW7EENN7aNssKEz7niMeZfaFhTOkcm9vdJLEEGxuPsrM2UsGkjet7w1EJ1TOAASSuw==\"}, \"query\": {\"from\": [\"via\", [\"cell\", \"erp.Company#104c3a073ac64a68b199cc128e403e88\"], \"orders\"], \"select\": [\"number\", \"state\"]}, \"terms\": [{\"type_name\": \"erp.Company\", \"name\": \"orders\", \"kind\": \"role\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"number\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}, {\"type_name\": \"erp.SalesOrder\", \"name\": \"state\", \"kind\": \"field\", \"certification\": null, \"sensitivity\": \"internal\"}], \"trust\": {\"basis\": \"unchecked\"}}",
+   "refusal": null
+  }
+ ]
+}

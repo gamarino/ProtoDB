@@ -2948,8 +2948,8 @@ qualified name + ``#`` + dimension + ``#`` + the first 32 hexadecimal digits of 
 of the value's wire form, holding a collection of the kind the end is stored as (a ``Set``, or for an ordered end a
 ``List`` in the end's order, with the end's indexes) of the members whose key holds that value. A member's key value
 that is a cell handle or a version-bound reference is filed by its cell's handle; an absent or nil value is filed
-as nil. A dimension decided by the end's own inverse (every member of a customer's orders has that customer) is not
-indexed. A member that enters or leaves the end, or whose key changes (its own, or a parent's along its ``through``
+as nil. A dimension decided by the end's own inverse (every one of a salesperson's deals has that salesperson as
+owner) has no bucket: the caller's slice of such an end is the whole end or none of it. A member that enters or leaves the end, or whose key changes (its own, or a parent's along its ``through``
 chain), is moved between buckets in the same transaction; a bucket left empty is removed. The commit keeps the index
 as it keeps the scope index: an install whose catalog changes which ends are indexed builds every bucket and removes
 those no member has; a transaction that wrote cells outside a semantic operation makes the buckets of the holders

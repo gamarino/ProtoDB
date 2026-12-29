@@ -256,7 +256,7 @@ _expect("""
 """)
 
 # -- 16-who-may-see-what.md, line 401 ----------------------------------------
-tree = {"from": ["via", ["cell", erp["bob"].name], "opportunities"], "aggregate": ["count"]}
+tree = {"from": ["via", ["cell", erp["ann"].name], "opportunities"], "aggregate": ["count"]}
 tr = db.new_transaction()
 unscoped = semantic(tr).query(tree)
 scoped = semantic(tr, principal=who["assistant"]).query(tree)
@@ -265,10 +265,10 @@ print(scoped["rows"], scoped["explain"]["plan"])
 tr.abort()
 _expect("""
 [{'count': 2}] 2
-[{'count': 0}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
+[{'count': 2}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
 """)
 
-# -- 16-who-may-see-what.md, line 424 ----------------------------------------
+# -- 16-who-may-see-what.md, line 427 ----------------------------------------
 pipeline = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "bob"]],
             "select": ["pipeline"]}
 mine = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "ann"]],
@@ -285,7 +285,7 @@ False
 A figure over the records you may read, not over the whole database: a 0 or a low figure says nothing about records outside your slice, and is not a fact about everyone's.
 """)
 
-# -- 16-who-may-see-what.md, line 454 ----------------------------------------
+# -- 16-who-may-see-what.md, line 457 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_rules"))
 
 def exempt(deal, reason):
@@ -303,7 +303,7 @@ _expect("""
 [('proposed', "Ann's framework agreement"), ('accepted', "Ann's framework agreement")]
 """)
 
-# -- 16-who-may-see-what.md, line 486 ----------------------------------------
+# -- 16-who-may-see-what.md, line 489 ----------------------------------------
 for reader in (None, caller):
     found = operations.check_answerable(db, ["order", "invoice"], principal=reader)
     print(found["answerable"], found["unmatched"])
@@ -312,7 +312,7 @@ True []
 False ['invoice']
 """)
 
-# -- 16-who-may-see-what.md, line 503 ----------------------------------------
+# -- 16-who-may-see-what.md, line 506 ----------------------------------------
 numbers = {deal.name: number for number, deal in erp["deals"].items()}
 token, pages = None, []
 while True:
@@ -326,7 +326,7 @@ _expect("""
 2 [1, 2]
 """)
 
-# -- 16-who-may-see-what.md, line 536 ----------------------------------------
+# -- 16-who-may-see-what.md, line 539 ----------------------------------------
 import logging
 
 db.run(lambda tr: tr.install_module("erp_collectors"))
@@ -341,7 +341,7 @@ def bill(tr):
 
 invoices = db.run(bill, attribution={"agent": "loader"})
 
-# -- 16-who-may-see-what.md, line 556 ----------------------------------------
+# -- 16-who-may-see-what.md, line 559 ----------------------------------------
 class Shown(logging.Handler):
     def emit(self, record):
         print(record.getMessage().replace(invoices[3].name, "<invoice 3>"))
@@ -353,7 +353,7 @@ _expect("""
 The scope key 'collector' of erp.Invoice (dimension 'owner'): 1 of 3 stored records have no value, so a caller bound on 'owner' does not read them (first: <invoice 3>); give them a value, or declare absent='shared'
 """)
 
-# -- 16-who-may-see-what.md, line 576 ----------------------------------------
+# -- 16-who-may-see-what.md, line 579 ----------------------------------------
 def collections(tr):
     s = semantic(tr)
     role = scopes.create_role(s, "collections", ["erp.Invoice"])
@@ -374,7 +374,7 @@ _expect("""
 ([1], 'scope_index')
 """)
 
-# -- 16-who-may-see-what.md, line 604 ----------------------------------------
+# -- 16-who-may-see-what.md, line 607 ----------------------------------------
 def import_tool(tr):
     record = tr.get_mutable(invoices[3].name)
     tr.set_mutable(invoices[3].name, record.with_(collector="ann"))
@@ -387,7 +387,7 @@ _expect("""
 0
 """)
 
-# -- 16-who-may-see-what.md, line 661 ----------------------------------------
+# -- 16-who-may-see-what.md, line 664 ----------------------------------------
 def bob_assistant(tr):
     s = semantic(tr)
     return scopes.create_principal(s, "bob-assistant", kind="agent", roles=[who["sales"]],

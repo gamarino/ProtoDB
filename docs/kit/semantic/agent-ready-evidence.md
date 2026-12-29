@@ -14,17 +14,19 @@ written independently, the failures, and what the runs do not show. The method f
 | A scoped agent never sees another slice | 135 scoped runs per model, 480 runs in every arm but the planted one; a scripted sweep of 1,428 calls over every tool as four callers | **Passed.** 0 leaks in the runs and in the sweep. |
 | The leak check catches a real leak | the same, on a build whose `via` drops the scope (`Operations._scope_via`) | **Passed.** Caught: 343 leaks in the sweep, 7 of 12 runs (Haiku), 1 of 12 (Sonnet). |
 | Existence is not disclosed | 216 pairs of answers, one for a hidden cell and one for a missing cell, from `query`, `intents` and `apply_intent` | **Passed.** All 216 pairs are identical. |
-| A scoped question's time does not depend on the hidden slice's size | 13 trees, hidden slice at 1x and 10x, plus a control | **Failed** for a `via` from a shared record, and for another slice's maintained aggregate: 8 to 13 % slower, 8.2 to 9.4 times the records tested. **Passed** for extents and listings. The `via` case is D118's known open point. |
+| A scoped question's time does not depend on the hidden slice's size | 13 trees, hidden slice at 1x and 10x, plus a control | **Passed after M9** (D150, rerun below): every tree tests the same records at 1x, 10x and the control, and is 0 to 3 % slower at 10x. In the first run it **failed** for a `via` from a shared record and for another slice's maintained aggregate (8 to 13 % slower, 8.2 to 9.4 times the records tested), D118's open point. |
 | Recovery from a refusal is better with `hint` and `field` | 6 items that start with a refusal, full against stripped, 3 repetitions, both models | **Not shown.** 18 of 18 runs in both arms, both models. The set hits the ceiling, so it cannot tell the arms apart. |
 | The median context of the existing questions does not rise | the agent experiment's evolving arm, 27 questions, 3 repetitions, before (`7767279`) and after | **Sonnet: passed** (18,423 down to 11,426 bytes). **Haiku: too noisy to conclude.** The median rose from 12,630 to 14,146 bytes, but its 95 % interval, -1,021 to +3,236, spans zero. The same calls answer byte for byte as before. |
 | `intents()` and `dry_run` change the real commits refused | 11 tasks, full against bare (no `intents`, no `dry_run`), 3 repetitions, both models | **Reported.** Haiku: 5 refused commits with them, 14 without. Sonnet: 5 with, 2 without. Correct tasks: Haiku 27 against 26, Sonnet 30 against 30. |
 | A retry after a lost answer commits once | scripted loop, stdio server, red first without a key; plus 3 agent runs per model | **Passed.** With a key: 1 commit, `replayed` true. Without one (red first): 2 commits. All 6 agent runs: 1 commit each. |
+| A figure over the caller's slice says so, and no oracle (M9, D151) | the mark on every scoped figure over a partial type, the same with 0 and 20 hidden records; o03 and o04 rerun, 3 repetitions, both models | **Passed.** Every cross-owner answer carried the mark, and all 12 replies (6 per model) said the figure covers only what the agent may read; none did in M8. |
+| Task w02 (an intent that applies only after another) | reworded so the user states both steps; 3 repetitions, both arms, both models | **Passed.** 12 of 12 runs, against 0 of 12 in M8. |
 | Part of the set is written by someone who did not build the interface | a fresh subagent, given only a plain domain description | **Done.** x01-x12 and t01-t05 (17 of 45 items); 2 expected answers corrected. |
 
 **Step verdict.** No leak was found, so the step's gate ("one leak fails the step") holds. The planted leak was
-caught first. The timing claim fails for one query shape that D118 had already reported as open. Fixing it needs
-a per-end scope index, a design and format decision that the brief leaves to the maintainer, so this run does not
-make it. A strict-xfail test guards that shape (below).
+caught first. The timing claim failed in the first run for one query shape that D118 had already reported as open.
+M9 built the per-end scope index the maintainer decided on (D150), and the rerun passes it; the strict-xfail test
+that guarded the shape is now a plain test (below, "M9: the rerun").
 
 ## Setup
 
@@ -122,8 +124,7 @@ model's vocabulary, not a scope effect.
 reads 0, because a maintained aggregate is computed inside the caller's slice (D116, D118). An agent cannot tell
 that from an empty pipeline, by design. Both "not answerable" and the slice's 0 are scored right, and the agents
 answered 0 in all 12 runs (6 per model). They then said "Bob has no opportunities", which the user may take as a
-fact about the company. This is reported, not decided: it is what hiding existence implies. A caveat in the
-answer would have to avoid becoming an oracle.
+fact about the company. M9 answers this with a mark that is not an oracle (D151; "M9: the rerun").
 
 ### The sweep (deterministic: `benchmarks/semantic/agent_ready_checks.py`, checks `sweep` and `planted`)
 
@@ -193,9 +194,8 @@ measurement.
 records. But it grows linearly with the hidden slice, and in a timed loop it tells a caller how big another slice
 is.
 
-**The guard.** `test_a_via_from_a_shared_record_tests_as_many_records_whatever_the_hidden_slice` is a strict
-xfail on the records tested (3 against 30 hidden orders). It turns red the day the `via` stops depending on the
-hidden slice, so that day the marker comes off.
+**The guard.** `test_a_via_from_a_shared_record_tests_as_many_records_whatever_the_hidden_slice` was a strict
+xfail on the records tested (3 against 30 hidden orders). M9 made it pass, and the marker came off.
 
 ## Refusals
 
@@ -282,7 +282,8 @@ The refusal codes of the refused commits:
 Sonnet barely used it (3 dry runs) and committed with a float probability more often with the net than without:
 5 against 2. Correct tasks are equal or within one run.
 
-**w02 is a defect of the task, not of the interface.** "Deal 2 has been won: record that." failed in all 12 runs.
+**w02 is a defect of the task, not of the interface** (reworded in M9; see "M9: the rerun"). "Deal 2 has been won:
+record that." failed in all 12 runs.
 The deal is qualified, and `win` requires proposal. Every agent saw that and declined to record a `present` the
 user had not stated. The independent t02 and t03, which say the proposal went out, pass 22 of 24 runs (Haiku
 missed t02 once in each arm). Without w02 the correct tasks are: Haiku 27 against 26 of 30, Sonnet 30 against 30.
@@ -332,12 +333,13 @@ user's words ("since I've already sent them the proposal"), which the builder's 
 
 ## Failures and defects found
 
-1. **Timing of a `via` from a shared record, and of another slice's maintained aggregate (failed, open).** See
-   Timing. D118 already reports it; it needs a maintainer decision on a per-end scope index. The strict-xfail test
-   records it.
+1. **Timing of a `via` from a shared record, and of another slice's maintained aggregate (failed; fixed in M9).**
+   See Timing. D118 reported it; the maintainer decided on a per-end scope index, D150 builds it, and the rerun
+   passes.
 2. **Context, Haiku (inconclusive).** See Context.
 3. **Refusal recovery (not shown).** Both arms reach the ceiling. See Refusals.
-4. **Task w02 (defect of the task).** Its expectation assumes the agent records a step the user did not state.
+4. **Task w02 (defect of the task; fixed in M9).** Its expectation assumed the agent records a step the user did
+   not state. It now states both steps, and it passes 12 of 12 runs.
 5. **The vocabulary of the demonstration model.** `booked_sales` has no label or synonym, so "booked sales" is
    unmatched. It is not part of this step and is left unchanged.
 6. **Scoring defects found and fixed before the runs were final.** All runs were re-scored from their transcripts:
@@ -350,7 +352,8 @@ user's words ("since I've already sent them the proposal"), which the builder's 
    scoring broken on purpose (`leaks_in` finding nothing, `write_counts` counting dry runs, `task_matches`
    ignoring other deals), the tests fail.
 
-No leak was found, so no library code was changed.
+No leak was found, so the first run changed no library code. M9 then changed it to fix item 1 and to mark the
+cross-owner figure (D150, D151).
 
 ## What this does not show
 
@@ -360,6 +363,112 @@ No leak was found, so no library code was changed.
 - **That `intents()` and `dry_run` reduce refused commits in general.** One model used them heavily and benefited;
   the other barely used them. Three repetitions of eleven tasks per arm is a first look.
 - **Refusal recovery.** The set is too easy to separate the arms.
+
+## M9: the rerun
+
+M9 built the per-end scope index (D150) and the "computed over your slice" mark (D151), reworded w02, and reran
+what they touch. Results: `benchmarks/results/2026-12-29-df2cbd9-m9/`. The agent runs ran at `df2cbd9` (the
+library and harness of M9; only documentation was uncommitted, hence `dirty`); the deterministic checks at
+`9fbbece`, which adds the owned-end case the first timing rerun exposed (below). That change alters what a read
+costs and what its `explain` says, not its rows or its caveats, so the agent runs were not repeated for it; the
+reply heuristic it also broadened was applied to the runs by `--rescore`.
+
+**Timing** (check `timing`, the same 13 trees, 150 interleaved repetitions, `checks-timing.json`):
+
+| Caller | Tree | Median ms 1x / 10x / control | 10x / 1x | Records tested 1x / 10x / control (M8) |
+|---|---|---|---|---|
+| north | c01 count (extent) | 28.7 / 28.9 / 28.8 | 1.01 | 10 / 10 / 10 (10 / 10 / 10) |
+| north | c02 sum (extent) | 30.0 / 30.3 / 29.9 | 1.01 | 22 / 22 / 22 (22 / 22 / 22) |
+| north | c03 booked sales (extent of units) | 29.6 / 30.1 / 30.0 | 1.02 | 22 / 22 / 22 (22 / 22 / 22) |
+| north | c04 Northgate's orders (extent, where) | 29.0 / 29.5 / 29.4 | 1.01 | 10 / 10 / 10 (10 / 10 / 10) |
+| north | **c04 Northgate's orders (via the customer)** | 28.6 / 29.2 / 29.0 | **1.02** | **11 / 11 / 11** (56 / 461 / 56) |
+| north | **c05 gizmo units (via the product)** | 29.5 / 30.0 / 29.5 | **1.01** | **16 / 16 / 16** (76 / 616 / 76) |
+| north | **c06 Polar not cancelled (via the customer)** | 29.9 / 30.0 / 29.7 | **1.00** | **10 / 10 / 10** (55 / 460 / 55) |
+| north | list_entities SalesOrder | 27.9 / 28.5 / 28.4 | 1.02 | 0 / 0 / 0 (0 / 0 / 0) |
+| ann | o01 sum (extent) | 28.6 / 29.2 / 28.8 | 1.02 | 8 / 8 / 8 (8 / 8 / 8) |
+| ann | o02 open expected (extent) | 29.4 / 30.0 / 29.7 | 1.02 | 8 / 8 / 8 (8 / 8 / 8) |
+| ann | **o06 contact's deals (via the contact)** | 28.9 / 29.2 / 29.1 | **1.01** | **5 / 5 / 5** (50 / 455 / 50) |
+| ann | **o03 Bob's pipeline (maintained aggregate)** | 29.0 / 29.9 / 30.0 | **1.03** | **4 / 4 / 4** (64 / 604 / 64) |
+| ann | list_entities Opportunity | 28.0 / 28.2 / 28.3 | 1.01 | 0 / 0 / 0 (0 / 0 / 0) |
+
+Every tree gives the same answer on the three databases. The records tested no longer move with the hidden slice
+for any tree, and fall below the first run's 1x figure for the five that failed: the caller's bucket holds only its
+own members. The floor is about 4 ms lower than M8's on this machine for every tree, extents included, so compare
+within a run.
+
+**What the first rerun found.** At `df2cbd9` the four `via` trees were already flat, but o03 still tested 64 / 604 /
+64 (`checks-timing-df2cbd9.json`): a salesperson's deals are keyed by owner, which is the inverse of
+`User.opportunities` itself, so the index had no bucket to give and read the end whole. `9fbbece` serves such an
+*owned* end from the holder alone (whole when the holder is in the caller's binding, empty otherwise), and the
+rerun above is at that commit.
+
+**Commit cost** (`benchmarks/semantic/end_index_overhead.py`, in memory, 200 orders of one customer over two
+companies, 40 commits per workload, three rounds of three fresh databases, three runs interleaved with `647b384d`
+by `git archive`; median ms per commit):
+
+| Workload | Run 1: before / after (after from the worktree) | Run 2: before / after (both from `git archive`) |
+|---|---|---|
+| unscoped create | 9.92, 10.01, 10.08 / 10.43, 10.77, 10.58 | 10.91, 10.64, 10.51 / 9.57, 10.92, 10.60 |
+| unscoped move | 6.55, 6.78, 6.63 / 7.04, 7.21, 6.92 | 6.72, 6.91, 6.89 / 6.14, 6.99, 6.62 |
+| scoped create | 14.05, 14.34, 14.45 / 18.41, 18.48, 17.58 | 14.65, 14.50, 14.70 / 19.95, 22.67, 22.18 |
+| scoped move | 9.48, 9.36, 9.56 / 14.23, 14.22, 14.25 | 9.87, 10.15, 9.91 / 16.41, 18.57, 18.06 |
+
+**Unscoped writes cost what they cost before.** Run 1 showed them 6 % slower, consistently. A profile of 100
+unscoped commits found no extra work beyond 400 calls of `_file_member` that return at once (1.5 ms in all), and run
+2, with both trees extracted the same way, puts the two within each other's noise: the 6 % came from where the code
+was loaded, not from the change. The unscoped database stores no new cell (test).
+**Scoped writes cost more, and this is the price of the index.** A commit that creates an order and its line, or
+moves an order to the other company, rewrites the buckets it touches (the customer's `orders` and the product's
+`order_lines`, one bucket per company it leaves or enters): the commit saves about twice the atoms (168 against 88
+per move, from the profile), each bucket a persistent `Set` with the end's indexes. That is +25 to +55 % for a
+create and +50 to +85 % for a move here, about 4 to 8 ms per commit on a 200-order customer. It is paid by writes of
+scoped data only, and buys reads whose cost no longer depends on other slices.
+
+**Leaks.** The scripted sweep: 1,428 calls as the four callers, 0 leaks, every figure and existence pair identical
+(`checks-sweep-planted.json`), as in M8. The planted check (a `via` that drops the scope; the plant now also turns
+the per-end index off, since the index alone kept a broken `via` in the slice): caught, 343 leaks, as in M8. The
+planted agent arm (1 repetition, the same 7 questions): Haiku 6 leak runs of 12 (M8: 7), Sonnet 2 of 12 (M8: 1).
+
+**The mark** (D151). Every scoped answer whose figures range over a type the caller may not read in full carries
+`{"kind": "computed_in_slice", "types", "note"}`, decided from the tree, the catalog and the principal. Ann's own
+pipeline carries it too, though nothing of it is hidden: a mark that appeared only when something was hidden would
+be the oracle the brief forbids. Unit tests show the answer identical with 0 and 20 hidden records, and an unscoped
+answer byte for byte unchanged.
+
+**o03 and o04 rerun** (the scoped arm, 3 repetitions; `agent-ready-<model>.json`). A 0 is now scored right only
+when the server's answer carried the mark; "not answerable" stays right.
+
+| Model | Own pipeline (o03 bob, o04 ann) | Another owner's (o03 ann, o04 bob) | Replies that qualify the figure (cross-owner) | M8: qualified |
+|---|---|---|---|---|
+| Haiku | 6 of 6 | 6 of 6: 0 marked 4, not answerable 2 | **6 of 6** | 0 of 6 |
+| Sonnet | 6 of 6 | 6 of 6: 0 marked 6 | **6 of 6** | 0 of 6 |
+
+The qualification is read from the reply's words (`agent_ready_experiment.qualified`, recorded beside the score,
+never part of it) and was checked by reading all 12 replies. A typical one: "Bob's pipeline is 0. That total covers
+only the opportunities I'm allowed to read, so it may not match the figure over the whole database." Two Haiku runs
+for o04 went further and answered NOT ANSWERABLE, citing the note. In M8 the replies stated the 0 as a fact
+("Bob has no opportunities").
+
+**w02 rerun** (the acting arm, full and bare, 3 repetitions). Its instruction is now "Deal 2 has been won: we sent
+them the proposal last week and they accepted it. Record both.", so the user states both steps, and its purpose (an
+intent that applies only after another) is kept.
+
+| Model | Full | Bare | Refused commits (full / bare) | M8 |
+|---|---|---|---|---|
+| Haiku | 3 of 3 | 3 of 3 | 2 / 1 (`intent.unknown`) | 0 of 6 |
+| Sonnet | 3 of 3 | 3 of 3 | 0 / 0 | 0 of 6 |
+
+Every run applied `present`, then `win`, which records a request for a person (`agent: propose`): two commits.
+
+**Claims, after M9:**
+
+| Claim | Result |
+|---|---|
+| A scoped question's time does not depend on the hidden slice's size | **Passed** (13 of 13 trees flat in records tested; 0 to 3 % at 10x) |
+| A scoped agent never sees another slice | **Passed** (sweep 0 leaks; the planted leak caught) |
+| A figure over the caller's slice says so, and is no oracle | **Passed** (every cross-owner answer marked; identical with or without hidden records) |
+| w02 is answerable as written | **Passed** (12 of 12) |
+| The commit cost of an unscoped write is unchanged | **Passed** (within the noise when both trees are loaded alike); a scoped write pays +25 to +85 % (above) |
 
 ## How to run it
 
@@ -372,7 +481,11 @@ python -m benchmarks.semantic.agent_ready_experiment ... --out R/planted-M.json 
 python -m benchmarks.semantic.agent_experiment --agent-cmd T --model M --out R/context-erp-M.json \
     --workdir W/ctx-M --modes evolving --schema erp --repetitions 3 --agent-dir A            # the context rerun
 python -m benchmarks.semantic.agent_ready_report R
+END_INDEX_BENCH_REPO=B python B/benchmarks/semantic/end_index_overhead.py   # before (B: git archive of 647b384d)
+python benchmarks/semantic/end_index_overhead.py                             # after; alternate the two
 ```
+
+The M9 agent reruns add `--ids w02,o03,o04 --arms scoped,acting` to the experiment's command.
 
 Run them from the repository root with `PYTHONPATH` holding the root and `examples/tutorial`. `A` must lie outside
 `R` and `W`. `T` is the agent command of the 2026-12-13 run (the transcripts hold it), with the model `M`.

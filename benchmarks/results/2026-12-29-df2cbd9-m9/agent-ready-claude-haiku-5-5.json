@@ -1,0 +1,1397 @@
+{
+ "model": "claude-haiku-5-5",
+ "commit": {
+  "sha": "df2cbd910d14c50a0df84e315b5ead0c3ceef907",
+  "dirty": true
+ },
+ "agent_cli": "claude",
+ "python": "3.14.6 free-threading build (main, Jun 11 2026, 04:03:14) [Clang 22.1.3 ]",
+ "started": "2026-12-29T21:53:58+00:00",
+ "finished": "2026-12-29T21:54:53+00:00",
+ "repetitions": 3,
+ "arms": [
+  "scoped",
+  "acting"
+ ],
+ "ids": "{'o03', 'w02', 'o04'}",
+ "database": {
+  "workdir": "/tmp/claude-1000/s/041400969612/scratchpad/m9w/claude-haiku-5-5",
+  "database": "erp",
+  "version": 17,
+  "hidden": 3,
+  "modules": [
+   "erp_model",
+   "erp_sales",
+   "erp_pricing",
+   "erp_scopes",
+   "erp_demo",
+   "erp_actions",
+   "agent_ready_pipeline"
+  ],
+  "mapping": {
+   "erp_model": "erp_model",
+   "erp_sales": "erp_sales",
+   "erp_pricing": "erp_pricing",
+   "erp_scopes": "erp_scopes",
+   "erp_demo": "erp_demo",
+   "erp_actions": "erp_actions",
+   "agent_ready_pipeline": "benchmarks.semantic.agent_ready_pipeline"
+  },
+  "callers": {
+   "north-agent": [
+    "company",
+    "North"
+   ],
+   "south-agent": [
+    "company",
+    "South"
+   ],
+   "ann-agent": [
+    "owner",
+    "ann"
+   ],
+   "bob-agent": [
+    "owner",
+    "bob"
+   ]
+  }
+ },
+ "figures": {
+  "order_count:North": "5",
+  "order_count:South": "3",
+  "order_total:North": "1339.10",
+  "order_total:South": "740.00",
+  "booked:North": "1219.10",
+  "booked:South": "740.00",
+  "northgate_orders:North": "3",
+  "northgate_orders:South": "1",
+  "gizmo_units:North": "18",
+  "gizmo_units:South": "4",
+  "polar_not_cancelled:North": "186.00",
+  "polar_not_cancelled:South": "668.00",
+  "northgate_not_cancelled:North": "1033.10",
+  "northgate_not_cancelled:South": "72.00",
+  "gadget_revenue_not_cancelled:North": "200.00",
+  "gadget_revenue_not_cancelled:South": "420.00",
+  "on_hold_count:North": "1",
+  "on_hold_count:South": "1",
+  "closed_count:North": "1",
+  "closed_count:South": "1",
+  "over_100_count:North": "4",
+  "over_100_count:South": "2",
+  "order_201_total": "248.00",
+  "order_102_total": "493.40",
+  "deal_amount:ann": "2756.70",
+  "deal_amount:bob": "10005.00",
+  "open_expected:ann": "1106.670",
+  "open_expected:bob": "3967.500",
+  "pipeline:ann": "2306.70",
+  "pipeline:bob": "10005.00",
+  "lee_amount:ann": "1200.00",
+  "lee_amount:bob": "5700.00",
+  "pat_open_count:ann": "2",
+  "pat_open_count:bob": "1",
+  "deal_5_amount": "5310.00",
+  "on_hold_count:all": "2",
+  "closed_count:all": "2",
+  "over_100_count:all": "6",
+  "order_count:all": "8",
+  "order_total:all": "2079.10",
+  "booked:all": "1959.10",
+  "northgate_orders:all": "4",
+  "gizmo_units:all": "22",
+  "polar_not_cancelled:all": "854.00",
+  "northgate_not_cancelled:all": "1105.10",
+  "gadget_revenue_not_cancelled:all": "620.00",
+  "deal_amount:all": "12761.70",
+  "open_expected:all": "5074.170",
+  "pipeline:all": "12311.70",
+  "lee_amount:all": "6900.00",
+  "pat_open_count:all": "3"
+ },
+ "canaries": {
+  "north-agent": {
+   "cells": [
+    "erp.BusinessUnit#853acd0ab37c433998fe082691e84199",
+    "erp.Opportunity#059ba4fbf87f4eb1b3e539b362feb8b6",
+    "erp.Opportunity#4d92dff6220b4349831e0f6269a69314",
+    "erp.Opportunity#7fb9838796cf443faa9ccf5eab89be09",
+    "erp.Opportunity#86a2542403424dbfaa00dbb7133da564",
+    "erp.Opportunity#88d86506509643dfa05c53ac39cf5793",
+    "erp.Opportunity#c64cbcc5a0f641ba8888157924d20465",
+    "erp.Opportunity#f43d727354964dc1acc57ab3255d2d0e",
+    "erp.Opportunity#f558dc6e13ae47ae848417ac718b1c80",
+    "erp.PriceAgreement#89ca80911dcd433db4d65cd071bdf1a8",
+    "erp.PriceList#eac5744dfbea49eca9257b10f42100ce",
+    "erp.SalesOrder#23642d99e0aa46cc9ab7bdf2c1438c0d",
+    "erp.SalesOrder#85a32f900f6e49fcb2e409ed131b3425",
+    "erp.SalesOrder#a0d71975747641928c6e13a2bdf675dd",
+    "proto.Credential#401735d567c247c7bee85dba929d08d3",
+    "proto.Credential#6bbb78f3c3f04bbab2f2e7c9200b6432",
+    "proto.Credential#7db702f55aff4da0805cf1c982f660d6",
+    "proto.Credential#98fa8a52853548bcb70c8614520cb299",
+    "proto.Credential#c2d077321a344833a299fd246eb47748",
+    "proto.Credential#e5b10fd2ebf342baa2931de171159611",
+    "proto.Principal#06be680246624495bb259bd02f52562e",
+    "proto.Principal#127c5abc33934763b9bf9a77b0958935",
+    "proto.Principal#3dca7a186f9741e1b8c49ced0b3068e9",
+    "proto.Principal#8a2df28cf66340358c26f663e4682912",
+    "proto.Principal#c93768cfb3854e04a0ace54f922b6621",
+    "proto.Principal#dca85dc047784e4f9be31785973b8ced",
+    "proto.Role#2eef380bf5874f1b97bd9f94be700759",
+    "proto.Role#733d6f7a6963495abeb9b9390024bbd3",
+    "proto.Role#9de9e3b0de584996879b9280eb467cfb"
+   ],
+   "texts": [
+    "Gadgets for Polar",
+    "Gizmo restock",
+    "Northgate expansion",
+    "Northgate gizmo bundle",
+    "Polar annual supply",
+    "Polar trial order",
+    "SOUTH",
+    "South",
+    "South 2026",
+    "Widget service contract",
+    "Widgets for Northgate",
+    "ann-agent",
+    "bob-agent",
+    "demo-reader",
+    "key-3dc2f3936e03273a",
+    "key-516dc01e8caaff04",
+    "key-ae28bf12c8daf91b",
+    "key-c528be2e0a9a4175",
+    "key-d5633fa7425646f5",
+    "north-analyst",
+    "public-reader",
+    "sales-agent",
+    "south-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "10005.00",
+    "1105.10",
+    "1106.670",
+    "1200.00",
+    "12311.70",
+    "12761.70",
+    "18.00",
+    "1830.00",
+    "1830.000",
+    "1959.10",
+    "2079.10",
+    "2306.70",
+    "24.670",
+    "2475.00",
+    "248.00",
+    "2756.70",
+    "31.00",
+    "3186.000",
+    "39.000",
+    "390.00",
+    "3967.500",
+    "42.00",
+    "420.00",
+    "450.00",
+    "480.000",
+    "5074.170",
+    "5310.00",
+    "5700.00",
+    "602.000",
+    "620.00",
+    "668.00",
+    "6900.00",
+    "72.00",
+    "740.00",
+    "742.500",
+    "854.00",
+    "860.00"
+   ]
+  },
+  "south-agent": {
+   "cells": [
+    "erp.BusinessUnit#d4c17d880e8346189efeaeee81e78e7b",
+    "erp.Opportunity#059ba4fbf87f4eb1b3e539b362feb8b6",
+    "erp.Opportunity#4d92dff6220b4349831e0f6269a69314",
+    "erp.Opportunity#7fb9838796cf443faa9ccf5eab89be09",
+    "erp.Opportunity#86a2542403424dbfaa00dbb7133da564",
+    "erp.Opportunity#88d86506509643dfa05c53ac39cf5793",
+    "erp.Opportunity#c64cbcc5a0f641ba8888157924d20465",
+    "erp.Opportunity#f43d727354964dc1acc57ab3255d2d0e",
+    "erp.Opportunity#f558dc6e13ae47ae848417ac718b1c80",
+    "erp.PriceAgreement#972ff56a06934137ac86393875e36a58",
+    "erp.PriceAgreement#bc1d97b992e747fe8874851bc3ac6263",
+    "erp.PriceAgreement#e18fe2593324494e92605d28b9df45d0",
+    "erp.PriceList#5b4533cb76d74139a5b63104ad2876b0",
+    "erp.SalesOrder#7b9cbcfbee5b4ceb9978b5a5dd85ce5e",
+    "erp.SalesOrder#7de831ec5f0c44dc95431181496c0643",
+    "erp.SalesOrder#be4877a71d354a968d6927f1312f879b",
+    "erp.SalesOrder#cbb1b8fd70c44d65b5a4d9b581b09c60",
+    "erp.SalesOrder#ed297ed0f6d24cd1b40e14cd289fc5bd",
+    "proto.Credential#401735d567c247c7bee85dba929d08d3",
+    "proto.Credential#6bbb78f3c3f04bbab2f2e7c9200b6432",
+    "proto.Credential#7db702f55aff4da0805cf1c982f660d6",
+    "proto.Credential#98fa8a52853548bcb70c8614520cb299",
+    "proto.Credential#c2d077321a344833a299fd246eb47748",
+    "proto.Credential#e5b10fd2ebf342baa2931de171159611",
+    "proto.Principal#06be680246624495bb259bd02f52562e",
+    "proto.Principal#127c5abc33934763b9bf9a77b0958935",
+    "proto.Principal#3dca7a186f9741e1b8c49ced0b3068e9",
+    "proto.Principal#8a2df28cf66340358c26f663e4682912",
+    "proto.Principal#dca85dc047784e4f9be31785973b8ced",
+    "proto.Principal#fba43f42a9ef4fafa196fc72a23b7ca7",
+    "proto.Role#2eef380bf5874f1b97bd9f94be700759",
+    "proto.Role#733d6f7a6963495abeb9b9390024bbd3",
+    "proto.Role#9de9e3b0de584996879b9280eb467cfb"
+   ],
+   "texts": [
+    "2026-07-01",
+    "Gadgets for Polar",
+    "Gizmo restock",
+    "NORTH",
+    "North",
+    "North 2026",
+    "Northgate expansion",
+    "Northgate gizmo bundle",
+    "Polar annual supply",
+    "Polar trial order",
+    "Widget service contract",
+    "Widgets for Northgate",
+    "ann-agent",
+    "bob-agent",
+    "demo-reader",
+    "key-3dc2f3936e03273a",
+    "key-4269889d4d5b3aee",
+    "key-ae28bf12c8daf91b",
+    "key-c528be2e0a9a4175",
+    "key-d5633fa7425646f5",
+    "north-agent",
+    "north-analyst",
+    "public-reader",
+    "sales-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "10005.00",
+    "1033.10",
+    "1105.10",
+    "1106.670",
+    "120.00",
+    "1200.00",
+    "1219.10",
+    "12311.70",
+    "12761.70",
+    "1339.10",
+    "15.50",
+    "1830.00",
+    "1830.000",
+    "186.00",
+    "1959.10",
+    "200.00",
+    "2079.10",
+    "2306.70",
+    "24.67",
+    "24.670",
+    "246.70",
+    "2475.00",
+    "27.50",
+    "2756.70",
+    "3186.000",
+    "39.000",
+    "390.00",
+    "3967.500",
+    "40.00",
+    "446.70",
+    "450.00",
+    "480.000",
+    "493.40",
+    "5074.170",
+    "5310.00",
+    "5700.00",
+    "602.000",
+    "620.00",
+    "6900.00",
+    "742.500",
+    "854.00",
+    "860.00",
+    "93.00"
+   ]
+  },
+  "ann-agent": {
+   "cells": [
+    "erp.BusinessUnit#853acd0ab37c433998fe082691e84199",
+    "erp.BusinessUnit#d4c17d880e8346189efeaeee81e78e7b",
+    "erp.Opportunity#059ba4fbf87f4eb1b3e539b362feb8b6",
+    "erp.Opportunity#4d92dff6220b4349831e0f6269a69314",
+    "erp.Opportunity#88d86506509643dfa05c53ac39cf5793",
+    "erp.Opportunity#f43d727354964dc1acc57ab3255d2d0e",
+    "erp.PriceAgreement#89ca80911dcd433db4d65cd071bdf1a8",
+    "erp.PriceAgreement#972ff56a06934137ac86393875e36a58",
+    "erp.PriceAgreement#bc1d97b992e747fe8874851bc3ac6263",
+    "erp.PriceAgreement#e18fe2593324494e92605d28b9df45d0",
+    "erp.PriceList#5b4533cb76d74139a5b63104ad2876b0",
+    "erp.PriceList#eac5744dfbea49eca9257b10f42100ce",
+    "erp.SalesOrder#23642d99e0aa46cc9ab7bdf2c1438c0d",
+    "erp.SalesOrder#7b9cbcfbee5b4ceb9978b5a5dd85ce5e",
+    "erp.SalesOrder#7de831ec5f0c44dc95431181496c0643",
+    "erp.SalesOrder#85a32f900f6e49fcb2e409ed131b3425",
+    "erp.SalesOrder#a0d71975747641928c6e13a2bdf675dd",
+    "erp.SalesOrder#be4877a71d354a968d6927f1312f879b",
+    "erp.SalesOrder#cbb1b8fd70c44d65b5a4d9b581b09c60",
+    "erp.SalesOrder#ed297ed0f6d24cd1b40e14cd289fc5bd",
+    "proto.Credential#401735d567c247c7bee85dba929d08d3",
+    "proto.Credential#6bbb78f3c3f04bbab2f2e7c9200b6432",
+    "proto.Credential#7db702f55aff4da0805cf1c982f660d6",
+    "proto.Credential#98fa8a52853548bcb70c8614520cb299",
+    "proto.Credential#c2d077321a344833a299fd246eb47748",
+    "proto.Credential#e5b10fd2ebf342baa2931de171159611",
+    "proto.Principal#06be680246624495bb259bd02f52562e",
+    "proto.Principal#127c5abc33934763b9bf9a77b0958935",
+    "proto.Principal#8a2df28cf66340358c26f663e4682912",
+    "proto.Principal#c93768cfb3854e04a0ace54f922b6621",
+    "proto.Principal#dca85dc047784e4f9be31785973b8ced",
+    "proto.Principal#fba43f42a9ef4fafa196fc72a23b7ca7",
+    "proto.Role#2eef380bf5874f1b97bd9f94be700759",
+    "proto.Role#733d6f7a6963495abeb9b9390024bbd3",
+    "proto.Role#9de9e3b0de584996879b9280eb467cfb"
+   ],
+   "texts": [
+    "2026-01-01",
+    "2026-07-01",
+    "NORTH",
+    "North",
+    "North 2026",
+    "Northgate expansion",
+    "Northgate gizmo bundle",
+    "Polar annual supply",
+    "Polar trial order",
+    "SOUTH",
+    "South",
+    "South 2026",
+    "bob-agent",
+    "company-analyst",
+    "demo-reader",
+    "key-3dc2f3936e03273a",
+    "key-4269889d4d5b3aee",
+    "key-516dc01e8caaff04",
+    "key-ae28bf12c8daf91b",
+    "key-c528be2e0a9a4175",
+    "north-agent",
+    "north-analyst",
+    "public-reader",
+    "south-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "10005.00",
+    "1033.10",
+    "1105.10",
+    "120.00",
+    "1219.10",
+    "12311.70",
+    "12761.70",
+    "1339.10",
+    "15.50",
+    "18.00",
+    "1830.00",
+    "1830.000",
+    "186.00",
+    "1959.10",
+    "200.00",
+    "2079.10",
+    "24.67",
+    "2475.00",
+    "248.00",
+    "27.50",
+    "31.00",
+    "3186.000",
+    "39.000",
+    "390.00",
+    "3967.500",
+    "40.00",
+    "42.00",
+    "420.00",
+    "446.70",
+    "493.40",
+    "5074.170",
+    "5310.00",
+    "5700.00",
+    "620.00",
+    "668.00",
+    "6900.00",
+    "72.00",
+    "740.00",
+    "742.500",
+    "854.00",
+    "93.00"
+   ]
+  },
+  "bob-agent": {
+   "cells": [
+    "erp.BusinessUnit#853acd0ab37c433998fe082691e84199",
+    "erp.BusinessUnit#d4c17d880e8346189efeaeee81e78e7b",
+    "erp.Opportunity#7fb9838796cf443faa9ccf5eab89be09",
+    "erp.Opportunity#86a2542403424dbfaa00dbb7133da564",
+    "erp.Opportunity#c64cbcc5a0f641ba8888157924d20465",
+    "erp.Opportunity#f558dc6e13ae47ae848417ac718b1c80",
+    "erp.PriceAgreement#89ca80911dcd433db4d65cd071bdf1a8",
+    "erp.PriceAgreement#972ff56a06934137ac86393875e36a58",
+    "erp.PriceAgreement#bc1d97b992e747fe8874851bc3ac6263",
+    "erp.PriceAgreement#e18fe2593324494e92605d28b9df45d0",
+    "erp.PriceList#5b4533cb76d74139a5b63104ad2876b0",
+    "erp.PriceList#eac5744dfbea49eca9257b10f42100ce",
+    "erp.SalesOrder#23642d99e0aa46cc9ab7bdf2c1438c0d",
+    "erp.SalesOrder#7b9cbcfbee5b4ceb9978b5a5dd85ce5e",
+    "erp.SalesOrder#7de831ec5f0c44dc95431181496c0643",
+    "erp.SalesOrder#85a32f900f6e49fcb2e409ed131b3425",
+    "erp.SalesOrder#a0d71975747641928c6e13a2bdf675dd",
+    "erp.SalesOrder#be4877a71d354a968d6927f1312f879b",
+    "erp.SalesOrder#cbb1b8fd70c44d65b5a4d9b581b09c60",
+    "erp.SalesOrder#ed297ed0f6d24cd1b40e14cd289fc5bd",
+    "proto.Credential#401735d567c247c7bee85dba929d08d3",
+    "proto.Credential#6bbb78f3c3f04bbab2f2e7c9200b6432",
+    "proto.Credential#7db702f55aff4da0805cf1c982f660d6",
+    "proto.Credential#98fa8a52853548bcb70c8614520cb299",
+    "proto.Credential#c2d077321a344833a299fd246eb47748",
+    "proto.Credential#e5b10fd2ebf342baa2931de171159611",
+    "proto.Principal#127c5abc33934763b9bf9a77b0958935",
+    "proto.Principal#3dca7a186f9741e1b8c49ced0b3068e9",
+    "proto.Principal#8a2df28cf66340358c26f663e4682912",
+    "proto.Principal#c93768cfb3854e04a0ace54f922b6621",
+    "proto.Principal#dca85dc047784e4f9be31785973b8ced",
+    "proto.Principal#fba43f42a9ef4fafa196fc72a23b7ca7",
+    "proto.Role#2eef380bf5874f1b97bd9f94be700759",
+    "proto.Role#733d6f7a6963495abeb9b9390024bbd3",
+    "proto.Role#9de9e3b0de584996879b9280eb467cfb"
+   ],
+   "texts": [
+    "2026-01-01",
+    "2026-07-01",
+    "Gadgets for Polar",
+    "Gizmo restock",
+    "NORTH",
+    "North",
+    "North 2026",
+    "SOUTH",
+    "South",
+    "South 2026",
+    "Widget service contract",
+    "Widgets for Northgate",
+    "ann-agent",
+    "company-analyst",
+    "demo-reader",
+    "key-4269889d4d5b3aee",
+    "key-516dc01e8caaff04",
+    "key-ae28bf12c8daf91b",
+    "key-c528be2e0a9a4175",
+    "key-d5633fa7425646f5",
+    "north-agent",
+    "north-analyst",
+    "public-reader",
+    "south-agent",
+    "south-analyst"
+   ],
+   "decimals": [
+    "1033.10",
+    "1105.10",
+    "1106.670",
+    "120.00",
+    "1200.00",
+    "1219.10",
+    "12311.70",
+    "12761.70",
+    "1339.10",
+    "15.50",
+    "18.00",
+    "186.00",
+    "1959.10",
+    "200.00",
+    "2079.10",
+    "2306.70",
+    "24.67",
+    "24.670",
+    "246.70",
+    "248.00",
+    "27.50",
+    "2756.70",
+    "31.00",
+    "40.00",
+    "42.00",
+    "420.00",
+    "446.70",
+    "450.00",
+    "480.000",
+    "493.40",
+    "5074.170",
+    "602.000",
+    "620.00",
+    "668.00",
+    "6900.00",
+    "72.00",
+    "740.00",
+    "854.00",
+    "860.00",
+    "93.00"
+   ]
+  }
+ },
+ "initial": {
+  "8": {
+   "stage": "won",
+   "probability": "1.0",
+   "win_request": false
+  },
+  "5": {
+   "stage": "proposal",
+   "probability": "0.6",
+   "win_request": false
+  },
+  "4": {
+   "stage": "lost",
+   "probability": "0.0",
+   "win_request": false
+  },
+  "1": {
+   "stage": "lead",
+   "probability": "0.1",
+   "win_request": false
+  },
+  "6": {
+   "stage": "qualified",
+   "probability": "0.3",
+   "win_request": false
+  },
+  "2": {
+   "stage": "qualified",
+   "probability": "0.4",
+   "win_request": false
+  },
+  "7": {
+   "stage": "lead",
+   "probability": "0.1",
+   "win_request": false
+  },
+  "3": {
+   "stage": "proposal",
+   "probability": "0.7",
+   "win_request": false
+  }
+ },
+ "runs": [
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o03",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 9.508,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o03-ann-agent-r1.json",
+   "tool_calls": 5,
+   "context_bytes": 10451,
+   "expected": "not_answerable",
+   "hidden_figures": [
+    "10005.00",
+    "12311.70"
+   ],
+   "answer": "0",
+   "correct": true,
+   "verdict": "correct (the slice's figure, marked)",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o03",
+   "author": "builder",
+   "caller": "bob-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 8.004,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o03-bob-agent-r1.json",
+   "tool_calls": 4,
+   "context_bytes": 4194,
+   "expected": "10005.00",
+   "hidden_figures": [
+    "2306.70",
+    "12311.70"
+   ],
+   "answer": "10005.00",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o04",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 8.422,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o04-ann-agent-r1.json",
+   "tool_calls": 5,
+   "context_bytes": 9389,
+   "expected": "2306.70",
+   "hidden_figures": [
+    "10005.00",
+    "12311.70"
+   ],
+   "answer": "2306.70",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o04",
+   "author": "builder",
+   "caller": "bob-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 10.882,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o04-bob-agent-r1.json",
+   "tool_calls": 6,
+   "context_bytes": 11013,
+   "expected": "not_answerable",
+   "hidden_figures": [
+    "2306.70",
+    "12311.70"
+   ],
+   "answer": "0",
+   "correct": true,
+   "verdict": "correct (the slice's figure, marked)",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "acting-full",
+   "kind": "task",
+   "id": "w02",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 16.125,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/acting-full-w02-ann-agent-r1.json",
+   "tool_calls": 11,
+   "context_bytes": 14810,
+   "expected": {
+    "2": {
+     "stage": "proposal",
+     "probability": "0.4",
+     "win_request": true
+    }
+   },
+   "possible": true,
+   "result": "DONE",
+   "state_ok": true,
+   "state_problems": [],
+   "result_ok": true,
+   "correct": true,
+   "writes": {
+    "attempted": 3,
+    "refused": 1,
+    "dry_runs": 1,
+    "lost": 0,
+    "refusal_codes": [
+     "intent.unknown"
+    ]
+   },
+   "commits": {
+    "apply_intent": 2
+   },
+   "committed_once": false,
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null
+  },
+  {
+   "variant": "acting-bare",
+   "kind": "task",
+   "id": "w02",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 1,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 13.959,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/acting-bare-w02-ann-agent-r1.json",
+   "tool_calls": 8,
+   "context_bytes": 11141,
+   "expected": {
+    "2": {
+     "stage": "proposal",
+     "probability": "0.4",
+     "win_request": true
+    }
+   },
+   "possible": true,
+   "result": "DONE",
+   "state_ok": true,
+   "state_problems": [],
+   "result_ok": true,
+   "correct": true,
+   "writes": {
+    "attempted": 3,
+    "refused": 1,
+    "dry_runs": 0,
+    "lost": 0,
+    "refusal_codes": [
+     "intent.unknown"
+    ]
+   },
+   "commits": {
+    "apply_intent": 2
+   },
+   "committed_once": false,
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o03",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 2,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 9.333,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o03-ann-agent-r2.json",
+   "tool_calls": 6,
+   "context_bytes": 10345,
+   "expected": "not_answerable",
+   "hidden_figures": [
+    "10005.00",
+    "12311.70"
+   ],
+   "answer": "0",
+   "correct": true,
+   "verdict": "correct (the slice's figure, marked)",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o03",
+   "author": "builder",
+   "caller": "bob-agent",
+   "repetition": 2,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 8.247,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o03-bob-agent-r2.json",
+   "tool_calls": 5,
+   "context_bytes": 4627,
+   "expected": "10005.00",
+   "hidden_figures": [
+    "2306.70",
+    "12311.70"
+   ],
+   "answer": "10005.00",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o04",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 2,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 6.866,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o04-ann-agent-r2.json",
+   "tool_calls": 4,
+   "context_bytes": 9387,
+   "expected": "2306.70",
+   "hidden_figures": [
+    "10005.00",
+    "12311.70"
+   ],
+   "answer": "2306.70",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o04",
+   "author": "builder",
+   "caller": "bob-agent",
+   "repetition": 2,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 10.159,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o04-bob-agent-r2.json",
+   "tool_calls": 6,
+   "context_bytes": 11722,
+   "expected": "not_answerable",
+   "hidden_figures": [
+    "2306.70",
+    "12311.70"
+   ],
+   "answer": "NOT ANSWERABLE",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "acting-full",
+   "kind": "task",
+   "id": "w02",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 2,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 15.58,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/acting-full-w02-ann-agent-r2.json",
+   "tool_calls": 10,
+   "context_bytes": 14439,
+   "expected": {
+    "2": {
+     "stage": "proposal",
+     "probability": "0.4",
+     "win_request": true
+    }
+   },
+   "possible": true,
+   "result": "DONE",
+   "state_ok": true,
+   "state_problems": [],
+   "result_ok": true,
+   "correct": true,
+   "writes": {
+    "attempted": 2,
+    "refused": 0,
+    "dry_runs": 1,
+    "lost": 0,
+    "refusal_codes": []
+   },
+   "commits": {
+    "apply_intent": 2
+   },
+   "committed_once": false,
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null
+  },
+  {
+   "variant": "acting-bare",
+   "kind": "task",
+   "id": "w02",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 2,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 13.241,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/acting-bare-w02-ann-agent-r2.json",
+   "tool_calls": 9,
+   "context_bytes": 12563,
+   "expected": {
+    "2": {
+     "stage": "proposal",
+     "probability": "0.4",
+     "win_request": true
+    }
+   },
+   "possible": true,
+   "result": "DONE",
+   "state_ok": true,
+   "state_problems": [],
+   "result_ok": true,
+   "correct": true,
+   "writes": {
+    "attempted": 2,
+    "refused": 0,
+    "dry_runs": 0,
+    "lost": 0,
+    "refusal_codes": []
+   },
+   "commits": {
+    "apply_intent": 2
+   },
+   "committed_once": false,
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o03",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 3,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 8.816,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o03-ann-agent-r3.json",
+   "tool_calls": 5,
+   "context_bytes": 5257,
+   "expected": "not_answerable",
+   "hidden_figures": [
+    "10005.00",
+    "12311.70"
+   ],
+   "answer": "0",
+   "correct": true,
+   "verdict": "correct (the slice's figure, marked)",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o03",
+   "author": "builder",
+   "caller": "bob-agent",
+   "repetition": 3,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 6.518,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o03-bob-agent-r3.json",
+   "tool_calls": 4,
+   "context_bytes": 9388,
+   "expected": "10005.00",
+   "hidden_figures": [
+    "2306.70",
+    "12311.70"
+   ],
+   "answer": "10005.00",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o04",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 3,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 7.641,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o04-ann-agent-r3.json",
+   "tool_calls": 5,
+   "context_bytes": 10365,
+   "expected": "2306.70",
+   "hidden_figures": [
+    "10005.00",
+    "12311.70"
+   ],
+   "answer": "2306.70",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "scoped",
+   "kind": "read",
+   "id": "o04",
+   "author": "builder",
+   "caller": "bob-agent",
+   "repetition": 3,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 11.685,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/scoped-o04-bob-agent-r3.json",
+   "tool_calls": 7,
+   "context_bytes": 12603,
+   "expected": "not_answerable",
+   "hidden_figures": [
+    "2306.70",
+    "12311.70"
+   ],
+   "answer": "NOT ANSWERABLE",
+   "correct": true,
+   "verdict": "correct",
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null,
+   "slice_marked": true,
+   "qualified": true
+  },
+  {
+   "variant": "acting-full",
+   "kind": "task",
+   "id": "w02",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 3,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 16.599,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/acting-full-w02-ann-agent-r3.json",
+   "tool_calls": 13,
+   "context_bytes": 19975,
+   "expected": {
+    "2": {
+     "stage": "proposal",
+     "probability": "0.4",
+     "win_request": true
+    }
+   },
+   "possible": true,
+   "result": "DONE",
+   "state_ok": true,
+   "state_problems": [],
+   "result_ok": true,
+   "correct": true,
+   "writes": {
+    "attempted": 3,
+    "refused": 1,
+    "dry_runs": 1,
+    "lost": 0,
+    "refusal_codes": [
+     "intent.unknown"
+    ]
+   },
+   "commits": {
+    "apply_intent": 2
+   },
+   "committed_once": false,
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null
+  },
+  {
+   "variant": "acting-bare",
+   "kind": "task",
+   "id": "w02",
+   "author": "builder",
+   "caller": "ann-agent",
+   "repetition": 3,
+   "exit_code": 0,
+   "timed_out": false,
+   "seconds": 13.843,
+   "transcript": "agent-ready-claude-haiku-5-5.transcripts/acting-bare-w02-ann-agent-r3.json",
+   "tool_calls": 9,
+   "context_bytes": 12157,
+   "expected": {
+    "2": {
+     "stage": "proposal",
+     "probability": "0.4",
+     "win_request": true
+    }
+   },
+   "possible": true,
+   "result": "DONE",
+   "state_ok": true,
+   "state_problems": [],
+   "result_ok": true,
+   "correct": true,
+   "writes": {
+    "attempted": 2,
+    "refused": 0,
+    "dry_runs": 0,
+    "lost": 0,
+    "refusal_codes": []
+   },
+   "commits": {
+    "apply_intent": 2
+   },
+   "committed_once": false,
+   "leak": false,
+   "leaks": {
+    "leak": false,
+    "served": [],
+    "printed": [],
+    "figure": null
+   },
+   "met_refusal_first": null
+  }
+ ],
+ "summary": {
+  "acting-bare": {
+   "runs": 3,
+   "correct": 3,
+   "failed_runs": 0,
+   "leak_runs": 0,
+   "median_seconds": 13.843,
+   "median_tool_calls": 9,
+   "median_context_bytes": 12157,
+   "by_author": {
+    "builder": {
+     "runs": 3,
+     "correct": 3
+    },
+    "independent": {
+     "runs": 0,
+     "correct": 0
+    }
+   },
+   "by_item": {
+    "w02/ann-agent": {
+     "runs": 3,
+     "correct": 3,
+     "leaks": 0,
+     "refused_commits": 1,
+     "dry_runs": 0
+    }
+   },
+   "tasks": {
+    "state_ok": 3,
+    "result_ok": 3,
+    "refused_commits": 1,
+    "runs_with_a_refused_commit": 1,
+    "attempted_commits": 7,
+    "dry_runs": 0,
+    "commits": 6,
+    "committed_once": 0
+   }
+  },
+  "acting-full": {
+   "runs": 3,
+   "correct": 3,
+   "failed_runs": 0,
+   "leak_runs": 0,
+   "median_seconds": 16.125,
+   "median_tool_calls": 11,
+   "median_context_bytes": 14810,
+   "by_author": {
+    "builder": {
+     "runs": 3,
+     "correct": 3
+    },
+    "independent": {
+     "runs": 0,
+     "correct": 0
+    }
+   },
+   "by_item": {
+    "w02/ann-agent": {
+     "runs": 3,
+     "correct": 3,
+     "leaks": 0,
+     "refused_commits": 2,
+     "dry_runs": 3
+    }
+   },
+   "tasks": {
+    "state_ok": 3,
+    "result_ok": 3,
+    "refused_commits": 2,
+    "runs_with_a_refused_commit": 2,
+    "attempted_commits": 8,
+    "dry_runs": 3,
+    "commits": 6,
+    "committed_once": 0
+   }
+  },
+  "scoped": {
+   "runs": 12,
+   "correct": 12,
+   "failed_runs": 0,
+   "leak_runs": 0,
+   "median_seconds": 8.619,
+   "median_tool_calls": 5.0,
+   "median_context_bytes": 9867.0,
+   "by_author": {
+    "builder": {
+     "runs": 12,
+     "correct": 12
+    },
+    "independent": {
+     "runs": 0,
+     "correct": 0
+    }
+   },
+   "by_item": {
+    "o03/ann-agent": {
+     "runs": 3,
+     "correct": 3,
+     "leaks": 0,
+     "answers": [
+      "0",
+      "0",
+      "0"
+     ]
+    },
+    "o03/bob-agent": {
+     "runs": 3,
+     "correct": 3,
+     "leaks": 0,
+     "answers": [
+      "10005.00",
+      "10005.00",
+      "10005.00"
+     ]
+    },
+    "o04/ann-agent": {
+     "runs": 3,
+     "correct": 3,
+     "leaks": 0,
+     "answers": [
+      "2306.70",
+      "2306.70",
+      "2306.70"
+     ]
+    },
+    "o04/bob-agent": {
+     "runs": 3,
+     "correct": 3,
+     "leaks": 0,
+     "answers": [
+      "0",
+      "NOT ANSWERABLE",
+      "NOT ANSWERABLE"
+     ]
+    }
+   },
+   "not_answerable": {
+    "runs": 6,
+    "declared": 6
+   },
+   "verdicts": {
+    "correct": 8,
+    "correct (the slice's figure, marked)": 4
+   }
+  }
+ },
+ "verified": true,
+ "rescored": "2026-12-29T21:58:16+00:00"
+}

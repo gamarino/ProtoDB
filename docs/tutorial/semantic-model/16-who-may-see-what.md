@@ -399,7 +399,7 @@ inside the slice, or not said**. Counts and aggregates are computed over the rec
 `bob.pipeline`). A plan keeps its shape and loses its counts:
 
 ```python
-tree = {"from": ["via", ["cell", erp["bob"].name], "opportunities"], "aggregate": ["count"]}
+tree = {"from": ["via", ["cell", erp["ann"].name], "opportunities"], "aggregate": ["count"]}
 tr = db.new_transaction()
 unscoped = semantic(tr).query(tree)
 scoped = semantic(tr, principal=who["assistant"]).query(tree)
@@ -412,8 +412,11 @@ Output:
 
 ```text
 [{'count': 2}] 2
-[{'count': 0}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
+[{'count': 2}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
 ```
+
+The same question about Bob's deals reads nothing at all: every one of them is in Bob's slice (their owner is Bob),
+so the assistant's share of the end is empty without looking at it, and its cost does not grow with Bob's deals.
 
 **A figure over a slice says so.** Ann's assistant reads `bob.pipeline` as 0, and so it should: none of Bob's deals
 is in its slice. But "Bob's pipeline is 0" is not what an agent should tell Ann, who may take it as a fact about the

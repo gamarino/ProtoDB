@@ -245,6 +245,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `propose` without `impact` costs what it cost before (`benchmarks/semantic/propose_overhead.py`, 20 calls on an
     in-memory database, best of five, three interleaved runs each, in milliseconds): before 1167.8, 1080.6, 1390.2;
     after 1029.2, 1150.8, 1169.7. An acceptance: before 4304.2, 4366.9, 5044.9; after 3919.6, 4420.3, 4735.5.
+- A `via` over a `many` end is served from the caller's slice of the end (decision D150; agent-ready system of record,
+  M9; resolves D118's open point).
+  - The per-end scope index: for every record that holds a `many` end whose members are scoped by a key (their own, or
+    a parent's through `through`) and that has an inverse, one bucket cell per dimension and key value,
+    `~scope-end#<holder cell>#<end>#<dimension>#<digest>`, holding the members of that value in a collection of the
+    end's kind (a `Set`, or a `List` in the end's order) with the end's indexes. A scoped navigation, a `via` in a
+    query or an expression, and a maintained aggregate a principal reads (computed in its slice) read the bucket of
+    the caller's binding instead of the whole end, so the records they test no longer grow with the hidden slice;
+    `explain` says `{"served_by": "end_index", "end", "dimension", "key"}`. Every member read is still tested by the
+    rule. An end whose members' key is the end's own inverse (a salesperson's deals, keyed by owner) needs no bucket:
+    a caller bound on that dimension reads it whole when the holder is in its binding and as empty otherwise, so
+    another owner's maintained aggregate no longer reads that owner's records.
+  - Kept in the transaction that links, unlinks, relates or unrelates a member or changes its key (along the
+    `through` chain, and a reclassification); kept at commit as the scope index is (D119): an install that changes
+    which ends are indexed builds every bucket, and a commit that wrote cells outside the semantic layer heals the
+    buckets of the holders those cells reach. `scopes.rebuild_end_index(tr, model)` stays for code that writes the
+    storage without a transaction.
+  - Format: ordinary cells holding existing value kinds, written only by a database whose catalog declares scopes;
+    a database without scopes is stored byte for byte as before. The bucket names are normative (format spec,
+    "The per-end scope index"; conformance manifest key `scope_ends`, README step 31).
+  - Not indexed (read whole and tested per member, as before): an end without an inverse, an end whose members'
+    subtypes declare different scopes, a `through` role without an inverse, and an ordered end a caller reads
+    through more than one bucket.
+  - Measured: in M8's timing check every tree now tests the same records at 1x and 10x the hidden slice (a `via` from a
+    shared customer 11 records where it tested 56 and 461; another owner's pipeline 4 where it tested 64 and 604).
+    An unscoped commit costs what it cost before; a scoped commit that moves members between buckets pays for the
+    rewrites, +25 to +85 % in `benchmarks/semantic/end_index_overhead.py` (about 4 to 8 ms per commit on a
+    200-order customer).
+- A figure over the caller's slice says so (decision D151; agent-ready system of record, M9). For a caller with a
+  principal, the agent interface marks an answer whose figures range over a type the caller may not read in full
+  (an aggregate, a count, a `group_by`, a maintained aggregate or computed attribute it selects, a selected `many`
+  end, a verified query run by reference, and each figure of the impact report) with the caveat `{"kind":
+  "computed_in_slice", "types": [...], "note": operations.SLICE_NOTE}`. The mark is decided from the query tree,
+  the catalog and the principal, never from the data, so it is the same whether or not anything is hidden. An
+  unscoped caller's answer is unchanged, byte for byte. The `query` and `impact` tool descriptions of a server
+  started with a key say what it means ("a figure over your slice, not the whole company").
 
 ### Fixed
 
