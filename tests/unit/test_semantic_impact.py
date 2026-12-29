@@ -352,6 +352,19 @@ def test_a_scoped_agent_reads_its_slice_of_the_report_and_nothing_else(db):
     assert operations.impact(db, proposal)["verified_queries"][0]["after"] == {"rows": [{"count": 13}]}
 
 
+def test_a_scoped_agents_figures_say_they_are_over_its_slice(db):
+    """D151: a figure of the report computed in the caller's slice carries the caveat computed_in_slice; the
+    unscoped report carries none."""
+    proposal = db.run(lambda tr: semantic(tr).propose("verified_query", "erp.SalesOrder", {
+        "question": "How many orders are on hold?", "tree": {"from": ["extent", "erp.SalesOrder"],
+                                                             "where": ["==", ["attr", "state"], ["const", "H"]],
+                                                             "aggregate": ["count"]}}), attribution=ann)
+    [added] = _agent_view(db, proposal, "north-analyst")["verified_queries"]
+    assert added["caveats"] == [{"kind": "computed_in_slice", "types": ["erp.SalesOrder"],
+                                 "note": operations.SLICE_NOTE}]
+    assert all("caveats" not in entry for entry in operations.impact(db, proposal)["verified_queries"])
+
+
 def test_a_scoped_caller_sees_only_its_own_widening(db):
     north = principal(db, "north-analyst")
 

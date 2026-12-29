@@ -157,6 +157,14 @@ _QUERY_HELP = _BASELINE_QUERY_HELP.replace(
     "diagnostics), else {\"basis\": \"unchecked\"}.")
 
 
+#: What the query tool says, to a caller with a key, of the caveat ``computed_in_slice`` (D151).
+_SLICE_QUERY_HELP = (
+    "  You read a slice of the data: an answer whose figures range over records you may not all read (an "
+    "aggregate or a count, a maintained total such as a pipeline, a selected list of members) carries the caveat "
+    "{\"kind\": \"computed_in_slice\", \"types\", \"note\"}, whether or not anything was left out.  Such a figure "
+    "is over your slice, not the whole company: a 0 means none that you may read, not none at all.  Report it as "
+    "such (\"none that I can see\"), never as a fact about everyone's records.")
+
 #: The description of the check_query tool (mode C) of the interface the experiment's baseline serves (spec section 9).
 _BASELINE_CHECK_QUERY_HELP = (
     "Check a query tree against the catalog without running it: {\"ok\": bool, \"diagnostics\": [...]}, each "
@@ -620,7 +628,9 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
                          "move, with the figure before and after; the types whose scope changes; the principals whose "
                          "view widens (yours only, when you have a key); the intents whose agent mode changes, or that "
                          "now run with their definer's rights (widens); and the "
-                         "rules and migrations it affects, for a caller without a key.  complete is false when the "
+                         "rules and migrations it affects, for a caller without a key.  " + (
+                             "A figure computed over your slice carries the caveat computed_in_slice: it is not the "
+                             "whole company's.  " if caller is not None else "") + "complete is false when the "
                          "call's budget stopped it: not_run names what it did not run and why, and no figure it did "
                          "not finish is shown.  Nothing is written; ask again to recompute it.")
             @recorded_limited
@@ -633,7 +643,8 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     def check_answerable(terms: list[str]) -> str:
         return _dump(follow(lambda: scoped(operations.check_answerable)(db, terms, raw=raw, baseline=baseline)))
 
-    @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else _QUERY_HELP)
+    @server.tool(name="query", description=_BASELINE_QUERY_HELP if baseline else
+                 _QUERY_HELP + (_SLICE_QUERY_HELP if caller is not None else ""))
     @recorded_limited
     def query(tree: dict) -> str:
         return _dump(follow(lambda: scoped(operations.query)(db, operations.from_json(tree), raw=raw, checked=checked,

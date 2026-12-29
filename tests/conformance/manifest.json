@@ -36747,6 +36747,46 @@
    ]
   }
  },
+ "scope_ends": {
+  "buckets": [
+   {
+    "holder": "acme.sales.Customer#0000000000000000000000000000d150",
+    "end": "acme.sales.Customer.orders",
+    "dimension": "company",
+    "value": {
+     "cell": "acme.core.Company#11111111111111111111111111111111"
+    },
+    "packed": "81a4406d7574d93261636d652e636f72652e436f6d70616e79233131313131313131313131313131313131313131313131313131313131313131",
+    "name": "~scope-end#acme.sales.Customer#0000000000000000000000000000d150#acme.sales.Customer.orders#company#596abc52c7b3aa697b30c53b55a4b510"
+   },
+   {
+    "holder": "acme.sales.Customer#0000000000000000000000000000d150",
+    "end": "acme.sales.Customer.orders",
+    "dimension": "owner",
+    "value": "bruno",
+    "packed": "a56272756e6f",
+    "name": "~scope-end#acme.sales.Customer#0000000000000000000000000000d150#acme.sales.Customer.orders#owner#ad89bbced035a17de660f9dd529e7911"
+   },
+   {
+    "holder": "acme.sales.Customer#0000000000000000000000000000d150",
+    "end": "acme.sales.Customer.orders",
+    "dimension": "owner",
+    "value": null,
+    "packed": "c0",
+    "name": "~scope-end#acme.sales.Customer#0000000000000000000000000000d150#acme.sales.Customer.orders#owner#e4ff5e7d7a7f08e9800a3e25cb774533"
+   },
+   {
+    "holder": "acme.catalog.Product#0000000000000000000000000000d150",
+    "end": "acme.catalog.Product.order_lines",
+    "dimension": "company",
+    "value": {
+     "cell": "acme.core.Company#22222222222222222222222222222222"
+    },
+    "packed": "81a4406d7574d93261636d652e636f72652e436f6d70616e79233232323232323232323232323232323232323232323232323232323232323232",
+    "name": "~scope-end#acme.catalog.Product#0000000000000000000000000000d150#acme.catalog.Product.order_lines#company#c383f2530024f953288897195797d530"
+   }
+  ]
+ },
  "intent_agent": {
   "intent_agent": {
    "file": "catalog/intent-agent-record.msgpack",

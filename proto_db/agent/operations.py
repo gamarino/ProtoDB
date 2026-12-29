@@ -186,13 +186,13 @@ from ..semantic.rules import required_rule
 from ..semantic.statements import act, attributions, bind_parameters, in_force, is_statement_id, plain, \
     resolve_subject, without_parameters
 from ..semantic.store import checked_stored_model
-from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
+from ..semantic.expressions import AGGREGATES, agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
 __all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "impact",
            "verified_queries",
            "history", "whoami", "intents", "apply_intent", "intent_requests", "to_json", "from_json", "snapshot_of",
-           "version_of", "refusal"]
+           "version_of", "refusal", "SLICE_NOTE"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -1238,12 +1238,23 @@ def _impact_view(db, change, *, attribution: Mapping | None = None, label: Mappi
     from ..semantic.impact import impact_report
     caller = _caller()
     trees: dict = {}
+    marks: dict = {}
+    view = None
+    if caller is not None:
+        session = _semantic(_snapshot(db))
+        view = session._scope_view(session._verified())
 
     def offered(item, before, after) -> bool:
         policy = _Strictest(_Withholding(after), _Withholding(before))
         if not _readable([item], policy):
             return False
         trees[item["id"]] = item["tree"]
+        if view is not None:
+            # Its figures are computed in the caller's slice, and say so whether or not anything is hidden (D151).
+            # A listing's figure is its count of rows: a figure over its members.
+            tree = item["tree"] if item["tree"].get("aggregate") is not None else {**item["tree"],
+                                                                                   "aggregate": ["count"]}
+            marks[item["id"]] = _slice_caveat(policy.read, view, tree, policy.screen(item["tree"]))
         return True
     report = impact_report(db, change, attribution=attribution, principal=caller, offered=offered,
                            refusal=lambda error: refusal(error, db=db, principal=caller), label=label)
@@ -1255,9 +1266,12 @@ def _impact_view(db, change, *, attribution: Mapping | None = None, label: Mappi
         if tree.get("aggregate") is None:
             return {"count": len(found["rows"])}
         return {"rows": to_json(found["rows"])}
-    report["verified_queries"] = [{**entry, "before": figure(entry["id"], entry["before"]),
-                                   "after": figure(entry["id"], entry["after"])}
-                                  for entry in report["verified_queries"]]
+
+    def entry_of(entry):
+        out = {**entry, "before": figure(entry["id"], entry["before"]), "after": figure(entry["id"], entry["after"])}
+        mark = marks.get(entry["id"])
+        return {**out, "caveats": [mark]} if mark is not None else out
+    report["verified_queries"] = [entry_of(entry) for entry in report["verified_queries"]]
     return to_json(report)
 
 
@@ -2391,6 +2405,11 @@ def query(db, tree: Mapping, *, raw: bool = False, checked: bool = False, baseli
         return _answer(answer, tree, policy, raw, None if raw else _definition_screen(db, session, policy))
     with checking_reached(policy.check_member), agent_rules():
         answer = scrubbed("the query", answered, log=_LOG)
+    if not raw:
+        # A figure a scoped caller computed over its slice says so, whether or not anything was hidden (D151).
+        marked = _slice_caveat(policy.read, session._scope_view(session._verified()), run, types)
+        if marked is not None:
+            answer["caveats"] = [*answer.get("caveats", ()), marked]
     warnings += units
     if found or (warnings and not baseline):
         # checked: every diagnostic (the warnings among them); else the warnings of the check every query runs, so a
@@ -2448,6 +2467,96 @@ def _answer(answer: dict, tree: Mapping, policy: _Strictest, raw: bool, definiti
            "query": to_json(dict(tree)), "terms": to_json(terms)}
     caveats = _caveats(answer.get("caveats", ()), policy, definitions)
     return {**out, "caveats": caveats} if caveats else out
+
+
+#: What the caveat ``computed_in_slice`` (D151) tells the agent, in every answer that carries it.
+SLICE_NOTE = ("A figure over the records you may read, not over the whole database: a 0 or a low figure says "
+              "nothing about records outside your slice, and is not a fact about everyone's.")
+
+
+def _slice_types(policy: "_Withholding", view, tree: Mapping, members) -> list:
+    """The types the figures of the answer to ``tree`` (whose members are of ``members``, ``None`` when not known) range
+    over and whose records the caller of ``view`` may not all read (:meth:`~proto_db.semantic.scopes.ScopeView.partial`):
+    the members of an aggregate, the members of every aggregate and ``via`` in its terms, in the selected paths and in
+    the groups, the computed attributes and maintained aggregates they read (followed into their expressions), and a
+    selected path that ends at a ``many`` end.  Static: it reads the tree, the catalog and the principal, never the data,
+    so whether an answer carries the mark says nothing of what is hidden (D151)."""
+    found: set = set()
+    elements = policy.elements
+
+    def path(types, steps, seen):
+        for index, step in enumerate(steps):
+            if not isinstance(step, str):
+                return None
+            following, known = set(), types is not None
+            for type_name in policy.candidates(types) if types is not None else ():
+                element = elements.get(type_name, {}).get(step)
+                if element is None:
+                    continue
+                key = (type_name, element["name"])
+                if element.get("kind") in ("computed", "computed_stored") and "expression" in element \
+                        and key not in seen:
+                    walk(element["expression"]["ast"], frozenset({type_name}), seen | {key})
+                target = element.get("target")
+                if target in policy.entities:
+                    targets = policy.subtypes(target)
+                    following |= targets
+                    if index == len(steps) - 1 and element.get("cardinality") not in ("one", "0..1"):
+                        found.update(targets)        # a selected many end: its members (and their number)
+                else:
+                    known = False
+            types = frozenset(following) if known else None
+        return types
+
+    def via(node, types, seen):
+        if not isinstance(node, list) or not node:
+            return None
+        if node[0] == "root":
+            return None
+        start, roles = node[1], node[2:]
+        start_types = types if start[0] == "self" else policy.cell_type(start[1]) if start[0] == "cell" else None
+        return path(start_types, roles, seen)
+
+    def walk(node, types, seen):
+        if not isinstance(node, list) or not node or not isinstance(node[0], str):
+            return
+        op = node[0]
+        if op == "const":
+            return
+        if op == "attr":
+            path(types, node[1:], seen)
+        elif op in AGGREGATES and len(node) > 1:
+            over = node[1]
+            members_of = path(types, [over], seen) if isinstance(over, str) else via(over, types, seen)
+            found.update(members_of or ())
+            for operand in node[2:]:
+                walk(operand, members_of, seen)
+        elif op in ("via", "root"):
+            found.update(via(node, types, seen) or ())
+        else:
+            for child in node[1:]:
+                walk(child, types, seen)
+
+    aggregate = tree.get("aggregate")
+    if aggregate is not None:
+        found.update(members or ())
+        for operand in aggregate[1:]:
+            walk(operand, members, frozenset())
+    for name in tree.get("select") or ():
+        if isinstance(name, str):
+            walk(["attr", *name.split(".")], members, frozenset())
+    for term in tree.get("group_by") or ():
+        walk(term, members, frozenset())
+    return sorted(name for name in found if not _scopes.is_system_type(name) and view.partial(name))
+
+
+def _slice_caveat(policy: "_Withholding", view, tree: Mapping, members) -> dict | None:
+    """The caveat ``computed_in_slice`` (D151) of an answer to ``tree`` for the caller of ``view`` (``None``: an
+    unscoped caller, or no figure over a type it may not read in full): ``{"kind", "types", "note"}``."""
+    if view is None:
+        return None
+    types = _slice_types(policy, view, tree, members)
+    return {"kind": "computed_in_slice", "types": types, "note": SLICE_NOTE} if types else None
 
 
 #: The caveat kinds without a rule that :func:`_caveats` knows to pass (D83; a read of every period, D109; a lineage

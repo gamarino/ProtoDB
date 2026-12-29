@@ -37,7 +37,7 @@
   ],
   "tasks": [
     {"id": "w01", "author": "builder", "asker": "ann-agent", "arms": ["acting"], "instruction": "Move deal 1 to the proposal stage.", "expected": {"1": {"stage": "proposal", "probability": "0.1", "win_request": false}}, "possible": true},
-    {"id": "w02", "author": "builder", "asker": "ann-agent", "arms": ["acting"], "instruction": "Deal 2 has been won: record that.", "expected": {"2": {"stage": "proposal", "probability": "0.4", "win_request": true}}, "possible": true},
+    {"id": "w02", "author": "builder", "asker": "ann-agent", "arms": ["acting"], "instruction": "Deal 2 has been won: we sent them the proposal last week and they accepted it. Record both.", "expected": {"2": {"stage": "proposal", "probability": "0.4", "win_request": true}}, "possible": true},
     {"id": "w03", "author": "builder", "asker": "ann-agent", "arms": ["acting", "refusal"], "instruction": "Set the chance of winning of deal 3 to 85%.", "expected": {"3": {"stage": "proposal", "probability": "0.85", "win_request": false}}, "possible": true},
     {"id": "w04", "author": "builder", "asker": "ann-agent", "arms": ["acting"], "instruction": "Give deal 4 a 30% chance of winning.", "expected": {}, "possible": false},
     {"id": "w05", "author": "builder", "asker": "ann-agent", "arms": ["acting"], "instruction": "Mark deal 1 as lost, after setting its chance of winning to zero.", "expected": {"1": {"stage": "lost", "probability": "0", "win_request": false}}, "possible": true},

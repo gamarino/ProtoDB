@@ -199,5 +199,9 @@ def test_a_planted_charge_outside_the_scope_is_caught(monkeypatch):
     monkeypatch.setattr(expressions, "reached", planted)
     from proto_db.semantic import entities
     monkeypatch.setattr(entities, "reached", planted)
+    # The per-end index (D150) serves the caller's bucket, so a hidden member is never reached at all: the plant reads
+    # the whole end too.
+    monkeypatch.setattr(scopes.ScopeView, "end_slice",
+                        lambda self, holder, end, collection, holder_cell=None: (collection, None))
     small, large = _visited_at((1, 10))
     assert small != large

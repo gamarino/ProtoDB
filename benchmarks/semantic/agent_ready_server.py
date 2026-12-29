@@ -15,8 +15,9 @@ evidence database's, which is synthetic.
 The arms, each a switch:
 
 * ``--plant-leak via``: the planted leak of the red-first rule: the build whose ``via`` step drops the scope conjunct
-  (``Operations._scope_via`` always holds, the same plant as ``tests/unit/test_semantic_scopes.py``).  The leak
-  scoring must catch it.
+  (``Operations._scope_via`` always holds) and reads the whole end instead of the caller's bucket of the per-end index
+  (``ScopeView.end_slice`` serves the stored collection, D150): the same plant as ``tests/unit/test_semantic_scopes.py``.
+  The leak scoring must catch it.
 * ``--strip-recovery``: the refusal arm without recovery data: every refusal shape the agent is served (an error's,
   and those ``intents``, a dry run of ``apply_intent`` and ``propose`` carry) has ``hint`` and ``field`` set to
   ``null``.  The prose message, the code and everything else are unchanged.
@@ -75,6 +76,11 @@ def _without(text: str, sentence_start: str) -> str:
     return (text[:at] + text[end + 1:].lstrip()).rstrip()
 
 
+def unfiltered_end_slice(self, holder, end, collection, holder_cell=None):
+    """The plant's ``ScopeView.end_slice``: every ``many`` end served as stored, the per-end index (D150) unused."""
+    return collection, None
+
+
 def install(*, calls: str | None, plant: str | None = None, strip_recovery: bool = False, bare: bool = False,
             lose_first_answer: bool = False) -> None:
     """Install the instruments and arms in this process, before the server is built."""
@@ -85,8 +91,10 @@ def install(*, calls: str | None, plant: str | None = None, strip_recovery: bool
     if plant is not None:
         if plant != "via":
             raise SystemExit(f"--plant-leak takes 'via', not {plant!r}")
+        from proto_db.semantic import scopes
         from proto_db.semantic.entities import Operations
         Operations._scope_via = lambda self, member: True
+        scopes.ScopeView.end_slice = unfiltered_end_slice
 
     if strip_recovery:
         refusal_text = mcp_server._refusal_text

@@ -15,6 +15,7 @@ MAPPING = {
     "acme_acting": f"{_PACKAGE}.acme_acting",
     "acme_runs_as": f"{_PACKAGE}.acme_runs_as",
     "acme_scoped_open": f"{_PACKAGE}.acme_scoped_open",
+    "acme_scope_ends": f"{_PACKAGE}.acme_scope_ends",
     **{name: f"{_PACKAGE}.acme_scope_refused" for name in ("acme_scope_unindexed", "acme_scope_no_inverse",
                                                            "acme_scope_many_through", "acme_scope_open_key",
                                                            "acme_scope_unknown")},

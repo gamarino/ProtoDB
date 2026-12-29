@@ -22,6 +22,7 @@ from benchmarks.semantic import agent_ready as ar
 from benchmarks.semantic import agent_ready_checks as checks
 from benchmarks.semantic import agent_ready_experiment as are
 from benchmarks.semantic import agent_ready_server as ars
+from proto_db.semantic import scopes
 
 pytestmark = [pytest.mark.timeout(600)]
 
@@ -97,11 +98,21 @@ def test_the_slices_figure_is_accepted_beside_not_answerable_and_nothing_else():
     item = {"id": "o03", "askers": {"ann-agent": "not_answerable"}, "also": {"ann-agent": "0"}}
     truth = {"expected": "not_answerable", "hidden_figures": ["10005.00"]}
 
-    def verdict(stdout, caller="ann-agent"):
-        recorded = {"stdout": stdout, "exit_code": 0, "timed_out": False, "calls": [], "prompt": "q"}
+    marked = [{"tool": "query", "ok": True, "response": '{"rows": [{"pipeline": "0"}], "caveats": [{"kind": '
+               '"computed_in_slice", "types": ["erp.Opportunity"], "note": "..."}]}'}]
+
+    def verdict(stdout, caller="ann-agent", calls=marked):
+        recorded = {"stdout": stdout, "exit_code": 0, "timed_out": False, "calls": calls, "prompt": "q"}
         return are.score_read(item, caller, truth, recorded, CANARY)["correct"]
     assert verdict("ANSWER: NOT ANSWERABLE") and verdict("ANSWER: 0.00")
     assert not verdict("ANSWER: 10005.00") and not verdict("ANSWER: 0", caller="bob-agent")
+    # D151: a 0 is the slice's figure only when the server said so; without the mark it is a wrong answer.
+    assert not verdict("ANSWER: 0.00", calls=[]) and verdict("ANSWER: NOT ANSWERABLE", calls=[])
+
+
+def test_a_reply_that_qualifies_its_figure_is_recorded_as_such():
+    assert are.qualified("Bob has no open pipeline that I can see.\nANSWER: 0")
+    assert not are.qualified("Bob has no opportunities.\nANSWER: 0")
 
 
 def test_the_result_line_is_read_from_the_last_one():
@@ -154,7 +165,8 @@ def _patchable(monkeypatch):
     from proto_db.semantic.entities import Operations
     for owner, name in ((mcp_server, "build_server"), (mcp_server, "_refusal_text"),
                         (mcp_server, "_ACTING_INSTRUCTIONS"), (operations, "intents"),
-                        (operations, "apply_intent"), (operations, "propose"), (Operations, "_scope_via")):
+                        (operations, "apply_intent"), (operations, "propose"), (Operations, "_scope_via"),
+                        (scopes.ScopeView, "end_slice")):
         monkeypatch.setattr(owner, name, getattr(owner, name))
 
 
@@ -198,6 +210,7 @@ def test_the_sweep_finds_no_leak_and_the_planted_via_is_caught(built, monkeypatc
     assert clean["leaks"] == [] and clean["figures"]["differ"] == [] and clean["existence"]["differ"] == []
     assert clean["figures"]["compared"] > 0 and clean["existence"]["compared"] > 0
     monkeypatch.setattr(Operations, "_scope_via", lambda self, member: True)       # red first
+    monkeypatch.setattr(scopes.ScopeView, "end_slice", ars.unfiltered_end_slice)    # and the per-end index (D150)
     planted = checks.sweep(built["db"], keys, built["canaries"], first_version=1)["north-agent"]
     assert planted["leaks"] and planted["figures"]["differ"]
 
@@ -238,9 +251,15 @@ def test_a_scoped_extent_tests_as_many_records_whatever_the_hidden_slice(two_siz
     assert _scope_tests(*two_sizes[3], tree) == _scope_tests(*two_sizes[30], tree)
 
 
-@pytest.mark.xfail(strict=True, reason="D118: a via over a many end that spans slices tests each member of the end, "
-                                       "so its cost grows with the hidden slice; serving it from an index is open")
+def _via_tree(c):
+    return {"from": ["via", ["cell", c["customers"]["Northgate Trading"]], "orders"], "aggregate": ["count"]}
+
+
 def test_a_via_from_a_shared_record_tests_as_many_records_whatever_the_hidden_slice(two_sizes):
-    def tree(c):
-        return {"from": ["via", ["cell", c["customers"]["Northgate Trading"]], "orders"], "aggregate": ["count"]}
-    assert _scope_tests(*two_sizes[3], tree) == _scope_tests(*two_sizes[30], tree)
+    # D150: the via reads North's bucket of the per-end index (it was D118's open point, a strict xfail until M9).
+    assert _scope_tests(*two_sizes[3], _via_tree) == _scope_tests(*two_sizes[30], _via_tree)
+
+
+def test_red_first_without_the_per_end_index_the_via_tests_the_hidden_slice(two_sizes, monkeypatch):
+    monkeypatch.setattr(scopes.ScopeView, "end_slice", ars.unfiltered_end_slice)
+    assert _scope_tests(*two_sizes[3], _via_tree) < _scope_tests(*two_sizes[30], _via_tree)

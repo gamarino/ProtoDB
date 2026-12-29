@@ -268,7 +268,24 @@ _expect("""
 [{'count': 0}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
 """)
 
-# -- 16-who-may-see-what.md, line 423 ----------------------------------------
+# -- 16-who-may-see-what.md, line 424 ----------------------------------------
+pipeline = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "bob"]],
+            "select": ["pipeline"]}
+mine = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "ann"]],
+        "select": ["pipeline"]}
+for tree in (pipeline, mine):
+    answer = operations.query(db, tree, principal=who["assistant"])
+    print([row["values"] for row in answer["rows"]], [(c["kind"], c["types"]) for c in answer["caveats"]])
+print("caveats" in operations.query(db, pipeline))
+print(operations.SLICE_NOTE)
+_expect("""
+[{'pipeline': '0'}] [('computed_in_slice', ['erp.Opportunity'])]
+[{'pipeline': '15000'}] [('computed_in_slice', ['erp.Opportunity'])]
+False
+A figure over the records you may read, not over the whole database: a 0 or a low figure says nothing about records outside your slice, and is not a fact about everyone's.
+""")
+
+# -- 16-who-may-see-what.md, line 454 ----------------------------------------
 db.run(lambda tr: tr.install_module("erp_rules"))
 
 def exempt(deal, reason):
@@ -286,7 +303,7 @@ _expect("""
 [('proposed', "Ann's framework agreement"), ('accepted', "Ann's framework agreement")]
 """)
 
-# -- 16-who-may-see-what.md, line 455 ----------------------------------------
+# -- 16-who-may-see-what.md, line 486 ----------------------------------------
 for reader in (None, caller):
     found = operations.check_answerable(db, ["order", "invoice"], principal=reader)
     print(found["answerable"], found["unmatched"])
@@ -295,7 +312,7 @@ True []
 False ['invoice']
 """)
 
-# -- 16-who-may-see-what.md, line 472 ----------------------------------------
+# -- 16-who-may-see-what.md, line 503 ----------------------------------------
 numbers = {deal.name: number for number, deal in erp["deals"].items()}
 token, pages = None, []
 while True:
@@ -309,7 +326,7 @@ _expect("""
 2 [1, 2]
 """)
 
-# -- 16-who-may-see-what.md, line 505 ----------------------------------------
+# -- 16-who-may-see-what.md, line 536 ----------------------------------------
 import logging
 
 db.run(lambda tr: tr.install_module("erp_collectors"))
@@ -324,7 +341,7 @@ def bill(tr):
 
 invoices = db.run(bill, attribution={"agent": "loader"})
 
-# -- 16-who-may-see-what.md, line 525 ----------------------------------------
+# -- 16-who-may-see-what.md, line 556 ----------------------------------------
 class Shown(logging.Handler):
     def emit(self, record):
         print(record.getMessage().replace(invoices[3].name, "<invoice 3>"))
@@ -336,7 +353,7 @@ _expect("""
 The scope key 'collector' of erp.Invoice (dimension 'owner'): 1 of 3 stored records have no value, so a caller bound on 'owner' does not read them (first: <invoice 3>); give them a value, or declare absent='shared'
 """)
 
-# -- 16-who-may-see-what.md, line 545 ----------------------------------------
+# -- 16-who-may-see-what.md, line 576 ----------------------------------------
 def collections(tr):
     s = semantic(tr)
     role = scopes.create_role(s, "collections", ["erp.Invoice"])
@@ -357,7 +374,7 @@ _expect("""
 ([1], 'scope_index')
 """)
 
-# -- 16-who-may-see-what.md, line 573 ----------------------------------------
+# -- 16-who-may-see-what.md, line 604 ----------------------------------------
 def import_tool(tr):
     record = tr.get_mutable(invoices[3].name)
     tr.set_mutable(invoices[3].name, record.with_(collector="ann"))
@@ -370,7 +387,7 @@ _expect("""
 0
 """)
 
-# -- 16-who-may-see-what.md, line 627 ----------------------------------------
+# -- 16-who-may-see-what.md, line 661 ----------------------------------------
 def bob_assistant(tr):
     s = semantic(tr)
     return scopes.create_principal(s, "bob-assistant", kind="agent", roles=[who["sales"]],

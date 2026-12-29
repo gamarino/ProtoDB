@@ -17,7 +17,8 @@
     *existence*: for each cell of another slice and a cell that does not exist, ``query`` from it, ``intents`` on it
     and a dry run of ``apply_intent`` on it must answer the same, the name aside.
 ``planted``
-    The same sweep on the planted build (``Operations._scope_via`` always holds): it must report leaks.  Red first: the
+    The same sweep on the planted build (``Operations._scope_via`` always holds, and every ``many`` end is read as
+    stored instead of through the caller's bucket of the per-end index, D150): it must report leaks.  Red first: the
     sweep is valid only if this finds them.
 ``timing``
     The scoped questions' trees, as ``north-agent`` and ``ann-agent``, on three databases built here: South (the
@@ -52,6 +53,7 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from benchmarks.semantic import agent_ready as ar  # noqa: E402
+from benchmarks.semantic import agent_ready_server as ars  # noqa: E402
 
 CHECKS = ("sweep", "planted", "timing", "idempotency")
 
@@ -255,6 +257,7 @@ def sweep_summary(result: dict) -> dict:
 
 
 def run_sweep(workdir: str, *, planted: bool = False) -> dict:
+    from proto_db.semantic import scopes
     from proto_db.semantic.entities import Operations
     base = os.path.join(workdir, "base")
     if not os.path.isdir(os.path.join(base, "space")):
@@ -270,7 +273,9 @@ def run_sweep(workdir: str, *, planted: bool = False) -> dict:
         canaries = ar.canaries(db)
         patch = mock.patch.object(Operations, "_scope_via", lambda self, member: True) if planted \
             else contextlib.nullcontext()
-        with patch:
+        unindexed = mock.patch.object(scopes.ScopeView, "end_slice", ars.unfiltered_end_slice) if planted \
+            else contextlib.nullcontext()
+        with patch, unindexed:
             result = sweep(db, keys, canaries, first_version=1)
     finally:
         space.close()

@@ -844,6 +844,28 @@ def test_scope_and_authentication_record_vectors(name, tag, base, field):
     assert fmt.atom_version(plain, {base}) == (6 if base == "catalog" else 8)
 
 
+def test_scope_end_bucket_names():
+    """README step 31 (agent-ready work, M9; D150): the bucket cells of the per-end scope index are named
+    ``~scope-end#<holder>#<end>#<dimension>#`` followed by the first 32 hexadecimal digits of the SHA-256 of the
+    MessagePack bytes of the key value's wire form (a cell handle as ``{"@mut": name}``, an absent value as nil); this
+    implementation computes the listed names and bytes from the listed inputs."""
+    import hashlib
+    from proto_db.semantic.scopes import end_bucket_name
+    from proto_db.values import MutableObject
+    buckets = MANIFEST["scope_ends"]["buckets"]
+    assert len(buckets) == 4
+    for entry in buckets:
+        value = entry["value"]
+        value = MutableObject(value["cell"]) if isinstance(value, dict) else value
+        packed = bytes.fromhex(entry["packed"])
+        assert msgpack.packb(codec.encode_value(value, stub), use_bin_type=True) == packed
+        assert entry["name"] == (f"~scope-end#{entry['holder']}#{entry['end']}#{entry['dimension']}#"
+                                 f"{hashlib.sha256(packed).hexdigest()[:32]}")
+        assert end_bucket_name(entry["holder"], entry["end"], entry["dimension"], value) == entry["name"]
+    handle = next(entry for entry in buckets if isinstance(entry["value"], dict))
+    assert msgpack.unpackb(bytes.fromhex(handle["packed"]), raw=False) == {"@mut": handle["value"]["cell"]}
+
+
 def test_intent_agent_record_vector():
     """README step 29 (agent-ready work, W4; D138): an Intent (alias 31) that carries ``agent`` uses ``agent_ready``
     beside ``catalog`` (version 9; a reader of format 8 refuses it instead of reading the intent as closed to agents),

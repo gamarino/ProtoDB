@@ -415,6 +415,37 @@ Output:
 [{'count': 0}] {'plan': 'CollectionScan', 'collection': 'Set', 'indexes': [], 'children': []}
 ```
 
+**A figure over a slice says so.** Ann's assistant reads `bob.pipeline` as 0, and so it should: none of Bob's deals
+is in its slice. But "Bob's pipeline is 0" is not what an agent should tell Ann, who may take it as a fact about the
+company. The agent interface therefore marks every figure computed over a type the caller may not read in full (an
+aggregate, a count, a maintained aggregate, a selected list of members, a verified query run by reference) with the
+caveat `computed_in_slice`:
+
+```python
+pipeline = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "bob"]],
+            "select": ["pipeline"]}
+mine = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "ann"]],
+        "select": ["pipeline"]}
+for tree in (pipeline, mine):
+    answer = operations.query(db, tree, principal=who["assistant"])
+    print([row["values"] for row in answer["rows"]], [(c["kind"], c["types"]) for c in answer["caveats"]])
+print("caveats" in operations.query(db, pipeline))
+print(operations.SLICE_NOTE)
+```
+
+Output:
+
+```text
+[{'pipeline': '0'}] [('computed_in_slice', ['erp.Opportunity'])]
+[{'pipeline': '15000'}] [('computed_in_slice', ['erp.Opportunity'])]
+False
+A figure over the records you may read, not over the whole database: a 0 or a low figure says nothing about records outside your slice, and is not a fact about everyone's.
+```
+
+The mark is decided by the query and the catalog, never by the data: Ann's own pipeline carries it as well, though
+nothing of it is hidden. A mark that appeared only when something was left out would itself be the oracle the rule
+forbids. An unscoped caller gets no mark, and its answer is byte for byte what it was before.
+
 **History is served inside the slice too.** Most statements are about the model (a definition, a rule), and every
 caller reads them. One kind names a record: a [rule exception](glossary.md#rule_exception) exempts one entity from an
 operational rule. Install the rules of [chapter 10](10-rules-and-reports.md) and exempt one deal of each salesperson
@@ -606,9 +637,12 @@ transaction, which nothing in the engine sees.
 * **It does not see writes that skip the transaction.** The scope index heals what a transaction writes, semantic or
   not, and what an install declares. Code that writes the storage directly is outside the engine; for it,
   `scopes.rebuild_scope_index(tr, model)` remains.
-* **It does not make every read cost the slice.** An extent and a listing are served from an index. A `via` over a
-  `many` end that holds members of several slices tests each member, so its cost follows the end, and the time it
-  takes grows with the hidden members of that one end. That is a known, measured disclosure, not an oversight.
+* **It does not make every read cost the slice.** An extent and a listing are served from an index, and so is a
+  `via` over a `many` end that holds members of several slices (a shared customer's orders): the engine keeps, per
+  end, the members of each key value in their own small collection (the per-end scope index), so a navigation reads
+  only the caller's bucket, and `explain` says `end_index`. An end the engine cannot index that way (it has no
+  inverse, or an ordered end read through more than one bucket) still tests each member, so its time grows with the
+  hidden members of that one end.
 * **It does not decompose a maintained aggregate.** A principal's aggregate is recomputed in its scope: always
   right, and as costly as the query that computes it.
 
@@ -688,7 +722,8 @@ cannot learn that a cell exists by trying it.
 * A commit made through a principal records the authenticated principal, who answers for it and the credential,
   beside the declared attribution. A mismatch is kept and shown, never refused, and no caller can forge it.
 * Everything a scoped answer says is computed inside the slice, or not said: counts, plans, history, listings and the
-  vocabulary of `check_answerable`. A rule exception about a hidden record is absent, not redacted.
+  vocabulary of `check_answerable`. A rule exception about a hidden record is absent, not redacted. A figure over a
+  type the caller may not read in full carries the caveat `computed_in_slice`, whether or not anything was hidden.
 * A `shared` type is read by every principal, with or without a role that lists it.
 * The scope index keeps itself: an install that adds a field key indexes and audits the stored records, and a commit
   heals what was written outside the semantic layer.

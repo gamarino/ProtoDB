@@ -342,6 +342,14 @@ A reader passes when, for every entry of `manifest.json`:
     `catalog`, so its record is version 9. Decode it to the listed `state` and re-encode it byte for byte; a reader of
     format 8 refuses its version. The same state without the key `runs_as` is a `catalog` record of version 6, as
     before format 9.
+31. `scope_ends`: the names of the per-end scope index's buckets (format spec, "Scopes", "The per-end scope index";
+    D150). Each entry of `buckets` gives a holder cell name, an end (the qualified name of a `many` end), a dimension
+    and a key value (a string, nil, or `{"cell": name}` for a cell handle), with `packed`, the hex of the MessagePack
+    bytes of the value's wire form (a handle as `{"@mut": name}`), and `name`, the bucket's cell name:
+    `~scope-end#<holder>#<end>#<dimension>#` followed by the first 32 hexadecimal digits of the SHA-256 of `packed`.
+    Encode each value and compute each name; both must match. There is no vector file: a bucket is an ordinary cell
+    holding a `Set` or a `List` of the end's members, existing value kinds, and is written only by a database whose
+    catalog declares scopes (so it uses `agent_ready` already).
 
 For the cross-implementation round trip (R83a), also run the reverse: write a database with
 your implementation, open it with ProtoBase (`ObjectSpace(FileStorage(path))`), and compare; `python -m proto_db.tools.verify <path>`

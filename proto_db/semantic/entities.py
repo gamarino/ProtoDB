@@ -486,6 +486,8 @@ class Schema:
         self._computed_kinds: dict = {}
         #: Whether a type of the catalog declares an attribute scope key, whose records the scope index files (D116).
         self.scope_indexed = any(_scopes.attribute_keys(entity) for entity in model["entities"].values())
+        #: The ``many`` ends the per-end scope index files (D150): empty in a catalog without scopes (S5).
+        self.end_plans = _scopes.end_plans(model)
 
     def entity(self, type_name: str) -> dict:
         found = self.model["entities"].get(type_name) if isinstance(type_name, str) else None
@@ -865,6 +867,20 @@ class CallerContext(SessionContext):
             super().unrelate(atom, **roles_and_fields)
 
 
+def _same_keys(one: Mapping, other: Mapping) -> bool:
+    """Whether two ``{dimension: key value}`` of the per-end index (D150) file a member in the same buckets."""
+    if one.keys() != other.keys():
+        return False
+    for dimension, value in one.items():
+        theirs = other[dimension]
+        if (value is _scopes._UNFILED) != (theirs is _scopes._UNFILED):
+            return False
+        if value is not _scopes._UNFILED and \
+                _scopes.marker_digest(value) != _scopes.marker_digest(theirs):
+            return False
+    return True
+
+
 class Members:
     """The members of a ``many`` end, as versions, in the stored collection's order (row 44: a
     maintained-key end yields its members, never its entries).  Navigated by a session with a ``valid_at`` (D111),
@@ -987,7 +1003,11 @@ class _ConceptReader(_SessionReader):
 
     def cell(self, name: str):
         found = super().cell(name)
-        return found if found is None or self._convert is None else self._convert(found, MutableObject(name))
+        found = found if found is None or self._convert is None else self._convert(found, MutableObject(name))
+        view = _scopes.scope_active()
+        if view is not None and found is not None:
+            view.note(found, name)          # its many ends are served by the per-end index (D150)
+        return found
 
     def follow(self, value):
         found = super().follow(value)
@@ -1339,9 +1359,213 @@ class Operations:
 
     def _index_scope(self, name: str, old, new) -> None:
         """Move the scope index's markers of the record in the cell ``name`` from ``old`` to ``new`` (D116): only in a
-        catalog that declares an attribute scope key, so a database without one writes what it wrote before (S5)."""
+        catalog that declares an attribute scope key, so a database without one writes what it wrote before (S5).
+        Then the per-end index (:meth:`_index_ends`, D150)."""
         if self.schema is not None and self.schema.scope_indexed:
             _scopes.write_markers(self.session._store(), self.schema.model, name, old, new)
+        if self.schema is not None and self.schema.end_plans:
+            self._index_ends(name, old, new)
+
+    # -- the per-end scope index (D150) -------------------------------------------------------------------------
+
+    def _read_cell(self, name: str):
+        return self.session._store().get_mutable(name)
+
+    def _file_member(self, holder: MutableObject, type_name: str, end: str, info: "_EndIndex", raw, member,
+                     element, add: bool) -> None:
+        """File (``add``) or unfile the stored ``element`` of the member ``raw`` (whose record is ``member``) in the
+        bucket of its key of the end ``end`` of ``holder``, for each dimension of the end's plan."""
+        plan = self.schema.end_plans.get((type_name, end))
+        if plan is None:
+            return
+        tr = self.session._store()
+        record = member if is_atom(member) else self._read_cell(raw.name) if isinstance(raw, MutableObject) else None
+        keys = {} if record is None else _scopes.end_keys(plan, record, self._read_cell)
+        for dimension, value in keys.items():
+            if value is _scopes._UNFILED:
+                continue
+            name = _scopes.end_bucket_name(holder.name, end, dimension, value)
+            bucket = tr.get_mutable(name)
+            if add:
+                bucket = self._new_collection(info) if bucket is None else bucket
+                bucket = bucket.append_last(element) if info.ordered else bucket.add(element)
+                self._put_bucket(name, bucket)
+            elif not self._unfile(name, info, raw, element):
+                self._unfile_anywhere(holder.name, end, dimension, info, raw)
+
+    def _put_bucket(self, name: str, bucket) -> None:
+        tr = self.session._store()
+        if bucket is None or not bucket.count:
+            if tr.get_mutable(name) is not None:
+                tr.remove_mutable(name)
+        elif tr.get_mutable(name) is None:
+            tr.new_mutable(name, bucket)
+        else:
+            tr.set_mutable(name, bucket)
+
+    def _unfile(self, name: str, info: "_EndIndex", raw, element=None) -> bool:
+        """Remove the member ``raw`` from the bucket cell ``name``; whether it was there."""
+        bucket = self.session._store().get_mutable(name)
+        if bucket is None:
+            return False
+        if element is not None and not info.ordered and not info.entries:
+            if not bucket.has(element):
+                return False
+            self._put_bucket(name, bucket.remove(element))
+            return True
+        found = self._find(bucket, info, raw)
+        if found is None:
+            return False
+        position, stored = found
+        self._put_bucket(name, bucket.remove_at(position) if info.ordered else bucket.remove(stored))
+        return True
+
+    def _unfile_anywhere(self, holder: str, end: str, dimension: str, info: "_EndIndex", raw) -> None:
+        """Remove ``raw`` from whichever bucket of ``dimension`` of the end holds it (a member filed under a key it no
+        longer has: never after a semantic write, only after one outside the semantic layer not yet healed)."""
+        prefix = f"{_scopes.END_PREFIX}{holder}#{end}#{dimension}#"
+        for name in list(_scopes._names_from(self.session._store(), prefix)):
+            parsed = _scopes.parse_end_bucket(name)
+            if parsed is not None and parsed[:3] == (holder, end, dimension) and self._unfile(name, info, raw):
+                return
+
+    def _refile_entry(self, holder: MutableObject, type_name: str, info: "_EndIndex", raw, old, new) -> None:
+        """Replace, in the bucket that files ``raw``, its entry ``old`` by ``new`` (a re-keyed maintained key)."""
+        plan = self.schema.end_plans.get((type_name, info.end))
+        if plan is None:
+            return
+        record = self._read_cell(raw.name) if isinstance(raw, MutableObject) else raw
+        if record is None:
+            return
+        for dimension, value in _scopes.end_keys(plan, record, self._read_cell).items():
+            if value is _scopes._UNFILED:
+                continue
+            name = _scopes.end_bucket_name(holder.name, info.end, dimension, value)
+            bucket = self.session._store().get_mutable(name)
+            found = self._find(bucket, info, raw)
+            if found is None:
+                continue
+            position, stored = found
+            self._put_bucket(name, bucket.set_at(position, new) if info.ordered else bucket.remove(stored).add(new))
+
+    def _move_filed(self, holder: str, plan, raw, old_keys: dict, new_keys: dict) -> None:
+        """Move the member ``raw`` of the end ``plan`` of ``holder`` from the buckets of ``old_keys`` to those of
+        ``new_keys``, when it is filed (a member not yet linked is filed when it is)."""
+        holder_record = self._read_cell(holder)
+        if holder_record is None:
+            return
+        holder_type = getattr(type(holder_record), "__type_name__", None)
+        plan = self.schema.end_plans.get((holder_type, plan.end))
+        if plan is None:
+            return
+        info = self.schema.end_index(holder_type, plan.end)
+        tr = self.session._store()
+        for dimension, _ in plan.dims:
+            before, after = old_keys.get(dimension, _scopes._UNFILED), new_keys.get(dimension, _scopes._UNFILED)
+            if before is not _scopes._UNFILED and after is not _scopes._UNFILED and \
+                    _scopes.end_bucket_name(holder, plan.end, dimension, before) == \
+                    _scopes.end_bucket_name(holder, plan.end, dimension, after):
+                continue
+            element = None
+            if before is not _scopes._UNFILED:
+                name = _scopes.end_bucket_name(holder, plan.end, dimension, before)
+                bucket = tr.get_mutable(name)
+                found = self._find(bucket, info, raw)
+                if found is not None:
+                    element = found[1]
+                    self._put_bucket(name, bucket.remove_at(found[0]) if info.ordered else bucket.remove(found[1]))
+            if element is None:
+                collection = _stored_step(holder_record, plan.end)
+                found = self._find(None if _unset(collection) else collection, info, raw)
+                if found is None:
+                    continue                # not linked to this holder: nothing filed
+                element = found[1]
+                self._unfile_anywhere(holder, plan.end, dimension, info, raw)
+            if after is _scopes._UNFILED:
+                continue
+            name = _scopes.end_bucket_name(holder, plan.end, dimension, after)
+            if info.ordered:
+                self._put_bucket(name, self._ordered_bucket(holder, holder_record, plan, info, dimension, after, raw))
+            else:
+                bucket = tr.get_mutable(name)
+                bucket = self._new_collection(info) if bucket is None else bucket
+                self._put_bucket(name, bucket.add(element))
+
+    def _ordered_bucket(self, holder: str, holder_record, plan, info, dimension, value, raw):
+        """The bucket of ``value`` of an ordered end once ``element`` (of the member ``raw``) joins it, in the end's
+        order: the members it holds and the new one, in the order the end's collection gives them (handles compared,
+        no member read)."""
+        name = _scopes.end_bucket_name(holder, plan.end, dimension, value)
+        bucket = self.session._store().get_mutable(name)
+        wanted = {_identity(raw)}
+        for stored in _scopes._elements_in(bucket):
+            wanted.add(_identity(unwrap_entry(stored)))
+        out = self._new_collection(info)
+        for stored in _scopes._elements_in(_stored_step(holder_record, plan.end)):
+            if _identity(unwrap_entry(stored)) in wanted:
+                out = out.append_last(stored)
+        return out
+
+    def _index_ends(self, name: str, old, new) -> None:
+        """Keep the per-end index when the record in the cell ``name`` changes from ``old`` to ``new`` (D150): as a
+        member, it moves between the buckets of the ends that hold it when its key changes (its own key, or the
+        ``through`` role that names its parent); as a ``through`` parent, the members whose key it governs move with
+        it, in every end that holds them; as a holder whose type changed, its ends are filed again."""
+        model = self.schema.model
+        old_type = None if old is None else getattr(type(old), "__type_name__", None)
+        new_type = None if new is None else getattr(type(new), "__type_name__", None)
+        if old is not None and new is not None and old_type != new_type:
+            make = _scopes._collection_maker(self.session._store(), model)
+            for plan in _scopes.plans_for_owner(model, old_type) + _scopes.plans_for_owner(model, new_type):
+                found = self.schema.end_plans.get((new_type, plan.end))
+                _scopes.rebuild_end(self.session._store(), model, found or plan, name,
+                                    new if found is not None else None, make)
+        kind = new_type or old_type
+        for plan in _scopes.plans_for_member(model, kind):
+            before = {} if old is None else _scopes.end_keys(plan, old, self._read_cell)
+            after = {} if new is None else _scopes.end_keys(plan, new, self._read_cell)
+            if _same_keys(before, after):
+                continue
+            holders = {h.name for version in (old, new) if version is not None
+                       for h in _scopes.holder_handles(_stored_step(version, plan.inverse))}
+            for holder in sorted(holders):
+                self._move_filed(holder, plan, MutableObject(name), before, after)
+        if old is not None:
+            self._cascade(kind, old, new, {name: old}, set())
+
+    def _cascade(self, kind: str, old, new, before: dict, seen: set) -> None:
+        """A record of ``kind`` changed from ``old`` to ``new`` (``None``: removed): move every member whose key it
+        governs through a ``through`` role, in every end that files it, and on down the chain.  ``before`` maps the
+        cells changed to their records before the change, so that a member's key before it is computed through them."""
+        model = self.schema.model
+        for child_type, role, end in _scopes.through_children(model, kind):
+            children = {}
+            for version in (old, new):
+                if version is None:
+                    continue
+                for element in _scopes._elements_in(_stored_step(version, end)):
+                    raw = unwrap_entry(element)
+                    key = raw.name if isinstance(raw, MutableObject) else ("atom", id(raw))
+                    children.setdefault(key, raw)
+            for key, raw in children.items():
+                if key in seen:
+                    continue
+                seen.add(key)
+                member = self._read_cell(raw.name) if isinstance(raw, MutableObject) else raw
+                member_type = getattr(type(member), "__type_name__", None)
+                if member is None or not self.schema.is_a(member_type, child_type):
+                    continue
+                for plan in _scopes.plans_for_member(model, member_type):
+                    if not any(path and path[0] == role for _, path in plan.dims):
+                        continue
+                    old_keys = _scopes.end_keys(plan, member, self._read_cell, before=before)
+                    new_keys = _scopes.end_keys(plan, member, self._read_cell)
+                    if _same_keys(old_keys, new_keys):
+                        continue
+                    for holder in sorted(h.name for h in _scopes.holder_handles(_stored_step(member, plan.inverse))):
+                        self._move_filed(holder, plan, raw, old_keys, new_keys)
+                if isinstance(raw, MutableObject):
+                    self._cascade(member_type, member, member, before, seen)
 
     def _same_fields(self, type_name: str, one, other) -> bool:
         """Whether the records ``one`` and ``other`` of ``type_name`` hold equal fields (roles, ends and
@@ -1382,6 +1606,8 @@ class Operations:
         type_name = type(record).__type_name__
         self.schema.check_not_retired(type_name, name, "read")
         name = self.schema.current_name(type_name, name)
+        if self.scope is not None and version.entity is not None and not version._bound:
+            self.scope.note(record, version.entity.name)    # an aggregate over its ends reads the index (D150)
         if self.schema.intent(type_name, name) is not None:
             from .classes import IntentInvoker
             with self.reading():
@@ -1430,6 +1656,11 @@ class Operations:
             scope, period = self.scope, holds
             holds = (lambda record: scope.visible(record)) if period is None else \
                 (lambda record: scope.visible(record) and period(record))
+            if not _unset(value):           # the caller's bucket of the per-end index, when it serves the end (D150)
+                cell = source.entity.name if isinstance(source, Version) and source.entity is not None else \
+                    source.name if isinstance(source, MutableObject) else None
+                value, _ = self.scope.end_slice(record, role, value, cell)
+                value = None if value is _scopes.EMPTY else value
         return Members(self.session, None if _unset(value) else value, info.ordered, info.entries, holds)
 
     def _holding(self, member_type: str):
@@ -1545,10 +1776,12 @@ class Operations:
                 return position, element
         return None
 
-    def _with_member(self, record, type_name: str, end: str, raw, member, add: bool, fresh: bool = False):
+    def _with_member(self, record, type_name: str, end: str, raw, member, add: bool, fresh: bool = False,
+                     holder: MutableObject | None = None):
         """``record`` with the member ``raw`` (whose record is ``member``) added to or removed from its
         ``many`` end ``end``, and its aggregates over that end moved by the member's contribution.  A
-        ``fresh`` member (an atom just created) is known not to be there."""
+        ``fresh`` member (an atom just created) is known not to be there.  With ``holder`` (the cell of ``record``),
+        the per-end scope index files the change in the same operation (D150)."""
         info = self.schema.end_index(type_name, end)
         info.check()
         collection = _stored_step(record, end)
@@ -1568,6 +1801,8 @@ class Operations:
                 raise _invalid(f"{where}: {describe_operand(raw)} is not linked to it")
             position, element = found
             collection = collection.remove_at(position) if info.ordered else collection.remove(element)
+        if holder is not None:
+            self._file_member(holder, type_name, end, info, raw, member, element, add)
         sign = "+" if add else "-"
         changes = self._moved(record, type_name, end,
                               lambda tree: _arithmetic(sign, 0, self._contribution(tree, member)))
@@ -1588,6 +1823,7 @@ class Operations:
         entry = self._entry(raw, new_key)
         collection = collection.set_at(position, entry) if info.ordered else collection.remove(element).add(entry)
         self.session._store().set_mutable(owner_handle.name, owner.with_(**{info.end: collection}))
+        self._refile_entry(owner_handle, owner_type, info, raw, element, entry)
 
     def _owner_of(self, info: _EndIndex, member):
         """The handle of the entity whose end ``info`` holds ``member`` (a record), through the inverse."""
@@ -1784,7 +2020,7 @@ class Operations:
         name = element["name"]
         if not single_end(element):
             member, _ = self.record(other, "link")
-            self._write(handle, record, self._with_member(record, type_name, name, other, member, add))
+            self._write(handle, record, self._with_member(record, type_name, name, other, member, add, holder=handle))
             return
         if add and element.get("binding", "identity") == "version":
             value = self._bound(other, *self.record(other, "link"))
@@ -1799,6 +2035,8 @@ class Operations:
             if owner is not None:
                 rekeys.append((owner, info, self._key(info, record), self._key(info, new)))
         self.session._store().set_mutable(handle.name, new)
+        if self.schema.end_plans:
+            self._index_ends(handle.name, record, new)     # a role key or a through role moves the member (D150)
         for owner, info, old_key, new_key in rekeys:
             self._rekey(owner, info, handle, old_key, new_key)
 
@@ -1866,7 +2104,8 @@ class Operations:
             self._index_scope(member.name, None, atom)
         for handle, inverse in owners:
             record, target_type = self.record(handle, where)
-            self._write(handle, record, self._with_member(record, target_type, inverse, member, atom, True, fresh=True))
+            self._write(handle, record, self._with_member(record, target_type, inverse, member, atom, True, fresh=True,
+                                                          holder=handle))
         return Version(self.session, atom, member if identified else None)
 
     @_atomic
@@ -2046,7 +2285,8 @@ class Operations:
             if found is None:
                 raise _invalid(f"{where}: the end {end!r} of {owner.name!r} does not hold the atom (it was unrelated, "
                                f"or never related)")
-            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, found, found, False))
+            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, found, found, False,
+                                                               holder=owner))
 
     def _unrelate_identified(self, handle: MutableObject, record, type_name: str, where: str) -> None:
         """Remove the identified atom ``handle`` (whose record is ``record``, of ``type_name``) from every end that
@@ -2081,7 +2321,8 @@ class Operations:
         ends = self._atom_ends(type_name, entity, {r["name"]: _handle_of(_stored_step(record, r["name"]))
                                                    for r in entity["roles"]}, where)
         for owner, owner_record, owner_type, end in ends:
-            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, handle, record, False))
+            self._write(owner, owner_record, self._with_member(owner_record, owner_type, end, handle, record, False,
+                                                               holder=owner))
         self.session._store().remove_mutable(handle.name)
         self._index_scope(handle.name, record, None)
 
@@ -2325,8 +2566,28 @@ class Operations:
                 _tag(error, f"the selected path {name!r}")
                 raise
             if value is not MISSING:
+                if self.scope is not None and isinstance(value, (List, Set)):
+                    value = self._end_in_slice(member, name, value)
                 row[name] = value if self.scope is None else self._in_scope_value(value)
         return row
+
+    def _end_in_slice(self, member, name: str, value):
+        """The collection a selected path ``name`` that ends at a ``many`` end reads in a scoped session: the caller's
+        bucket of the per-end index when it serves the end (D150), else the stored collection ``value``."""
+        steps = name.split(".")
+        holder = member
+        if len(steps) > 1:
+            holder = evaluate(["attr", *steps[:-1]], member, reader=self.reader)
+            if not is_atom(holder):
+                return value
+        last = steps[-1] if self.schema is None else \
+            self.schema.current_name(getattr(type(holder), "__type_name__", None), steps[-1])
+        found, _ = self.scope.end_slice(holder, last, value)
+        return self._new_empty(value) if found is _scopes.EMPTY else found
+
+    def _new_empty(self, value):
+        """An empty collection of the kind of ``value`` (what a selected end with no member in the slice shows)."""
+        return _scopes.ScopedMembers((), "list" if isinstance(value, List) else "set")
 
     def _in_scope_value(self, value):
         """A selected ``value`` as a scoped session shows it (D116): a handle, a version-bound reference or a record out
@@ -2722,10 +2983,15 @@ class Operations:
             current = self._reached(self.reader.members(self.reader.root(origin[1])))
         for role in roles:
             out, seen = [], {}
-            for _, record in current:
+            for raw, record in current:
                 name = role if self.schema is None else \
                     self.schema.current_name(getattr(type(record), "__type_name__", None), role)
-                self._reached((unwrap_entry(raw) for raw in self.reader.members(_stored_step(record, name))),
+                stored = _stored_step(record, name)
+                if self.scope is not None and isinstance(stored, (List, Set)):
+                    stored, _ = self.scope.end_slice(record, name, stored,
+                                                     raw.name if isinstance(raw, MutableObject) else None)
+                    stored = None if stored is _scopes.EMPTY else stored
+                self._reached((unwrap_entry(raw) for raw in self.reader.members(stored)),
                               record, role, out, seen)
             current = out
         return current
@@ -2824,8 +3090,14 @@ class Operations:
                     element = self.schema.element(owner_type, last) if self.schema.has(owner_type) else None
                     if element is not None and "target" in element and not single_end(element):
                         info = self.schema.end_index(owner_type, last)
+                        served = None
+                        if self.scope is not None and not _unset(collection):
+                            raw = elements[0][0]
+                            collection, served = self.scope.end_slice(
+                                record, last, collection, raw.name if isinstance(raw, MutableObject) else None)
+                            collection = None if collection is _scopes.EMPTY else collection
                         return (*self._indexed(None if _unset(collection) else collection, info, conjuncts,
-                                               source, record, last),
+                                               source, record, last, served=served),
                                 member_type or info.member_type, used)
             pairs = _tagged(_FROM, self._traverse, origin[1], origin[2:])
         elif origin[0] == "extent":
@@ -2850,7 +3122,8 @@ class Operations:
     def _holds(self, conjunct, member) -> bool:
         return _truth("where", evaluate(conjunct, member, reader=self.reader), "a conjunct of the where")
 
-    def _indexed(self, collection, info: _EndIndex | None, conjuncts, source, holder=None, step=None) -> tuple:
+    def _indexed(self, collection, info: _EndIndex | None, conjuncts, source, holder=None, step=None,
+                 served=None) -> tuple:
         """The members of the stored ``collection`` of the end ``info`` that satisfy ``conjuncts``: what the
         planner can answer exactly goes to it over the collection (its indexes), the rest is a residual.
         With ``info=None`` (no catalog) the collection's stored structure decides: over records, a conjunct
@@ -2862,7 +3135,9 @@ class Operations:
         planned, candidates, indexed, residual = [], [], [], []
         allowed = None
         if self.scope is not None:          # the scope conjunct of the end's members: a test of each (D116)
-            source = {**source, "scope": [{"served_by": "residual", "step": "via"}]}
+            # Served by the per-end index (D150), the collection is the caller's bucket: only its members are tested.
+            source = {**source, "scope": [{"served_by": "residual", "step": "via"} if served is None
+                                          else {**served, "step": "via"}]}
         if info is None:
             # No catalog says what the collection holds, and no stored metadata does: its elements do.  It
             # plans only when every element is a record (a handle or an entry would be read by the planner

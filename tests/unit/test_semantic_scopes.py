@@ -374,9 +374,18 @@ def test_no_via_leaks_another_slice(db, cells):
 
 
 def test_a_build_whose_via_drops_the_scope_conjunct_fails_the_leak_tests(db, cells, monkeypatch):
+    # The via reads the caller's bucket of the per-end index (D150) and tests each member it reads: the plant drops
+    # both, so the step serves the whole end unscoped.
     monkeypatch.setattr(Operations, "_scope_via", lambda self, member: True)
+    monkeypatch.setattr(scopes.ScopeView, "end_slice",
+                        lambda self, holder, end, collection, holder_cell=None: (collection, None))
     with pytest.raises(AssertionError):
         _assert_no_leak(db, cells)
+
+
+def test_the_per_end_index_alone_keeps_the_via_in_the_slice(db, cells, monkeypatch):
+    monkeypatch.setattr(Operations, "_scope_via", lambda self, member: True)       # the per-member test dropped
+    _assert_no_leak(db, cells)
 
 
 # -- the cost of a scoped extent does not grow with the hidden slices ----------------------------------------------

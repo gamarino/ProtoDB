@@ -199,8 +199,15 @@ def test_no_answer_depends_on_the_hidden_slice(who):
     assert [name for name in small if _normal(small[name]) != _normal(large[name])] == []
 
 
+def _unindexed(monkeypatch) -> None:
+    """Every many end read as stored, every member tested: the per-end index (D150) unused, as before it."""
+    monkeypatch.setattr(scopes.ScopeView, "end_slice",
+                        lambda self, holder, end, collection, holder_cell=None: (collection, None))
+
+
 def test_a_build_whose_plans_count_every_slice_fails_the_oracle_test(monkeypatch):
     monkeypatch.setattr(_entities, "_plan_shape", lambda plan: plan)
+    _unindexed(monkeypatch)         # the per-end index alone plans over the caller's bucket, whose counts are its own
     small, large = (_probes(_build(_space(), "db", hidden=hidden, south_price=Decimal(7)), "north")
                     for hidden in (1, 3))
     assert [name for name in small if _normal(small[name]) != _normal(large[name])] != []
@@ -248,9 +255,11 @@ def test_a_member_out_of_scope_is_never_checked(db, cells, monkeypatch):
     assert coded(caught.value) == "store.corrupt"
     rows = operations.query(db, tree, principal=cells["north"])["rows"]
     assert sorted(row["values"]["number"] for row in rows) == [1, 3]
-    # Red first: a check that sees every member refuses North's agent too, so it would say that order 4 exists.
+    # Red first: a check that sees every member refuses North's agent too, so it would say that order 4 exists.  The
+    # per-end index serves North's bucket alone, so the plant reads the whole end too.
     from proto_db.semantic import expressions
     monkeypatch.setattr(expressions, "in_scope", lambda value, step: True)
+    _unindexed(monkeypatch)
     with pytest.raises(Exception):
         operations.query(db, tree, principal=cells["north"])
 

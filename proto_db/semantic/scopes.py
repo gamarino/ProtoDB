@@ -47,6 +47,18 @@ How an extent is served (:meth:`ScopeView.served`)
 
     ``explain`` says which (``"scope"``).
 
+How a ``via`` over a many end is served (D150; :meth:`ScopeView.end_slice`)
+    A navigation from one record across a ``many`` end that spans slices (a shared customer's orders, a maintained
+    aggregate over them) reads only the caller's slice of the end, from the **per-end scope index**: per holder record,
+    end and dimension of the members' scope, one bucket cell per key value, named
+    ``~scope-end#<holder cell>#<end>#<dimension>#<digest of the value>`` and holding a collection of the same kind as
+    the end with the members of that value (:func:`end_bucket_name`).  A semantic write that changes the end, or a
+    member's key (its own, or the parent's its ``through`` chain reaches), moves the member between buckets in the
+    same transaction; the commit keeps it as it keeps the scope index (:func:`keep_end_index`).  An end that cannot be
+    served so (no inverse, a mixed scope among the member's subtypes, an ordered end the caller reads through more
+    than one bucket) is read whole, with the rule as a membership test on each member, as before.  ``explain``
+    says ``"end_index"`` with the end, the dimension and the key.
+
 The enforcement boundary
     The rule holds in a session opened with a principal (``semantic(tr, principal=...)``) and in the agent interface
     that opens one.  Code that opens the storage, or an unscoped session, is trusted and sees everything; nothing is
@@ -90,7 +102,9 @@ from ..values import MISSING, MutableObject, is_atom, is_orderable, order_key
 __all__ = ["SYSTEM_PREFIX", "PRINCIPAL_TYPE", "ROLE_TYPE", "CREDENTIAL_TYPE", "MARKER_PREFIX",
            "WITHHELD_SENSITIVITIES", "Authenticated", "Principal", "ScopeView", "ScopedMembers", "resolve_principal",
            "create_role", "create_principal", "issue_credential", "authenticate", "reading_scope", "in_scope",
-           "scope_active", "markers", "marker_name", "rebuild_scope_index", "heal_index", "keep_index", "is_system_type"]
+           "scope_active", "markers", "marker_name", "rebuild_scope_index", "heal_index", "keep_index", "is_system_type",
+           "END_PREFIX", "EMPTY", "EndPlan", "end_plans", "end_bucket_name", "rebuild_end_index", "heal_end_index",
+           "keep_end_index"]
 
 _LOG = logging.getLogger(__name__)
 
@@ -281,7 +295,7 @@ def keep_index(tr, raw, *, installing: bool) -> None:
     when it installs modules whose catalog changes the attribute keys of a type, :func:`rebuild_scope_index` over
     every stored record, with the audit of the keys logged as a warning for each key some record has no value for;
     else :func:`heal_index` over ``raw``, the cells it wrote outside a semantic operation.  Nothing when the catalog
-    declares no attribute key."""
+    declares no attribute key.  Then the per-end scope index, likewise (:func:`keep_end_index`, D150)."""
     from . import semantic
     from .store import read_stored
     try:
@@ -290,18 +304,476 @@ def keep_index(tr, raw, *, installing: bool) -> None:
         return                              # no semantic catalog to read: no scope is declared
     keyed = _keyed(model)
     if installing and keyed != _keyed(read_stored(tr._objects)[0]):
-        report: dict = {}
-        rebuild_scope_index(tr, model, report=report)
-        for type_name, dimensions in sorted(report.items()):
-            for dimension, entry in sorted(dimensions.items()):
-                if entry["absent"]:
-                    _LOG.warning("The scope key %r of %s (dimension %r): %d of %d stored records have no value, so "
-                                 "a caller bound on %r does not read them (first: %s); give them a value, or declare "
-                                 "absent='shared'", entry["key"], type_name, dimension, entry["absent"],
-                                 entry["records"], dimension, entry["first"])
-        return
-    if keyed and raw:
+        _rebuild_audited(tr, model)
+    elif keyed and raw:
         heal_index(tr, model, raw)
+    keep_end_index(tr, model, raw, installing=installing)
+
+
+def _rebuild_audited(tr, model) -> None:
+    """The rebuild of the scope index an install that changes the attribute keys runs, with its audit logged."""
+    report: dict = {}
+    rebuild_scope_index(tr, model, report=report)
+    for type_name, dimensions in sorted(report.items()):
+        for dimension, entry in sorted(dimensions.items()):
+            if entry["absent"]:
+                _LOG.warning("The scope key %r of %s (dimension %r): %d of %d stored records have no value, so "
+                             "a caller bound on %r does not read them (first: %s); give them a value, or declare "
+                             "absent='shared'", entry["key"], type_name, dimension, entry["absent"],
+                             entry["records"], dimension, entry["first"])
+
+
+# -- the per-end scope index (D150) -----------------------------------------------------------------------------------
+
+#: The prefix of the per-end scope index's bucket cells (see :func:`end_bucket_name`).
+END_PREFIX = "~scope-end#"
+#: A scope key a member cannot be filed by: a parent of its ``through`` chain is absent, or the value is not bindable.
+_UNFILED = object()
+
+
+class EndPlan(NamedTuple):
+    """How the per-end scope index files the members of the ``many`` end ``end`` of ``owner`` (D150).
+
+    ``member_type`` and ``kinds`` are the end's target and its subtypes, ``inverse`` the member's role whose value is
+    the holder (so a member whose key changes finds the holders it is filed in), ``dims`` ``{dimension: path}``, the
+    path from a member to its stored key value (its own key, or, for a ``through`` type, the roles to the parent whose
+    key governs, then that key), ``absent_shared`` whether a member with no key value is read by every caller
+    (``absent="shared"``), ``chain`` the ``(type, role)`` steps of the ``through`` roles crossed and ``keyed`` the type
+    whose keys govern (the member type itself, or the last parent of the chain)."""
+    owner: str
+    end: str
+    member_type: str
+    kinds: frozenset
+    inverse: str
+    ordered: bool
+    dims: tuple             # ((dimension, path tuple), ...), in dimension order
+    absent_shared: bool
+    chain: tuple
+    keyed: str
+
+
+def end_bucket_name(holder: str, end: str, dimension: str, value) -> str:
+    """The name of the bucket cell of the per-end scope index (D150) that holds the members of the end ``end`` of the
+    record in the cell ``holder`` whose key on ``dimension`` is ``value``: ``~scope-end#<holder cell>#<end>#<dimension>#``
+    followed by the 32 hexadecimal digits of :func:`marker_digest` of the value (a cell handle, or a version-bound
+    reference, by the handle of its cell; an absent value as nil)."""
+    return f"{END_PREFIX}{holder}#{end}#{dimension}#{marker_digest(_end_value(value))}"
+
+
+def _end_value(value):
+    """A key value as the per-end index files it: a cell handle (a version-bound reference by its cell's handle), nil
+    for an absent value, any other value as stored."""
+    if value is MISSING or value is None:
+        return None
+    if isinstance(value, MutableObject):
+        return MutableObject(value.name)
+    if isinstance(value, Mapping) and isinstance(value.get("entity"), MutableObject):
+        return MutableObject(value["entity"].name)
+    return value
+
+
+def _end_prefix(holder: str, end: str) -> str:
+    return f"{END_PREFIX}{holder}#{end}#"
+
+
+def parse_end_bucket(name: str):
+    """``(holder cell, end, dimension, digest)`` of a bucket cell's name, or ``None`` for another name."""
+    if not name.startswith(END_PREFIX):
+        return None
+    parts = name[len(END_PREFIX):].rsplit("#", 3)
+    return tuple(parts) if len(parts) == 4 and all(parts) else None
+
+
+_PLANS: dict = {}
+
+
+def end_plans(model: Mapping) -> dict:
+    """``{(owner type, end): EndPlan}``: the ``many`` ends of ``model`` whose members the per-end scope index files
+    (D150), memoized per catalog.  An end is filed when its members' type declares scope keys, directly or through a
+    chain of ``through`` parents, every one of its subtypes declares the same scope, the end has an inverse (the role
+    of the member that names the holder) bound by identity, and every ``through`` role crossed has an inverse (where a
+    parent finds the members whose key it governs).  An end whose members belong to the holder itself (their
+    ``through`` role is the end's inverse) holds no other slice, and a ``shared`` member type no hidden member: neither
+    is filed.  A catalog that declares no scope has none, so nothing is written (S5)."""
+    if not model:
+        return {}
+    memo = _PLANS.get(id(model))
+    if memo is not None and memo[0] is model:
+        return memo[1]
+    plans = _compute_end_plans(model)
+    if len(_PLANS) > 64:
+        _PLANS.clear()
+    _PLANS[id(model)] = (model, plans)
+    return plans
+
+
+def _elements_of(entity: Mapping) -> dict:
+    return {e["name"]: e for e in entity.get("attributes", []) + entity.get("roles", []) if not e.get("retired")}
+
+
+def _compute_end_plans(model: Mapping) -> dict:
+    from .compose import subtypes
+    entities = model["entities"]
+    if not any(entity.get("scope") for entity in entities.values()):
+        return {}
+    plans = {}
+    for owner, entity in sorted(entities.items()):
+        if entity.get("retired"):
+            continue
+        for end, element in sorted(_elements_of(entity).items()):
+            if "target" not in element or element.get("cardinality") in ("one", "0..1"):
+                continue
+            inverse = element.get("inverse")
+            target = element["target"]
+            if not inverse or target not in entities or element.get("binding", "identity") != "identity":
+                continue
+            plan = _end_plan(model, owner, end, element, inverse, subtypes)
+            if plan is not None:
+                plans[(owner, end)] = plan
+    return plans
+
+
+def _end_plan(model, owner, end, element, inverse, subtypes):
+    entities = model["entities"]
+    target = element["target"]
+    kinds = frozenset(k for k in subtypes(model, target) if k in entities and not entities[k].get("retired"))
+    if not kinds or len({repr(entities[k].get("scope")) for k in kinds}) != 1:
+        return None
+    scope = entities[target].get("scope")
+    member_inverse = _elements_of(entities[target]).get(inverse)
+    if scope is None or scope.get("shared") or member_inverse is None or "target" not in member_inverse:
+        return None
+    path, chain, current, seen = [], [], target, set()
+    while scope is not None and scope.get("through") is not None:
+        role = scope["through"]
+        if not path and role == inverse:
+            return None                     # every member is in the holder's own slice
+        step = _elements_of(entities[current]).get(role)
+        if step is None or "target" not in step or not step.get("inverse") or current in seen:
+            return None
+        seen.add(current)
+        path.append(role)
+        chain.append((current, role))
+        current = step["target"]
+        if current not in entities:
+            return None
+        parents = [k for k in subtypes(model, current) if k in entities]
+        if len({repr(entities[k].get("scope")) for k in parents}) != 1:
+            return None
+        scope = entities[current].get("scope")
+    if scope is None or scope.get("shared") or not scope.get("keys"):
+        return None
+    # A dimension whose key is the end's own inverse files every member under the holder: one bucket, no use.
+    dims = tuple((dimension, tuple(path) + (name,)) for dimension, name in sorted(scope["keys"].items())
+                 if path or name != inverse)
+    if not dims:
+        return None
+    return EndPlan(owner, end, target, kinds, inverse, bool(element.get("ordered")), dims,
+                   scope.get("absent") == "shared", tuple(chain), current)
+
+
+def end_plan_signature(model) -> tuple:
+    """What the stored per-end index depends on in a catalog: its plans and the storage of each filed end (ordered,
+    maintained key, indexes).  An install that changes it rebuilds the index (:func:`keep_end_index`)."""
+    if not model:
+        return ()
+    out = []
+    for key, plan in sorted(end_plans(model).items()):
+        element = _elements_of(model["entities"][plan.owner]).get(plan.end, {})
+        inverse = _elements_of(model["entities"][plan.member_type]).get(plan.inverse, {})
+        out.append((key, plan.dims, plan.absent_shared, plan.ordered, plan.inverse, plan.chain, plan.keyed,
+                    tuple(element.get("index_by", ())), tuple(inverse.get("index_by", ()))))
+    return tuple(out)
+
+
+def _follow_cell(read, value):
+    """The record a stored role value designates through ``read`` (a cell name to its record), or ``None``."""
+    if isinstance(value, MutableObject):
+        return read(value.name)
+    if isinstance(value, Mapping) and isinstance(value.get("entity"), MutableObject):
+        return value.get("version")
+    return None
+
+
+def end_keys(plan: EndPlan, record, read, *, before: Mapping | None = None) -> dict:
+    """``{dimension: key value}`` the per-end index files the member ``record`` by under ``plan`` (:data:`_UNFILED`
+    for a dimension it cannot be filed on: a parent of its chain is absent, or its value is no scalar or handle).
+    ``read`` maps a cell name to its record; ``before`` maps cell names to the records that stand for them (a key as
+    it was before a change)."""
+    def follow(value):
+        if before is not None:
+            handle = value if isinstance(value, MutableObject) else value.get("entity") \
+                if isinstance(value, Mapping) else None
+            if isinstance(handle, MutableObject) and handle.name in before:
+                return before[handle.name]
+        return _follow_cell(read, value)
+    out = {}
+    for dimension, path in plan.dims:
+        current = record
+        for step in path[:-1]:
+            current = follow(_stored_step(current, step))
+            if current is None:
+                break
+        if current is None:
+            out[dimension] = _UNFILED
+            continue
+        value = _end_value(_stored_step(current, path[-1]))
+        if value is not None and not _bindable(value):
+            out[dimension] = _UNFILED
+            continue
+        try:
+            marker_digest(value)
+        except ProtoValidationError:
+            out[dimension] = _UNFILED
+            continue
+        out[dimension] = value
+    return out
+
+
+def plans_for_member(model, type_name) -> list:
+    """The plans of ``model`` whose members may be of ``type_name``."""
+    return [plan for plan in end_plans(model).values() if type_name in plan.kinds]
+
+
+def plans_for_owner(model, type_name) -> list:
+    """The plans of the ends of ``type_name``."""
+    return [plan for (owner, _), plan in sorted(end_plans(model).items()) if owner == type_name]
+
+
+def through_children(model, type_name) -> list:
+    """``[(child type, through role, inverse end on type_name)]``: the types whose scope is ``through`` a role to
+    ``type_name`` (or a supertype) and that a plan crosses, so that a change of ``type_name``'s key moves the members
+    filed by it."""
+    from .compose import linearization
+    if type_name not in model["entities"]:
+        return []
+    supertypes = set(linearization(model, type_name))
+    out = set()
+    for plan in end_plans(model).values():
+        for child, role in plan.chain:
+            step = _elements_of(model["entities"][child]).get(role)
+            if step is not None and step.get("target") in supertypes:
+                out.add((child, role, step["inverse"]))
+    return sorted(out)
+
+
+def holder_handles(value) -> list:
+    """The cell handles a member's stored role value names: a handle, a version-bound reference's cell, or the members
+    of a collection (a many-to-many inverse), in name order."""
+    from .expressions import unwrap_entry
+    if value is MISSING or value is None:
+        return []
+    if isinstance(value, MutableObject):
+        return [value]
+    if isinstance(value, Mapping):
+        return [value["entity"]] if isinstance(value.get("entity"), MutableObject) else []
+    if hasattr(value, "elements"):
+        out = []
+        for element in value.elements():
+            out.extend(holder_handles(unwrap_entry(element)))
+        return sorted(out, key=lambda h: h.name)
+    return []
+
+
+def _elements_in(collection):
+    if collection is MISSING or collection is None or not hasattr(collection, "elements"):
+        return []
+    return list(collection.elements())
+
+
+def wanted_buckets(model, plan: EndPlan, holder: str, collection, read) -> dict:
+    """``{bucket cell name: [elements in the end's order]}`` that the index holds for the end ``plan`` of the record in
+    the cell ``holder`` whose stored collection is ``collection``."""
+    from .expressions import unwrap_entry
+    out: dict = {}
+    for element in _elements_in(collection):
+        raw = unwrap_entry(element)
+        member = read(raw.name) if isinstance(raw, MutableObject) else _follow_cell(read, raw) \
+            if isinstance(raw, Mapping) else raw
+        if member is None:
+            continue
+        for dimension, value in end_keys(plan, member, read).items():
+            if value is not _UNFILED:
+                out.setdefault(end_bucket_name(holder, plan.end, dimension, value), []).append(element)
+    return out
+
+
+def _element_identity(element):
+    """What makes two stored elements of an end one element: the member's identity, and an entry's key."""
+    from .expressions import _identity, unwrap_entry
+    member = unwrap_entry(element)
+    key = element._own.get("key", MISSING) if member is not element else MISSING
+    try:
+        return _identity(member), order_key(key) if key is not MISSING else None
+    except ProtoValidationError:
+        return id(element), None
+
+
+def _same_elements(bucket, elements) -> bool:
+    if bucket is None or not hasattr(bucket, "elements"):
+        return False
+    stored = list(bucket.elements())
+    return len(stored) == len(elements) and all(
+        a is b or _element_identity(a) == _element_identity(b) for a, b in zip(stored, elements))
+
+
+def rebuild_end(tr, model, plan: EndPlan, holder: str, record, new_collection) -> int:
+    """Make the bucket cells of the end ``plan`` of the record ``record`` in the cell ``holder`` match its stored
+    collection, in the transaction ``tr`` (``record`` ``None``: the holder is gone, its buckets are removed).
+    ``new_collection(plan)`` gives an empty collection of the end's kind and indexes.  Returns the cells written or
+    removed."""
+    read = tr.get_mutable
+    wanted = {} if record is None else wanted_buckets(model, plan, holder, _stored_step(record, plan.end), read)
+    present = list(_names_from(tr, _end_prefix(holder, plan.end)))
+    changed = 0
+    for name in present:
+        parsed = parse_end_bucket(name)
+        if parsed is None or parsed[0] != holder or parsed[1] != plan.end:
+            continue                        # another holder whose name extends this one's
+        if name not in wanted:
+            tr.remove_mutable(name)
+            changed += 1
+    for name, elements in sorted(wanted.items()):
+        if _same_elements(tr.get_mutable(name), elements):
+            continue
+        bucket = new_collection(plan)
+        for element in elements:
+            bucket = bucket.append_last(element) if plan.ordered else bucket.add(element)
+        if tr.get_mutable(name) is None:
+            tr.new_mutable(name, bucket)
+        else:
+            tr.set_mutable(name, bucket)
+        changed += 1
+    return changed
+
+
+def _collection_maker(tr, model):
+    """``new_collection(plan)``: an empty collection of the kind of the end ``plan`` with the end's indexes, as the
+    operations create the end itself."""
+    from .entities import Schema
+
+    schema = Schema(model)
+
+    def make(plan):
+        from ..indexing.range import RangeIndex
+        info = schema.end_index(plan.owner, plan.end)
+        collection = tr.new_list() if info.ordered else tr.new_set()
+        for name, key in info.indexes:
+            collection = collection.add_index(RangeIndex(name, key))
+        return collection
+    return make
+
+
+def _holders_of(model, type_name, records, read) -> set:
+    """``{(holder cell, owner plan)}``: the filed ends that hold a record of ``type_name`` among ``records`` (its
+    versions before and after a write), and, through ``through`` roles, those that hold the members filed by it."""
+    out, pending, seen = set(), [(type_name, records)], set()
+    while pending:
+        kind, versions = pending.pop()
+        for plan in plans_for_member(model, kind):
+            for version in versions:
+                for handle in holder_handles(_stored_step(version, plan.inverse)):
+                    holder = read(handle.name)
+                    holder_type = getattr(type(holder), "__type_name__", None)
+                    found = end_plans(model).get((holder_type, plan.end))
+                    if found is not None:
+                        out.add((handle.name, found))
+        for child, role, end in through_children(model, kind):
+            from .expressions import unwrap_entry
+            children = []
+            for version in versions:
+                for element in _elements_in(_stored_step(version, end)):
+                    raw = unwrap_entry(element)
+                    member = read(raw.name) if isinstance(raw, MutableObject) else raw
+                    key = raw.name if isinstance(raw, MutableObject) else id(raw)
+                    if member is not None and key not in seen:
+                        seen.add(key)
+                        children.append(member)
+            if children:
+                pending.append((child, children))
+    return out
+
+
+def heal_end_index(tr, model, names) -> int:
+    """Make the per-end index match every holder a cell of ``names`` (written outside a semantic operation) affects:
+    the cell itself as a holder, the holders of its record as a member (before and after the write), those of the
+    members whose key it governs through ``through`` roles, and, for a bucket cell, its holder (D150)."""
+    plans = end_plans(model)
+    if not plans:
+        return 0
+    read = tr.get_mutable
+    affected = set()
+    for name in names:
+        parsed = parse_end_bucket(name)
+        if parsed is not None:
+            holder = read(parsed[0])
+            plan = plans.get((getattr(type(holder), "__type_name__", None), parsed[1]))
+            if plan is not None:
+                affected.add((parsed[0], plan))
+            elif tr.get_mutable(name) is not None:
+                tr.remove_mutable(name)             # a bucket of no filed end
+            continue
+        if name.startswith("~"):
+            continue
+        versions = [v for v in (read(name), tr.snapshot_mutable(name)) if v is not None]
+        for version in versions:
+            for plan in plans_for_owner(model, getattr(type(version), "__type_name__", None)):
+                affected.add((name, plan))
+            affected |= _holders_of(model, getattr(type(version), "__type_name__", None), [version], read)
+    make = _collection_maker(tr, model)
+    changed = 0
+    for holder, plan in sorted(affected, key=lambda item: (item[0], item[1].end)):
+        record = read(holder)
+        if record is not None and getattr(type(record), "__type_name__", None) != plan.owner:
+            plan = plans.get((getattr(type(record), "__type_name__", None), plan.end), plan)
+        changed += rebuild_end(tr, model, plan, holder, record, make)
+    return changed
+
+
+def rebuild_end_index(tr, model: Mapping) -> int:
+    """Write in the transaction ``tr`` the whole per-end scope index of ``model`` (D150): the buckets of every filed
+    end of every stored holder, and remove every bucket no filed end has.  The commit of an install that changes what
+    the index depends on runs it (:func:`keep_end_index`), so nobody needs to; it stays public for a database whose
+    cells were written by code that opens the storage, which nothing polices.  Returns the cells written or removed."""
+    from .migrations import _family, family_cells
+    plans = end_plans(model)
+    names = tr.mutable_names()
+    make = _collection_maker(tr, model)
+    changed, kept = 0, set()
+    by_owner: dict = {}
+    for plan in plans.values():
+        by_owner.setdefault(plan.owner, []).append(plan)
+    for owner, owned in sorted(by_owner.items()):
+        prefixes, _ = _family(model, owner)
+        for name in family_cells(names, prefixes):
+            record = tr.get_mutable(name)
+            if record is None or getattr(type(record), "__type_name__", None) != owner:
+                continue
+            for plan in owned:
+                changed += rebuild_end(tr, model, plan, name, record, make)
+                kept.add((name, plan.end))
+    for name in [n for n in names if n.startswith(END_PREFIX)]:
+        parsed = parse_end_bucket(name)
+        if (parsed is None or (parsed[0], parsed[1]) not in kept) and tr.get_mutable(name) is not None:
+            tr.remove_mutable(name)
+            changed += 1
+    return changed
+
+
+def keep_end_index(tr, model, raw, *, installing: bool) -> None:
+    """What the commit of ``tr`` does to keep the per-end scope index (D150): an install whose catalog changes what
+    the index depends on (:func:`end_plan_signature`) rebuilds it over every stored holder; otherwise the holders the
+    cells ``raw`` (written outside a semantic operation) affect are made to match.  Nothing in a catalog that files no
+    end, nor in one that never did (S5)."""
+    from .store import read_stored
+    signature = end_plan_signature(model)
+    if installing:
+        stored = read_stored(tr._objects)[0]
+        if signature != end_plan_signature(stored):
+            rebuild_end_index(tr, model)
+            return
+    if signature and raw:
+        heal_end_index(tr, model, raw)
 
 
 # -- principals --------------------------------------------------------------------------------------------------------
@@ -493,7 +965,7 @@ class ScopeView:
     """The scope rule of one principal over one catalog, reading cells through ``source`` (see the module docstring).
     Its answers are memoized per record (records are immutable)."""
 
-    __slots__ = ("principal", "model", "source", "_types", "_memo", "_readable")
+    __slots__ = ("principal", "model", "source", "_types", "_memo", "_readable", "_cells")
 
     def __init__(self, principal: Principal, model: Mapping, source):
         self.principal = principal
@@ -502,6 +974,25 @@ class ScopeView:
         self._types: dict = {}
         self._memo: dict = {}
         self._readable: dict = {}
+        self._cells: dict = {}
+
+    def note(self, record, name: str) -> None:
+        """Note that ``record`` was read from the cell ``name``, so that a ``many`` end read on it later is served by
+        the per-end index (:meth:`end_slice`).  A record read from two cells is noted as neither."""
+        if record is None or not isinstance(name, str):
+            return
+        found = self._cells.get(id(record))
+        if found is None:
+            self._cells[id(record)] = (record, name)
+        elif found[0] is not record:
+            self._cells[id(record)] = (record, name)
+        elif found[1] != name:
+            self._cells[id(record)] = (record, None)
+
+    def cell_of(self, record):
+        """The cell ``record`` was noted as read from (:meth:`note`), or ``None``."""
+        found = self._cells.get(id(record))
+        return found[1] if found is not None and found[0] is record else None
 
     def readable(self, type_name) -> bool:
         """Whether a record of ``type_name`` may be read at all: a catalogued type, not of the system module, that
@@ -531,6 +1022,30 @@ class ScopeView:
             return False
         from .compose import linearization
         return any(f"{name}.{intent}" in self.principal.intents for name in linearization(self.model, type_name))
+
+    def partial(self, type_name) -> bool:
+        """Whether a figure over records of ``type_name`` may count fewer records for this principal than exist (D151):
+        the type is not ``shared`` and either no role of the principal reads it, or the scope that governs it (its own
+        keys, or those of the parent its ``through`` chain ends at) names a dimension the principal is bound on.  It
+        reads the catalog and the principal only, never the data, so it says nothing of what is hidden."""
+        seen, current = set(), type_name
+        if not self.readable(type_name):
+            return True
+        while True:
+            scope = self.scope_of(current)
+            if scope is None or current in seen:
+                return True                 # a parent no scoped caller reads: its members are never visible
+            if scope.get("shared"):
+                return False
+            seen.add(current)
+            through = scope.get("through")
+            if through is None:
+                return any(dimension in self.principal.keys for dimension in (scope.get("keys") or {}))
+            entity = self.model["entities"].get(current, {})
+            role = _elements_of(entity).get(through)
+            if role is None or "target" not in role:
+                return True
+            current = role["target"]
 
     def scope_of(self, type_name):
         """The scope that governs records of ``type_name``: today's declaration when the principal carries it, else the
@@ -648,6 +1163,86 @@ class ScopeView:
                         names.add(marker[len(start) - len(prefix) - 1:])
             explain = {"served_by": "scope_index", "dimension": dimension, "key": name}
         return sorted(names), explain
+
+
+    # -- serving a many end (D150) ----------------------------------------------------------------------------------
+
+    def end_slice(self, holder, end: str, collection, holder_cell: str | None = None):
+        """How the ``many`` end ``end`` of the record ``holder`` (read from the cell ``holder_cell``, else the cell it
+        was noted as read from), whose stored collection is ``collection``, is served for this principal:
+        ``(collection to read, explain entry)``.  The collection is the stored one (``None`` explain: every member
+        is tested, D118) unless the per-end scope index serves the end: then the bucket of the caller's key (the
+        members of every bound value merged, in the end's order), ``EMPTY`` when it holds none, so that what is read
+        does not grow with the members of other slices.  Each member read is still tested by the rule."""
+        type_name = getattr(type(holder), "__type_name__", None)
+        plan = end_plans(self.model).get((type_name, end))
+        if plan is None:
+            return collection, None
+        cell = holder_cell if holder_cell is not None else self.cell_of(holder)
+        if cell is None:
+            return collection, None
+        if not any(self.readable(kind) for kind in plan.kinds):
+            return EMPTY, {"served_by": "none", "end": f"{type_name}.{end}",
+                           "reason": "no role of the principal reads the members' type"}
+        if self.principal.scopes is not None:
+            # Today's declarations govern; an index built under other declarations (a version read before a scope
+            # changed) does not serve.
+            for kind in plan.kinds:
+                entity = self.model["entities"].get(kind, {})
+                if repr(entity.get("scope")) != repr(self.principal.scopes.get(kind)):
+                    return collection, None
+            for governing in [child for child, _ in plan.chain] + [plan.keyed]:
+                entity = self.model["entities"].get(governing, {})
+                if repr(entity.get("scope")) != repr(self.principal.scopes.get(governing)):
+                    return collection, None
+        bound = [(dimension, path) for dimension, path in plan.dims if dimension in self.principal.keys]
+        if not bound:
+            return collection, None
+        dimension, path = bound[0]
+        names = []
+        for value in self.principal.bindings[dimension]:
+            if not _bindable(value):
+                continue
+            try:
+                name = end_bucket_name(cell, end, dimension, value)
+            except ProtoValidationError:
+                continue
+            if name not in names:
+                names.append(name)
+        if plan.absent_shared:
+            absent = end_bucket_name(cell, end, dimension, None)
+            if absent not in names:
+                names.append(absent)
+        buckets = [b for b in (self.source.get_mutable(name) for name in names)
+                   if b is not None and hasattr(b, "elements") and b.count]
+        explain = {"served_by": "end_index", "end": f"{type_name}.{end}", "dimension": dimension,
+                   "key": ".".join(path)}
+        if not buckets:
+            return EMPTY, explain
+        if len(buckets) == 1:
+            return buckets[0], explain
+        if plan.ordered:
+            return collection, None         # several buckets of an ordered end: no merge keeps the end's order
+        merged = buckets[0]
+        for bucket in buckets[1:]:
+            for element in bucket.elements():
+                merged = merged.add(element)
+        return merged, explain
+
+
+class _Empty:
+    """An end the per-end index serves with no member for the caller (:meth:`ScopeView.end_slice`)."""
+    count = 0
+
+    def elements(self):
+        return iter(())
+
+    def __repr__(self):
+        return "EMPTY"
+
+
+#: The collection :meth:`ScopeView.end_slice` serves when the caller's bucket holds no member.
+EMPTY = _Empty()
 
 
 def _names_from(source, start: str):

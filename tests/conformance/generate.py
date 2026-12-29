@@ -1361,6 +1361,31 @@ def gen_scopes(manifest):
     }
 
 
+def gen_scope_ends(manifest):
+    """The names of the bucket cells of the per-end scope index (agent-ready work, M9; D150), which are normative so
+    that two writers keep one index: for each listed holder cell, end, dimension and key value (in its wire form), the
+    name ``~scope-end#<holder>#<end>#<dimension>#<digest>`` and the MessagePack bytes the digest is the first 32
+    hexadecimal digits of the SHA-256 of.  A key value that is a cell handle is filed by the handle; an absent value
+    as nil.  No vector file: the buckets are ordinary cells holding a ``Set`` or a ``List``, existing value kinds."""
+    import hashlib
+    from proto_db.semantic.scopes import end_bucket_name
+    from proto_db.values import MutableObject
+    customer, product = "acme.sales.Customer#" + "0" * 28 + "d150", "acme.catalog.Product#" + "0" * 28 + "d150"
+    cases = [(customer, "acme.sales.Customer.orders", "company", MutableObject("acme.core.Company#" + "1" * 32)),
+             (customer, "acme.sales.Customer.orders", "owner", "bruno"),
+             (customer, "acme.sales.Customer.orders", "owner", None),
+             (product, "acme.catalog.Product.order_lines", "company", MutableObject("acme.core.Company#" + "2" * 32))]
+    out = []
+    for holder, end, dimension, value in cases:
+        packed = msgpack.packb(codec.encode_value(value, lambda child: child), use_bin_type=True)
+        name = end_bucket_name(holder, end, dimension, value)
+        assert name.endswith(hashlib.sha256(packed).hexdigest()[:32])
+        out.append({"holder": holder, "end": end, "dimension": dimension,
+                    "value": {"cell": value.name} if isinstance(value, MutableObject) else value,
+                    "packed": packed.hex(), "name": name})
+    manifest["scope_ends"] = {"buckets": out}
+
+
 #: The oid of the catalog record of an intent that states what an agent may do with it (agent-ready work, W4; D138).
 INTENT_AGENT_OID = bytes.fromhex("5eed000000004000800000000000d138")
 
@@ -2079,6 +2104,7 @@ def main():
     gen_lineage(manifest)
     gen_constraint_hint(manifest)
     gen_scopes(manifest)
+    gen_scope_ends(manifest)
     gen_intent_agent(manifest)
     gen_intent_runs_as(manifest)
     gen_rules_database(manifest)

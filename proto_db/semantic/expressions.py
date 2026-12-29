@@ -59,7 +59,7 @@ from ..indexing.keyspec import _step as _stored_step
 from ..query.expressions import And, Expression, Not, Or
 from ..query.terms import MIRRORED, Term, compare
 from .budget import _BUDGET
-from .scopes import in_scope, scope_active
+from .scopes import EMPTY, in_scope, scope_active
 from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical, is_atom, is_orderable, order_key, \
     values_equal
 
@@ -765,7 +765,7 @@ def _members_of(node, element, reader: Reader) -> tuple:
     reached, in first-reached order (each member of the previous hop in its order, then its end's
     collection in that collection's order), each member once."""
     origin, roles = (node, ()) if node[0] == "root" else (node[1], node[2:])
-    kind, current = origin[0], []
+    kind, current, current_origin = origin[0], [], None
     if kind == "self":
         current = [element]
     elif kind == "cell":
@@ -773,14 +773,22 @@ def _members_of(node, element, reader: Reader) -> tuple:
         if found is not None and not in_scope(found, "aggregate"):
             found = None                    # an origin out of the caller's scope reads as absent (D116)
         current = [] if found is None else [found]
+        current_origin = found
         if found is not None:
             reached(None, origin[1], found)
     else:
         _reach(reader.members(reader.root(origin[1])), current, {}, reader)
+    view = scope_active()
     for role in roles:
         hop, seen = [], {}
         for member in current:
-            _reach(map(unwrap_entry, reader.members(_stored_step(member, role))), hop, seen, reader, member, role)
+            stored = _stored_step(member, role)
+            if view is not None and isinstance(stored, (List, Set)):
+                # In a scoped read, the caller's bucket of the per-end index when it serves the end (D150).
+                stored, _ = view.end_slice(member, role, stored, origin[1] if kind == "cell" and member is
+                                           current_origin else None)
+                stored = None if stored is EMPTY else stored
+            _reach(map(unwrap_entry, reader.members(stored)), hop, seen, reader, member, role)
         current = hop
     return tuple(current)
 

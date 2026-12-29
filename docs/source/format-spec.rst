@@ -169,7 +169,7 @@ in code point order, ``/`` as the separator), then the digest of ``manifest.json
 digests of the conformance data written by hand and never generated, by path relative to
 ``vectors/``: the concurrency scenarios (``../concurrency_scenarios.json``, below) and every file
 of the frozen spaces (``../frozen/``, sorted by path). The SHA-256
-of that list file is ``11a08d88d0c68a5e3b47de53a4efd79c9b22678286dc966153df2e6bc893f0fd``. ``test_conformance.py`` checks that the committed files
+of that list file is ``9acf119cb0a033b4f10b77da5716088c2083c6741a97c4d5a4849889818e16cb``. ``test_conformance.py`` checks that the committed files
 match the list and that this page states the list's digest. Each vector file is governed by
 the number that covers what it holds: ``vectors/cluster/*.log`` by ``LOG_FORMAT_VERSION``,
 ``vectors/cluster/messages/`` by ``PROTOCOL_VERSION``, every other file by ``FORMAT_VERSION``.
@@ -2939,6 +2939,25 @@ cell (a marker cell included) match the record it holds. A writer of another imp
 the same way. A record whose marker is missing (written by code that bypasses the transaction) is missing from a
 scoped extent, never shown out of its slice; ``proto_db.semantic.scopes.rebuild_scope_index`` writes the missing
 markers.
+
+*The per-end scope index* (D150; implementation-specific in its use, normative in its names). For every record that
+holds a ``many`` end whose members' scope is decided by a key (the members' own keys, or those of the parent their
+``through`` chain reaches) and that has an inverse, a semantic write keeps, per dimension of that scope and per key
+value its members hold, one mutable cell named ``~scope-end#`` + the holder's cell name + ``#`` + the end's
+qualified name + ``#`` + dimension + ``#`` + the first 32 hexadecimal digits of the SHA-256 of the MessagePack bytes
+of the value's wire form, holding a collection of the kind the end is stored as (a ``Set``, or for an ordered end a
+``List`` in the end's order, with the end's indexes) of the members whose key holds that value. A member's key value
+that is a cell handle or a version-bound reference is filed by its cell's handle; an absent or nil value is filed
+as nil. A dimension decided by the end's own inverse (every member of a customer's orders has that customer) is not
+indexed. A member that enters or leaves the end, or whose key changes (its own, or a parent's along its ``through``
+chain), is moved between buckets in the same transaction; a bucket left empty is removed. The commit keeps the index
+as it keeps the scope index: an install whose catalog changes which ends are indexed builds every bucket and removes
+those no member has; a transaction that wrote cells outside a semantic operation makes the buckets of the holders
+those cells reach (as holders, or as members) match the stored ends. The holder records are unchanged, the buckets
+use existing value kinds, and only a catalog that declares scopes (and so uses ``agent_ready``) gives rise to one: a
+database without scopes stores what it stored before, byte for byte. A reader that finds no bucket for a value reads
+the value's members as absent, never out of their slice; ``proto_db.semantic.scopes.rebuild_end_index`` writes the
+missing buckets. The manifest key ``scope_ends`` lists names and the bytes they digest (README step 31).
 
 .. _Authenticated attribution:
 

@@ -340,8 +340,9 @@ proto_db.semantic.verbalize
 proto_db.semantic.scopes
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Who may see what (D115 to D121): the scope rule, the principal a session reads for, credentials, and the scope
-index, which keeps itself (D119). A type declares its scope with :class:`~proto_db.semantic.descriptors.Scope`; a session reads for a principal
+Who may see what (D115 to D121, D150, D151): the scope rule, the principal a session reads for, credentials, the scope
+index, which keeps itself (D119), and the per-end scope index, which serves a ``via`` over a ``many`` end from the
+caller's bucket (D150). A type declares its scope with :class:`~proto_db.semantic.descriptors.Scope`; a session reads for a principal
 with ``semantic(tr, principal=...)``; the agent tool ``whoami`` is :func:`proto_db.agent.operations.whoami`. The
 rule holds in a session opened with a principal and in the agent interface that opens one; code that opens the
 storage, or an unscoped session, is trusted and sees everything.
@@ -349,7 +350,8 @@ storage, or an unscoped session, is trusted and sees everything.
 .. automodule:: proto_db.semantic.scopes
    :members: Principal, Authenticated, ScopeView, ScopedMembers, resolve_principal, create_role, create_principal,
              issue_credential, authenticate, rebuild_scope_index, keep_index, heal_index, reading_scope, in_scope,
-             scope_active, markers, marker_name
+             scope_active, markers, marker_name, end_bucket_name, rebuild_end_index, keep_end_index,
+             heal_end_index, END_PREFIX
 
 proto_db.semantic.intents
 ~~~~~~~~~~~~~~~~~~~~~~~~~
