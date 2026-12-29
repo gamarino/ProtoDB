@@ -398,11 +398,14 @@ Extend the agent experiment with a set that can fail on each claim of this step.
   after, from the usage log.
 - Have at least part of the question set written by someone who did not build the interface, and say which part.
 
-## Open questions for the maintainer
+## Maintainer decisions (2026-12-29)
 
-1. **Format plan.** One format version (9) for every field of this brief and the later steps, using the D111
-   mark-only-when-used pattern? Recommended: yes.
-2. **Hosting of the demonstration.** Is it hosted by the project, and under which name? (W7.)
+1. **Format plan: approved.** One format version (9) for every field of this brief and of step 2, using the
+   D111 mark-only-when-used pattern.
+2. **Steps 1 and 2: approved.** Step 2 is specified in `2026-12-29-agent-ready-step-2-design.md`. W6, W8 and W9
+   stay parked.
+3. **Hosting of the demonstration:** not decided. This step delivers the server mode, the build script, the
+   container file and the questions, and hosts nothing.
 
 These were settled in the review of 2026-12-28 and are kept as this brief's defaults:
 
