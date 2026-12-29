@@ -334,6 +334,22 @@ proto_db.agent.operations
 .. automodule:: proto_db.agent.operations
    :members:
 
+proto_db.agent.surface
+~~~~~~~~~~~~~~~~~~~~~~
+
+The agent surface (D112): every tool argument and answer field, classified, and consulted on every call.
+
+.. automodule:: proto_db.agent.surface
+   :members:
+
+proto_db.refusals
+~~~~~~~~~~~~~~~~~
+
+Refusals an agent can act on (D113): the table of codes, hints and retries, and the one shape of a refusal.
+
+.. automodule:: proto_db.refusals
+   :members:
+
 proto_db.agent.mcp_server
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

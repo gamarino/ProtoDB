@@ -44,6 +44,12 @@ secret values. Taught in [1](01-declaring-a-model.md), [8](08-one-question-one-t
 [9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md) and, behind the real *tool server*,
 [15](15-agent-over-the-model.md).
 
+### agent surface
+Everything an agent can reach through the *agent interface*: every tool, its arguments and every field of its
+answers and refusals, each classified as `scoped` (served under a caller's scope), `model` (the same for every
+caller) or `refused` (never served to a scoped caller) in one table, `proto_db.agent.surface.TOOLS`, that every call
+goes through. Shown in [15](15-agent-over-the-model.md).
+
 ### aggregate
 An `Aggregate` attribute: a sum or a count over a *relation*, optionally with a condition (`where`). In a query
 tree, also the `aggregate` key (`sum`, `count`, `min`, `max`, `avg`). Taught in
@@ -293,6 +299,10 @@ The identity of an entity, which never changes: what `create` returns and what `
 A *statement* kind: a text that matches a term in `check_answerable` and is never shown. Taught in
 [9](09-statements-and-attribution.md).
 
+### hint
+One sentence in a *refusal* on how to recover: fixed text per code, or the text a declared rule states with itself
+(`Invariant(..., hint=...)`), never built from stored values. See *refusal*.
+
 ### history
 Every commit is a version of the whole database, model included, and old versions stay readable. Taught in
 [7](07-history.md). For an agent, the `history` tool gives the *statements* about an element over time: what each
@@ -441,6 +451,14 @@ and [8](08-one-question-one-tree.md); every part is in the [query reference](02a
 ### reclassify
 Changing an entity's type to a subtype (and back) while it keeps its identity, history and links. Taught in
 [11](11-migrations.md).
+
+### refusal
+An error as an agent can act on it: `{"code", "rule", "field", "message", "hint", "entity", "values", "retry"}`
+(`proto_db.agent.operations.refusal`). The code names the rule that refused (`query.unknown_attribute`,
+`proposal.limit`, `rule.required`), never the exception's class; `retry` says whether the same call can succeed
+(`never`, `after_change`, `later`). The codes, hints and retries are one table, `proto_db.refusals.REFUSALS`. A
+failure that is not the caller's stays content-free: its code names only its kind. Shown in
+[15](15-agent-over-the-model.md).
 
 ### registry name
 The name the database stores for a type (`__type_name__`, such as `erp.Opportunity`). Taught in

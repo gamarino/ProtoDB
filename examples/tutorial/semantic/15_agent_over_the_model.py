@@ -375,7 +375,43 @@ ERROR Error executing tool propose: A proposal takes only the fields ['evidence'
 proposed {'agent': 'sales-assistant', 'on_behalf_of': 'dana', 'activity': 'propose'}
 """)
 
-# -- 15-agent-over-the-model.md, line 658 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 659 ----------------------------------------
+def refusal(tool, arguments):
+    """The two text blocks of a tool error: the text as before, and the refusal as data."""
+    async def session():
+        with open(os.path.join(home.name, "server.log"), "a", encoding="utf-8") as errlog:
+            async with stdio_client(SERVER, errlog=errlog) as (read, write):
+                async with ClientSession(read, write) as client:
+                    await client.initialize()
+                    result = await client.call_tool(tool, arguments)
+                    return result.content[0].text, json.loads(result.content[1].text)
+    return asyncio.run(session())
+
+text, shape = refusal("query", {"tree": {"from": ["extent", "erp.Opportunity"],
+                                         "where": ["==", ["attr", "colour"], ["const", "red"]]}})
+print(text)
+print(sorted(shape))
+for key in ("code", "field", "hint", "retry"):
+    print(f"{key}: {shape[key]}")
+_expect("""
+Error executing tool query: the query's 'where': the type 'erp.Opportunity' declares no attribute or role 'colour'
+['code', 'entity', 'field', 'hint', 'message', 'retry', 'rule', 'values']
+code: query.unknown_attribute
+field: colour
+hint: describe the type to see the attributes and roles it declares, or check_answerable the word; check_query names the step.
+retry: after_change
+""")
+
+# -- 15-agent-over-the-model.md, line 695 ----------------------------------------
+_, withheld = refusal("query", {"tree": {"from": ["extent", "erp.User"],
+                                         "where": ["==", ["attr", "name"], ["const", "Ann Lee"]],
+                                         "aggregate": ["count"]}})
+print(withheld["code"], withheld["field"], withheld["retry"])
+_expect("""
+query.withheld name never
+""")
+
+# -- 15-agent-over-the-model.md, line 719 ----------------------------------------
 db.run(lambda tr: semantic(tr).accept(statement["id"], reason="agreed with finance"), attribution={"agent": "carla"})
 space.close()
 
@@ -385,7 +421,7 @@ _expect("""
 The amount of the sale if it is won, taxes excluded, in the company's currency
 """)
 
-# -- 15-agent-over-the-model.md, line 686 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 747 ----------------------------------------
 _, _, (changes,) = ask(("history", {"subject": "erp.Opportunity.amount"}))
 changes = json.loads(changes)["statements"]
 for st in changes:
@@ -403,7 +439,7 @@ version 10: accepted by carla, in force: True | agreed with finance | ['finance:
 as of version 9: The amount of the sale if it is won
 """)
 
-# -- 15-agent-over-the-model.md, line 724 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 785 ----------------------------------------
 _, _, (named,) = ask(("propose", {"statement": {"kind": "example", "subject": "erp.User.name",
                                                 "value": {"en": "Ann Lee, from the CRM"}, "reason": "a real user"}}))
 space = ObjectSpace(FileStorage(PATH))
@@ -422,7 +458,7 @@ withdrawn by carla | {'reads': {'type_name': 'erp.User', 'name': 'name', 'sensit
 the name is in the answer: False
 """)
 
-# -- 15-agent-over-the-model.md, line 760 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 821 ----------------------------------------
 _, _, (offered,) = ask(("verified_queries", {"type_name": "erp.Opportunity"}))
 by_owner, one_owner = json.loads(offered)
 for query in (by_owner, one_owner):
@@ -446,7 +482,7 @@ ERROR Error executing tool query: The parameter 'login' takes a value of the kin
 Won by ann: 3000 (as of version 12). A question carla verified, in version 6. The rule 'amount_cap' (warned) governs these figures; it has never been audited, and no write has reported a violation of it. The rule 'positive_amount' (audited) had 1 violation(s) at its last audit, version 3. The unit of erp.Opportunity.amount (currency:company) is not checked.
 """)
 
-# -- 15-agent-over-the-model.md, line 806 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 867 ----------------------------------------
 IS_THERE = {"from": ["extent", "erp.User"], "where": ["==", ["attr", "login"], ["const", "zed"]],
             "aggregate": ["count"]}
 _, _, (zed, exists) = ask(("query", {"tree": {"verified": one_owner["id"], "parameters": {"login": "zed"}}}),
@@ -456,7 +492,7 @@ _expect("""
 won by zed: [{'sum': '0'}] | users called zed: [{'count': 0}]
 """)
 
-# -- 15-agent-over-the-model.md, line 834 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 895 ----------------------------------------
 names = [entity["type_name"] for entity in json.loads(ask(("list_entities", {}))[2][0])["entities"]]
 _, _, described = ask(*[("describe", {"type_name": name}) for name in names])
 for name, text in zip(names, described):
@@ -472,7 +508,7 @@ erp.User          1843
 all: 11694
 """)
 
-# -- 15-agent-over-the-model.md, line 871 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 932 ----------------------------------------
 SYSTEM_PROMPT = "Definitions: amount is the amount of the sale if it is won."      # pasted in, once
 
 _, _, (described,) = ask(("describe", {"type_name": "erp.Opportunity"}))
@@ -484,7 +520,7 @@ the prompt is current: False
 the model says:        The amount of the sale if it is won, taxes excluded, in the company's currency
 """)
 
-# -- 15-agent-over-the-model.md, line 914 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 975 ----------------------------------------
 def live(*steps):
     """One server session kept open, as a host keeps it: each step is a (tool, arguments) call, or a function the
     application runs between two calls."""
@@ -534,7 +570,7 @@ close_date described: True
 {"id": "stmt#..."}
 """)
 
-# -- 15-agent-over-the-model.md, line 1019 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1080 ----------------------------------------
 def proposed_by(db, statement_id):
     """The attribution the statement statement_id records (its commit's), or None (not found, not committed)."""
     tr = db.new_transaction()
@@ -562,7 +598,7 @@ defined_concept erp.Opportunity.closed by sales-assistant for dana | the meaning
 definition      erp.Opportunity.title  by sales-assistant for dana | None
 """)
 
-# -- 15-agent-over-the-model.md, line 1058 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1119 ----------------------------------------
 from proto_db import ProtoValidationError
 
 REVIEW_BOARD = {"carla", "dana"}
@@ -596,7 +632,7 @@ carla accepted
 [{'kind': 'attribute', 'type_name': 'erp.Opportunity', 'name': 'closed', 'via': 'name'}]
 """)
 
-# -- 15-agent-over-the-model.md, line 1138 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1199 ----------------------------------------
 LARGEST = {"from": ["extent", "erp.Opportunity"], "select": ["number", "owner.login"],
            "order_by": [[["attr", "amount"], "desc"]], "limit": 1}
 _, _, (words, largest) = ask(("check_answerable", {"terms": ["deal", "owner"]}), ("query", {"tree": LARGEST}))
@@ -605,7 +641,7 @@ _expect("""
 [] [{'number': 1, 'owner.login': 'ann'}]
 """)
 
-# -- 15-agent-over-the-model.md, line 1162 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1223 ----------------------------------------
 PROSPECT = {"kind": "alt_label", "subject": "erp.Opportunity", "value": {"en": "prospect"}}
 _, _, (signed, plain) = ask(("propose", {"statement": {**PROSPECT, "attribution": {"agent": "carla"}}}),
                             ("propose", {"statement": PROSPECT}))
@@ -616,7 +652,7 @@ ERROR Error executing tool propose: A proposal takes only the fields ['evidence'
 {"id": "stmt#..."}
 """)
 
-# -- 15-agent-over-the-model.md, line 1192 ----------------------------------------
+# -- 15-agent-over-the-model.md, line 1253 ----------------------------------------
 _, _, (words,) = ask(("check_answerable", {"terms": ["pipeline"]}))
 [match] = json.loads(words)["matches"]["pipeline"]
 _, _, (user,) = ask(("describe", {"type_name": match["type_name"]}))

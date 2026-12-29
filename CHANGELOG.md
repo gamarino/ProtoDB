@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The agent surface, inventoried (decision D112; agent-ready system of record, step 1, W0).
+  `proto_db.agent.surface.TOOLS` classifies every argument and every answer field of the eight agent tools as
+  `scoped`, `model` or `refused`, and `surface.REFUSAL` the fields of a refusal. Every agent operation passes its
+  arguments and its answer through the table under a policy (`Unscoped` until scopes exist, which serves everything
+  unchanged), so the scope rule of the next item will be applied through it; an answer field the table does not
+  classify is never served (the operation fails content-free and the operator's log names the field). A test
+  enumerates the registered MCP tools, their arguments and the answers of every tool in every mode.
+- Refusals an agent can act on (decision D113; W2). Every refusal of the agent interface now carries a stable,
+  named code for the rule that refused (`query.unknown_attribute`, `proposal.limit`, `migration.conversion_failed`,
+  `rule.required`, ...), the `field` it concerns, a one-sentence `hint` on how to recover and a `retry` (`never`,
+  `after_change`, `later`), from one table, `proto_db.refusals.REFUSALS`. `proto_db.agent.operations.refusal(error)`
+  gives the one shape `{"code", "rule", "field", "message", "hint", "entity", "values", "retry"}`; a declared rule's
+  refusal names the rule, the entity and the values it read; the refusal of a migration whose conversion fails
+  (D106) lists the failing records and names `migrations.dry_run` in its hint. Failures that are not evaluation
+  failures stay content-free: their code names their kind, and their entity and values are withheld. An MCP tool
+  error keeps its text as the first block and adds the shape as JSON in a second block (the experiment's baseline
+  answers as before). Exceptions keep their types, numeric codes and messages.
+- A declared rule states its own hint (decision D114): `Invariant(..., hint="...")` is catalogued as the `hint` of
+  the rule's `Constraint` record, shown by `describe`, and carried by the rule's refusal in place of the code's hint.
+  Format: version 9, feature `agent_ready`, used only by a Constraint record that carries a hint (conformance vector
+  step 27); a space that declares no hint is written byte for byte as before, and a reader of format 8 refuses a
+  space that does. The conformance vectors of the first unknown version are now `root-version-10.bin` and
+  `segment-version-10.bin`.
+
 ## [2.0.0rc6] - 2026-12-13
 
 ### Fixed

@@ -650,6 +650,67 @@ which by default refuses an acceptance made *on behalf of* someone, so a program
 attribution still could not accept as a person. The honest limit is chapter 0's: the attribution is the
 operator's declaration, not a proof, and the server is as trustworthy as whoever configured it.
 
+### A refusal it can act on
+
+Every refusal above came back as prose, which a person reads and a model has to interpret. The same error result
+carries a second text block: the refusal as data, one shape for every tool. It names the rule that refused by a
+stable code, the field it concerns, one sentence on how to recover, and whether trying again can help:
+
+```python
+def refusal(tool, arguments):
+    """The two text blocks of a tool error: the text as before, and the refusal as data."""
+    async def session():
+        with open(os.path.join(home.name, "server.log"), "a", encoding="utf-8") as errlog:
+            async with stdio_client(SERVER, errlog=errlog) as (read, write):
+                async with ClientSession(read, write) as client:
+                    await client.initialize()
+                    result = await client.call_tool(tool, arguments)
+                    return result.content[0].text, json.loads(result.content[1].text)
+    return asyncio.run(session())
+
+text, shape = refusal("query", {"tree": {"from": ["extent", "erp.Opportunity"],
+                                         "where": ["==", ["attr", "colour"], ["const", "red"]]}})
+print(text)
+print(sorted(shape))
+for key in ("code", "field", "hint", "retry"):
+    print(f"{key}: {shape[key]}")
+```
+
+Output:
+
+```text
+Error executing tool query: the query's 'where': the type 'erp.Opportunity' declares no attribute or role 'colour'
+['code', 'entity', 'field', 'hint', 'message', 'retry', 'rule', 'values']
+code: query.unknown_attribute
+field: colour
+hint: describe the type to see the attributes and roles it declares, or check_answerable the word; check_query names the step.
+retry: after_change
+```
+
+A host branches on `code` and `retry`, never on the wording: `after_change` means the same call fails again until
+something changes (here, the tree), `later` that the same call may succeed (a conflict, an unavailable store, a
+limit a person clears) and `never` that no change of the call helps. The screening refusal of the previous section
+is one of the `never` kind:
+
+```python
+_, withheld = refusal("query", {"tree": {"from": ["extent", "erp.User"],
+                                         "where": ["==", ["attr", "name"], ["const", "Ann Lee"]],
+                                         "aggregate": ["count"]}})
+print(withheld["code"], withheld["field"], withheld["retry"])
+```
+
+Output:
+
+```text
+query.withheld name never
+```
+
+The codes, their hints and their retries are one table, `proto_db.refusals.REFUSALS`; a rule a module declares may
+state its own hint, which the refusal then carries. A failure that is not the agent's (a damaged file, a storage
+outage) stays content-free: its code names only the kind (`store.corrupt`, `store.unavailable`), and its message,
+entity and values say nothing about the data. In Python, `proto_db.agent.operations.refusal(error)` gives the same
+shape for any exception an operation raised.
+
 ## A definition changed once, followed in another process
 
 Carla, a person, reads the proposal and accepts it with a reason. Nothing is redeployed and the server is not told.
