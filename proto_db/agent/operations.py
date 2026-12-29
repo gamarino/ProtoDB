@@ -126,6 +126,17 @@ Raw mode (``raw=True``; the agent experiment's control group)
     operation refuse (``ProtoCorruptionError`` or ``ProtoNotSupportedError``, by its kind only), never serve
     everything (fail closed).
 
+Refusals an agent can act on (D113)
+    Every refusal of an operation is marked with a named code of :data:`proto_db.refusals.REFUSALS` (the rule that
+    refused, never the exception's class), the field it concerns, a hint and a retry; :func:`refusal` gives it in one
+    shape, ``{"code", "rule", "field", "message", "hint", "entity", "values", "retry"}``.  An evaluation failure keeps
+    its message; any other failure stays content-free as above, coded by its kind, its entity and values withheld.
+
+The agent surface (D112)
+    Every argument and every answer field of an operation is classified in :data:`proto_db.agent.surface.TOOLS`
+    (scoped, model or refused), and every call goes through that table (:func:`_boundary`): a field it does not
+    classify is never served.
+
 The version read and today's policy
     Sensitivity is today's disclosure policy, not history (spec section 5 lets a later module redefine it).
     A :func:`query` with ``as_of`` withholds what the catalog of that version withholds and what the
@@ -138,6 +149,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import datetime
 import functools
 import inspect
@@ -152,7 +164,9 @@ from ..collections.sets import Set
 from ..core.atom import OpaqueAtom
 from ..core.dbobject import DBObject
 from ..catalog.atoms import SEMANTIC_CATALOG_ROOT, STATEMENTS_ROOT, semantic_catalog_value, statements_value
+from .. import refusals as _refusals
 from ..errors import ProtoCorruptionError, ProtoUserError, ProtoValidationError
+from ..refusals import FALLBACK, REFUSAL_ATTRIBUTE, coded, kind_code, refused
 from ..semantic import semantic
 from . import surface as _surface
 from ..semantic import compose as _compose
@@ -167,7 +181,7 @@ from ..semantic.expressions import agent_rules, checking_reached, unwrap_entry
 from ..values import NO_VALUE, UNKNOWN, MutableObject, check_text, is_atom
 
 __all__ = ["list_entities", "describe", "check_answerable", "check_query", "query", "propose", "verified_queries",
-           "history", "to_json", "from_json", "snapshot_of", "version_of"]
+           "history", "to_json", "from_json", "snapshot_of", "version_of", "refusal"]
 
 #: The sensitivities kept from agents (spec section 11).
 WITHHELD = frozenset({"personal", "secret"})
@@ -194,6 +208,8 @@ def _boundary(operation: str):
                 return _surface.served(operation, function(*args, **kwargs))
             except Exception as error:      # noqa: BLE001 -- every kind is re-raised, with its type
                 if is_evaluation_failure(error):
+                    if coded(error) is None:     # a refusal of the engine no stage coded: the operation's code
+                        refused(error, _DEFAULTS.get(operation, FALLBACK))
                     raise
                 _LOG.error("The agent operation %s failed with %s; the agent was told the kind only", operation,
                            type(error).__name__, exc_info=error)
@@ -203,8 +219,58 @@ def _boundary(operation: str):
     return wrap
 
 
-def _content_free(error: Exception, operation: str) -> Exception:
-    """An exception of ``error``'s type whose message names only ``operation`` and that type."""
+#: The code of an evaluation failure that no raise and no stage coded, by the operation it reached the agent through
+#: (D113); any other operation's is the library's fallback.
+_DEFAULTS = {"query": "query.invalid", "check_query": "query.invalid", "propose": "proposal.invalid"}
+
+
+def _refuse(code: str, message: str, *, kind=ProtoValidationError, **marks) -> Exception:
+    """A ``kind`` error with ``message``, marked with the refusal ``code`` and ``marks`` (D113)."""
+    return refused(kind(message), code, **marks)
+
+
+@contextlib.contextmanager
+def _coding(code: str):
+    """While the block runs, an evaluation failure that no raise coded is marked with ``code``, the stage of the
+    operation it arose in (D113); it propagates unchanged otherwise."""
+    try:
+        yield
+    except Exception as error:      # noqa: BLE001 -- marked and re-raised
+        if is_evaluation_failure(error) and coded(error) is None:
+            refused(error, code)
+        raise
+
+
+def _check_shape(tree) -> None:
+    """The engine's check of a query tree's shape (:func:`~proto_db.semantic.entities.check_query`), coded."""
+    with _coding("query.malformed"):
+        check_shape(tree)
+
+
+def refusal(error: BaseException) -> dict:
+    """The refusal ``error`` as an agent receives it (D113): ``{"code", "rule", "field", "message", "hint", "entity",
+    "values", "retry"}`` (:func:`proto_db.refusals.refusal`), JSON-ready and served through the surface table
+    (:data:`~proto_db.agent.surface.REFUSAL`).  A failure that is not an evaluation failure is content-free, as the
+    boundary reports it: its message names only its kind, and its entity and values are ``None``, also when it never
+    passed a boundary.  A value of ``entity`` or ``values`` is written as a row's value is (:func:`_flat`)."""
+    marked = getattr(error, REFUSAL_ATTRIBUTE, None) or {}
+    withheld = bool(marked.get("withheld")) or not is_evaluation_failure(error)
+    if withheld and not marked.get("withheld"):
+        error = _content_free(error, "the call")
+    shape = _refusals.refusal(error, withheld=withheld)
+    for key in ("entity", "values"):
+        try:
+            shape[key] = None if shape[key] is None else _flat(shape[key])
+        except Exception as failure:    # noqa: BLE001 -- what cannot be written is not shown (fail closed)
+            _LOG.info("A refusal's %s is not shown to agents (%s)", key, type(failure).__name__)
+            shape[key] = None
+    return _surface.served_refusal(shape)
+
+
+def _content_free(error: Exception, operation: str, code: str | None = None) -> Exception:
+    """An exception of ``error``'s type whose message names only ``operation`` and that type, marked with ``code``
+    (else the code of ``error``, else its kind's: :func:`proto_db.refusals.kind_code`) and as withheld, so its
+    refusal says nothing more (D113)."""
     kind = type(error).__name__
     message = (f"{operation} failed: {kind}; the message is withheld from agents, since it may hold stored data "
                f"(the operator's log 'proto_db.agent' has it)")
@@ -214,6 +280,8 @@ def _content_free(error: Exception, operation: str) -> Exception:
         withheld = (OSError if isinstance(error, OSError) else RuntimeError)(message)
     if hasattr(error, "code"):
         withheld.code = error.code
+    refused(withheld, code or coded(error) or kind_code(error))
+    getattr(withheld, REFUSAL_ATTRIBUTE)["withheld"] = True
     return withheld
 
 
@@ -235,11 +303,11 @@ def to_json(value):
         return {"no_value": True}
     if isinstance(value, float):
         if value != value or value in (float("inf"), float("-inf")):
-            raise ProtoValidationError("A float that is not finite has no JSON form")
+            raise _refuse("evaluation.failed", "A float that is not finite has no JSON form")
         return value
     if isinstance(value, Decimal):
         if not value.is_finite():
-            raise ProtoValidationError("A Decimal that is not finite has no JSON form")
+            raise _refuse("evaluation.failed", "A Decimal that is not finite has no JSON form")
         return str(value)
     if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
         return value.isoformat()
@@ -254,8 +322,9 @@ def to_json(value):
     if isinstance(value, (List, Set)):
         return [to_json(item) for item in value.elements()]
     if _is_record(value):
-        raise ProtoValidationError(f"A record ({_stored_type(value)}) has no JSON form: it is reached with 'from'")
-    raise ProtoValidationError(f"{type(value).__name__} has no JSON form")
+        raise _refuse("evaluation.failed", f"A record ({_stored_type(value)}) has no JSON form: it is reached with "
+                                           f"'from'")
+    raise _refuse("evaluation.failed", f"{type(value).__name__} has no JSON form")
 
 
 def _key(key, write) -> str:
@@ -286,7 +355,7 @@ def from_json(value):
         (kind, text), = value.items()
         if kind in _TYPED:
             if not isinstance(text, str):
-                raise ProtoValidationError(f"A typed value {{{kind!r}: text}} holds a string, not {text!r}")
+                raise _refuse("argument.typed_value", f"A typed value {{{kind!r}: text}} holds a string, not {text!r}")
             try:
                 if kind == "decimal":
                     return Decimal(text)
@@ -300,7 +369,7 @@ def from_json(value):
                     return base64.b64decode(text, validate=True)
                 return MutableObject(text)
             except (ValueError, InvalidOperation, binascii.Error) as e:
-                raise ProtoValidationError(f"{text!r} is not a {kind}") from e
+                raise _refuse("argument.typed_value", f"{text!r} is not a {kind}") from e
     return {key: from_json(item) for key, item in value.items()}
 
 
@@ -362,13 +431,13 @@ def _decode_ref(as_of) -> bytes:
     if isinstance(as_of, bytes):
         return as_of
     if not isinstance(as_of, str):
-        raise ProtoValidationError(f"'as_of' is the 'ref' of a version an answer gave (a base64 string), "
-                                   f"not {type(as_of).__name__}")
+        raise _refuse("argument.version_unknown", f"'as_of' is the 'ref' of a version an answer gave (a base64 "
+                                                  f"string), not {type(as_of).__name__}")
     try:
         return base64.b64decode(as_of, validate=True)
     except (binascii.Error, ValueError) as e:
-        raise ProtoValidationError(f"'as_of' is the 'ref' of a version an answer gave (base64), not {as_of!r}") \
-            from e
+        raise _refuse("argument.version_unknown", f"'as_of' is the 'ref' of a version an answer gave (base64), not "
+                                                  f"{as_of!r}") from e
 
 
 def _snapshot(db, as_of=None):
@@ -381,7 +450,8 @@ def _snapshot(db, as_of=None):
             tr.abort()
     else:
         ref = _decode_ref(as_of)
-    return db.snapshot_at(ref)
+    with _coding("argument.version_unknown"):
+        return db.snapshot_at(ref)
 
 
 def _numbered(db, number: int):
@@ -389,11 +459,12 @@ def _numbered(db, number: int):
     walking back from the current version: the cost grows with how far back the reader goes, never further."""
     current = _snapshot(db)
     if number < 0 or number > current.version:
-        raise ProtoValidationError(f"There is no version {number}: the current version is {current.version}")
+        raise _refuse("argument.version_unknown", f"There is no version {number}: the current version is "
+                                                  f"{current.version}")
     for entry in db._versions_from(current):
         if entry.version == number:
             return db.snapshot_at(entry)
-    raise ProtoValidationError(f"There is no version {number} in the history of the database")
+    raise _refuse("argument.version_unknown", f"There is no version {number} in the history of the database")
 
 
 def _version(snapshot) -> dict:
@@ -408,7 +479,8 @@ def snapshot_of(db, version=None):
         return _snapshot(db, version)
     if isinstance(version, int) and not isinstance(version, bool):
         return _numbered(db, version)
-    raise ProtoValidationError(f"A version is a number or the 'ref' of a version, not {type(version).__name__}")
+    raise _refuse("argument.version_unknown", f"A version is a number or the 'ref' of a version, not "
+                                              f"{type(version).__name__}")
 
 
 def version_of(snapshot) -> dict:
@@ -422,8 +494,9 @@ def _stored_model(snapshot):
     ``__semanticCatalog`` root: the withholding policy of raw mode, which never depends on the process having
     the modules' code (fail closed).  Only an absent root means "no catalog"; a catalog that cannot be decoded
     or checked raises (``ProtoCorruptionError``, ``ProtoNotSupportedError``) and the operation serves nothing."""
-    return checked_stored_model(semantic_catalog_value(snapshot.get_root_object(SEMANTIC_CATALOG_ROOT)),
-                                statements_value(snapshot.get_root_object(STATEMENTS_ROOT)))
+    with _coding("store.not_supported"):
+        return checked_stored_model(semantic_catalog_value(snapshot.get_root_object(SEMANTIC_CATALOG_ROOT)),
+                                    statements_value(snapshot.get_root_object(STATEMENTS_ROOT)))
 
 
 def _verified_catalog(session, operation: str) -> dict:
@@ -436,7 +509,7 @@ def _verified_catalog(session, operation: str) -> dict:
     except ProtoValidationError as error:
         _LOG.error("The agent operation %s could not open the semantic catalog (%s); the agent was told the kind "
                    "only", operation, type(error).__name__, exc_info=error)
-        withheld = _content_free(error, operation)
+        withheld = _content_free(error, operation, "catalog.mismatch")
     raise withheld from None
 
 
@@ -488,9 +561,10 @@ class _Withholding:
         expected = self.assumed(holder, step)
         if expected is not None and _stored_type(member) not in expected:
             where = "the cell it was read from" if holder is None else f"the role {_stored_type(holder)}.{step}"
-            raise ProtoCorruptionError(f"A member reached through {where} is a {_stored_type(member)!r}, not of the "
-                                       f"type the catalog declares there; the database holds data the semantic "
-                                       f"layer did not write, and the agent query is refused")
+            raise _refuse("store.corrupt", f"A member reached through {where} is a {_stored_type(member)!r}, not of "
+                                           f"the type the catalog declares there; the database holds data the semantic "
+                                           f"layer did not write, and the agent query is refused",
+                          kind=ProtoCorruptionError)
 
     def sensitivity(self, type_name: str, name: str) -> str:
         """The element's own declared sensitivity (``internal`` when not stated)."""
@@ -552,8 +626,9 @@ class _Withholding:
         not let it read)."""
         entity = self.entities.get(type_name)
         if entity is None or entity.get("retired"):
-            raise ProtoValidationError(f"The query's 'from': the semantic catalog describes no type {type_name!r}"
-                                       f"{'' if entity is None else ' that is current: it is retired'}")
+            raise _refuse("model.unknown_type", f"The query's 'from': the semantic catalog describes no type "
+                                                f"{type_name!r}"
+                                                f"{'' if entity is None else ' that is current: it is retired'}")
         return self.subtypes(type_name)
 
     def via_types(self, origin, types, seen):
@@ -611,13 +686,13 @@ class _Withholding:
 
     def refuse(self, part: str, finding) -> None:
         if finding is not None and self.raw:
-            raise ProtoValidationError(f"The query's {part} reads an attribute that is not available")
+            raise _refuse("query.withheld", f"The query's {part} reads an attribute that is not available")
         if finding is not None:
             type_name, name, sensitivity = finding
             why = (f"is {sensitivity}" if sensitivity is not None else
                    "is computed in Python only, so what it reads cannot be checked")
-            raise ProtoValidationError(f"The query's {part} reads the attribute {name!r} of {type_name}, which {why}: "
-                                       f"personal and secret attributes are kept from agents")
+            raise _refuse("query.withheld", f"The query's {part} reads the attribute {name!r} of {type_name}, which "
+                                            f"{why}: personal and secret attributes are kept from agents", field=name)
 
     def term(self, term: dict) -> dict:
         """``term`` of the engine with the element's own ``sensitivity``; a withheld element adds
@@ -654,21 +729,22 @@ def _page_start(db, limit, after) -> tuple:
     name a page gave.  A continuation token pins the version its first page read, so the pages of one
     listing read one version."""
     if type(limit) is not int or not 1 <= limit <= LIST_LIMIT_MAX:
-        raise ProtoValidationError(f"limit is an int from 1 to {LIST_LIMIT_MAX}, not {limit!r}")
+        raise _refuse("argument.invalid", f"limit is an int from 1 to {LIST_LIMIT_MAX}, not {limit!r}")
     if after is None:
         return _snapshot(db), None
     try:
         token = json.loads(base64.b64decode(after, validate=True)) if isinstance(after, str) else None
     except (binascii.Error, ValueError) as e:
-        raise ProtoValidationError("after is the 'next' token a list_entities answer gave") from e
+        raise _refuse("argument.cursor_invalid", "after is the 'next' token a list_entities answer gave") from e
     if not isinstance(token, dict) or not isinstance(token.get("ref"), str) or token.get("kind") not in _KINDS \
             or not isinstance(token.get("after"), str) or not token["after"]:
-        raise ProtoValidationError("after is the 'next' token a list_entities answer gave")
+        raise _refuse("argument.cursor_invalid", "after is the 'next' token a list_entities answer gave")
     try:
         check_text(token["after"])
     except ProtoValidationError:
-        raise ProtoValidationError("after is the 'next' token a list_entities answer gave") from None
-    return _snapshot(db, token["ref"]), (token["kind"], token["after"])
+        raise _refuse("argument.cursor_invalid", "after is the 'next' token a list_entities answer gave") from None
+    with _coding("argument.cursor_invalid"):
+        return _snapshot(db, token["ref"]), (token["kind"], token["after"])
 
 
 #: What a listing pages over, in this order: root names (raw mode only), then cell names.
@@ -721,7 +797,8 @@ def list_entities(db, filter: str | None = None, *, limit: int = LIST_LIMIT, aft
     the roots (reserved ``__`` roots excepted), then of the cells, at most ``limit`` names in all per page,
     paged the same way; ``filter`` keeps the names that contain it."""
     if filter is not None and not isinstance(filter, str):
-        raise ProtoUserError(f"The filter of list_entities is a str or None, not {type(filter).__name__}")
+        raise _refuse("argument.invalid", f"The filter of list_entities is a str or None, not "
+                                          f"{type(filter).__name__}", kind=ProtoUserError)
     snapshot, start = _page_start(db, limit, after)
     if raw:
         needle = None if filter is None else filter.casefold()
@@ -734,7 +811,7 @@ def list_entities(db, filter: str | None = None, *, limit: int = LIST_LIMIT, aft
             return {"roots": page["root"], "cells": page["cell"], "next": token}
         return scrubbed("list_entities", listing, log=_LOG)
     if start is not None and start[0] != "cell":
-        raise ProtoValidationError("after is the 'next' token a list_entities answer gave")
+        raise _refuse("argument.cursor_invalid", "after is the 'next' token a list_entities answer gave")
     session = semantic(snapshot)
     _verified_catalog(session, "list_entities")
     listed = session.list_entities(filter)
@@ -769,24 +846,24 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
     is screened by the stricter of that version's policy and today's, as :func:`query` screens an ``as_of`` read:
     sensitivity is today's disclosure policy.  The baseline takes no ``as_of``."""
     if not isinstance(type_name, str):
-        raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
+        raise _refuse("argument.invalid", f"A type name is a str, not {type(type_name).__name__}")
     if qualifiers is not None and (not isinstance(qualifiers, Mapping)
                                    or not all(isinstance(key, str) and key for key in qualifiers)):
-        raise ProtoValidationError(f"qualifiers is a map from a non-empty str to a value, not {qualifiers!r}")
+        raise _refuse("argument.invalid", f"qualifiers is a map from a non-empty str to a value, not {qualifiers!r}")
     if raw and qualifiers:
-        raise ProtoValidationError("Raw mode describes stored records, which no statement qualifies; it takes no "
-                                   "qualifiers")
+        raise _refuse("mode.not_available", "Raw mode describes stored records, which no statement qualifies; it "
+                                            "takes no qualifiers")
     if baseline and as_of is not None:
-        raise ProtoValidationError("The experiment's baseline describe reads the current version only; it takes no "
-                                   "as_of")
+        raise _refuse("mode.not_available", "The experiment's baseline describe reads the current version only; it "
+                                            "takes no as_of")
     snapshot = _numbered(db, as_of) if type(as_of) is int else _snapshot(db, as_of)
     where = "" if as_of is None else " of the version read (the one 'as_of' names)"
     if not raw:
         session = semantic(snapshot)
         model = _verified_catalog(session, "describe")
         if type_name not in model["entities"]:
-            raise ProtoValidationError(f"The semantic catalog{where} describes no type {type_name!r}; list_entities "
-                                       f"gives the types the current one describes")
+            raise _refuse("model.unknown_type", f"The semantic catalog{where} describes no type {type_name!r}; "
+                                                f"list_entities gives the types the current one describes")
         if baseline:       # the 2026-11-18 answer, byte for byte: the experiment's comparability (spec section 9)
             policy = _Strictest(_Withholding(model))
             return scrubbed("describe", lambda: _redacted_notes(_without_query_notes(_without_additions(
@@ -798,7 +875,7 @@ def describe(db, type_name: str, *, raw: bool = False, qualifiers: Mapping | Non
     else:
         answer = scrubbed("describe", _stored_description, snapshot, type_name, log=_LOG)
         if not answer["cells"] and not answer["records"]:
-            raise ProtoValidationError(f"No stored record{where} has the type {type_name!r}")
+            raise _refuse("model.unknown_type", f"No stored record{where} has the type {type_name!r}")
     return answer if as_of is None else {**answer, "version": _version(snapshot)}
 
 
@@ -931,7 +1008,7 @@ def verified_queries(db, type_name: str, *, raw: bool = False) -> list:
     lists each declared parameter's value kind, Task 22f).  Screened as ``query`` is: a query that reads a personal
     or secret attribute is not listed.  Raw mode has no statements: none."""
     if not isinstance(type_name, str):
-        raise ProtoValidationError(f"A type name is a str, not {type(type_name).__name__}")
+        raise _refuse("argument.invalid", f"A type name is a str, not {type(type_name).__name__}")
     if raw:
         return []
     session = semantic(_snapshot(db))
@@ -966,22 +1043,25 @@ def propose(db, statement: Mapping, *, attribution: Mapping, raw: bool = False,
     statement write (it holds the statements root), so two proposals of one attribution never both pass the
     count.  A program writing through :class:`~proto_db.semantic.session.SemanticSession` is not capped."""
     if raw:
-        raise ProtoValidationError("Raw mode has no semantic catalog: there is nothing to propose a statement about")
+        raise _refuse("mode.not_available", "Raw mode has no semantic catalog: there is nothing to propose a "
+                                            "statement about")
     if type(max_open) is not int or max_open < 1:
-        raise ProtoValidationError(f"max_open is a positive int, not {max_open!r}")
+        raise _refuse("argument.invalid", f"max_open is a positive int, not {max_open!r}")
     if not isinstance(statement, Mapping):
-        raise ProtoValidationError(f"A proposal is a map with a kind, a subject and a value, and optionally "
-                                   f"{sorted(_PROPOSAL_FIELDS - _REQUIRED_PROPOSAL_FIELDS)}, not a "
-                                   f"{type(statement).__name__}")
+        raise _refuse("proposal.invalid", f"A proposal is a map with a kind, a subject and a value, and optionally "
+                                          f"{sorted(_PROPOSAL_FIELDS - _REQUIRED_PROPOSAL_FIELDS)}, not a "
+                                          f"{type(statement).__name__}")
     missing = sorted(_REQUIRED_PROPOSAL_FIELDS - set(statement))
     if missing:
-        raise ProtoValidationError(f"A proposal needs a kind, a subject and a value; it lacks {missing}")
+        raise _refuse("proposal.invalid", f"A proposal needs a kind, a subject and a value; it lacks {missing}",
+                      field=missing[0])
     unexpected = sorted(set(statement) - _PROPOSAL_FIELDS, key=str)
     if unexpected:
-        raise ProtoValidationError(
+        raise _refuse(
+            "proposal.field_not_allowed",
             f"A proposal takes only the fields {sorted(_PROPOSAL_FIELDS)}; {', '.join(map(repr, unexpected))} "
             f"{'is' if len(unexpected) == 1 else 'are'} not one of them (a proposal's status and attribution are "
-            f"never the proposer's to state)")
+            f"never the proposer's to state)", field=str(unexpected[0]))
     fields = {key: statement[key] for key in ("qualifiers", "evidence", "reason") if key in statement}
 
     def write(tr):
@@ -1003,7 +1083,8 @@ def _check_open_proposals(session, attribution: Mapping, max_open: int) -> None:
     held += sum(1 for item in own if item["status"] == "proposed" and item["id"] not in closed)
     if held >= max_open:
         who = wanted.get("agent", "this agent")
-        raise ProtoValidationError(
+        raise _refuse(
+            "proposal.limit",
             f"{who} already holds {held} open proposals; the limit in force is {max_open} per attribution "
             f"(a server's --max-open-proposals): a person makes room by accepting a proposal "
             f"or withdrawing it (semantic(tr).withdraw(id, reason=...)); history lists them.  Propose again after "
@@ -1058,13 +1139,15 @@ def history(db, subject: str, *, raw: bool = False) -> dict:
     revision does not show, or an element the model no longer has whose expression no statement gives).  Raw mode
     has no statements."""
     if not isinstance(subject, str) or not subject:
-        raise ProtoValidationError(f"history takes an element path or a statement id (a non-empty str), not "
-                                   f"{subject!r}")
+        raise _refuse("argument.invalid", f"history takes an element path or a statement id (a non-empty str), "
+                                          f"not {subject!r}")
     if raw:
-        raise ProtoValidationError("Raw mode has no semantic catalog, so no statements: there is no history to read")
+        raise _refuse("mode.not_available", "Raw mode has no semantic catalog, so no statements: there is no history "
+                                            "to read")
     if "=" in subject:
-        raise ProtoValidationError(f"{subject!r} names a value of an attribute: the statements about its values are "
-                                   f"in the history of the attribute, {subject.partition('=')[0]!r}")
+        raise _refuse("history.value_subject", f"{subject!r} names a value of an attribute: the statements about its "
+                                               f"values are in the history of the attribute, "
+                                               f"{subject.partition('=')[0]!r}", field=subject.partition("=")[0])
     snapshot = _snapshot(db)
     session = semantic(snapshot)
     model = _verified_catalog(session, "history")
@@ -1094,7 +1177,7 @@ def _about(entities: Mapping, statements: list, subject: str) -> list:
     """The statements of ``statements`` (in commit order) that :func:`history` gives for ``subject``."""
     if is_statement_id(subject):
         if not any(item["id"] == subject for item in statements):
-            raise ProtoValidationError(f"There is no statement {subject!r} in the version read")
+            raise _refuse("model.unknown_subject", f"There is no statement {subject!r} in the version read")
         neighbours: dict = {}
         for item in statements:
             if item["supersedes"] is not None:
@@ -1110,9 +1193,9 @@ def _about(entities: Mapping, statements: list, subject: str) -> list:
     key = _element_key(entities, subject)
     chosen = [item for item in statements if _element_key(entities, item["subject"].partition("=")[0]) == key]
     if not chosen and resolve_subject(entities, subject) is None:
-        raise ProtoValidationError(f"{subject!r} is neither an element of the model (a type, or a type's attribute, "
-                                   f"role, intent or rule) nor the subject of a statement; list_entities and describe "
-                                   f"give the elements")
+        raise _refuse("model.unknown_subject", f"{subject!r} is neither an element of the model (a type, or a type's "
+                                               f"attribute, role, intent or rule) nor the subject of a statement; "
+                                               f"list_entities and describe give the elements")
     return chosen
 
 
@@ -1372,7 +1455,7 @@ def check_answerable(db, terms: list, *, raw: bool = False, baseline: bool = Fal
     named.  Only declared values ground a term: what is stored is never searched."""
     if isinstance(terms, str) or not isinstance(terms, (list, tuple)) \
             or not all(isinstance(term, str) and term.strip() for term in terms):
-        raise ProtoValidationError(f"check_answerable takes a list of non-empty terms (str), not {terms!r}")
+        raise _refuse("argument.invalid", f"check_answerable takes a list of non-empty terms (str), not {terms!r}")
     snapshot = _snapshot(db)
     if raw:
         return scrubbed("check_answerable", _answerable, snapshot, None, None, terms, log=_LOG)
@@ -1479,8 +1562,8 @@ def _check_origins(snapshot, tree: Mapping, version: str) -> None:
     for (kind, name), part in _origins(tree):
         present = snapshot.has_root_object(name) if kind == "root" else snapshot.has_mutable(name)
         if not present:
-            raise ProtoValidationError(f"{part}: the {kind} {name!r} does not exist in {version}; an agent query "
-                                       f"refuses an absent origin instead of answering it as empty")
+            raise _refuse("query.unknown_origin", f"{part}: the {kind} {name!r} does not exist in {version}; an agent "
+                                                  f"query refuses an absent origin instead of answering it as empty")
 
 
 def _check_raw_origin(tree: Mapping, raw: bool) -> None:
@@ -1488,10 +1571,10 @@ def _check_raw_origin(tree: Mapping, raw: bool) -> None:
     read there (fail closed); a raw query starts at a cell or a root.  A ``since`` is refused there too: a definition
     lives in the catalog, so raw mode has none to compare (D105)."""
     if raw and tree["from"][0] == "extent":
-        raise ProtoValidationError("Raw mode has no semantic catalog, so no type extent: a query's 'from' starts at "
-                                   "a cell or a root")
+        raise _refuse("mode.not_available", "Raw mode has no semantic catalog, so no type extent: a query's 'from' "
+                                            "starts at a cell or a root")
     if raw and "since" in tree:
-        raise ProtoValidationError(SINCE_WITHOUT_CATALOG)
+        raise _refuse("mode.not_available", SINCE_WITHOUT_CATALOG)
 
 
 def _screen(policy: _Withholding, tree) -> frozenset | None:
@@ -1588,11 +1671,11 @@ def _screened(db, tree: Mapping, operation: str, raw: bool, snapshot=None):
     ``(snapshot, run tree, session, policy, member types)``; a tree that touches a withheld attribute is refused
     here, the same way for every operation.  ``snapshot`` is the version a verified query was resolved in
     (:func:`_referenced`), which is then the version read: one call reads one version, end to end."""
-    check_shape(tree)
+    _check_shape(tree)
     _check_raw_origin(tree, raw)
     reserved = _reserved_root(tree) if raw else None
     if reserved is not None:
-        raise ProtoValidationError(f"The root {reserved!r} is not available")
+        raise _refuse("query.reserved_root", f"The root {reserved!r} is not available")
     if snapshot is None:
         snapshot = _snapshot(db, tree.get("as_of"))
     run = dict(tree)
@@ -1604,7 +1687,7 @@ def _screened(db, tree: Mapping, operation: str, raw: bool, snapshot=None):
     policy = _Strictest(read, current)
     of_type = tree.get("of_type")
     if not raw and of_type is not None and of_type not in policy.entities:
-        raise ProtoValidationError(f"The semantic catalog describes no type {of_type!r}")
+        raise _refuse("model.unknown_type", f"The semantic catalog describes no type {of_type!r}")
     types = policy.screen(tree)
     _check_origins(snapshot, tree, "the version read (the one 'as_of' names)" if "as_of" in tree else
                    "the version read")
@@ -1621,19 +1704,20 @@ def _referenced(db, tree: Mapping, raw: bool) -> tuple:
     if not isinstance(tree, Mapping) or "verified" not in tree:
         return tree, None
     if raw:
-        raise ProtoValidationError("Raw mode has no semantic catalog, so no verified queries")
+        raise _refuse("mode.not_available", "Raw mode has no semantic catalog, so no verified queries")
     if not set(tree) <= {"verified", "parameters", "as_of", "since", "valid_at"}:
-        raise ProtoValidationError("A reference to a verified query is {'verified': statement id, 'parameters'?: "
-                                   "{name: value}, 'as_of'?: ref, 'since'?: version, 'valid_at'?: instant}; it takes "
-                                   "nothing else")
+        raise _refuse("query.malformed", "A reference to a verified query is {'verified': statement id, "
+                                         "'parameters'?: {name: value}, 'as_of'?: ref, 'since'?: version, 'valid_at'?: "
+                                         "instant}; it takes nothing else")
     snapshot = _snapshot(db, tree.get("as_of"))
     session = semantic(snapshot)
     _verified_catalog(session, "query")
     found = session.verified_query(tree["verified"]) if isinstance(tree["verified"], str) else None
     if found is None:
-        raise ProtoValidationError(f"{tree['verified']!r} is not a verified query in force in the version read; "
-                                   f"describe and verified_queries give the ones that are")
-    bound = bind_parameters(found, tree.get("parameters"))
+        raise _refuse("verified_query.unknown", f"{tree['verified']!r} is not a verified query in force in the "
+                                                f"version read; describe and verified_queries give the ones that are")
+    with _coding("verified_query.parameters"):
+        bound = bind_parameters(found, tree.get("parameters"))
     [statement] = [item for item in session.statements(kind="verified_query", subject=found["subject"])
                    if item["id"] == tree["verified"]]
     return {**bound, **{key: tree[key] for key in ("as_of", "since", "valid_at") if key in tree}}, (snapshot, statement)
@@ -1651,22 +1735,22 @@ def _with_instant(db, tree, raw: bool):
     kinds: set = set()
     if not raw:
         probe = {key: value for key, value in tree.items() if key != "valid_at"}
-        check_shape(probe)
+        _check_shape(probe)
         session = semantic(_snapshot(db, tree.get("as_of")))
         model = _verified_catalog(session, "query")
         kinds = {model["entities"][type_name]["validity"]["kind"]
                  for type_name in session._operations().period_types(probe)}
     if len(kinds) > 1:
-        raise ProtoValidationError("A query's 'valid_at' is one instant, and this query reads periods of dates and of "
-                                   "datetimes: query the types of each kind apart")
+        raise _refuse("argument.instant_invalid", "A query's 'valid_at' is one instant, and this query reads periods "
+                                                  "of dates and of datetimes: query the types of each kind apart")
     kind = kinds.pop() if kinds else ("date" if len(text) == 10 else "datetime")
     try:
         instant = datetime.date.fromisoformat(text) if kind == "date" else datetime.datetime.fromisoformat(text)
     except ValueError:
         example = "'2026-06-01'" if kind == "date" else "'2026-06-01T10:00:00'"
-        raise ProtoValidationError(f"A query's 'valid_at' is the instant it reads the world at, and the periods it "
-                                   f"reads are of {kind}s: give it as ISO 8601 text such as {example}, not "
-                                   f"{text!r}") from None
+        raise _refuse("argument.instant_invalid", f"A query's 'valid_at' is the instant it reads the world at, and "
+                                                  f"the periods it reads are of {kind}s: give it as ISO 8601 text such "
+                                                  f"as {example}, not {text!r}") from None
     return {**tree, "valid_at": instant}
 
 
@@ -1698,7 +1782,7 @@ def check_query(db, tree: Mapping, *, raw: bool = False) -> dict:
     with no diagnostics."""
     tree, reference = _referenced(db, tree, raw)
     tree = _with_instant(db, tree, raw)
-    check_shape(tree)
+    _check_shape(tree)
     _check_raw_origin(tree, raw)
     if raw:
         return {"ok": True, "diagnostics": []}

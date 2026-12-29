@@ -168,6 +168,7 @@ from ..core.atom import Atom
 from ..core.dbobject import DBObject
 from ..errors import ProtoClosedError, ProtoConstraintError, ProtoCorruptionError, ProtoNotSupportedError, \
     ProtoUserError, ProtoValidationError
+from ..refusals import REFUSAL_ATTRIBUTE, refused
 from ..indexing.keyspec import _step as _stored_step
 from ..indexing.range import RangeIndex
 from ..query.expressions import And
@@ -253,7 +254,8 @@ def _plain(error: ProtoValidationError) -> ProtoValidationError:
 
 def _not_stored(element, name: str) -> ProtoValidationError:
     """The refusal of a path step ``name`` that the record ``element`` does not store (raw mode)."""
-    return _plain(_invalid(f"The attribute {name!r} is not stored in {describe_operand(element)}"))
+    return refused(_plain(_invalid(f"The attribute {name!r} is not stored in {describe_operand(element)}")),
+                   "query.unknown_attribute", field=name)
 
 
 def is_evaluation_failure(error: BaseException) -> bool:
@@ -279,15 +281,23 @@ def scrubbed(operation: str, run, *args, log=None):
         if log is not None and isinstance(error, (LookupError, AttributeError)):
             log.warning("Evaluating %s failed with %s; the agent was told the kind only", operation,
                         type(error).__name__, exc_info=error)
+        marked = getattr(error, REFUSAL_ATTRIBUTE, None) or {}
         part = getattr(error, "semantic_part", None)
         operand = getattr(error, "semantic_operand", None)
         kind = type(error).__name__
         plain = str(error) if getattr(error, "semantic_plain", False) else None
+    # The code, field, rule and declared hint of a coded failure are model text (D113); its entity and values are not
+    # carried over: they may hold stored values.
+    marks = {key: marked.get(key) for key in ("field", "rule", "hint")}
     if plain is not None:                   # names only what the query names and a type (see _plain)
-        raise _invalid(f"{part}: {plain}" if isinstance(part, str) else plain)
+        reported = _invalid(f"{part}: {plain}" if isinstance(part, str) else plain)
+        if marked.get("code"):
+            refused(reported, marked["code"], **marks)
+        raise reported
     on = f", on {operand}" if isinstance(operand, str) else ""
-    raise _invalid(f"Evaluating {part if isinstance(part, str) else operation} failed ({kind}{on}); the failure's "
-                   f"message is not reported, since it may hold a stored value")
+    raise refused(_invalid(f"Evaluating {part if isinstance(part, str) else operation} failed ({kind}{on}); the "
+                           f"failure's message is not reported, since it may hold a stored value"),
+                  marked.get("code") or "evaluation.failed", **marks)
 
 
 def _kind(element: Mapping) -> str:
@@ -2309,9 +2319,9 @@ class Operations:
                                   "are the subtypes of a type and where their entities are; over stored structure "
                                   "alone, start at a cell or a root"))
         if "since" in tree and (self.schema is None or self.session is None):
-            raise _plain(_invalid(SINCE_WITHOUT_CATALOG))
+            raise refused(_plain(_invalid(SINCE_WITHOUT_CATALOG)), "mode.not_available")
         if "valid_at" in tree and self.schema is None:
-            raise _plain(_invalid(VALID_AT_WITHOUT_CATALOG))
+            raise refused(_plain(_invalid(VALID_AT_WITHOUT_CATALOG)), "mode.not_available")
         if self.schema is not None:
             self.check_declared(tree)
         # Resolved before anything is read: a 'since' that names no earlier version of this one is refused first.
@@ -2512,7 +2522,8 @@ class Operations:
             found = [(t, e) for t in sorted(self.schema.subtypes(base))
                      for e in (self.schema.lookup(t, step),) if e is not None]
             if not found:
-                error = _plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}"))
+                error = refused(_plain(_invalid(f"{part}: the type {base!r} declares no attribute or role {step!r}")),
+                                "query.unknown_attribute", field=step)
                 error.undeclared = (base, step)         # what is not declared, for the session to explain (D101)
                 raise error
             targets = {e["target"] for _, e in found if "target" in e}
@@ -2520,7 +2531,8 @@ class Operations:
                 return                      # an attribute (or roles to different types): not followed further
             if part != _FROM and index < len(steps) - 1 and not all(single_end(e) for _, e in found):
                 owner = base if self.schema.lookup(base, step) is not None else found[0][0]
-                raise _plain(_invalid(f"{part}: {many_step_refusal(owner, step)}"))
+                raise refused(_plain(_invalid(f"{part}: {many_step_refusal(owner, step)}")), "query.many_step",
+                              field=step)
             [base] = targets
 
     def _traverse(self, origin, roles) -> list:
@@ -2920,10 +2932,10 @@ def _check_enumeration(model: Mapping, element: Mapping, value, type_name: str, 
     if type(value) is str and value in found["values"]:
         return
     rule = f"{type_name}.{element['name']}.enumeration"
-    raise ProtoConstraintError(f"{where}: {value!r} is not a value of the enforced enumeration {name!r} of "
+    raise refused(ProtoConstraintError(f"{where}: {value!r} is not a value of the enforced enumeration {name!r} of "
                                f"{type_name}.{element['name']}: {list(found['values'])}",
                                constraint=rule, meaning=found.get("meaning") or f"A value of {name}", entity=cell,
-                               values={element["name"]: value})
+                               values={element["name"]: value}), "rule.values", field=element["name"])
 
 
 def _check_transition(element: Mapping, old, new, type_name: str, where: str, cell: str) -> None:
@@ -2940,10 +2952,12 @@ def _check_transition(element: Mapping, old, new, type_name: str, where: str, ce
     name = element["name"]
     shown = "nil" if new is None else new if type(new) is str else describe_operand(new)
     successors = ", ".join(allowed) if allowed else f"none, {old} is a final state"
-    raise ProtoConstraintError(f"{where}: {old} -> {shown} is not a transition of the lifecycle of {type_name}.{name} "
+    raise refused(ProtoConstraintError(f"{where}: {old} -> {shown} is not a transition of the lifecycle of "
+                                       f"{type_name}.{name} "
                                f"(from {old}: {successors})",
                                constraint=f"{type_name}.{name}.transitions",
-                               meaning=f"The lifecycle of {type_name}.{name}", entity=cell, values={name: new})
+                               meaning=f"The lifecycle of {type_name}.{name}", entity=cell, values={name: new}),
+                  "rule.transition", field=name)
 
 
 def _without_value(element: Mapping, value, defaults: bool) -> bool:
@@ -2957,9 +2971,9 @@ def _missing_required(type_name: str, missing: list, message: str, cell: str | N
     ``ProtoConstraintError``, named after the first missing field's rule ``<type>.<field>.required`` (the one a
     ``tighten`` migration audits), with every missing field ``MISSING`` in its ``values`` (Task 22h)."""
     first = missing[0]
-    return ProtoConstraintError(message, constraint=f"{type_name}.{first}.required",
+    return refused(ProtoConstraintError(message, constraint=f"{type_name}.{first}.required",
                                 meaning=f"Every {type_name} has a {first}", entity=cell,
-                                values={name: MISSING for name in missing})
+                                values={name: MISSING for name in missing}), "rule.required", field=first)
 
 
 def _check_absence(element: Mapping, value, type_name: str, where: str) -> None:

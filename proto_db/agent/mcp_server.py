@@ -2,7 +2,9 @@
 
 :func:`serve` exposes the operations of :mod:`proto_db.agent.operations` (the four reads, ``verified_queries``, ``propose`` and ``history``) as MCP tools of
 the same names, over stdio, on one database of a :class:`~proto_db.storage.file.FileStorage` space.  Each tool
-answers the operation's JSON as text; an error answers the tool error with the operation's message.  With
+answers the operation's JSON as text; an error answers the tool error with the operation's message and, in a second
+text block, the refusal as data, ``{"code", "rule", "field", "message", "hint", "entity", "values", "retry"}`` (D113;
+the experiment's baseline answers the message only).  With
 ``checked=True`` the server also serves ``check_query`` and ``query`` diagnoses before it runs (mode C of the agent
 experiment; the catalog mode only).  With ``raw=True`` every tool runs in raw mode (the agent experiment's control group: the stored structure only); the
 server's name, instructions and tool descriptions are the same in every mode.
@@ -31,7 +33,8 @@ import json
 import logging
 from collections.abc import Mapping
 
-from ..errors import ProtoDBError, ProtoNotSupportedError
+from ..errors import ProtoDBError, ProtoNotSupportedError, ProtoUserError
+from ..refusals import REFUSAL_ATTRIBUTE, refused
 from . import operations
 
 __all__ = ["serve", "build_server"]
@@ -209,18 +212,57 @@ def _following(db, call):
         except ProtoNotSupportedError as error:
             _LOG.error("The server cannot load the modules database %r lists (%s); the agent was told to ask the "
                        "operator", db.name, type(error).__name__, exc_info=error)
-            raise ProtoNotSupportedError(
+            raise refused(ProtoNotSupportedError(
                 f"The database {db.name!r} now lists the modules {list(listed)}, and this server cannot load the "
                 f"code of one of them, so it answers nothing about the database: ask the server's operator to make "
                 f"that code importable where the server runs (the server then loads it at its next call, without a "
-                f"restart), and try again after that") from None
+                f"restart), and try again after that"), "server.modules_unavailable") from None
     return call()
 
 
-def _usage_recorder(usage_log: str | None, log_trees: bool = False):
+def _refusal_text(error: BaseException) -> str:
+    """The refusal shape of a tool's ``error`` as JSON text (D113): :func:`~proto_db.agent.operations.refusal`.  An
+    evaluation failure no raise coded never passed an operation's boundary (the MCP SDK's validation of the tool's
+    arguments), so its code is ``argument.invalid``."""
+    if getattr(error, REFUSAL_ATTRIBUTE, None) is None and operations.is_evaluation_failure(error):
+        error = refused(ProtoUserError(str(error)), "argument.invalid")
+    return _dump(operations.refusal(error))
+
+
+def _refusing(base, structured: bool):
+    """The ``FastMCP`` subclass :func:`build_server` builds (D113): over the protocol, a tool error answers, as before,
+    an error result whose first text block is the SDK's text (``Error executing tool <name>: <message>``, or ``Unknown
+    tool: <name>``), and, when ``structured``, a second text block with the refusal's shape as JSON
+    (:func:`_refusal_text`).  The experiment's baseline is not ``structured``: its errors answer as the 2026-11-18
+    interface did.  ``call_tool`` itself (the in-process call) still raises the SDK's ``ToolError``."""
+    from mcp.server.fastmcp.exceptions import ToolError
+    from mcp.types import CallToolResult, TextContent
+
+    class RefusingServer(base):
+        def _setup_handlers(self) -> None:
+            super()._setup_handlers()
+            self._mcp_server.call_tool(validate_input=False)(self.answer_tool)
+
+        async def answer_tool(self, name, arguments):
+            """The protocol's tool call: :meth:`call_tool`, a tool error answered as an error result."""
+            try:
+                return await self.call_tool(name, arguments)
+            except ToolError as error:
+                content = [TextContent(type="text", text=str(error))]
+                if structured:
+                    cause = error.__cause__
+                    if cause is None:       # the SDK's own refusal: the only one it raises without a cause
+                        cause = refused(ProtoUserError(str(error)), "tool.unknown")
+                    content.append(TextContent(type="text", text=_refusal_text(cause)))
+                return CallToolResult(content=content, isError=True)
+    return RefusingServer
+
+
+def _usage_recorder(usage_log: str | None, log_trees: bool = False, structured: bool = False):
     """A decorator for the tool functions: with ``usage_log`` each call appends one JSON line
     ``{"tool", "request_bytes", "response_bytes"}`` to that file (the UTF-8 bytes of the JSON arguments and of the
-    answer, or of the error message when the tool fails); without it the function is returned as it is.  With
+    answer, or of the error message when the tool fails, with the refusal's shape when ``structured``, as the agent
+    receives it: :func:`_refusing`); without it the function is returned as it is.  With
     ``log_trees`` (opt-in: a tree may hold constants a user typed) a ``query`` line also holds ``tree`` (the tree the
     agent sent, as it sent it), ``trust`` (the trust its answer stated, D96) and ``version`` (``{"number", "ref"}``
     of the version its answer read), both ``None`` for a refusal and the trust for diagnostics instead of rows or in
@@ -237,7 +279,7 @@ def _usage_recorder(usage_log: str | None, log_trees: bool = False):
                 answer = function(**arguments)
                 return answer
             except Exception as error:
-                answer = str(error)
+                answer = str(error) + (_refusal_text(error) if structured else "")
                 raise
             finally:
                 line = {"tool": function.__name__, "request_bytes": len(_dump(arguments).encode("utf-8")),
@@ -284,16 +326,18 @@ def build_server(db, *, raw: bool = False, checked: bool = False, usage_log: str
     from mcp.server.fastmcp import FastMCP
 
     if type(max_open_proposals) is not int or max_open_proposals < 1:
-        raise ValueError(f"max_open_proposals is a positive int, not {max_open_proposals!r}")
+        raise refused(ValueError(f"max_open_proposals is a positive int, not {max_open_proposals!r}"),
+                      "argument.invalid")
 
-    recorded = _usage_recorder(usage_log, log_trees)
+    recorded = _usage_recorder(usage_log, log_trees, structured=not baseline)
     # Raw mode reads the stored structure without the modules' code, so it has no registry to follow.
     follow = (lambda call: call()) if raw else functools.partial(_following, db)
 
     # The same name, instructions and tool descriptions in every mode: the agent experiment's control arm is
     # told nothing about its arm (Task 12A ruling).
-    server = FastMCP("proto_db", instructions=_BASELINE_INSTRUCTIONS if baseline else
-                    _READ_ONLY_INSTRUCTIONS if read_only else _INSTRUCTIONS, log_level="WARNING")
+    server = _refusing(FastMCP, structured=not baseline)(
+        "proto_db", instructions=_BASELINE_INSTRUCTIONS if baseline else
+        _READ_ONLY_INSTRUCTIONS if read_only else _INSTRUCTIONS, log_level="WARNING")
 
     @server.tool(name="list_entities", description="Where to start: the entity types of the database, with label "
                  "and meaning, and per type the names of the cells holding its entities (a query starts at "

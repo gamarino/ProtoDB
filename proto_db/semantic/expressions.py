@@ -54,6 +54,7 @@ from ..collections.lists import List
 from ..collections.sets import Set
 from ..core.dbobject import DBObject
 from ..errors import ProtoNotSupportedError, ProtoUserError, ProtoValidationError
+from ..refusals import refused
 from ..indexing.keyspec import _step as _stored_step
 from ..query.expressions import And, Expression, Not, Or
 from ..query.terms import MIRRORED, Term, compare
@@ -354,6 +355,7 @@ def check_kinds(op: str, left, right) -> None:
         error = ProtoValidationError(
             f"Operator {op!r} compares a {_RANK_NAMES[lrank]} with a {_RANK_NAMES[rrank]}: values of different kinds "
             f"are never equal or ordered, so an agent query refuses the comparison instead of answering it as false")
+        refused(error, "query.wrong_kind")
         error.semantic_plain = True
         raise error
 

@@ -85,6 +85,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..errors import ProtoDBError, ProtoValidationError
+from ..refusals import refused
 from .compose import values_enforced
 from .entities import many_step_refusal, single_end
 
@@ -484,6 +485,11 @@ _PARTS = {"where": "the query's 'where'", "aggregate": "the query's aggregate", 
           "order_by": "the query's 'order_by'"}
 
 
+#: The refusal code (D113) of an error finding of :func:`before_reading`, by the finding's code.
+_REFUSAL_CODES = {"wrong_kind": "query.wrong_kind", "undeclared_value": "query.undeclared_value",
+                  "many_step": "query.many_step"}
+
+
 def refuse_before_reading(session, tree: Mapping, keep=None) -> list[dict]:
     """Refuse (``ProtoValidationError``) the query ``tree`` when :func:`before_reading` finds an error (with ``keep``,
     the first one ``keep(finding)`` accepts): one behaviour for every query over the catalog, decided by the catalog
@@ -503,6 +509,8 @@ def refuse_before_reading(session, tree: Mapping, keep=None) -> list[dict]:
             error = ProtoValidationError(f"{_PARTS.get(part, f'the query part {part!r}')} at {found['path']}: "
                                          f"{found['repair']}")
             error.semantic_plain = True
+            refused(error, _REFUSAL_CODES.get(found["code"], "query.invalid"),
+                    field=found["element"].rpartition(".")[2] if found.get("element") else None)
             raise error
         warnings.append(found)
     return warnings

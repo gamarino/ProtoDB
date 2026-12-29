@@ -287,6 +287,22 @@ def test_a_migration_whose_conversion_fails_is_not_accepted(db, items):
     assert sorted(semantic(tr).get(h).qty for h in items) == [3, 5]
 
 
+def test_a_failing_conversion_is_refused_with_a_code_the_failing_records_and_a_hint(db, items):
+    """The refusal an agent (or a person's tool) acts on (D113): a stable code, the migration, the failing records
+    and the hint that names migrations.dry_run."""
+    from proto_db.agent.operations import refusal
+    sid = _retyped_to_text(db, ["attr", "qty"])
+    with pytest.raises(ProtoValidationError) as refused:
+        db.run(lambda tr: semantic(tr).accept(sid), attribution=ann)
+    shape = refusal(refused.value)
+    assert shape["code"] == "migration.conversion_failed" and shape["rule"] == sid
+    assert shape["field"] == "acme.inv.Item.qty" and shape["retry"] == "after_change"
+    assert sorted(shape["values"]["failing"]) == sorted(h.name for h in items)
+    assert shape["values"]["failed"] == 2 and shape["values"]["records"] == 2
+    assert "migrations.dry_run" in shape["hint"]
+    assert "cannot be accepted" in shape["message"]                 # the prose stays beside the structure
+
+
 def test_a_migration_whose_conversion_converts_every_record_is_accepted(db, items):
     """The same change of type with a conversion that gives text for every record is accepted and reads converted."""
     sid = _retyped_to_text(db, ["const", "many"])

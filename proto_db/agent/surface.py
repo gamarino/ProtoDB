@@ -29,7 +29,8 @@ from collections.abc import Mapping
 from ..catalog.atoms import Entity, Relationship
 from ..errors import ProtoUnexpectedError
 
-__all__ = ["SCOPED", "MODEL", "REFUSED", "CLASSES", "TOOLS", "REFUSAL", "Unscoped", "POLICY", "served", "arguments",
+__all__ = ["SCOPED", "MODEL", "REFUSED", "CLASSES", "TOOLS", "REFUSAL", "Unscoped", "POLICY", "served",
+           "served_refusal", "arguments",
            "unclassified_fields", "unclassified_arguments", "unclassified_tools"]
 
 SCOPED, MODEL, REFUSED = "scoped", "model", "refused"
@@ -147,6 +148,17 @@ def served(tool: str, answer, policy: Unscoped | None = None):
     if out:
         raise ProtoUnexpectedError(f"The answer of {tool} has fields the agent surface does not classify: {out}; "
                                    f"classify them in proto_db.agent.surface.TOOLS before they reach an agent")
+    return shown
+
+
+def served_refusal(shape: Mapping, policy: Unscoped | None = None) -> dict:
+    """The refusal ``shape`` (D113) as ``policy`` serves it, field by field through :data:`REFUSAL`; a field it does
+    not classify is ``ProtoUnexpectedError``."""
+    policy = POLICY if policy is None else policy
+    out: list = []
+    shown = _walk(REFUSAL, shape, "", out, lambda path, cls, value: policy.serve("refusal", path, cls, value))
+    if out:
+        raise ProtoUnexpectedError(f"A refusal has fields the agent surface does not classify: {out}")
     return shown
 
 

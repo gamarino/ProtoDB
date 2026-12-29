@@ -105,6 +105,7 @@ from typing import NamedTuple
 from ..catalog.atoms import LEGACY_CARDINALITIES, MIGRATION_OPS, MIGRATION_STATES
 from ..catalog.model import VALUE_KINDS, cardinality_bounds
 from ..errors import ProtoNotSupportedError, ProtoValidationError
+from ..refusals import refused
 from ..purity import check_not_holding_root
 from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, canonical
 from .descriptors import VALUE_TYPES
@@ -250,11 +251,11 @@ def value_type_refusal(type_name: str, element: Mapping, value, where: str, cell
     name, declared = element["name"], element["value_type"]
     given = repr(kind) if kind is not None else f"a {type(value).__name__} (no value kind of the model)"
     withheld = element.get("sensitivity") in _WITHHELD
-    return ProtoConstraintError(
+    return refused(ProtoConstraintError(
         f"{where}: a value of the kind {given} is not a value of the kind {declared!r} that {type_name}.{name} "
         f"declares; its value type is enforced (the structural rule {type_name}.{name}.value_type)",
         constraint=f"{type_name}.{name}.value_type", meaning=f"Every {name} of a {type_name} is a {declared}",
-        entity=cell, values={} if withheld else {name: value})
+        entity=cell, values={} if withheld else {name: value}), "rule.value_type", field=name)
 
 
 #: The lossless widenings a write of an enforced value type accepts (Task 22e, controller ruling): an ``int`` into a
@@ -853,10 +854,11 @@ def check_installed(transaction, model: Mapping, touched: Mapping, reader=None) 
             if getattr(type(record), "__type_name__", None) not in kinds or _holds(element, record):
                 continue
             rule = "cardinality" if "target" in element else "required"
-            raise ProtoConstraintError(
+            raise refused(ProtoConstraintError(
                 f"The {type(record).__type_name__} {handle.name} does not satisfy {what}, which this transaction's "
                 f"install adds to {type_name!r}", constraint=f"{type_name}.{element['name']}.{rule}",
-                meaning=f"Every {type_name} satisfies {what}", entity=handle.name, values={element["name"]: MISSING})
+                meaning=f"Every {type_name} satisfies {what}", entity=handle.name, values={element["name"]: MISSING}),
+                "rule.cardinality" if rule == "cardinality" else "rule.required", field=element["name"])
     for type_name, element in _added_value_types(stored, model):
         kinds = subtypes(model, type_name) | {type_name}
         for handle, record in touched.items():
@@ -2119,10 +2121,11 @@ def _check_members(model: Mapping, name: str, subject: str, touched: Mapping, re
                                                                 reader=reader) is True:
                 continue
             owner = type(record).__type_name__
-            raise ProtoConstraintError(
+            raise refused(ProtoConstraintError(
                 f"The {owner} {handle.name} holds a {field['name']} that is not a value of {name!r} {values}, which "
                 f"this transaction enforces", constraint=f"{owner}.{field['name']}.enumeration",
-                meaning=f"A value of {name}", entity=handle.name, values={field["name"]: getattr(record, field["name"], None)})
+                meaning=f"A value of {name}", entity=handle.name, values={field["name"]: getattr(record, field["name"], None)}),
+                "rule.values", field=field["name"])
 
 
 def check_tightened(session, touched: Mapping) -> None:
@@ -2164,10 +2167,11 @@ def check_tightened(session, touched: Mapping) -> None:
                         continue            # the commit's key check counts the atoms this transaction adds
                     if record_type == type_name:
                         key = "abstract" if change.get("abstract") else "complete"
-                        raise ProtoConstraintError(
+                        raise refused(ProtoConstraintError(
                             f"The {record_type} {handle.name} is of the type itself, which this transaction made "
                             f"{key}", constraint=f"{type_name}.{key}",
-                            meaning=f"Every {type_name} is of one of its subtypes", entity=handle.name, values={})
+                            meaning=f"Every {type_name} is of one of its subtypes", entity=handle.name, values={}),
+                            "rule.violated")
                 elif change.get("value_type_enforced") and not item["value"]["from"].get("value_type_enforced"):
                     value = _stored_value(change, record)
                     if not accepts_value(change, value):
@@ -2176,19 +2180,20 @@ def check_tightened(session, touched: Mapping) -> None:
                 elif "target" in change:
                     held = evaluate(_bound_tree(name, change["cardinality"]), record, reader=operations.reader)
                     if held is not True:
-                        raise ProtoConstraintError(
+                        raise refused(ProtoConstraintError(
                             f"The {record_type} {handle.name} has a number of {name} outside the bound "
                             f"{change['cardinality']} this transaction states",
                             constraint=f"{type_name}.{name}.cardinality",
                             meaning=f"Every {type_name} has {change['cardinality']} {name}", entity=handle.name,
-                            values={name: evaluate(["count", name], record, reader=operations.reader)})
+                            values={name: evaluate(["count", name], record, reader=operations.reader)}),
+                            "rule.cardinality", field=name)
                 elif "required" in change:
                     held = evaluate(_required_tree(name), record, reader=operations.reader)
                     if held is not True:
-                        raise ProtoConstraintError(
+                        raise refused(ProtoConstraintError(
                             f"The {record_type} {handle.name} has no {name}, which this transaction made required",
                             constraint=f"{item['subject']}.required", meaning=f"Every {type_name} has a {name}",
-                            entity=handle.name, values={name: MISSING})
+                            entity=handle.name, values={name: MISSING}), "rule.required", field=name)
                 # a rule made structural is checked with every rule the transaction makes stricter (check_reaudited)
 
 
@@ -2361,13 +2366,16 @@ def audit_transaction(session) -> list:
         item, failures, checked = conversion_refusal
         count = len(failures)
         sample = ", ".join(cell for cell, _ in failures[:5]) + (", ..." if count > 5 else "")
-        raise ProtoValidationError(
+        raise refused(ProtoValidationError(
             f"The {item['value']['op']!r} migration of {item['subject']!r} cannot be accepted: its conversion fails on "
             f"{count} of the {checked} stored record(s) of its type at version {snapshot.version} ({sample}); the "
             f"first fails with: {failures[0][1]}.  An accepted migration is never retracted, and every read of a "
             f"record whose conversion fails is refused, so a conversion is accepted only when it converts every stored "
             f"record.  Declare the migration again with a conversion that handles them (migrations.dry_run lists "
-            f"each failure), or first give those records values the conversion accepts")
+            f"each failure), or first give those records values the conversion accepts"),
+            "migration.conversion_failed", rule=item.get("supersedes") or item["id"], field=item["subject"],
+            values={"failing": [cell for cell, _ in failures], "failed": count, "records": checked,
+                    "version": snapshot.version})
     if typed_refusal is not None and refusal is None:
         type_name, element, violators = typed_refusal
         count = len(violators)

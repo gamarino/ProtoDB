@@ -399,6 +399,15 @@ def test_the_agent_query_warns_or_refuses_as_a_program_does(db, cells, erp_db):
     assert "diagnostics" not in operations.query(db, _orders_where(cells, "closed"), baseline=True)
 
 
+def test_a_comparison_that_can_never_match_is_refused_with_its_code(erp_db):
+    """The refusal names its code, the field and a hint that points at the declared values (D113)."""
+    with pytest.raises(ProtoValidationError) as refused:
+        operations.query(erp_db, _erp_orders_where("Z"))
+    shape = operations.refusal(refused.value)
+    assert shape["code"] == "query.undeclared_value" and shape["field"] == "state"
+    assert "describe lists" in shape["hint"] and shape["retry"] == "after_change"
+
+
 def test_check_query_says_the_same(db, cells, erp_db):
     described = operations.check_query(db, _orders_where(cells, "closed"))
     assert described["ok"] is True and [d["severity"] for d in described["diagnostics"]] == ["warning"]

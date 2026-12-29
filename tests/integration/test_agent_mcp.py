@@ -257,7 +257,9 @@ async def _calls_around_an_install(path: str, install, *extra: str) -> list:
                          ("query", {"tree": {"from": ["extent", "acme.sales.Order"], "aggregate": ["count"]}}),
                          ("propose", {"statement": _NOTE})):
                 answers.append(await session.call_tool(*call))
-    return [("ERROR " if answer.isError else "") + answer.content[0].text for answer in answers]
+    return [("ERROR " if answer.isError else "") + answer.content[0].text
+            + ("".join(f"\nREFUSAL {block.text}" for block in answer.content[1:]) if answer.isError else "")
+            for answer in answers]
 
 
 def _space_with_orders(tmp_path) -> str:
@@ -302,6 +304,8 @@ def test_a_live_server_that_cannot_load_a_new_module_tells_the_agent_what_to_do(
     for answer in (described, counted, after):
         assert answer.startswith("ERROR") and "operator" in answer and "acme_delivery" in answer, answer
         assert "reload_registry" not in answer, answer
+        refusal = json.loads(answer.partition("\nREFUSAL ")[2])      # D113: the shape beside the text
+        assert refusal["code"] == "server.modules_unavailable" and refusal["retry"] == "later"
 
 
 # -- Task 22i: history, describe as of a version (D95) ----------------------------------------------------------------

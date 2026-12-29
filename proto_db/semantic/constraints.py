@@ -87,6 +87,7 @@ from decimal import Decimal
 from ..collections.lists import List
 from ..collections.sets import Set
 from ..errors import ProtoConstraintError, ProtoDBError, ProtoNotSupportedError, ProtoValidationError
+from ..refusals import refused
 from ..catalog.model import cardinality_bounds
 from ..indexing.keyspec import _step as _stored_step
 from ..values import MISSING, NO_VALUE, UNKNOWN, MutableObject, exact_token, is_atom
@@ -158,10 +159,11 @@ def check_period(model: Mapping, type_name: str, cell: str | None, record, reade
     meaning = (f"Every {type_name} holds from its {names[0]}, which has a value, until before its {names[1]}, which "
                f"is later or absent (an open period)")
     if _absent(start):
-        raise ProtoConstraintError(
+        raise refused(ProtoConstraintError(
             f"The {_short(type_name)} {_key_text(model, record, cell, reader, 0)} has no {names[0]}: a record with a period "
             f"says when it starts holding; give its {names[0]}",
-            constraint=f"{type_name}.validity", meaning=meaning, entity=cell, values={names[0]: MISSING})
+            constraint=f"{type_name}.validity", meaning=meaning, entity=cell, values={names[0]: MISSING}),
+            "rule.validity", field=names[0])
     if _absent(end):
         return
     try:
@@ -169,11 +171,12 @@ def check_period(model: Mapping, type_name: str, cell: str | None, record, reade
     except TypeError:
         later = False
     if not later:
-        raise ProtoConstraintError(
+        raise refused(ProtoConstraintError(
             f"The {_short(type_name)} {_key_text(model, record, cell, reader, 0)} has a period whose {names[1]} "
             f"({_text_value(end)}) is not later than its {names[0]} ({_text_value(start)}); a period ends later than "
             f"it starts: give a later {names[1]}, or leave it out while the record holds",
-            constraint=f"{type_name}.validity", meaning=meaning, entity=cell, values={names[0]: start, names[1]: end})
+            constraint=f"{type_name}.validity", meaning=meaning, entity=cell, values={names[0]: start, names[1]: end}),
+            "rule.validity", field=names[1])
 
 
 def _text_value(value) -> str:
@@ -272,10 +275,10 @@ def _check_cardinality(model, type_name: str, entity: Mapping, handle, record, r
         if holds:
             continue
         key = _key_text(model, record, handle.name, reader, 0)
-        raise ProtoConstraintError(
+        raise refused(ProtoConstraintError(
             f"The {_short(type_name)} {key} has no {name} (cardinality {cardinality})",
             constraint=f"{type_name}.{name}.cardinality", meaning=f"Every {type_name} has {what} {name}",
-            entity=handle.name, values={name: MISSING})
+            entity=handle.name, values={name: MISSING}), "rule.cardinality", field=name)
 
 
 def keyed_ends(model: Mapping, type_name: str) -> list:
@@ -501,19 +504,19 @@ def _key_violation(model: Mapping, relationship: str, key: list, cell: str, reco
         values[now] = value if target is None else target
     if period:
         bounds = entity["validity"]
-        return ProtoConstraintError(
+        return refused(ProtoConstraintError(
             f"The {shown} {_key_text(model, record, cell, reader, 0)} holds {count} {relationship} with one value of "
             f"the key ({parts}) whose periods overlap; the key of {relationship} is unique at every instant among the "
             f"atoms one {current[0]} holds: end the earlier period where the new one starts (supersede, or update its "
             f"{bounds['end']})",
             constraint=f"{relationship}.key",
             meaning=f"Each {relationship} is unique by ({parts}) within its {current[0]} at every instant of its period",
-            entity=cell, values=values)
-    return ProtoConstraintError(
+            entity=cell, values=values), "rule.key")
+    return refused(ProtoConstraintError(
         f"The {shown} {_key_text(model, record, cell, reader, 0)} holds {count} {relationship} with one value of the "
         f"key ({parts}); the key of {relationship} is unique among the atoms one {current[0]} holds",
         constraint=f"{relationship}.key", meaning=f"Each {relationship} is unique by ({parts}) within its {current[0]}",
-        entity=cell, values=values)
+        entity=cell, values=values), "rule.key")
 
 
 def _check_bound(model, type_name: str, name: str, cardinality: str, handle, record, value, reader) -> None:
@@ -526,11 +529,11 @@ def _check_bound(model, type_name: str, name: str, cardinality: str, handle, rec
         return
     key = _key_text(model, record, handle.name, reader, 0)
     allowed = f"from {lower} to {upper}" if upper is not None else f"at least {lower}"
-    raise ProtoConstraintError(
+    raise refused(ProtoConstraintError(
         f"The {_short(type_name)} {key} has {count} {name}; {type_name}.{name} holds {allowed} (cardinality "
         f"{cardinality})",
         constraint=f"{type_name}.{name}.cardinality", meaning=f"Every {type_name} has {allowed} {name}",
-        entity=handle.name, values={name: count})
+        entity=handle.name, values={name: count}), "rule.cardinality", field=name)
 
 
 def _check_invariants(model, type_name: str, entity: Mapping, handle, record, old, all_changed: bool,
@@ -626,10 +629,10 @@ def requires_error(model: Mapping, type_name: str, intent: Mapping, cell: str, r
     constraint = f"{type_name}.{intent['name']}.requires"
     meaning = intent.get("meaning")
     values = _values(intent["requires"]["ast"], record, reader)
-    return ProtoConstraintError(
+    return refused(ProtoConstraintError(
         f"The intent {intent['name']!r} does not apply to {cell!r}: {constraint} is false on its current version"
         + (f" ({meaning})" if meaning else ""),
-        constraint=constraint, meaning=meaning, entity=cell, values=values)
+        constraint=constraint, meaning=meaning, entity=cell, values=values), "rule.requires", field=intent["name"])
 
 
 # -- what an invariant reads ----------------------------------------------------------------------------------
@@ -923,8 +926,9 @@ def _violation(model: Mapping, type_name: str, constraint: Mapping, cell: str, r
         if field in names:
             return _text(model, evaluate(["attr", field], record, reader=reader), field, reader)
         return None
-    return ProtoConstraintError(_render(text, lookup), constraint=constraint["name"],
-                                meaning=constraint.get("meaning"), entity=cell, values=values)
+    return refused(ProtoConstraintError(_render(text, lookup), constraint=constraint["name"],
+                                meaning=constraint.get("meaning"), entity=cell, values=values),
+                   "rule.invariant", hint=constraint.get("hint"))
 
 
 def _render(text: str, lookup) -> str:
