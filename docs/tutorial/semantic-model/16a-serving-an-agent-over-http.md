@@ -125,15 +125,16 @@ print(call("whoami", south.split(":")[0] + ":a-guess"))
 Output:
 
 ```text
-['check_answerable', 'describe', 'history', 'list_entities', 'query', 'verified_queries', 'whoami']
+['check_answerable', 'describe', 'history', 'intent_requests', 'intents', 'list_entities', 'query', 'verified_queries', 'whoami']
 public-reader ['North']
 south-analyst ['South']
 {'refused': 'scope.unauthenticated'}
 ```
 
-There is no `propose`: a read-only server does not offer it. One server answers both principals, each call inside
-its own slice. A wrong secret is refused. It is not read as the anonymous principal, so a guess never falls back
-to a reader.
+There is no `propose` and no `apply_intent`: a read-only server does not offer the tools that write. It does offer
+`intents` and `intent_requests`, which only read (chapter 17 shows them). One server answers both principals, each
+call inside its own slice. A wrong secret is refused. It is not read as the anonymous principal, so a guess never
+falls back to a reader.
 
 The ten questions of `docs/demo/questions.md` are asked this way. Here is the first, as anonymous: North's widget
 price valid on 15 March 2026. The anonymous principal reads North's price list only, so the query needs no company.

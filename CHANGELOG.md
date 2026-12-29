@@ -148,6 +148,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     686/702, cell 2,513/2,460 then 2,520/2,444, semantic 5,398/5,299 then 5,274/5,130; files root 1,086/1,084 then
     1,017/1,000, cell 3,036/3,051 then 2,883/2,897, semantic 5,873/5,786 then 5,777/5,750. Every difference is
     within the run-to-run noise.
+- Agents act through intents (decisions D138 to D142; agent-ready system of record, step 2, W4; tutorial chapter 17).
+  - `@intent(..., agent=...)` declares what an agent may do with an intent: `"never"` (the default), `"propose"` (an
+    agent records a request a person decides) or `"allowed"` (an agent whose roles open it applies it). Catalogued as
+    the Intent record's `agent` (format 9, feature `agent_ready`, conformance vector step 29), omitted at `never`, so
+    a catalog whose intents state no mode is written byte for byte as before; a free field of the module fold.
+  - `proto.Role` lists the intents it opens (`intents`, as `Type.intent`; `scopes.create_role(..., intents=...)`), and
+    `whoami` shows them. A session opened with a principal applies them through `invoke`: the target must be a record
+    it reads, the type must declare the intent, a role must open it, a principal of kind `agent` may apply only an
+    `allowed` intent, the arguments may name only records it reads, and the `requires` must hold as it reads the
+    target. A missing target, one out of scope and an intent no role opens are one refusal, `intent.unavailable`.
+    The intent then runs with every record in view, so its aggregates and every rule its commit checks read all the
+    data; a refusal raised while it runs is told by its code and hint, never by the values it read. Every other write
+    of a scoped session stays refused (`scope.read_only`).
+  - The agent interface gains `intents(entity)` (each intent of the type, its mode, whether the caller may apply it
+    now and the refusal it would meet), `apply_intent(entity, intent, arguments, dry_run=False, idempotency_key=None)`
+    (applied through `invoke` as the caller's principal, or a `proto.IntentRequest` recorded for a `propose` intent;
+    the answer names the version that holds the effect and its commit report) and `intent_requests()` (the caller's
+    own requests). The MCP server offers `intents` and `intent_requests` to a caller with a principal and
+    `apply_intent` only when it writes: a read-only server has none. All three are classified in the surface table.
+  - Requests: `proto_db.semantic.intents.accept_request` and `refuse_request` take a person; accepting applies the
+    intent under the person's roles, scope and attribution with its `requires` checked again. The decision is a
+    `proto.IntentDecision` in a cell named by the request, so a request is decided once and never rewritten;
+    `intents.requests` lists them.
+  - Idempotency keys: `apply_intent(..., idempotency_key=k)` records a `proto.IdempotencyKey` in the cell named by the
+    principal and the key, in the commit that applies the intent, with the first answer and the version that committed
+    it (`Transaction.stamp_version`). A retry answers the first answer (`replayed`) and applies nothing; two concurrent
+    retries, in one process or on two cluster nodes, conflict as any two creations of one cell and the loser reads the
+    first answer; a key reused for another call is refused (`intent.idempotency_mismatch`); a dry run reads a used key
+    and never records one. Keys are kept forever.
+  - New refusal codes: `intent.unavailable`, `intent.unknown`, `intent.reserved_to_people`, `intent.propose_only`,
+    `intent.arguments`, `intent.idempotency_mismatch`, `intent.principal_required`, `intent.request_unknown`,
+    `intent.request_closed`, `intent.person_required`, and `rule.promotion_refused` for a promotion its audit refuses
+    (it answered the fallback `validation.refused`). The prefix `intent.` is no longer reserved.
+  - The cost of `invoke` called directly (an unscoped session, in memory: the intent `confirm` of the demo's order,
+    the median of 2,000 calls, the best of five rounds), run four times each, interleaved with the code before the
+    change, in microseconds per call: before 414.8, 422.9, 422.1, 426.3; after 393.4, 418.6, 402.2, 412.8. The path
+    gained one test of the session's principal; every difference is within the run-to-run noise.
 
 ### Fixed
 

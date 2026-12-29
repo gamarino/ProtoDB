@@ -104,13 +104,13 @@ south = facts["keys"]["south-analyst"]
 print(call("whoami", south)["name"], [row["values"]["name"] for row in call("query", south, tree=units)["rows"]])
 print(call("whoami", south.split(":")[0] + ":a-guess"))
 _expect("""
-['check_answerable', 'describe', 'history', 'list_entities', 'query', 'verified_queries', 'whoami']
+['check_answerable', 'describe', 'history', 'intent_requests', 'intents', 'list_entities', 'query', 'verified_queries', 'whoami']
 public-reader ['North']
 south-analyst ['South']
 {'refused': 'scope.unauthenticated'}
 """)
 
-# -- 16a-serving-an-agent-over-http.md, line 141 ----------------------------------------
+# -- 16a-serving-an-agent-over-http.md, line 142 ----------------------------------------
 march = {"from": ["extent", "erp.PriceAgreement"], "valid_at": "2026-03-15",
          "where": ["==", ["attr", "product", "name"], ["const", "widget"]],
          "select": ["price", "valid_from"]}
@@ -119,7 +119,7 @@ _expect("""
 [('24.67', '2026-01-01')]
 """)
 
-# -- 16a-serving-an-agent-over-http.md, line 159 ----------------------------------------
+# -- 16a-serving-an-agent-over-http.md, line 160 ----------------------------------------
 import socket
 import threading
 import time
@@ -161,7 +161,7 @@ _expect("""
 ('public-reader', {'name': 'North', 'booked_sales': '1219.10'})
 """)
 
-# -- 16a-serving-an-agent-over-http.md, line 223 ----------------------------------------
+# -- 16a-serving-an-agent-over-http.md, line 224 ----------------------------------------
 from proto_db.agent import operations
 from proto_db.semantic.budget import evaluation_budget
 
@@ -180,7 +180,7 @@ the query's 'from': The call exceeded its evaluation budget of 3 records visited
 [{'count': 8}]
 """)
 
-# -- 16a-serving-an-agent-over-http.md, line 252 ----------------------------------------
+# -- 16a-serving-an-agent-over-http.md, line 253 ----------------------------------------
 tight = mcp_server.build_server(db, presented=True, read_only=True, anonymous=anonymous,
                                 budget_records=3, max_request_bytes=200, rate=3)
 server, saved = tight, server
@@ -196,7 +196,7 @@ public-reader
 {'refused': 'budget.rate_exceeded'}
 """)
 
-# -- 16a-serving-an-agent-over-http.md, line 282 ----------------------------------------
+# -- 16a-serving-an-agent-over-http.md, line 283 ----------------------------------------
 from proto_db.refusals import coded
 
 storage = space.storage
@@ -214,12 +214,12 @@ ProtoNotSupportedError store.read_only
 ProtoNotSupportedError store.read_only
 """)
 
-# -- 16a-serving-an-agent-over-http.md, line 307 ----------------------------------------
+# -- 16a-serving-an-agent-over-http.md, line 308 ----------------------------------------
 started["server"].should_exit = True
 thread.join()
 space.close()
 
-# -- 16a-serving-an-agent-over-http.md, line 339 ----------------------------------------
+# -- 16a-serving-an-agent-over-http.md, line 340 ----------------------------------------
 south_units = {"from": ["extent", "erp.BusinessUnit"], "where": ["==", ["attr", "code"], ["const", "SOUTH"]],
                "select": ["booked_sales"]}
 reopened = ObjectSpace(FileStorage(os.path.join(out, "space"), read_only=True), modules_mapping=build_demo.MAPPING)

@@ -351,6 +351,20 @@ storage, or an unscoped session, is trusted and sees everything.
              issue_credential, authenticate, rebuild_scope_index, keep_index, heal_index, reading_scope, in_scope,
              scope_active, markers, marker_name
 
+proto_db.semantic.intents
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Intents applied as a principal (W4, D138 to D141): what a role opens and the checks made before an intent runs, the
+requests a person accepts or refuses, and the idempotency keys. A session opened with a principal applies an intent
+with ``invoke``; the agent tools are :func:`proto_db.agent.operations.intents`,
+:func:`proto_db.agent.operations.apply_intent` and :func:`proto_db.agent.operations.intent_requests`. Tutorial:
+semantic model chapter 17.
+
+.. automodule:: proto_db.semantic.intents
+   :members: check_grant, check_arguments, unavailable, invoke_as, act, applicability, requests, request_of,
+             accept_request, refuse_request, record_request, key_cell, decision_cell, call_digest, read_key,
+             check_key, record_key
+
 proto_db.agent
 --------------
 

@@ -10,11 +10,16 @@ The next step lets an agent change business data, under three conditions:
 * it goes only through a declared intent it was granted;
 * the person who accepts a change of the model can see what that change would do before accepting it.
 
-This chapter covers the first condition, the one the other two build on: a
-[dry run of a write](glossary.md#dry-run-of-a-write). The intents an agent may apply will be added to this chapter
-when they exist. You will see a simple example (a deal over its cap), a realistic one (what only the commit can say),
-an agent's proposal tried first, and the edges where a dry run's answer is easy to misread. The page is
-self-contained: it builds its database from scratch.
+This chapter covers the three in two parts. The first is the one the others build on: a
+[dry run of a write](glossary.md#dry-run-of-a-write), which also answers the third condition, since the acceptance
+of a change of the model is a write like any other. You will see a simple example (a deal over its cap), a realistic
+one (what only the commit can say), an agent's proposal tried first, and the edges where a dry run's answer is easy
+to misread.
+
+The second part gives the agent its one write: the intents its roles open, each declaring whether an agent may apply
+it, only ask a person for it, or neither. You will see Ann's assistant change a deal's chance of winning, ask Ann to
+mark a deal won, retry a call without applying it twice, and learn nothing about the deals it does not read. The
+page is self-contained: it builds its database from scratch.
 
 ## The problem
 
@@ -207,7 +212,7 @@ print(answer.refusal["message"].split(";")[0])
 Output:
 
 ```text
-True validation.refused
+True rule.promotion_refused
 The rule 'erp.Opportunity.positive_amount' cannot be promoted: at version 5, 1 violator(s) and 0 exception(s) in force
 ```
 
@@ -312,6 +317,299 @@ False
 The transaction `fn` receives refuses to be committed, and a function that writes nothing would commit nothing (the
 answer's `result` is still what it read).
 
+## The second problem: an agent that may not write
+
+Ann wants her assistant to keep her pipeline current. When a customer goes quiet, it should lower the deal's chance of
+winning; when a deal is signed, it should mark it won. Chapter 16's assistant cannot do either:
+
+```python
+from proto_db.semantic import scopes
+
+db.run(lambda tr: tr.install_module("erp_actions"))
+
+def people(tr):
+    s = semantic(tr)
+    bob = s.create("erp.User", login="bob", name="Bob Ruiz")
+    bobs_deal = s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("5000"), owner=bob,
+                         contact=erp["pat"])
+    sales = scopes.create_role(s, "sales", ["erp.Opportunity", "erp.User", "erp.Person"],
+                               intents=["erp.Opportunity.reassess", "erp.Opportunity.win",
+                                        "erp.Opportunity.move_to"])
+    ann = scopes.create_principal(s, "ann", kind="person", roles=[sales], bindings={"owner": [erp["ann"]]})
+    assistant = scopes.create_principal(s, "ann-assistant", kind="agent", roles=[sales],
+                                        bindings={"owner": [erp["ann"]]}, answerable=ann)
+    return {"bob": bob, "bobs_deal": bobs_deal, "sales": sales, "ann_principal": ann, "assistant": assistant}
+
+erp.update(db.run(people, attribution={"agent": "loader"}))
+deal = erp["deals"][2]
+
+tr = db.new_transaction()
+try:
+    semantic(tr, principal=erp["assistant"]).update(deal, probability=Decimal("0.6"))
+except Exception as error:
+    print(type(error).__name__, operations.refusal(error)["code"])
+tr.abort()
+```
+
+Output:
+
+```text
+ProtoValidationError scope.read_only
+```
+
+A session opened with a principal reads only. The two ways around it are both wrong. An unscoped session would let
+the assistant write any field of any record, Bob's deals included, with nothing in the model saying which changes an
+agent may make. A proposal (chapter 15) changes the model, not the data: there is no statement for "deal 3 is
+won".
+
+**The idea, in plain words.** Let the model say which operations an agent may apply, the role say which agent may
+apply them, and the scope say on which records. Everything else stays refused.
+
+**Its name.** Intents applied as a principal: `apply_intent`, with each intent's
+[agent mode](glossary.md#agent-mode).
+
+## The idea, in plain words: intents an agent may apply
+
+An intent (chapter 4) is already the model's statement of how an entity should change: a name, a meaning, a
+precondition (`requires`) and code. Three things are added:
+
+* **The intent says what an agent may do with it**, with `@intent(..., agent=...)`: `"never"` (the default: only a
+  person or a trusted application applies it), `"propose"` (an agent asks, and a person decides) or `"allowed"` (an
+  agent applies it). The registry module `erp_actions` adds two intents to `erp.Opportunity`: `reassess(probability)`
+  is `allowed`, and `win()` is `propose`, since a won deal is closed for good. `move_to` states no mode, so it is
+  `never`.
+* **A role lists the intents it opens**, as `Type.intent` (`scopes.create_role(..., intents=[...])`). The role `sales`
+  above opens all three.
+* **The scope says on which records**: the assistant reads Ann's deals only, so it applies intents to Ann's deals only.
+
+The agent interface offers three operations (and the MCP server three tools of the same names):
+
+* `intents(entity)` lists the intents of the entity's type and, for each, whether the caller may apply it there now,
+  and the refusal it would meet if not;
+* `apply_intent(entity, intent, arguments, dry_run=False, idempotency_key=None)` applies it, or records a request for a
+  person when the intent is `propose`;
+* `intent_requests()` lists the caller's own requests and what was decided.
+
+Every check is made before the intent runs, in this order: the target is a record the caller reads, its type declares
+the intent, a role of the caller opens it, its mode lets an agent apply it, the arguments name only records the
+caller reads, and the intent's `requires` holds on the target. A target that does not exist, one out of the caller's
+slice and an intent no role opens get one refusal, `intent.unavailable`, so an answer never says that a record of
+another slice exists.
+
+Once authorized, the intent runs as the module wrote it, with every record in view: its effects, the maintained
+aggregates it moves and every rule the commit checks read all the data, whoever applies it. What reaches the caller
+stays in its slice. The commit is made as the caller's principal, as in chapter 16.
+
+## A simple example: Ann's assistant reassesses a deal
+
+The assistant first asks what it may do with deal 3:
+
+```python
+listed = operations.intents(db, deal.name, principal=erp["assistant"])
+for entry in listed["intents"]:
+    refusal = entry["refusal"]
+    print(entry["name"], entry["agent"], entry["applicable"], refusal and refusal["code"])
+```
+
+Output:
+
+```text
+move_to never False intent.reserved_to_people
+reassess allowed True None
+win propose False rule.requires
+```
+
+`reassess` applies. `win` is for a person to decide, and only on a deal at the stage `proposal`: its `requires` fails
+on deal 3, and the refusal says so before the assistant tries. `move_to` is never applied by an agent. The assistant
+applies `reassess`:
+
+```python
+answer = operations.apply_intent(db, deal.name, "reassess", {"probability": Decimal("0.6")},
+                                 principal=erp["assistant"], attribution={"agent": "ann-assistant"})
+print(answer["applied"], answer["intent"], answer["version"]["number"] == db.history()[0].version)
+entry = db.history()[0]
+print(entry.authenticated["principal"] == erp["assistant"].name,
+      entry.authenticated["answerable"] == erp["ann_principal"].name)
+tr = db.new_transaction()
+print(semantic(tr).get(deal).probability)
+tr.abort()
+```
+
+Output:
+
+```text
+True erp.Opportunity.reassess True
+True True
+0.6
+```
+
+The answer names the version that holds the change, and the history records who made it and who answers for it. Only
+the intent's effect was written: the assistant could not have set any other field, nor touched Bob's deal.
+
+## A realistic example: a deal won is a person's decision
+
+Ann moves deal 3 to the stage `proposal`. She is a person, so she applies `move_to` herself, through a session opened
+with her principal (a trusted application would do the same for her):
+
+```python
+db.run(lambda tr: semantic(tr, principal=erp["ann_principal"]).invoke(deal, "move_to", stage="proposal"))
+answer = operations.apply_intent(db, deal.name, "win", principal=erp["assistant"],
+                                 attribution={"agent": "ann-assistant"})
+print(answer["applied"], answer["requested"])
+request = answer["request"]["cell"]
+mine = operations.intent_requests(db, principal=erp["assistant"])["requests"]
+print([(item["intent"], item["status"]) for item in mine])
+tr = db.new_transaction()
+print(semantic(tr).get(deal).stage)
+tr.abort()
+```
+
+Output:
+
+```text
+False True
+[('erp.Opportunity.win', 'open')]
+proposal
+```
+
+The assistant asked; nothing changed. The request is a record of its own (an
+[intent request](glossary.md#intent-request)): the target, the intent, the arguments, who asked and with what
+attribution. Ann reviews her queue and accepts it. The intent is applied with the request's arguments, under her own
+roles and scope, as her own commit, and its `requires` is checked again, since the deal may have changed since the
+assistant asked:
+
+```python
+from proto_db.semantic import intents
+
+tr = db.new_transaction()
+print([(item["intent"], item["principal"] == erp["assistant"]) for item in intents.requests(tr, status="open")])
+tr.abort()
+
+won = db.run(lambda tr: intents.accept_request(tr, request, principal=erp["ann_principal"],
+                                               reason="signed today").stage)
+print(won, db.history()[0].authenticated["principal"] == erp["ann_principal"].name)
+decided = operations.intent_requests(db, principal=erp["assistant"])["requests"][0]
+print(decided["status"], decided["decided"]["reason"])
+```
+
+Output:
+
+```text
+[('erp.Opportunity.win', True)]
+won True
+accepted signed today
+```
+
+A request is decided once. The decision is a record beside the request, which is never rewritten, so a second
+decision is refused:
+
+```python
+try:
+    db.run(lambda tr: intents.refuse_request(tr, request, principal=erp["ann_principal"], reason="changed my mind"))
+except Exception as error:
+    print(operations.refusal(error)["code"])
+```
+
+Output:
+
+```text
+intent.request_closed
+```
+
+## Retrying without doing it twice
+
+The assistant's call times out. Did the change commit? Calling again would apply it twice, which for `reassess` is
+harmless and for many intents is not. An [idempotency key](glossary.md#idempotency-key) makes the retry safe: the
+first answer is recorded with the version that committed it, and a call with the same key answers it again and
+applies nothing.
+
+```python
+second = erp["deals"][1]
+before = db.history()[0].version
+first = operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.3")},
+                                principal=erp["assistant"], idempotency_key="ann-assistant/0042")
+again = operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.3")},
+                                principal=erp["assistant"], idempotency_key="ann-assistant/0042")
+print(first["replayed"], again["replayed"], again["version"] == first["version"],
+      db.history()[0].version - before)
+```
+
+Output:
+
+```text
+False True True 1
+```
+
+One commit, two identical answers. The key names one call: reused for another one, it is refused before anything
+runs. A dry run reads a key already used and answers its first answer, and never records a new one:
+
+```python
+try:
+    operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.9")},
+                            principal=erp["assistant"], idempotency_key="ann-assistant/0042")
+except Exception as error:
+    print(operations.refusal(error, db=db, principal=erp["assistant"])["code"])
+dry = operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.9")},
+                              principal=erp["assistant"], idempotency_key="ann-assistant/0043", dry_run=True)
+print(dry["dry_run"], dry["applied"], dry["refusal"])
+tr = db.new_transaction()
+print(intents.read_key(tr, erp["assistant"].name, "ann-assistant/0043"))
+tr.abort()
+```
+
+Output:
+
+```text
+intent.idempotency_mismatch
+True True None
+None
+```
+
+Two retries that arrive at the same time, even on two nodes of a cluster, collide: the key is a cell named by the
+principal and the key, both create it, and the second commit conflicts as any two writes of one cell do. Its retry
+finds the key and answers the first answer.
+
+## An edge example: what an agent learns about another slice
+
+Bob's deal exists, and the assistant does not read it. A deal that does not exist at all gets the same answer, word
+for word, from `intents` and from `apply_intent`, dry or not:
+
+```python
+missing = "erp.Opportunity#" + "0" * 32
+for target in (erp["bobs_deal"].name, missing):
+    try:
+        operations.apply_intent(db, target, "reassess", {"probability": Decimal("0.5")}, principal=erp["assistant"])
+    except Exception as error:
+        shape = operations.refusal(error, db=db, principal=erp["assistant"])
+        print(shape["code"], shape["message"].replace(target, "<deal>"))
+```
+
+Output:
+
+```text
+intent.unavailable No intent 'reassess' is open to this caller on the entity '<deal>': the entity does not exist, this caller does not read it, or its roles do not open the intent
+intent.unavailable No intent 'reassess' is open to this caller on the entity '<deal>': the entity does not exist, this caller does not read it, or its roles do not open the intent
+```
+
+The intent never ran, and nothing in the answer tells one case from the other. An argument that names a record of
+another slice reads as absent in the same way. When a rule refuses a write while the intent runs, with every record in
+view, the caller is told the rule's code and hint, never the values the rule read, which may come from records it
+does not read:
+
+```python
+try:
+    operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("1.5")}, principal=erp["assistant"])
+except Exception as error:
+    shape = operations.refusal(error, db=db, principal=erp["assistant"])
+    print(shape["code"], "|", shape["message"])
+```
+
+Output:
+
+```text
+rule.invariant | The intent 'reassess' was refused while it ran; what it read is not shown to this caller
+```
+
 ## What this does not do
 
 * **It is not a reservation.** The answer holds on the version it read. After another commit the real one may merge,
@@ -327,7 +625,25 @@ answer's `result` is still what it read).
   run too: the answer is that refusal. Writes by agents come with intents.
 * **A read-only server offers no `propose`**, dry or not (chapter 16a), although a dry run writes nothing.
 
-Decisions D134 to D137 in [the decision log](../../decisions.md) give the full rules.
+And of the intents an agent applies:
+
+* **It does not open any other write.** `create`, `update`, `link` and every other write of a session opened with a
+  principal stay refused (`scope.read_only`). An agent changes data only through an intent its roles open.
+* **It does not check the arguments in `intents`.** `intents` judges the target; an argument that names a record the
+  caller does not read is refused by `apply_intent` alone.
+* **It does not run the intent in the caller's slice.** The intent runs with every record in view, so that no rule is
+  checked over part of the data. The role is the grant: a module that opens an intent to agents answers for what its
+  code writes.
+* **It does not show what a rule read while the intent ran.** Such a refusal carries the rule's code and hint, not
+  its values, even when they come from the caller's own slice. The `requires`, checked before the intent runs and in
+  the caller's slice, keeps its values.
+* **It does not let an agent decide a request.** Accepting and refusing take a principal of kind `person`, in Python
+  (`intents.accept_request`, `intents.refuse_request`); the agent interface lists requests and never decides them.
+* **It does not close an intent with `agent="never"` in a later module.** `never` is the absence of a mode, so a later
+  module can open an intent or change its mode, and cannot close it again.
+* **It does not expire keys.** An idempotency key is kept forever, so a late retry still finds its answer.
+
+Decisions D134 to D142 in [the decision log](../../decisions.md) give the full rules.
 
 ## Exercises
 
@@ -337,6 +653,10 @@ Decisions D134 to D137 in [the decision log](../../decisions.md) give the full r
    may the agent retry?
 3. Dry-run a deal created without a number. Is it refused by the operation or by the commit, and does the answer say
    which field?
+4. Through `apply_intent`, the assistant tries `move_to` on deal 2. What is the code, and should it retry?
+5. Bob gets an assistant of his own, with the role `sales`, bound to Bob's deals. It uses the key
+   `ann-assistant/0042` on Bob's deal. Is it refused as a reused key?
+6. What does `intents` say about deal 3 now that it is won?
 
 ### Solutions
 
@@ -359,6 +679,22 @@ print(refusal["code"], refusal["retry"])
 answer = db.dry_run(lambda tr: semantic(tr).create("erp.Opportunity", title="no number", amount=Decimal("5"),
                                                    owner=erp["ann"], contact=erp["pat"]))
 print(answer.refusal["code"], answer.refusal["field"])
+
+try:
+    operations.apply_intent(db, second.name, "move_to", {"stage": "qualified"}, principal=erp["assistant"])
+except Exception as error:
+    refusal = operations.refusal(error, db=db, principal=erp["assistant"])
+    print(refusal["code"], refusal["retry"])
+
+bob_assistant = db.run(lambda tr: scopes.create_principal(semantic(tr), "bob-assistant", kind="agent",
+                                                          roles=[erp["sales"]], bindings={"owner": [erp["bob"]]}),
+                       attribution={"agent": "loader"})
+answer = operations.apply_intent(db, erp["bobs_deal"].name, "reassess", {"probability": Decimal("0.2")},
+                                 principal=bob_assistant, idempotency_key="ann-assistant/0042")
+print(answer["applied"], answer["replayed"])
+
+listed = operations.intents(db, deal.name, principal=erp["assistant"])["intents"]
+print([(entry["name"], entry["refusal"]["code"]) for entry in listed])
 ```
 
 Output:
@@ -367,6 +703,9 @@ Output:
 migration.conversion_failed proposed
 proposal.limit later
 rule.required number
+intent.reserved_to_people never
+True False
+[('move_to', 'intent.reserved_to_people'), ('reassess', 'rule.requires'), ('win', 'rule.requires')]
 ```
 
 1. It is refused with `migration.conversion_failed`, the audit of the conversion that the acceptance's commit runs
@@ -374,6 +713,10 @@ rule.required number
 2. `proposal.limit`, retry `later`: after a person accepts or withdraws one of the agent's open proposals.
 3. By the operation: `create` checks a required field at once, and the refusal names `number`. A dry run answers both
    kinds the same way.
+4. `intent.reserved_to_people`, retry `never`: `move_to` declares no mode, so no agent applies it, through any call.
+   The assistant tells Ann instead.
+5. No: a key is the principal's. Bob's assistant's key `ann-assistant/0042` is another key, so the call applies.
+6. None applies: `reassess` and `win` fail their `requires` (a won deal is closed), and `move_to` is for people.
 
 ## What to take away
 
@@ -387,5 +730,12 @@ rule.required number
 * An abort is not a dry run: the commit's checks never ran.
 * The agent's `propose` takes `dry_run=True`, and answers the refusal the real proposal would meet, inside the
   caller's slice.
+* An intent says what an agent may do with it: `never` (the default), `propose` or `allowed`. A role lists the
+  intents it opens; the scope says on which records.
+* `intents` says, before the agent tries, which intents apply and why the others do not; `apply_intent` applies one,
+  or records a request a person accepts or refuses, under their own authority, with its `requires` checked again.
+* A missing record, a record of another slice and an intent no role opens are one refusal. The intent itself runs
+  with every record in view, so every rule holds whoever applies it.
+* An idempotency key makes a retry safe: one commit, and the first answer for every retry, on any node.
 
 Next: back to the [index](README.md), or to the [glossary](glossary.md).

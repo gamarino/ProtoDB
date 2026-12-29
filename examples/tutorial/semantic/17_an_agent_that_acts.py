@@ -49,7 +49,7 @@ def _sample():
     _sys.stdout.kept.clear()
 
 
-# -- 17-an-agent-that-acts.md, line 27 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 32 ----------------------------------------
 from decimal import Decimal
 
 from proto_db import MemoryStorage, ObjectSpace
@@ -74,7 +74,7 @@ _expect("""
 3
 """)
 
-# -- 17-an-agent-that-acts.md, line 59 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 64 ----------------------------------------
 tr = db.new_transaction()
 s = semantic(tr)
 s.update(erp["deals"][0], amount=Decimal("60000"))
@@ -84,7 +84,7 @@ _expect("""
 60000 []
 """)
 
-# -- 17-an-agent-that-acts.md, line 118 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 123 ----------------------------------------
 answer = db.dry_run(lambda tr: semantic(tr).update(erp["deals"][0], amount=Decimal("60000")),
                     attribution={"agent": "ann-assistant"})
 print(answer.commits, answer.version, db.history()[0].version)
@@ -95,7 +95,7 @@ True 3 3
 erp.Opportunity.amount_cap 4 1 True
 """)
 
-# -- 17-an-agent-that-acts.md, line 136 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 141 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(erp["deals"][0], amount=Decimal("60000")),
        attribution={"agent": "ann-assistant"})
 tr = db.new_transaction()
@@ -105,7 +105,7 @@ _expect("""
 [('erp.Opportunity.amount_cap', 4)]
 """)
 
-# -- 17-an-agent-that-acts.md, line 153 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 158 ----------------------------------------
 def lower(tr):
     s = semantic(tr)
     s.update(erp["deals"][0], amount=Decimal("100"))
@@ -120,7 +120,7 @@ _expect("""
 71000
 """)
 
-# -- 17-an-agent-that-acts.md, line 177 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 182 ----------------------------------------
 def ownerless(tr):
     semantic(tr).create("erp.Opportunity", number=9, title="walk-in", amount=Decimal("900"), contact=erp["pat"])
 
@@ -132,7 +132,7 @@ True rule.cardinality owner after_change
 Give the role (in 'field') the number of targets its cardinality states; describe states it.
 """)
 
-# -- 17-an-agent-that-acts.md, line 196 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 201 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(erp["deals"][2], amount=Decimal("0")), attribution={"agent": "loader"})
 
 def promote(tr):
@@ -142,11 +142,11 @@ answer = db.dry_run(promote, attribution={"agent": "carla"})
 print(answer.refused, answer.refusal["code"])
 print(answer.refusal["message"].split(";")[0])
 _expect("""
-True validation.refused
+True rule.promotion_refused
 The rule 'erp.Opportunity.positive_amount' cannot be promoted: at version 5, 1 violator(s) and 0 exception(s) in force
 """)
 
-# -- 17-an-agent-that-acts.md, line 216 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 221 ----------------------------------------
 db.run(lambda tr: semantic(tr).update(erp["deals"][2], amount=Decimal("8000")), attribution={"agent": "loader"})
 answer = db.dry_run(promote, attribution={"agent": "carla"})
 audit = answer.audits["erp.Opportunity.positive_amount"]
@@ -155,7 +155,7 @@ _expect("""
 True audit 3 3 True
 """)
 
-# -- 17-an-agent-that-acts.md, line 231 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 236 ----------------------------------------
 tr = db.new_transaction()
 rule = next(c for c in semantic(tr).describe("erp.Opportunity")["constraints"] if c["name"] == "positive_amount")
 print(rule["level"], db.history()[0].version == answer.version)
@@ -164,7 +164,7 @@ _expect("""
 audited True
 """)
 
-# -- 17-an-agent-that-acts.md, line 250 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 255 ----------------------------------------
 from proto_db.agent import operations
 
 agent = {"agent": "ann-assistant", "on_behalf_of": "ann", "activity": "propose"}
@@ -180,7 +180,7 @@ True True None
 proposal.invalid after_change
 """)
 
-# -- 17-an-agent-that-acts.md, line 278 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 283 ----------------------------------------
 answer = db.dry_run(promote, attribution={"agent": "carla"})
 db.run(lambda tr: semantic(tr).update(erp["deals"][1], amount=Decimal("0")), attribution={"agent": "loader"})
 try:
@@ -191,7 +191,7 @@ _expect("""
 True at version 6 then refused at version 7
 """)
 
-# -- 17-an-agent-that-acts.md, line 296 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 301 ----------------------------------------
 def commits_itself(tr):
     semantic(tr).update(erp["deals"][0], title="renamed")
     tr.commit()
@@ -203,7 +203,163 @@ A dry run's transaction is never committed
 False
 """)
 
-# -- 17-an-agent-that-acts.md, line 343 ----------------------------------------
+# -- 17-an-agent-that-acts.md, line 325 ----------------------------------------
+from proto_db.semantic import scopes
+
+db.run(lambda tr: tr.install_module("erp_actions"))
+
+def people(tr):
+    s = semantic(tr)
+    bob = s.create("erp.User", login="bob", name="Bob Ruiz")
+    bobs_deal = s.create("erp.Opportunity", number=4, title="deal 4", amount=Decimal("5000"), owner=bob,
+                         contact=erp["pat"])
+    sales = scopes.create_role(s, "sales", ["erp.Opportunity", "erp.User", "erp.Person"],
+                               intents=["erp.Opportunity.reassess", "erp.Opportunity.win",
+                                        "erp.Opportunity.move_to"])
+    ann = scopes.create_principal(s, "ann", kind="person", roles=[sales], bindings={"owner": [erp["ann"]]})
+    assistant = scopes.create_principal(s, "ann-assistant", kind="agent", roles=[sales],
+                                        bindings={"owner": [erp["ann"]]}, answerable=ann)
+    return {"bob": bob, "bobs_deal": bobs_deal, "sales": sales, "ann_principal": ann, "assistant": assistant}
+
+erp.update(db.run(people, attribution={"agent": "loader"}))
+deal = erp["deals"][2]
+
+tr = db.new_transaction()
+try:
+    semantic(tr, principal=erp["assistant"]).update(deal, probability=Decimal("0.6"))
+except Exception as error:
+    print(type(error).__name__, operations.refusal(error)["code"])
+tr.abort()
+_expect("""
+ProtoValidationError scope.read_only
+""")
+
+# -- 17-an-agent-that-acts.md, line 407 ----------------------------------------
+listed = operations.intents(db, deal.name, principal=erp["assistant"])
+for entry in listed["intents"]:
+    refusal = entry["refusal"]
+    print(entry["name"], entry["agent"], entry["applicable"], refusal and refusal["code"])
+_expect("""
+move_to never False intent.reserved_to_people
+reassess allowed True None
+win propose False rule.requires
+""")
+
+# -- 17-an-agent-that-acts.md, line 426 ----------------------------------------
+answer = operations.apply_intent(db, deal.name, "reassess", {"probability": Decimal("0.6")},
+                                 principal=erp["assistant"], attribution={"agent": "ann-assistant"})
+print(answer["applied"], answer["intent"], answer["version"]["number"] == db.history()[0].version)
+entry = db.history()[0]
+print(entry.authenticated["principal"] == erp["assistant"].name,
+      entry.authenticated["answerable"] == erp["ann_principal"].name)
+tr = db.new_transaction()
+print(semantic(tr).get(deal).probability)
+tr.abort()
+_expect("""
+True erp.Opportunity.reassess True
+True True
+0.6
+""")
+
+# -- 17-an-agent-that-acts.md, line 454 ----------------------------------------
+db.run(lambda tr: semantic(tr, principal=erp["ann_principal"]).invoke(deal, "move_to", stage="proposal"))
+answer = operations.apply_intent(db, deal.name, "win", principal=erp["assistant"],
+                                 attribution={"agent": "ann-assistant"})
+print(answer["applied"], answer["requested"])
+request = answer["request"]["cell"]
+mine = operations.intent_requests(db, principal=erp["assistant"])["requests"]
+print([(item["intent"], item["status"]) for item in mine])
+tr = db.new_transaction()
+print(semantic(tr).get(deal).stage)
+tr.abort()
+_expect("""
+False True
+[('erp.Opportunity.win', 'open')]
+proposal
+""")
+
+# -- 17-an-agent-that-acts.md, line 481 ----------------------------------------
+from proto_db.semantic import intents
+
+tr = db.new_transaction()
+print([(item["intent"], item["principal"] == erp["assistant"]) for item in intents.requests(tr, status="open")])
+tr.abort()
+
+won = db.run(lambda tr: intents.accept_request(tr, request, principal=erp["ann_principal"],
+                                               reason="signed today").stage)
+print(won, db.history()[0].authenticated["principal"] == erp["ann_principal"].name)
+decided = operations.intent_requests(db, principal=erp["assistant"])["requests"][0]
+print(decided["status"], decided["decided"]["reason"])
+_expect("""
+[('erp.Opportunity.win', True)]
+won True
+accepted signed today
+""")
+
+# -- 17-an-agent-that-acts.md, line 506 ----------------------------------------
+try:
+    db.run(lambda tr: intents.refuse_request(tr, request, principal=erp["ann_principal"], reason="changed my mind"))
+except Exception as error:
+    print(operations.refusal(error)["code"])
+_expect("""
+intent.request_closed
+""")
+
+# -- 17-an-agent-that-acts.md, line 526 ----------------------------------------
+second = erp["deals"][1]
+before = db.history()[0].version
+first = operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.3")},
+                                principal=erp["assistant"], idempotency_key="ann-assistant/0042")
+again = operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.3")},
+                                principal=erp["assistant"], idempotency_key="ann-assistant/0042")
+print(first["replayed"], again["replayed"], again["version"] == first["version"],
+      db.history()[0].version - before)
+_expect("""
+False True True 1
+""")
+
+# -- 17-an-agent-that-acts.md, line 546 ----------------------------------------
+try:
+    operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.9")},
+                            principal=erp["assistant"], idempotency_key="ann-assistant/0042")
+except Exception as error:
+    print(operations.refusal(error, db=db, principal=erp["assistant"])["code"])
+dry = operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("0.9")},
+                              principal=erp["assistant"], idempotency_key="ann-assistant/0043", dry_run=True)
+print(dry["dry_run"], dry["applied"], dry["refusal"])
+tr = db.new_transaction()
+print(intents.read_key(tr, erp["assistant"].name, "ann-assistant/0043"))
+tr.abort()
+_expect("""
+intent.idempotency_mismatch
+True True None
+None
+""")
+
+# -- 17-an-agent-that-acts.md, line 577 ----------------------------------------
+missing = "erp.Opportunity#" + "0" * 32
+for target in (erp["bobs_deal"].name, missing):
+    try:
+        operations.apply_intent(db, target, "reassess", {"probability": Decimal("0.5")}, principal=erp["assistant"])
+    except Exception as error:
+        shape = operations.refusal(error, db=db, principal=erp["assistant"])
+        print(shape["code"], shape["message"].replace(target, "<deal>"))
+_expect("""
+intent.unavailable No intent 'reassess' is open to this caller on the entity '<deal>': the entity does not exist, this caller does not read it, or its roles do not open the intent
+intent.unavailable No intent 'reassess' is open to this caller on the entity '<deal>': the entity does not exist, this caller does not read it, or its roles do not open the intent
+""")
+
+# -- 17-an-agent-that-acts.md, line 599 ----------------------------------------
+try:
+    operations.apply_intent(db, second.name, "reassess", {"probability": Decimal("1.5")}, principal=erp["assistant"])
+except Exception as error:
+    shape = operations.refusal(error, db=db, principal=erp["assistant"])
+    print(shape["code"], "|", shape["message"])
+_expect("""
+rule.invariant | The intent 'reassess' was refused while it ran; what it read is not shown to this caller
+""")
+
+# -- 17-an-agent-that-acts.md, line 663 ----------------------------------------
 def retype(tr):
     return semantic(tr).declare_migration("change_type", "erp.Opportunity.amount", to={"value_type": "int"},
                                           conversion=["attr", "amount"])
@@ -222,10 +378,29 @@ print(refusal["code"], refusal["retry"])
 answer = db.dry_run(lambda tr: semantic(tr).create("erp.Opportunity", title="no number", amount=Decimal("5"),
                                                    owner=erp["ann"], contact=erp["pat"]))
 print(answer.refusal["code"], answer.refusal["field"])
+
+try:
+    operations.apply_intent(db, second.name, "move_to", {"stage": "qualified"}, principal=erp["assistant"])
+except Exception as error:
+    refusal = operations.refusal(error, db=db, principal=erp["assistant"])
+    print(refusal["code"], refusal["retry"])
+
+bob_assistant = db.run(lambda tr: scopes.create_principal(semantic(tr), "bob-assistant", kind="agent",
+                                                          roles=[erp["sales"]], bindings={"owner": [erp["bob"]]}),
+                       attribution={"agent": "loader"})
+answer = operations.apply_intent(db, erp["bobs_deal"].name, "reassess", {"probability": Decimal("0.2")},
+                                 principal=bob_assistant, idempotency_key="ann-assistant/0042")
+print(answer["applied"], answer["replayed"])
+
+listed = operations.intents(db, deal.name, principal=erp["assistant"])["intents"]
+print([(entry["name"], entry["refusal"]["code"]) for entry in listed])
 _expect("""
 migration.conversion_failed proposed
 proposal.limit later
 rule.required number
+intent.reserved_to_people never
+True False
+[('move_to', 'intent.reserved_to_people'), ('reassess', 'rule.requires'), ('win', 'rule.requires')]
 """)
 
 print("17_an_agent_that_acts: OK")

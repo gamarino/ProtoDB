@@ -42,7 +42,15 @@ The operations an AI agent calls through a tool server (`proto_db.agent.operatio
 `check_answerable`, `query`, `check_query`, `verified_queries` and one write, `propose`. It *withholds* personal and
 secret values. Taught in [1](01-declaring-a-model.md), [8](08-one-question-one-tree.md),
 [9](09-statements-and-attribution.md), [14](14-one-truth-many-consumers.md) and, behind the real *tool server*,
-[15](15-agent-over-the-model.md).
+[15](15-agent-over-the-model.md); for a caller with a *principal*, `intents`, `apply_intent` and `intent_requests`
+in [17](17-an-agent-that-acts.md).
+
+### agent mode
+What an agent may do with an *intent*, declared with `@intent(..., agent=...)`: `never` (the default: only a person or
+a trusted application applies it), `propose` (an agent records an *intent request* that a person accepts or refuses)
+or `allowed` (an agent whose roles open the intent applies it, through `apply_intent`). Catalogued as the intent
+record's `agent`, and listed by `intents` beside whether the intent applies now. Taught in
+[17](17-an-agent-that-acts.md).
 
 ### agent surface
 Everything an agent can reach through the *agent interface*: every tool, its arguments and every field of its
@@ -355,6 +363,13 @@ the model as an earlier version declared it. Taught in [15](15-agent-over-the-mo
 
 ## I
 
+### idempotency key
+A name the caller gives a call of `apply_intent` (`idempotency_key=`), so that retrying it never applies the intent
+twice: the first answer is recorded with the version that committed it (`proto.IdempotencyKey`, one cell per
+*principal* and key), a retry answers it again with `replayed` true, two concurrent calls conflict and the second
+reads the first answer, and the key reused for another call is refused. A *dry run of a write* reads a used key and
+never records one; keys are kept forever. Taught in [17](17-an-agent-that-acts.md).
+
 ### identified relationship
 A relationship declared `__identified__ = True`: each of its atoms lives in a cell of its own, so it is updated in
 place, read as of any version, carries notes and may be the target of another relationship's role. Taught in
@@ -367,7 +382,15 @@ install that would make stored data violate the model is refused by its *audit*.
 
 ### intent
 A method of the model with a meaning and a precondition (`requires`), invoked by name; the model's statement of
-how an entity should change. Taught in [4](04-validation-and-intents.md).
+how an entity should change. Taught in [4](04-validation-and-intents.md); applied by a *principal* whose roles open
+it, with its *agent mode*, in [17](17-an-agent-that-acts.md).
+
+### intent request
+The record (`proto.IntentRequest`) of an agent asking a person to apply an *intent* declared `propose`: the target, the
+intent, the arguments, who asked and with what *attribution*. A person accepts it (`intents.accept_request`: the
+intent is applied under the person's own roles, scope and attribution, its `requires` checked again) or refuses it
+with a reason; either decision is a record beside the request, which is never rewritten, and a request is decided
+once. Taught in [17](17-an-agent-that-acts.md).
 
 ### invariant
 An `Invariant`: a rule as an expression, in `__constraints__`. Structural (enforced at every write) by default;
@@ -476,7 +499,8 @@ What a transaction read, recorded so that its commit conflicts when a concurrent
 A person, an agent or a service that a session reads for: a `proto.Principal` of the system module `proto`, with
 its roles (`proto.Role`, each listing the types it may read; not a relationship's *Role*) and its bindings (per scope
 dimension, `company` or `owner`, the values it may read; not a role's *binding*). `semantic(tr, principal=...)`
-opens a read-only session that reads through its *scope declaration*. Taught in [16](16-who-may-see-what.md).
+opens a read-only session that reads through its *scope declaration*. Taught in [16](16-who-may-see-what.md); the
+intents a role opens, the one write of such a session, in [17](17-an-agent-that-acts.md).
 
 ### promote, promotion
 Making a model stricter over stored data (a field required, an operational rule structural, a bound narrower)
@@ -485,8 +509,8 @@ after an *audit* in the same transaction finds no violation; recorded as a `tigh
 [14](14-one-truth-many-consumers.md) (a rule over a defined concept).
 
 ### propose
-Writing a *statement* with status `proposed`; the only write an agent has through the agent interface. Taught in
-[9](09-statements-and-attribution.md).
+Writing a *statement* with status `proposed`; the one write of the model an agent has through the agent interface
+(its writes of data are intents, with their *agent mode*). Taught in [9](09-statements-and-attribution.md).
 
 ### provenance
 Which modules (or data modules) declared an element, listed with it by `describe`. With *attribution*, the answer to

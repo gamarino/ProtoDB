@@ -146,7 +146,9 @@ stated, and models that change without a rewrite.
 17. [An agent that acts](17-an-agent-that-acts.md): trying a write first, without effect: `db.dry_run(fn)` runs the
     write and everything its commit would check (the commit report, the audits of what it makes stricter, the
     principal) and stops before anything is saved; the answer as of the version it read; the agent's `propose` with
-    `dry_run=True`; why an abort is not a dry run, and what a dry run does not do.
+    `dry_run=True`; why an abort is not a dry run. Then the agent's one write: the intents its roles open, each with
+    its agent mode (`never`, `propose`, `allowed`), `intents` and `apply_intent`, a request a person accepts or
+    refuses, an idempotency key that makes a retry safe, and refusals that say nothing of another slice.
 
 ## Reading paths
 
@@ -157,7 +159,7 @@ stated, and models that change without a rewrite.
   top of 15, which points to the four sections that show the whole agent picture (the server, one round trip, the
   answer policy, the boundary); then 0 (with its comparison with semantic layers and knowledge graphs), 1, 1a, 2a,
   3, 8 (to the end of "Asking before answering"), 9, 10 (levels, reports, caveats), 14, 14a if your facts live in
-  another database, 15 and 15a; 16 and 16a to serve it to callers you do not know; 17 to let it try a write first.
+  another database, 15 and 15a; 16 and 16a to serve it to callers you do not know; 17 to let it try a write first, and act.
 * **A course:** every chapter in order; each ends with exercises and worked solutions.
 
 ## Reference
