@@ -370,7 +370,7 @@ chapter 16); a space that holds none of them is written as before.
 
 What an upgrade means. The rule is short: a format version only goes up, so back up before the first commit by
 a newer release. The details below matter only for a space an older release wrote. They are those of `2.0.0rc6`
-(released 2026-12-13); the code these chapters run, `2.0.0rc7.dev0`, writes what `2.0.0rc6` writes until a space
+(released 2026-12-13); `2.0.0rc7` (released 2026-12-30), the code these chapters run, writes what `2.0.0rc6` writes until a space
 holds a record of format 9.
 
 * **Opening an older space needs no migration.** A space whose root is version 2 to 6 (written by `2.0.0rc4` or
@@ -384,7 +384,7 @@ holds a record of format 9.
 * **Back up first.** Copy the closed space, restore the copy and verify it (below) before the first commit by a
   newer release, if you may need to go back.
 * **Several machines** running one space (chapter 10) speak a protocol whose version is 17 in `2.0.0rc6` and 18
-  in `2.0.0rc7.dev0`; machines of different protocols (`2.0.0rc5` speaks 16) do not exchange messages. There is
+  in `2.0.0rc7`; machines of different protocols (`2.0.0rc5` speaks 16) do not exchange messages. There is
   no rolling upgrade: stop every machine, upgrade them all, and start them again.
 * **protoBaseST**, the Smalltalk implementation of the format, says in its README that its 0.6.0 reads formats
   2 to 8 and writes as `2.0.0rc6` does without a semantic write (records of format 4 under roots of version 7),

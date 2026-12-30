@@ -3,7 +3,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/proto_db.svg)](https://pypi.org/project/proto_db/)
 [![Python Version](https://img.shields.io/pypi/pyversions/proto_db.svg)](https://pypi.org/project/proto_db/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Project Status](https://img.shields.io/badge/status-release_candidate_(2.0.0rc6)-orange.svg)](#status)
+[![Project Status](https://img.shields.io/badge/status-release_candidate_(2.0.0rc7)-orange.svg)](#status)
 
 `proto_db` is an embedded, transactional, object-oriented database for Python. It stores immutable,
 persistent collections with secondary indexes, runs queries through an index-aware planner, and
@@ -123,15 +123,17 @@ questions to ask, with their expected answers, are in [docs/demo/questions.md](d
 
 ### Status
 
-`2.0.0rc6` is the published release candidate of the 2.0 rebuild (design:
+`2.0.0rc7` is the published release candidate of the 2.0 rebuild (design:
 `docs/superpowers/specs/2026-11-01-protodb-v2-design.md`, decisions: `docs/decisions.md`). It brings the
 **semantic layer** onto the **precondition concurrency model** of 2.0.0rc5 (decision D73,
 `docs/source/concurrency-model.rst`): the evolving semantic model, relationships with identity, valid time and
-lineage, new types as data, and the agent interface (see [An evolving semantic model](#an-evolving-semantic-model));
-the CHANGELOG lists every change. Its new records use format 8 and cluster protocol 17: a space whose commits use
-them (attribution, statements, reports, migrations, enumerations), and every database where it installs a semantic
-module that declares a stored field, cannot be opened by 2.0.0rc5 or earlier, which refuse it with
-`ProtoNotSupportedError`; nodes of protocols 16 and 17 do not exchange messages. A checkout after a release reports a
+lineage, new types as data, and the agent interface (see [An evolving semantic model](#an-evolving-semantic-model)).
+2.0.0rc7 makes it an **agent-ready system of record**: scopes and principals, refusals an agent can act on, a
+read-only HTTP server, dry runs, intents agents may apply, and an impact report on every proposal; the CHANGELOG
+lists every change. A space that uses one of these features is written with format 9 (feature `agent_ready`) and
+cannot be opened by 2.0.0rc6 or earlier, which refuse it with `ProtoNotSupportedError`; a space that uses none of
+them is written as 2.0.0rc6 writes it. Cluster nodes of protocols 17 and 18 do not exchange messages.
+`FileStorage(path)` no longer creates a space: pass `create=True` to start one. A checkout after a release reports a
 `.dev0` version of the next one, so it never claims to be a published release. The 0.1 implementation has been
 removed; the API below is the 2.0 API. Everything this page lists is implemented and covered by the test suite, which
 runs on CPython 3.14t (free-threaded) and with the GIL.
@@ -417,7 +419,7 @@ pip install --pre proto_db
 ```
 
 Until 2.0.0 is final, the published versions are release candidates, so `pip` needs `--pre` (or an
-explicit version such as `proto_db==2.0.0rc6`). Start with a single-node space: under heavy load the
+explicit version such as `proto_db==2.0.0rc7`). Start with a single-node space: under heavy load the
 cluster reports outcomes as unknown, or times out, more often than it should (see the CHANGELOG's known
 limitations). On Python 3.14, end the process after a Ctrl-C that interrupted `proto_db` code: the
 interrupt can leave one of its locks held (see the concurrency model).

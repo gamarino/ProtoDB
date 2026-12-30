@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0rc7] - 2026-12-30
+
+The agent-ready system of record, steps 1 and 2 (specs
+`docs/superpowers/specs/2026-12-28-agent-ready-system-of-record-design.md` and
+`docs/superpowers/specs/2026-12-29-agent-ready-step-2-design.md`; evidence in
+`docs/kit/semantic/agent-ready-evidence.md`).
+
+### Upgrading from 2.0.0rc6
+
+- **`FileStorage(path)` no longer creates a space** (D129): pass `create=True` to start one. A path that holds no
+  space is refused instead of opening as an empty space.
+- **Format 9** (feature `agent_ready`) marks only the records that use a new field (scopes, authenticated
+  attribution, intent agent modes, `runs_as="definer"`, rule hints, per-end scope indexes). Such a space cannot be
+  opened by 2.0.0rc6 or earlier; a space that uses none of them is written byte for byte as before.
+- **Cluster protocol 18**: every node of a cluster must run 2.0.0rc7; nodes of protocol 17 and 18 do not exchange
+  messages.
+- **Intents run with their caller's rights by default** (D149, amending D139): an intent whose body must read
+  outside the caller's slice declares `runs_as="definer"`.
+
+
 ### Added
 
 - The agent surface, inventoried (decision D112; agent-ready system of record, step 1, W0).
