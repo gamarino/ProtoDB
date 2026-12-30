@@ -431,12 +431,16 @@ def test_a_writing_server_offers_impact_and_a_read_only_one_does_not(db):
 
 
 def test_raw_mode_has_no_impact_report(db):
-    """Raw mode (the experiment's control group) has no catalog: its server offers no impact tool, and propose refuses
-    to attach a report rather than serve the catalog's questions and figures."""
+    """Raw mode (the experiment's control group) has no catalog: the impact tool and propose refuse to report rather
+    than serve the catalog's questions and figures.  Its server still offers the tool, as the catalog server does, so
+    the control arm is told nothing about its arm (Task 12A ruling; D148 amendment)."""
     import asyncio
     from proto_db.agent import mcp_server
     raw = mcp_server.build_server(db, raw=True)
-    assert "impact" not in [tool.name for tool in asyncio.run(raw.list_tools())]
+    assert "impact" in [tool.name for tool in asyncio.run(raw.list_tools())]
+    with pytest.raises(Exception) as caught:
+        operations.impact(db, "any", raw=True)
+    assert operations.refusal(caught.value, db=db)["code"] == "mode.not_available"
     with pytest.raises(Exception) as caught:
         operations.propose(db, {"kind": "example", "subject": "erp.SalesOrder", "value": {"en": "order 7"}},
                            attribution=ann, raw=True, impact=True)

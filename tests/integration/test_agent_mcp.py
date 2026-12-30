@@ -61,7 +61,7 @@ def test_mcp_server_lists_the_tools_and_answers_describe(tmp_path):
         space.close()
     tools, described, missing, listed, raw = asyncio.run(_session_calls(path))
     assert sorted(tool.name for tool in tools.tools) == [
-        "check_answerable", "describe", "history", "list_entities", "propose", "query", "verified_queries"]
+        "check_answerable", "describe", "history", "impact", "list_entities", "propose", "query", "verified_queries"]
     assert not described.isError
     order = json.loads(described.content[0].text)
     assert order["type_name"] == "acme.sales.Order" and order["meaning"].startswith("A customer's order")
@@ -137,7 +137,7 @@ def test_both_modes_present_the_same_server_to_the_agent(tmp_path):
         space.close()
     catalog = asyncio.run(_what_the_agent_sees(path))
     raw = asyncio.run(_what_the_agent_sees(path, "--raw"))
-    assert catalog[0] == "proto_db" and len(catalog[2]) == 7
+    assert catalog[0] == "proto_db" and len(catalog[2]) == 8
     assert raw == catalog
 
 
